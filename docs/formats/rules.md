@@ -25,6 +25,256 @@ combined INI. Session and radar colors reuse the loaded rules.
 | Enum values are case-insensitive | retail uses `Armor=Plate` beside `Armor=plate` |
 | `none` means no reference | `Primary=none` |
 
+## Vehicle movement (#885 to #888)
+
+On the local installation, `mix-dump vfs <gamedir> rulesmd.ini` resolves
+`RULESMD.INI` from `EXPANDMD01.MIX`. The field description identifies `ROT`
+as a turn rate. `mix-dump rules <gamedir> MTNK HTNK CMIN E1` reports
+`ROT=5` for the first three types and no rate for `E1`. Their `Speed` values
+are 7, 6, 4 and 4 respectively. The data alone does not establish turn
+duration or when translation begins.
+
+An offline skirmish on The Alamo at the installed speed setting 5 gave
+a reference for one Speed 7, ROT 5 vehicle (#933). In a fixed-camera
+window recording, the return order line appeared at 7.50 s. The selected
+health bar first moved at 8.00 s and stopped at 9.05 s. Its centre went
+from x=590 to x=290 at constant y. The outbound leg took about 1.07 s.
+Both legs crossed the same flat field. The measurement uses visible
+feedback, with about one frame of uncertainty at each boundary. It
+does not establish a universal formula or a mapping for every game speed.
+
+The same recording shows the countdown falling from 05:17 to 04:42 over
+8.5 seconds, sampled every half second (#951). That is approximately four
+game seconds per wall second. With 15 rule ticks per game second, OpenYR
+uses 60 ticks per second as the new Very Fast default. This estimates one
+setting. The recording cannot establish the exact engine tick rate.
+
+New skirmishes use four heading steps per tick at ROT 5 and a 29-lepton
+budget at Speed 7. The latter gives 20 leptons along each diagonal axis.
+Positive tracked rates scale by 4/5, rounded to the nearest step and capped
+at a half turn. Their stored distance scales by 4/25 before terrain
+modifiers. Other locomotors and zero rates use a quarter of the stored
+distance to approximate their previous real-time travel. Those speeds
+still need measurements. The shorter arc wins, with ties clockwise.
+Travel begins on alignment. The same simulation steps apply to every
+preset, so a slower preset stretches the entire match.
+
+The display uses the same clockwise tie when a single tick changes the
+hull or weapon heading by exactly 128 steps (#1561). A signed byte used
+to reverse that turn. The authored test switches targets from west to
+east between shots. Halfway through tick 4, the hull or turret points
+north. Its frame and clickable pixels match a direct aim north. Eight
+slower steering steps trace the same headings. This checks consistency
+within OpenYR. The original game's intermediate poses remain unmeasured.
+
+In the five-diagonal-cell fixture, the first movement occurs at step 32
+and arrival at step 95. The previous calibration (#933) used 16 heading
+steps and 112 leptons per tick at Normal, giving steps 8 and 24. Older
+saves keep their own turn and travel budgets.
+
+In an offline skirmish a Flak Track drove right, then received a
+leftward order and Stop about 0.15 seconds apart (#1261). The hull
+was partway through the turn in the first screenshot after Stop. It
+faced left in the next one without changing position. At ROT 1 the same
+test showed two intermediate headings and a stationary selection bar.
+
+At the slower rate, replacing the destination about 0.59 seconds into
+a reversal left the order line pointing right. The hull kept turning
+left before turning back and driving right. The audio trace contained
+two replies and [one engine start](audio.md#unit-movement-932).
+
+In field matches, a ground vehicle finishes an active steering turn
+towards its current waypoint. Stop clears the route immediately. A new
+move replaces the destination but cannot turn the hull twice in a
+single tick. An order cancelled before the first steering step leaves
+no turn to finish. Deployment, unloading and weapon aim have their own
+heading rules. Only the Flak Track was measured in these trials.
+
+The live window blends positions and short heading arcs between consecutive
+visible poses (#934). Point selection, box selection and camera follow use
+the displayed position. A skipped tick, a jump over two cells on either
+axis or a newly seen unit starts at the current pose. Headless output uses
+the exact tick. Rendering does not advance the simulation.
+
+In a field match, a single lepton left after a waypoint cannot advance
+both axes of a diagonal (#1573). The unit has already moved this tick,
+so it stops at the centre until the next tick. A full tick with a budget
+of one lepton still makes progress. Straight cardinal moves can use a
+spare lepton and the next cell still has to be free.
+
+In the authored test, a budget of 24 leptons advances 16 on each axis.
+At the first centre, step 16, the old route went one lepton farther on
+x and changed heading from 32 to 31 on the next step. The updated
+route matches direct travel for all 48 steps. A second check compares
+the displayed vehicle and click map with one move order per step.
+All 22 views agree. These are internal checks of a straight path.
+This speed has no independent timing measurement.
+
+A field move on a straight diagonal now projects its speed onto both
+axes once per tick (#1594). Rounding the distance to a centre and then
+projecting the remainder separately lost one lepton per axis on step 39
+of the five-cell drive. The vehicle reached 779 instead of 780. By step
+64 it had travelled 1,277 of 1,280 leptons and needed an extra tick.
+
+For a 29-lepton budget, 20 on each axis fits and 21 does not. The 64
+equal steps include the first movement at step 32 of the reversal. The
+last falls at step 95. The 63 intervals from first motion to arrival
+take 1.05 seconds at 60 Hz. The recording above cannot distinguish a
+single tick reliably. The per-step distances come from OpenYR's model.
+
+The simulation applies the terrain fraction to the projected stride and
+checks the next waypoint before spending any remainder. A speed change
+uses the remaining distance at the new rate. A one-lepton budget and
+strides long enough to cross a whole diagonal tile retain the previous
+distance calculation. No carry survives the tick or needs saving.
+
+New sessions carry unused movement through straight waypoints, checking
+occupancy and rescaling the remainder at each new centre for terrain speed.
+A bend waits for the next tick. The last segment aims at the requested
+sub-cell position, even when the destination is in the current cell.
+An amended move order discards the old route. Repeating an identical
+order preserves progress and the wait for a blocked cell.
+
+A tracked vehicle on a regular field move or an unopposed attack-move
+holds its course to the next waypoint (#1571, #1577). Each step rounds
+the two axes separately. When this changes the bearing to the same
+waypoint, the next step keeps the hull heading. Stop, a different
+destination or a new waypoint requires a fresh alignment. Attack-move
+still checks for hostiles before every step. Tracked miners can keep
+the same heading on a trip to ore or to a refinery (#1587).
+
+The authored test starts with a 16-lepton eastbound step at ROT 5 and
+redirects south to a cell centre. The remaining vector shrinks from
+(-16, 256) to (-1, 1). The latter points along heading 160. Turning
+from 131 to 160 used to cost seven stationary ticks. The simulation now
+finishes on tick 36, including after a tick 35 reload. The display test
+has one extra setup tick. From tick 37 the image and click map match
+a vehicle parked at heading 131. The attack-move test compares both
+half and whole ticks from 30 to 45 with a regular move. Before #1577
+the first difference appeared halfway through tick 37. A separate
+check puts an enemy in range on the last step. The vehicle stops and
+fires instead of travelling the remaining distance.
+
+Repeating an attack-move to the same point during travel keeps the
+route and any wait for another unit (#1589). In a field match the
+unit still checks for enemies each tick. A new destination starts a
+fresh wait. A route used to chase an enemy belongs to that pursuit.
+
+In the authored test a friendly vehicle holds (4, 5) on the way from
+(3, 5) to (7, 5). After ten blocked ticks the route goes via (4, 4).
+A repeat on tick 13 used to discard the detour and delay arrival from
+tick 121 to 131. Repeating every ten ticks kept the vehicle at its
+start through tick 172. Both orders now match a single click through
+arrival on tick 121. The display test starts one tick later and checks
+the hull and pick map at half and whole ticks from 12 through 122.
+
+Before spending movement on a saved path, field units check the next
+step against the current terrain, including both sides of a diagonal
+(#1590). A new foundation can block that step even when there is
+distance left after reaching a waypoint. Drop the path, keep the order
+and plan again next tick. In the same four-cell corridor, a building
+placed at (5, 5) on tick 3 used to overlap the vehicle on tick 25.
+The unit now goes around it, or stops at (4, 5) if a wall seals the map.
+
+During pursuit (#1581), recalculate the destination from the target
+each tick. Keep the course only to the same waypoint. Repeating an
+attack against the same target leaves that step intact. A blocked
+cell, a new waypoint or a shot ends it. A vehicle that fires after
+moving uses the latest target bearing. It can turn again on the next
+tick if the target retreats.
+
+In the same redirect test, put the target four cells south and give
+the pursuer a two-cell range. Turning towards the tiny remainder and
+back again used to delay the first shot until tick 66. The pursuer
+now crosses the first centre on tick 36 and fires on tick 52. In
+the display test the first shot moves from tick 67 to tick 53.
+All 72 half and whole tick views match a regular move to firing range,
+including the clickable hull.
+
+Removing a target from the field can leave no death event (#1582).
+In a field match, release the missing target and its route before
+acquisition. An existing guard order can resume or find another
+hostile on that tick. The authored test removes the target on tick 36.
+
+On the same route, a tracked miner holds its heading to the next
+waypoint while its path ends at the deposit or the chosen docking cell.
+A different route, an obstruction or Stop interrupts the approach. A
+miner starts work on entering the destination cell, so the Move control
+stops at that boundary. Both trips begin work on simulation tick 45,
+previously 59. The first load arrives on tick 66 and the refinery pays
+on tick 76. The loading and unloading timers are unchanged.
+
+In the display test, the miner used to differ from the move control
+halfway through tick 37 by 682 pixels and 92 pick IDs. All 56 samples
+from ticks 34 to 61 now agree. The display test starts one tick later.
+
+This tests continuity within OpenYR.
+The exact timing of this manoeuvre in the original remains unmeasured.
+
+## Infantry group moves (#1116)
+
+In a private offline skirmish on level ground at speed 3, I selected
+infantry by dragging a box and sent them to clear tiles. After each
+move I compared the centres of the first green row on the selection
+bars. The offsets below use the same 1x projection as the [starting
+groups](skirmish-setup.md#infantry-groups-at-the-start).
+
+| Selection | Observed stops |
+| --- | --- |
+| Starting trio | The upper two bars stayed 30 pixels apart. The middle bar was seven pixels lower on both moves. |
+| Pair selected from four | The upper bar stayed 15 pixels to the right of the lower one. |
+| Pair and trio | The two tiles began two steps apart. They finished one step apart on the outward and return orders. |
+| Same five and a vehicle | The vehicle stopped one tile to screen left of the pair. The trio was a step down and right of the pair. The next move preserved all three groups. |
+| Two widely separated pairs | The four stopped as a pair and two singles on three consecutive tiles. A repeated click in flight and two subsequent orders kept that distribution. |
+
+For example, the trio's three bar centres moved from (611, 553),
+(641, 553) and (626, 560) to (851, 613), (881, 613) and (866, 620).
+The next order put them at (1031, 523), (1061, 523) and (1046, 530).
+In the first mixed move the vehicle bar was centred at x=865, the pair
+around x=926 and the trio around x=956. The three x coordinates shifted
+by 120 pixels on the return move. The measurements identify positions,
+not the identity of each walker or the internal placement rule.
+
+OpenYR resolves ordinary player moves to the same tile centre on the same
+tick as a group in matches with field timing. World and radar commands
+keep the original click. Single moves, precise destinations, attack-move
+and other owners keep their existing behaviour. No random draw or new
+save field is needed. Each walker saves its final place and path.
+
+On each axis the simulation keeps the more populated of two columns
+at the destination. With more columns it uses the middle one. Outer
+columns compress to one step on each side. Two equally populated
+columns with a gap can use three columns at the destination. These
+choices and ties within a column are estimates.
+
+A vehicle takes a whole tile first. Infantry can use free places beside
+stationary friendly walkers. Candidate tiles must connect to the goal
+or its accessible bank by legal steps for that unit. The search uses
+the player's view of buildings and units. It ignores other owners'
+destinations. During movement the actual occupants and terrain still
+apply. An arriving walker can wait for a friendly walker taking another
+place on that tile, or briefly for traffic crossing it. Crowded corridors
+and the exact tie order in larger groups still need comparison.
+
+### Separate move orders (#1131)
+
+In OpenYR, a group choosing stops looks at existing friendly routes.
+A vehicle or a single walker heading for the centre needs the whole
+tile. A walker heading for one of the three infantry places leaves the
+other two available. The same rule applies outside a full office and
+when people walk out of a building or transport. A new stop or move
+order releases the old destination. Other sides' orders stay private.
+
+A vehicle on its last step can wait for friendly walkers turning across
+its destination. In a test with one opening, six people walked through
+that tile to places on either side. Two stayed at the door. The vehicle
+then parked on the original tile. The wait uses the existing limit of
+512 ticks so an interrupted walk cannot hold up a vehicle indefinitely.
+
+This priority is an OpenYR decision. The [office trials](#where-people-stand-after-an-exit-1120)
+covered parked vehicles. They did not establish priority for a vehicle
+still on the way.
+
 ## Type registration
 
 - Technos come from `[InfantryTypes]`, `[VehicleTypes]`, `[AircraftTypes]` and
@@ -34,8 +284,15 @@ combined INI. Session and radar colors reuse the loaded rules.
   402 buildings from 403 entries.
 - A listed type without a section exists with engine defaults. Retail has 6:
   `YDUM`, `APACHE`, `CASYDN01`, `CATIME`, `CALA02`, `CALOND02`.
-- **Weapons have no list.** They exist when referenced (`Primary`,
-  `Secondary`, `Elite*`, `Weapon1..WeaponCount`).
+- Weapons are registered from firing slots. `WeaponN` and `EliteWeaponN`
+  use separate sparse tables with the same `WeaponCount` limit. OpenYR
+  accepts slots 1 to 64 and stores them from zero. A missing ordinary
+  slot stays empty even if the elite slot exists. The same separation
+  applies to `OccupyWeapon` and `EliteOccupyWeapon`.
+- The registry keeps the first spelling of each weapon ID, ignoring
+  ASCII case. The rules inspector shows every slot that refers to it.
+  Resolve `DeathWeapon` references afterwards so destruction-only weapons
+  cannot change slot order or supply an owner for a spawned missile.
 - **Warheads** come from `[Warheads]` plus any referenced by weapons. 5 retail
   warheads (`ApocAPE`, `GRIZAPE`, `RHINAPE`, `Shock`, `MagneShakeWH`) are only
   referenced. Projectiles exist when referenced.
@@ -116,9 +373,16 @@ complete snapshots and continued state with baseline production code.
 
 ## Retail known answers (tests in `crates/yr-rules/tests/retail.rs`)
 
-- Registries: 65 infantry, 80 vehicles, 12 aircraft, 402 buildings, plus 189
-  weapons, 116 warheads and 37 projectiles reachable from technos. **Zero
-  warnings**: every referenced section exists and every armor parses.
+- The installed rules resolve 65 infantry, 80 vehicles, 12 aircraft,
+  402 buildings, 204 weapons, 116 warheads and 39 projectiles. Including
+  destruction adds seven weapons and one projectile. Every referenced
+  weapon section exists and every armour value parses.
+- The installed `RULESMD.INI` has 30 numbered elite slots across `FV`
+  (17), `SREF` (1), `YTNK` (6) and `YAGGUN` (6). Three infantry types
+  (`E1`, `E2` and `INIT`) specify elite garrison weapons. Together these
+  slots add eight weapon definitions and the `SuperCometP` projectile
+  (#1438). Check with `mix-dump rules <gamedir> FV SREF YTNK YAGGUN E1 E2 INIT`.
+  Promotion and rank-dependent firing remain unverified.
 - `HTNK` (UI "Rhino Heavy Tank" from `RA2MD.CSF`): 400 HP, heavy armor,
   900 credits. `120mm`: damage 90, ROF 65, range 5.75 cells (1,472 leptons).
 - `[General] AISafeDistance=20`, the gather ring for script action 53.
@@ -146,7 +410,7 @@ Keys read for buildings, with retail evidence from `rulesmd.ini`:
 | `BaseNormal=` | `no` means the building does not extend the buildable area | defences (`GAPILL`, `ATESLA`, `NASAM`) and walls |
 | `FreeUnit=` | Unit that rolls out once the building is placed | `GAREFN`: `CMIN`, `NAREFN`: `HARV` |
 | `Refinery=` | Takes harvester deliveries | `GAREFN`, `NAREFN` |
-| `ConstructionYard=`, `Factory=BuildingType` | Hosts the structure queue | `GACNST` (also `TechLevel=-1`: deployed from an MCV, never built) |
+| `ConstructionYard=`, `Factory=BuildingType` | Hosts the Structures and Defences queues | `GACNST` (also `TechLevel=-1`: deployed from an MCV, never built) |
 | `DeploysInto=` | Building type created by a vehicle deployment | #693 authored fixtures map `AMCV` to `GACNST` and `SMCV` to `NACNST`. Retail `PCV` maps to `YACNST` (#741) |
 | `UndeploysInto=` | Vehicle type created when that structure packs up | Retail `YAREFN` maps to `SMIN`. `YACNST`, `GACNST` and `NACNST` map to `PCV`, `AMCV` and `SMCV` |
 | `Wall=`, `WaterBound=` | Walls (overlay-like) and shipyards | `GAWALL`, `GAYARD` |
@@ -203,10 +467,12 @@ scenarios verify these rules. Retail `PCV` deploys into `YACNST` on its 4x4
 foundation (#741), and retail `SMIN` deploys into `YAREFN` on its 2x2
 foundation with `BaseNormal=no` while keeping `PROC` access open (#746).
 The same Deploy key packs a player-owned yard or deployed refinery back
-into its vehicle when `UndeploysInto=` names that vehicle. The vehicle
-stands on the footprint center cell (top-left plus half the width and
-height), keeps the structure's health fraction with the same integer
-ratio, and plays the structure's `DeploySound=` (`SlaveMinerUndeploy`,
+into its vehicle when `UndeploysInto=` names that vehicle. A yard also
+requires [MCV Repacks](skirmish-setup.md#moving-a-yard-1020). Packing
+reverses the deployment offset on both axes. For a side of length `n`
+the yard uses `(n - 1) / 2` and the refinery uses `n / 2`, rounded down.
+The vehicle keeps the structure's health fraction with the same integer
+ratio and plays the structure's `DeploySound=` (`SlaveMinerUndeploy`,
 sample `vslade2a`, for retail `YAREFN`). A ground unit already on that
 cell, or a structure that is not a yard or refinery, leaves the building
 in place. A repeated order consumes it once. Retail `YAREFN` packs into
@@ -226,12 +492,15 @@ does not release slaves while it is still a vehicle. These intervals are
 the rules integers counted in sim ticks. The original frame clock, the
 slave dock cell and mind control are still open.
 
-A structure costs and builds like a unit (gradual payment, `BuildSpeed`
-time, low-power slowdown), one at a time, then waits at the head of its
-queue until placed; cancelling a finished one refunds the full `Cost=`.
-Audio: `EVA_ConstructionComplete` when it finishes, and the sound named by
-`[AudioVisual] BuildingSlam=` (`PlaceBuilding`, sample `uplace`) when it goes
-down.
+A building with `BuildCat=Combat` uses the Defences queue. Other buildable
+structures use the Structures queue. Each accepts one order at a time
+and waits for placement after completion. Both draw gradual payments
+from the same balance and use the owner's low-power factor and `BuildSpeed`.
+Cancelling refunds the amount paid, including the full `Cost=` at Ready.
+See [the independent queue observations](sidebar.md#independent-yard-queues-1016).
+
+Completion plays `EVA_ConstructionComplete`. Placement uses the sound named
+by `[AudioVisual] BuildingSlam=` (`PlaceBuilding`, sample `uplace`).
 
 The native UI now acknowledges queued placement requests with text and a
 footprint-center marker. Invalid locations show an unavailable message while
@@ -240,6 +509,773 @@ policies (`docs/order-feedback.md`); footprint, adjacency, payment, command
 ordering and save rules above are unchanged. A notice does not promise that a
 later simulation tick can still accept the requested location. Original
 acknowledgement appearance/timing remains uncalibrated under #97.
+
+## Infantry and building entry
+
+Select infantry and click a visible neutral or friendly building. A
+civilian office fills in arrival order. Everyone eligible with a route
+can start while a place is open. A repeat click keeps the routes of
+people already walking there (#1064). The map owner stays the same.
+
+For #1124 I placed two neutral offices with two places each in a private
+offline match. Eight infantry approached the open office. Two entered
+and six stayed selected on the ground beside it. I sent those six to
+the second office through a single gap and clicked again during the
+walk. Two entered and four stayed selected outside.
+
+I emptied the first office and sent one person back in. Four more set
+off from the second office. I then sent a person standing beside the
+first office. That person took the last place. All four earlier walkers
+finished the trip and stopped outside.
+
+In two more trials a ground vehicle travelled with four infantry (#1125).
+At both offices the vehicle and the two remaining walkers stayed
+selected outside. See [building cursors](cursors.md#observed-building-actions-957)
+for the mixed selection.
+
+In OpenYR, field timing and infantry routes enable this behaviour.
+Walkers who miss the last place use the nearest available infantry
+positions along their existing routes, starting at the entrance.
+Their orders become ordinary walks. A new vacancy needs a new click.
+Accompanying ground vehicles stop within two cells of the foundation,
+leaving the last two steps of the infantry paths clear. The specific
+positions and the unit ID tie break for simultaneous arrivals are
+estimates. Bunkers and older matches still reserve places on order.
+
+If two people from the same side approach the same door, the second
+waits for the first to enter (#1065). Reaching the cell centre clears
+the first walker's movement target. Admission frees the cell later in
+that tick. Stop cancels the reservation and a rival never joins the queue.
+
+The OpenYR test on The Alamo leaves a person beside the entrance at
+(70, 36) and sends two walkers through that cell. With a fourfold speed
+difference, the second catches up and waits. A save on tick 14 replays
+to one occupant on tick 18 and two on tick 22. These are controlled
+test speeds. Offline group timing remains open under #963.
+
+With no units selected, click the building once to inspect it. A selected
+unit can also inspect a full friendly site. Where the player has control,
+a second click on the folding arrows or D orders [evacuation](#voluntary-evacuation).
+Ordinary selection respects `Selectable=no`. Occupied sites stay inspectable.
+
+The installed infantry use `OccupyPip=PersonBlue` (E1), `PersonRed` (E2)
+and `PersonPurple` (INIT). See [building status](shp.md#building-status-957)
+for the visible indicators and [cursors](cursors.md#observed-building-actions-957)
+for the skirmish observations.
+
+The installed `RULESMD.INI` has three infantry with `Occupier=yes` (E1, E2
+and INIT). GGI explicitly opts out. 164 building types have `CanBeOccupied`
+and a positive `MaxNumberOccupants`, ranging from one to ten. The Alamo
+(`XMP29U2.MAP`) places 38 eligible buildings. Match setup uses the merged
+rules for each kind. A missing, malformed, zero or out-of-range capacity
+disables entry. The simulation accepts counts from 1 to 255.
+
+The retail test in `crates/yr-app/tests/retail.rs` counts registered types
+by field. Counts describe this install. Several flags can apply to one type.
+
+| Related order | Evidence in the installed rules | What OpenYR handles |
+| --- | --- | --- |
+| Capture and repair | 3 engineers, 38 capturable buildings, 8 with `NeedsEngineer` | [Engineer orders](#engineer-orders) use different targets from sidebar repair. Bridge huts remain open. |
+| Infiltration | 1 infiltrator, 27 buildings with `Spyable` | Separate order still needed. |
+| Boarding | 11 vehicle types with positive `Passengers` | [Ground transports](#ground-transports) can take foot passengers. |
+| Deployment | 5 infantry and 1 vehicle with `Deployer`, 4 vehicles with `DeploysInto` | MCVs and the mobile refinery can convert to buildings. Two infantry types use [stationary weapons](#infantry-firing-positions). Area powers remain open. |
+| Special structures | 1 each with `InfantryAbsorb`, `Bunker` or `Grinding`, 7 with `UnitRepair` | None of those fields grants ordinary entry. |
+| Harvesting | 3 vehicles with `ResourceGatherer` | Ore unloading and refinery work use the existing harvesting orders. |
+
+Run `cargo test -p yr-app --test retail retail_garrison -- --nocapture`
+with `OPENYR_GAMEDIR` pointing at the installation to repeat the inventory.
+The native entry and exit checks use the same session and order resolver as
+the window.
+
+## Infantry firing positions
+
+In two offline skirmishes at 1512 by 982, a second click on a selected GI
+raised a sandbag wall. D deployed a Guardian GI, who then fired a missile
+without moving. The first packed up with D and the second with a click.
+The selection stayed on the soldier. Comparing the opaque cursor pixels
+with the installed sheet gave these matches.
+
+| Pointer target | GI | Guardian GI |
+| --- | --- | --- |
+| Selected soldier | 110 before setup, 113 after | 112 after setup |
+| Clear ground while deployed | 41 | 41 |
+| Empty office while deployed | 41 | Unchecked |
+| Clear ground after packing | 38 | 31 |
+
+Frame 41 blocks movement. Clicking the office also left the GI in place.
+The two samples after packing belong to the moving cursor sequence.
+
+In the installed rules five infantry types set both `Deployer` and
+`DeployFire`. Only two have directional `Deployed` and `DeployedFire`
+sequences. Both use the M60 on foot (4 cells, 15 damage, 20 ticks).
+
+| Type | Secondary | Range in cells | Base damage | Ticks between shots | Report |
+| --- | --- | ---: | ---: | ---: | --- |
+| E1 | Para | 5 | 25 | 15 | GIAttackDeployed |
+| GGI | MissileLauncher | 8 | 40 | 40 | GuardianGIDeployedAttack |
+
+OpenYR plays the configured `DeploySound` or `UndeploySound` once per
+accepted change. It keeps the primary weapon and cooldown on the unit.
+While stationary the soldier drops a target that moves beyond reach.
+Movement, boarding and building entry resume after packing. A mixed order
+still reaches other walkers.
+
+The installed art gives both troops 15 setup frames and two packing
+frames. The sequence delay table described in [SHP](shp.md) gives one
+tick per frame for Deploy, DeployedFire and Undeploy. OpenYR admits a
+shot on the first deployed tick. The precise first shot time and target
+selection against other armour types still need independent measurements.
+The retail animation test checks the two bodies, shadows and six firing
+frames in all eight directions. The match test on The Alamo uses a
+stationary target at maximum range and saves during both transitions.
+
+## Ground transports
+
+The installed rules give the two trainable ground carriers different
+capacities. These are the values for this installation.
+
+| Type | Passengers | SizeLimit | EnterTransportSound | LeaveTransportSound |
+| --- | ---: | ---: | --- | --- |
+| FV | 1 | 1 | IFVTransform | IFVTransform |
+| HTK | 5 | 2 | EnterTransport | ExitTransport |
+
+OpenYR counts each infantry unit's `Size` against the total and
+`SizeLimit` against the individual. Both E1 and E2 use one place.
+All three fields must be integers from 1 to 255. Naval, flying, harvesting
+and deployable vehicles use other orders. The check for ground travel
+accepts normal and CrusherAll movement zones, or an omitted zone.
+
+Select infantry and click a friendly carrier. The cursor shows whether
+any selected unit can reach it and fit. Shift keeps selection available.
+Each eligible walker can head for a physically empty place, even when
+another walker has a reservation. Walkers follow a moving vehicle.
+Only a reserved walker who reaches an adjacent cell with a legal step
+can leave the map and fill the indicator. Select the vehicle and click it
+again or press D to unload. Passengers leave in
+[reverse boarding order](#passenger-order-and-direction).
+If every neighbouring cell is blocked they wait inside for another order.
+
+In a private offline skirmish a second click emptied the selected FV.
+In a separate run, pressing D with five passengers aboard the HTK gave
+successive counts of 5, 4, 3, 3, 2, 1, 1, 1, 1 and 0. The first passengers
+were already walking outside while later ones were still aboard. The
+samples cover uneven intervals and cannot establish a tick rate.
+
+OpenYR waits for each passenger to reach its first reserved cell before
+releasing the next (#1103). Each walk starts at the vehicle's position
+and uses the passenger's speed on the exit terrain. Each release clears
+a place and triggers the configured sound. Repeating D cannot speed this
+up. Moving the carrier cancels the remaining releases. Stop between
+exits keeps the unload running. A walker already outside finishes the
+first step.
+
+The FV changes [appearance](vxl.md#passenger-appearance-1104) while
+occupied. Its passenger can also change its [weapon or repair ability](#passenger-weapons-and-vehicle-repair).
+Run
+`cargo test --release -p yr-app --bin openyr -- boarding --nocapture`
+with `OPENYR_GAMEDIR` set to check both carriers, sound cues, input and
+[save handling](save.md#ground-transports).
+
+### Passenger survival (#1233)
+
+In two offline skirmish trials on level ground, five numbered conscripts
+boarded a stationary HTK. Two other infantry destroyed it with rifle fire.
+Recalling the team showed all five with full health bars next to the wreck.
+They followed a move order and boarded a second HTK. All five returned
+again when it was destroyed. Their positions around the wreck varied.
+
+A single GI also returned after each of three FV losses. In the injury
+trial the same numbered soldier had 10 green pixels out of 16 both before
+boarding and after the loss. This measures the displayed bar, which
+cannot resolve every hit point. Neither vehicle section in the installed
+rules specifies a passenger survival rate. These trials give no basis
+for applying a crew escape roll to seated infantry.
+
+OpenYR puts the passengers back on the field in the destruction tick
+with their existing IDs and health. It tries separate neighbouring cells
+first, then uses free infantry places on shared ground. A passenger with
+no legal place dies. A soldier still approaching stops. The exact timing,
+scatter order, blocked exits and interrupted approaches are simulation
+choices pending separate observations. These trials did not test other
+damage types or open-topped vehicles.
+
+### The last transport seat (#1137)
+
+In one private offline skirmish I assigned two engineers to 1 and 2.
+They approached a one-seat vehicle from different distances. The vehicle
+was on the right of the screen. I checked who remained selected and
+recalled both numbers separately before unloading.
+
+| Order | What happened |
+| --- | --- |
+| 1, Shift+2, click | Both walked. The nearer person, 2, boarded. The other stopped short and stayed selected. |
+| 2, Shift+1, click | Both walked. The nearer person reached the vehicle and waited. The farther person, 1, boarded. |
+| Send 1 first, then send 2 separately | The vehicle still offered entry to 2. The nearer person waited for 1 and stayed outside. |
+| 2, Shift+1, click, then 1 and Stop | The waiting person, 2, boarded without another order. |
+
+The full vehicle showed the barred cursor. Clicking it left the person
+outside selected. The runs used the same two people and different
+starting positions. They do not establish priority for a box selection
+or the order of several waiting people.
+
+OpenYR gives the most recent Shift+number additions first choice on a
+boarding click. Within each set it keeps unit ID order. A separate
+later order keeps an earlier reservation intact. An eligible walker
+without a place can follow the carrier and wait nearby. A cancellation
+offers the place to waiting walkers in unit ID order. Once the seats
+actually fill, any walker who no longer fits stops. The entry sound
+and filled indicator both follow admission. See the
+[save checks](save.md#ground-transports).
+
+Two walkers can aim for the same cell. If the waiting walker gets
+there first, OpenYR looks for another open cell beside the carrier
+for the walker with the reservation (#1599). If none is reachable,
+the reservation stands. The walker retries at the usual blocked route
+interval. The trials above establish who boards first. The path and
+retry interval are simulation choices.
+
+Before searching for a route, OpenYR checks the cells beside the
+carrier (#1602). It skips the search if no free cell allows a legal
+last step, including the usual corner and height checks.
+The preview uses the same visible obstacles as the route search.
+A walker already in position can still board. A walker with a
+reservation checks the approaches again on each retry.
+
+### Exit direction
+
+In a private offline match at speed 1, a single passenger boarded an
+HTK, rode to a clear patch of level ground and got out. I repeated this
+at each of the eight screen headings, waiting for the vehicle to stop.
+D and a second click on the carrier both released the passenger behind
+the original heading (#1113).
+
+For example, a leftward approach left the passenger on the right. After
+a rightward approach the passenger stood on the left. Yellow pixels on
+the passenger were 132 and 139 pixels from the centre of the carrier bar
+along the horizontal axis. Two diagonal map steps project to 120 pixels
+on that axis. Across the other axis, up and down gave about 60 pixels of
+separation after allowing for the bar height. These are consistent with
+a two-cell walk plus a small offset within the cell. They do not identify
+the exact foot position.
+
+The up-right approach (cell -y) gave a different vehicle pose. With both
+a click and D, the vehicle began turning towards screen right before its
+red passenger indicator disappeared. The walker moved down and left while
+the turn finished. An earlier FV capture shows the same change of pose.
+The other seven stopped approaches kept their heading. In a separate trial
+D stopped a moving vehicle short of the requested destination.
+
+OpenYR starts a clockwise eighth turn at heading zero. It uses the driving
+turn rate and releases at the midpoint, an estimate since screenshot
+writes stall play. A passenger leaving during the turn uses the
+original rear. Once the turn finishes, the next passenger uses the
+new heading (#1203). On clear ground the first step reserves a cell
+behind the vehicle. A second step in the same direction is an ordinary
+movement order that can be replaced or stopped. Both steps check
+terrain and diagonal corners.
+
+### Passenger order and direction
+
+In a private offline match at speed 3 I gave each of three infantry a
+number key. I recalled them one at a time and checked the occupied
+places after each arrival. The map set `[Unload] Rate=.090` to leave
+time to select each walker after pressing D. The numbers beside their
+health bars identified the passengers (#1151).
+
+| Boarded | First out | Second | Last |
+| --- | --- | --- | --- |
+| 1, 2, 3 | 3 | 2 | 1 |
+| 3, 1, 2 | 2 | 1 | 3 |
+
+The carrier started facing up and right with its selection bar at
+(822, 462). It turned right during the first exit. Reading the centres
+of the first green row, number 3 stopped at (763, 500), down and left.
+Numbers 2 and 1 stopped at (703, 470) and (688, 463), directly to the
+left. I boarded the same three again without moving the carrier. This
+time it kept facing right. All three stopped to the left at (718, 463),
+(703, 470) and (688, 463) in exit order.
+
+A separate five-person unload gave the same split. Relative to the
+carrier bar at (921, 422), one walker stopped down and left at (862, 460).
+Three stopped to the left at (787, 423), (817, 423) and (802, 430).
+The fifth place was up and left at (862, 400). These groups identify
+the landing tiles. The order of places within a tile remains open.
+
+### Landing groups
+
+I unloaded five infantry from a stationary carrier facing screen right at
+speed 1. I repeated the run after parking another vehicle on the usual
+landing tile, then again with the vehicle one step closer. The same five
+infantry boarded between trials. Coordinates below are centres of the
+first green row of each selection bar in the private captures. The
+carrier bar stayed at (1083, 372).
+
+| Ground behind carrier | Upper pair of the trio | Lower member | Other two |
+| --- | --- | --- | --- |
+| Clear | (949, 373), (979, 373) | (964, 380) | (1009, 343), (1039, 343) |
+| Second step occupied | (1009, 343), (1039, 343) | (1024, 350) | (1084, 320), (1099, 313) |
+| First step occupied | (1009, 343), (1039, 343) | (1024, 350) | (1084, 320), (1099, 313) |
+
+I checked the boots in the preceding unselected frames. In a 14-pixel
+strip around each bar centre, the lowest dark, non-black boot pixels were
+27 pixels below the bar in 14 of the 15 samples and 28 in one. The black
+shadow extended farther. Changing pose shifted the boot centres sideways
+by up to five pixels. The bar spacing matches the [starting
+positions](skirmish-setup.md#infantry-groups-at-the-start). A separate
+move order to clear ground produced the same trio and a pair one tile
+away (#1116).
+
+In a current match each landing tile takes up to three infantry. The
+simulation tries the upper two places first, then the lower one. A
+different pair appeared in the blocked runs. The choice of places within
+a pair remains approximate. Full or blocked paths advance clockwise to
+the next two-step route. If none fits, one clear first step suffices.
+Blocking every first step keeps the remaining passengers aboard (#1114).
+
+Only stationary friendly infantry at distinct known positions can share
+a final tile. The first step, ordinary routes through the tile, other
+owners and vehicles keep whole-cell occupancy. On a diagonal approach,
+walking directly to an offset can cross a parked vehicle in a side tile.
+Walkers now cross the common corner before heading to their place (#1117).
+The tests cover both sides of all four diagonals on clear and rough
+ground and a save just after crossing.
+
+A vehicle or a lone walker can also step into an occupied side cell after
+a turn (#1592). Even a centred route can land on the two grid lines at
+once. For example, a step from (3.5, 5.5) to (4, 5) puts the unit in
+(4, 5) before it enters (4, 4). Field movement checks the cell at the end
+of the stride. If another ground unit holds that side cell, the mover
+spends the stride towards the first point inside the diagonal tile. The
+route still leads to the original waypoint. This applies the engine's
+occupancy rule. The precise path around another unit remains unmeasured.
+
+### Passenger exit timing
+
+The earlier estimate of 19 ticks came from screenshot file times at
+speed 1 (#1114). Four gaps took 7.78 to 8.01 seconds with captures in
+the middle. I repeated the offline test with no screenshots between
+exits. I used the boarding and exit sounds and checked the carrier
+and walkers in the final frame. I timed playback starts in the Wine
+DirectSound trace, separating the exit effect from other sounds by
+duration and volume (#1148).
+
+The table shows milliseconds between starts, then the total from
+first to last. All runs used a stationary five-seat carrier and the
+same infantry type. The speed column is the number in the lobby.
+
+| Speed | Exit sound | Rate | Four gaps (ms) | Total (ms) |
+| --- | --- | --- | --- | --- |
+| 1 | Standard | .016 | 1125, 1278, 1133, 1268 | 4804 |
+| 1 | Standard | .016 | 1282, 1278, 1280, 1201 | 5041 |
+| 3 | Standard | .016 | 670, 669, 769, 672 | 2780 |
+| 3 | Standard | .016 | 767, 671, 769, 767 | 2974 |
+| 5 | Short marker | .016 | 243, 269, 238, 225 | 975 |
+| 5 | Short marker, extra walkers nearby | .016 | 478, 374, 317, 217 | 1386 |
+| 5 | Short marker | .050 | 834, 749, 752, 929 | 3264 |
+| 5 | Short marker | .050 | 719, 882, 703, 752 | 3056 |
+
+At speed 5 the standard effect started four times in each of two
+runs. The sample lasts 465 ms and the event allows two simultaneous
+copies. Overlap could hide a start. I changed only the carrier's
+`LeaveTransportSound` to `GenericBeep` for the marker runs, then added
+a map override for `[Unload] Rate` in the last two runs (#1149).
+Those longer gaps show the rate affects unloading.
+
+The regular gaps at speeds 1 and 3 fit about 14 to 16 steps of 80 and
+48 ms respectively. These step lengths also fit the opening credit
+sound timestamps. At speed 5 the first marker run fits about 15 steps
+of 16 ms per passenger. These are estimates. Playback scheduling,
+other walkers and machine load can change the observed intervals.
+The measurements do not establish exact rounding or random variation.
+
+OpenYR converts the merged rate from game minutes at 900 ticks per
+minute and rounds up. The installed `.016` gives 15 ticks and `.050`
+gives 45. Missing, non-positive, malformed or unrepresentable values
+fall back to 15. The chosen game speed controls the clock. The
+simulation waits longer if the previous passenger is still stepping
+out. See [transport saves](save.md#ground-transports) for older waits.
+
+In two offline trials with three passengers aboard, Stop between the
+first and second exits left the unload running (#1152). The second
+trial reselected the carrier before Stop. The three exit sounds began
+at offsets of 0, 4336 and 8531 ms. OpenYR keeps the turn and countdown
+active through Stop. I only tested Stop after the first exit in the
+original game.
+
+In a separate trial I boarded 1, 2 and 3 and gave a movement order
+after 3 left. The vehicle drove four tiles to the right with two
+places occupied. Number 3 stayed behind. A second click at the new
+stop released 2, then 1.
+
+## Competing orders
+
+In two offline skirmishes, computer infantry entered an empty office
+(`CATEXS07`) near their start. The trim changed to their colour. A GI
+saw entry chevrons before occupation and an attack cursor afterwards.
+With no unit selected, clicking the occupied office showed selection
+corners and filled places. D and a second click left those places filled.
+The comparison used a private map with closer starts and longer sight.
+The second run raised health to keep the observers alive.
+
+A neutral map bunker (`NABNKR`) showed different cursors in two early
+runs. Later tests moved nearby vehicles away and changed capacity on
+the map (#1089). With one place filled out of two, a second GI saw
+entry chevrons and walked in. A third saw a target over the roof and
+lower wall. A click sent that unit towards the site and the health bar
+shortened. Inspection showed a plain pointer. Neither a second click
+nor D emptied the bunker. A one-place bunker also showed a target
+when full.
+
+In another match the computer filled three of eight places before any
+local order. Three local infantry received entry orders in succession.
+The indicator grew from three to four, then six. D left all six inside.
+The occupied exterior kept its neutral trim. Capacity, starting positions,
+sight and strength were adjusted for these comparisons. The captures
+stay private.
+
+OpenYR resolves competition as follows. These are implementation choices.
+The recordings do not establish the tie break or computer decision rate.
+
+- The first arrival controls a civilian site and other sides stop
+  their approaches. Friendly walkers finish outside when the site fills
+  [during the walk](#infantry-and-building-entry).
+  A player-built bunker admits its owner only.
+- A neutral bunker stays neutral. Occupants share its capacity. Each side
+  inside sees the foundation. After arrivals, walkers keep reservations
+  in unit ID order while places remain. Unit ID also breaks same-tick ties.
+- Once every 30 ticks a computer with a base can send one idle guard
+  to a reachable site whose centre is in sight. Scouts and attack teams
+  keep their assignments. Nearby opponents can acquire a visible hostile
+  site, then release it when the last occupant leaves a neutral building.
+- Only a locally controlled site accepts an evacuation order. Sale and repair
+  still check property ownership. The map, pointer and radar follow the
+  session's fog setting. A reservation never changes the exterior.
+
+The `retail_garrison_computer` test stages two observers and an idle
+opponent near the office at (70, 37) on The Alamo. The computer issues
+the entry order. With seed 42 the office changed hands on tick 55.
+Run `cargo test --release --workspace garrison` to include competing
+orders, forced exits, fog, radar and save restoration.
+
+### Passenger weapons and vehicle repair
+
+In two offline skirmishes on a private test map, a single-seat carrier
+changed its launcher when a GI boarded. The loaded vehicle fired short
+ground bursts. Unloading restored the launcher. In the second trial an
+engineer boarded another carrier. A click on a smoking friendly vehicle
+sent the carrier across the field. The smoke cleared and the repair
+cursor changed once the target was healthy (#1216, #1217).
+
+The installed rules define 17 numbered weapons on the gunner carrier.
+The passenger's zero-based `IFVMode` selects `Weapon1` plus that offset.
+The turret index only selects artwork. These values come from the rules.
+The skirmishes did not measure shot intervals.
+
+| Passenger | Mode | Weapon | Damage | Reload ticks | Range in leptons |
+|---|---:|---|---:|---:|---:|
+| Empty | 0 | HoverMissile | 25 | 50 | 1536 |
+| Engineer | 1 | RepairBullet | -50 | 80 | 460 |
+| GI | 2 | CRM60 | 25 | 15 | 1536 |
+| Guardian GI | 16 | CRMissileLauncher | 30 | 40 | 2048 |
+
+OpenYR keeps the ordinary weapon until admission and uses it again
+after release. A missing numbered entry leaves a gap. An unresolved
+mode falls back to the ordinary weapon. Existing cooldowns continue
+when the passenger changes. Each shot keeps its launch mode for sound
+and muzzle effects, including when a match resumes during an effect.
+
+The repair tool applies its armour multiplier to damaged ground vehicles
+owned by the player. It cannot acquire enemies or target the carrier
+itself. Health stops at the vehicle maximum. The observed order was
+manual. Automatic repair, allied targets, exact burst timing and special
+warhead effects still need separate trials (#955).
+
+## Engineer orders
+
+Two offline matches on The Alamo tested a single engineer per order.
+Map overrides placed structures near the start, adjusted the starting
+units, sight, strength and costs, and made both sides American. These
+observations establish the result of a single entry.
+
+| Target | Before entry | After entry |
+| --- | --- | --- |
+| Neutral power plant at 96/256 health | Gold chevrons | Yellow trim, same damage and a power reading |
+| Same plant, now owned | Green wrench | Full health, 200 power, no credit charge |
+| Intact owned plant | Slashed wrench | No entry |
+| Neutral civilian office at 48/256 | Green wrench | Intact exterior, still neutral |
+| Rival barracks at full health | Gold chevrons | Yellow trim and access to infantry production |
+
+In each successful case the engineer disappeared. The office permits
+occupation and disables `ClickRepairable`. That switch governs sidebar
+repair. An engineer can restore a repairable friendly building or a
+neutral civilian host with no opposing occupants.
+
+The neutral oil derrick paid 1,000 on capture. Taking it from a rival
+skipped the initial payment. Both continued in steps of 50. This map
+overrides the base amount of 20. OpenYR reads `ProduceCashStartup`,
+`ProduceCashAmount` and `ProduceCashDelay` from the merged rules. It
+counts 100 ticks from capture for this map and stops paying on sale or
+destruction. No timer precision is inferred from the credit display.
+
+### Group engineer orders (#1253)
+
+In two more private skirmishes on The Alamo I slowed Allied engineers
+to `Speed=2` to separate their arrivals. I used the select-by-type
+shortcut and gave each group one order. The counts below exclude
+selection replies. Each click produced one order reply.
+
+| Target | Sent | Still selected | Sounds after the reply |
+| --- | ---: | ---: | --- |
+| Intact neutral power plant | 4 | 3 | Capture announcement |
+| Neutral power plant at 160/256 | 3 | 1 | Capture announcement, then repair effect |
+| Owned power plant at 160/256 | 3 | 2 | Repair effect |
+| Neutral office at 48/256 | 2 | 1 | Repair effect |
+
+On the damaged neutral plant the capture announcement started 8.90 s
+after the reply and the effect followed 1.50 s later. In an earlier
+two-engineer trial they started together. On the owned plant the
+distant engineer kept walking after the repair and stopped outside.
+These timings distinguish events. They depend on the starting positions
+and speed override.
+
+OpenYR sends each reachable selected engineer. The simulation checks
+sight, health, access and the original owner before applying arrivals.
+The first arrival captures and preserves damage. At a repairable
+damaged site the remaining orders become repairs, including any other
+arrivals on that tick. Unit ID breaks ties. The repair restores full
+health and ends any paid repair. Spare engineers finish walking and
+stay selected. An unrelated change of owner cancels the job.
+
+Computer orders, allied access, bridge huts and other special rewards
+still need separate checks.
+
+### Hospital and machine shop recovery (#1142)
+
+In two private offline skirmishes I sent an engineer into a neutral
+site and watched an injured unit away from the building. After taking
+`CAMACH`, the vehicle went from 8 filled places out of 17 to 17.
+After taking `CATHOSP`, the engineer still in the field went from 4 out
+of 8 through 5 and 7 to 8. Both maps used 32-frame intervals to make
+the change easy to see. The vehicle trial used 10 health per step and
+the infantry trial used 20. The [symbols](shp.md#recovery-indicators-1143)
+remained visible at full health.
+
+The installed rules give `CAHOSP` and `CATHOSP` one level of
+`InfantryGainSelfHeal` and `CAMACH` one level of `UnitsGainSelfHeal`.
+These values come from the installed `[General]` section.
+
+| Class | Interval | Health per level |
+| --- | --- | --- |
+| Infantry | `SelfHealInfantryFrames` = 50 | `SelfHealInfantryAmount` = 20 |
+| Vehicles | `SelfHealUnitFrames` = 75 | `SelfHealUnitAmount` = 5 |
+
+OpenYR checks the current owner of each live site on multiples of the
+interval, before resolving engineer arrivals. It adds the levels for
+each side and caps recovery at maximum health. A missing, nonpositive
+or invalid setting disables that contribution. Only living units in
+the field receive health. Neutral owners, aircraft and passengers are
+outside this rule. The trials leave the precise phase, stacking and
+those exclusions unconfirmed.
+
+## Damage and garrisons
+
+For #962 I ran offline skirmishes in a disposable installation. I placed
+neutral offices (`CATEXS07`) and bunkers (`NABNKR`) with strength 256
+and varied their starting health. I selected a GI and checked the cursor,
+orders, people icons and exterior. Each pair below differs by one point.
+
+| `[AudioVisual] ConditionRed` | Target cursor | Entry chevrons |
+| --- | --- | --- |
+| Installed `25%` | 64 | 65 |
+| Map override `0.375` | 96 | 97 |
+
+Both hosts refused entry at the boundary. After an engineer repaired the
+two 96-point hosts, both offered entry again. OpenYR tests the current
+health on every order. Missing or invalid thresholds use one quarter.
+The native test uses the existing repair service to cross the boundary
+one point at a time. An engineer restores the whole building on arrival.
+
+- The empty office showed its damaged exterior at 64 but looked intact
+  at 65 and 128. Its first occupant changed the exterior and trim.
+  Entering the red band cleared both and returned the occupant to the map.
+- The bunker already showed damage at 128. In a separate run I raised
+  its strength to 1,024 and started it at 65/256 of that strength. The
+  selected bunker kept its occupied exterior and one filled place after
+  its bar turned red. A selected GI saw the target cursor.
+- Three infantry already walking to the office finished the approach
+  after its health fell into the red. They stayed outside.
+- With barricades leaving a single opening, all three occupants emerged
+  when the office took damage. With a vehicle on the only open cell,
+  neither of two occupants returned. Moving the vehicle away and selecting
+  infantry across the map found only the three who had stayed outside.
+
+OpenYR uses the negative tech level of the 163 civilian hosts to
+distinguish them from the one buildable bunker. A host without a tech
+level defaults to civilian behaviour. Damage releases reservations but
+leaves the route intact. OpenYR checks the offices still standing after
+all impacts. In matches with field timing their occupants use the same
+[walk from the opening](#where-people-stand-after-an-exit-1120) as a
+voluntary exit. They appear together on the damage tick. Movement can
+start on the next tick.
+
+For #1122 I used two offices at 65/256 health with strength 1,024.
+On clear ground three people appeared together below the damaged
+office and walked apart. For the other office I left one opening at
+(53,60) and parked vehicles on (54,59), (54,60) and (54,61).
+
+Six places were filled and two infantry were outside. When the bar
+turned red the trim changed, all six places cleared and I saw one
+infantry bar in the opening. I moved the vehicles and sent the group
+onto clear ground. Eight bars were visible with the office still
+standing. I excluded two earlier counts because the office had already
+collapsed. These observations establish the survivor count. The precise
+tick of the first step remains an estimate.
+
+The captures stay private. Run `cargo test --release --workspace garrison`
+to check the boundary, repairs, exit paths, session restore and artwork.
+Set `OPENYR_GAMEDIR` for the installed data checks.
+
+### Lethal hits on an occupied office (#1237)
+
+In two private offline trials I reduced the office's strength so a
+single rifle hit destroyed it without an earlier red-health step.
+I numbered the three occupants before entry. With open ground, all
+three reappeared together beyond the bottom corner. With a vehicle
+parked in the only opening, moving it after the collapse and recalling
+the team returned nobody. Selecting the remaining infantry found five
+of the original eight.
+
+In current matches OpenYR finds a way out before clearing the civilian
+foundation. It uses the same outward walk as a voluntary evacuation.
+A sealed perimeter kills the trapped group. OpenYR preserves survivor
+health and uses its existing tie breaks for available positions. Neither
+detail was measured. The bunker trial did not isolate a single impact,
+so bunker destruction, sale and older matches retain their previous
+rules.
+
+## Responses from occupied sites
+
+I ran two offline matches on The Alamo with a single place in an office
+(`CATEXS07`) and American infantry on both sides (#991). Map overrides
+brought the starts closer, raised sight and health and limited the
+damage and reach of units outside. The same infantry entered the office
+with either value of `CanOccupyFire`. With `yes`, selecting the office
+and pointing at the nearby enemy power plant showed a red target.
+After the order, the plant took damage, started repairs and eventually
+disappeared. With `no`, clicking inspected the plant. The office still
+showed its occupied exterior.
+
+In another run I increased the damage and reload interval for the
+occupant to separate the window flashes. The computer took the office.
+A flash appeared on its right side near passing opponents. The first
+`MuzzleFlash0` pair in the building's art section places that flash
+45 pixels right and 26 down from the projected foundation centre.
+OpenYR uses the weapon's `OccupantAnim` with its own palette brightness
+and honours explicit `Translucency` percentages. The comparison checks
+the window position and a bright core. It does not establish an exact
+blend equation.
+
+`RULESMD.INI` selects `OccupyWeapon` per infantry type with `Primary`
+as the fallback. The `CombatDamage` section supplies `OccupyWeaponRange`
+(5 cells), `OccupyDamageMultiplier` and `OccupyROFMultiplier` (both 1.2).
+
+### Occupied building reload (#1205)
+
+In private offline matches on The Alamo at speed 3, I sent GIs into
+the same office one at a time. I checked the occupancy marks and left
+the building to respond to passing enemies without an attack order.
+I used a short sound as the `UCPara` report and timed the starts of
+that sound. Map overrides reduced damage, increased health and kept
+targets in sight and range. Only the first row uses the installed
+reload and rate together.
+
+| ROF | OccupyROFMultiplier | One GI | Two GIs | Three GIs | Four GIs |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 15 | 1.2 | 13 or 15 | 5 or 7 | 5 | |
+| 31 | 1.2 | 25 or 27 | 13 | 9 | 5 or 7 |
+| 31 | 2.0 | 15 or 17 | | | |
+| 24 | 1.2 | about 20 | about 10 | | |
+
+These are common gaps in estimated ticks at about 48 ms per tick.
+For example, with ROF 31 and two GIs, 20 consecutive intervals averaged
+624 ms. With the installed settings and three GIs, 77 intervals averaged
+240 ms. A higher rate shortened the delay. The trials do not establish
+the exact rounding, the source of the variation or mixed-group timing.
+
+OpenYR divides the weapon delay by the rate, rounding up to whole
+ticks. Each armed occupant advances the shared clock once per tick.
+Each shot starts a fresh interval. Three GIs therefore keep a five-tick
+gap instead of periodically firing after four ticks. The building can
+fire at most once per tick. The installed-data test
+`retail_garrison_damage_and_reload_follow_each_occupant` checks damage
+against the first armour class and the single-occupant delay. Only
+the GI timing has an offline comparison.
+
+| Infantry | Damage | OpenYR ticks between shots with one occupant |
+| --- | ---: | ---: |
+| GI | 36 | 13 |
+| Conscript | 24 | 17 |
+| Initiate | 75 | 13 |
+
+OpenYR responds to the nearest visible hostile ground unit. Structures
+require an explicit order. Distance from the footprint, ties by ID and
+rotation in entry order are implementation choices. Allied access
+remains open under #963.
+
+## Voluntary evacuation
+
+In private offline skirmishes I surrounded a neutral office and a
+player-built bunker with barricades, leaving one cell open (#985). I
+used map overrides to keep the hosts at full health and to make the
+bunker available near the starting units. I discarded a run in which the
+office took damage. I counted the filled places before ordering an exit
+and selected infantry across the map afterwards. Where units overlapped,
+moving the group onto open ground made the count clear.
+
+| Opening | Occupants before the order | Places filled afterwards | Infantry recovered |
+| --- | --- | --- | --- |
+| Clear | 1, 2 or 3 | 0 | All |
+| Vehicle on the last cell | 1, 2 or 3 | 0 | None |
+
+The occupied exterior cleared in both cases. The order was available even
+with the vehicle in place. Moving it away afterwards did not release any
+more people. A second click and D gave the same result.
+
+### Where people stand after an exit (#1120)
+
+In a private offline skirmish at speed 3 I used two offices on level
+ground. Both had eight places, increased sight nearby and protection
+from damage. I counted the occupied indicators before evacuation. I
+measured the first green row of the selection bars before issuing any
+new move, then sent the group into the open to separate overlaps.
+
+| Outside the office | Observations |
+| --- | --- |
+| Clear perimeter | Three people finished on the same side. Their bar centres were (978,317), (948,332) and (933,354). |
+| Clear, eight people | Both the second click and D emptied the building. The first image after D showed people together below the front corner. They walked apart. Two trials gave different final positions, including a trio at (978,317), (1008,317) and (993,324). |
+| Only one opening | Eight people left through it. Seven bars were distinguishable after the walk. All eight entered again. |
+| Vehicle one step beyond that opening | Five bars were distinct. After I moved the vehicle and sent the group across the field, eight bars were visible. |
+| Three vehicles across the far side of the opening | One bar was visible at (483,302). Clearing the vehicles and moving the group recovered all eight. |
+
+In the last trial the vehicles left the doorway itself free. A vehicle
+on the doorway in #985 prevented any survivors. Counting the bars at a
+crowded exit alone cannot establish losses.
+
+In matches with field timing, OpenYR uses the free perimeter cell closest
+to the front corner (both map coordinates increasing). Walkers start
+together there. They use the [infantry places](skirmish-setup.md#infantry-groups-at-the-start)
+on neighbouring ground outside the perimeter, turning around a wall
+where needed. Walkers turning a corner get time to pass before someone
+stops there. A person without a reachable place waits at the opening.
+A new order can interrupt the walk. The whole group is lost only if
+there is no open perimeter cell.
+
+The nearest opening, the order of people and the rotation of free
+places with the tick are estimates. The observations do not determine
+exact routes around a parked vehicle. Player-built bunkers use this
+walk on a voluntary exit. Civilian buildings also use it when
+[damage forces people out](#damage-and-garrisons). Building removal
+and matches without field timing keep their immediate placement rules.
 
 ## Harvester docking
 
@@ -253,12 +1289,27 @@ This is a prototype docking policy; exact docking cells, queue reservations
 and Chrono Miner teleportation still need Wine validation.
 
 The harvester must remain beside a live owned refinery throughout its
-30-tick unloading timer. Destroying the host or moving away preserves the
-cargo and restarts the approach; a replacement refinery allows delivery
-to resume (#69). No credits arrive at a destroyed or enemy refinery.
+30-tick unloading timer. Destroying the host preserves the cargo and
+restarts the approach when a replacement refinery is available (#69).
+No credits arrive at a destroyed or enemy refinery.
 These checks and the saved integer timer are part of the simulation.
 `Sim::refinery_unloading` reads elapsed ticks for presentation without
-advancing state or changing its hash. The snapshot layout is unchanged.
+advancing state or changing its hash.
+
+## Manual gathering orders
+
+A resource click chooses the first deposit of a trip (#1584). In the
+authored scene the miner starts at (17,17). Clicking gems at (20,17) used
+to turn it towards nearer ore at (15,17) on tick 3. It now travels east on
+that tick and carries a gem worth 50 on tick 64. Repeating the order leaves
+the loading timer alone. If another unit exhausts the patch, the gathering
+loop searches for another one.
+
+A click during delivery chooses where to gather after unloading. Stop and
+manual movement cancel the gathering trip and any queued deposit, keeping
+the load (#1585). Ctrl+H resumes automatic gathering. A full miner goes to
+a refinery first. These are OpenYR input rules. The original timing and
+behaviour during unloading have not been measured.
 
 ## Superweapons
 

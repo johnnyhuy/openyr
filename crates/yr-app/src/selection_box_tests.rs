@@ -14,6 +14,7 @@ fn selection_box_does_not_paint_over_the_sidebar() {
                 .take((size.0 * size.1 * 4) as usize)
                 .collect(),
             terrain_coverage: None,
+            lighting: None,
             summary: "Synthetic selection canvas".into(),
             origin_x: 0,
             origin_y: 0,
@@ -80,6 +81,7 @@ fn selection_box_picker_excludes_hidden_and_enemy_anchors_without_changing_sim()
         height: 8000,
         rgba: Vec::new(),
         terrain_coverage: None,
+        lighting: None,
         summary: String::new(),
         origin_x: 6000,
         origin_y: 4000,
@@ -102,7 +104,14 @@ fn selection_box_picker_excludes_hidden_and_enemy_anchors_without_changing_sim()
                 size,
             )
             .unwrap();
-            let picked: Vec<_> = bounds.ids(&map, &sim, &view).collect();
+            let picked: Vec<_> = bounds
+                .ids(
+                    &map,
+                    &sim,
+                    camera::Input::default().projection(&view),
+                    &Default::default(),
+                )
+                .collect();
             assert_eq!(
                 picked,
                 [ids[0]],
@@ -112,7 +121,14 @@ fn selection_box_picker_excludes_hidden_and_enemy_anchors_without_changing_sim()
             let ordinary =
                 selection_box::Bounds::new((wx - 2.0, 98.0), (wx + 2.0, 102.0), size).unwrap();
             assert_eq!(
-                ordinary.ids(&map, &sim, &view).collect::<Vec<_>>(),
+                ordinary
+                    .ids(
+                        &map,
+                        &sim,
+                        camera::Input::default().projection(&view),
+                        &Default::default()
+                    )
+                    .collect::<Vec<_>>(),
                 [ids[0]]
             );
             let reversed = selection_box::Bounds::new(
@@ -121,7 +137,17 @@ fn selection_box_picker_excludes_hidden_and_enemy_anchors_without_changing_sim()
                 size,
             )
             .unwrap();
-            assert_eq!(reversed.ids(&map, &sim, &view).collect::<Vec<_>>(), picked);
+            assert_eq!(
+                reversed
+                    .ids(
+                        &map,
+                        &sim,
+                        camera::Input::default().projection(&view),
+                        &Default::default()
+                    )
+                    .collect::<Vec<_>>(),
+                picked
+            );
             assert_eq!(sim.state_hash(), hash);
             assert_eq!(sim.save_bytes().unwrap(), saved);
             receipts.push(serde_json::json!({"size":size,"zoom":zoom,"picked":picked,"hidden_owned":ids[1],"enemy":ids[2],"hash":format!("{hash:016x}"),"snapshot_unchanged":true}));
@@ -232,7 +258,14 @@ fn box_selection_follows_the_drawn_subcell_unit_anchor() {
                             size,
                         )
                         .unwrap();
-                        let picked = bounds.ids(&map, &sim, &view).collect::<Vec<_>>();
+                        let picked = bounds
+                            .ids(
+                                &map,
+                                &sim,
+                                camera::Input::default().projection(&view),
+                                &Default::default(),
+                            )
+                            .collect::<Vec<_>>();
                         assert_eq!(picked,[id],"raw={raw:?}, height={height}, scale={scale}, size={size:?}, zoom={zoom}");
                         let old = (
                             f64::from((snapped.0 - view.cam_x) * zoom),
@@ -248,7 +281,15 @@ fn box_selection_follows_the_drawn_subcell_unit_anchor() {
                             )
                             .unwrap();
                             assert!(
-                                stale.ids(&map, &sim, &view).next().is_none(),
+                                stale
+                                    .ids(
+                                        &map,
+                                        &sim,
+                                        camera::Input::default().projection(&view),
+                                        &Default::default()
+                                    )
+                                    .next()
+                                    .is_none(),
                                 "the old cell center is not the drawn unit"
                             );
                         }
@@ -307,7 +348,17 @@ fn box_selection_tracks_actual_sim_movement_without_mutating_it() {
             (640, 480),
         )
         .unwrap();
-        assert_eq!(bounds.ids(&map, &sim, &view).collect::<Vec<_>>(), [id]);
+        assert_eq!(
+            bounds
+                .ids(
+                    &map,
+                    &sim,
+                    camera::Input::default().projection(&view),
+                    &Default::default()
+                )
+                .collect::<Vec<_>>(),
+            [id]
+        );
         assert_eq!(sim.state_hash(), hash);
         assert_eq!(sim.save_bytes().unwrap(), saved);
         receipts.push(serde_json::json!({"tick":sim.tick(),"raw":raw,"drawn":win,"selected":id,"hash":format!("{hash:016x}"),"snapshot_unchanged":true}));
@@ -352,6 +403,7 @@ fn projection_map(scale: u32) -> yr_render::RenderedMap {
         height: 8000,
         rgba: Vec::new(),
         terrain_coverage: None,
+        lighting: None,
         summary: String::new(),
         origin_x: 6000,
         origin_y: 4000,

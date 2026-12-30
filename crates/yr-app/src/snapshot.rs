@@ -1,12 +1,15 @@
 //! Match save envelope and app-side disk I/O. Presentation is rebuilt on load.
 
+use crate::audio::SoundHistory;
 use crate::match_config::MatchConfig;
 use crate::session::{LoadedSession, Outcome, Session, StartOptions};
+use crate::sidebar::credits::Counter;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use yr_assets::AssetFs;
 
 mod storage;
+pub use storage::Publish;
 
 const MAGIC: &[u8; 8] = b"OYRMATCH";
 const HEADER: usize = 37;
@@ -15,6 +18,7 @@ const OPTIONS_BYTES: usize = 11;
 const CONFIG_LIMIT: usize = 4096;
 const LIMIT: usize =
     yr_sim::save::MAX_SAVE_BYTES + HEADER + 2 + MAP_LIMIT + OPTIONS_BYTES + 2 + CONFIG_LIMIT;
+const INVALID_SAVE: &str = "invalid or truncated OpenYR match save (limit 64 MiB)";
 
 pub(crate) fn valid_map_reference(name: &str) -> bool {
     !name.is_empty()
@@ -32,6 +36,11 @@ pub(crate) fn fingerprint(bytes: impl Iterator<Item = u8>) -> u64 {
 }
 
 pub fn encode(session: &Session) -> Result<Vec<u8>, String> {
+    encode_with_history(session, &session.sound_history)
+}
+
+fn encode_with_history(session: &Session, audio: &SoundHistory) -> Result<Vec<u8>, String> {
+    let sounds = audio.encode()?;
     let mut out = MAGIC.to_vec();
     let map = session.source_map.as_deref();
     if map.is_some_and(|name| !valid_map_reference(name)) {
@@ -41,25 +50,62 @@ pub fn encode(session: &Session) -> Result<Vec<u8>, String> {
     session.match_config.validate()?;
     let options = session.start_options;
     let configured = options.shared_forces;
-    out.extend(
-        (if session.match_config != MatchConfig::default() {
-            if !configured {
-                return Err("Legacy starting forces cannot use participant overrides".into());
-            }
-            if session.match_config.second_computer.is_some() {
-                5u32
-            } else {
-                4u32
-            }
-        } else if configured {
-            3u32
-        } else if map.is_some() {
-            2u32
+    let explicit_config = session.match_config != MatchConfig::implicit();
+    let profile = if explicit_config {
+        if !configured {
+            return Err("Legacy starting forces cannot use participant overrides".into());
+        }
+        if session.match_config.second_computer.is_some() {
+            5u32
         } else {
-            1u32
-        })
-        .to_le_bytes(),
-    );
+            4u32
+        }
+    } else if configured {
+        3u32
+    } else if map.is_some() {
+        2u32
+    } else {
+        1u32
+    };
+    let mut history = Vec::new();
+    session
+        .animations
+        .write_history(&session.sim, session.initial_id_limit, &mut history);
+    let mut construction = Vec::new();
+    let mut yards = Vec::new();
+    session
+        .construction
+        .write_history(&session.sim, &mut construction, &mut yards);
+    // Preserve older envelopes whenever tick and balance suffice to
+    // reconstruct the readout, including the ordinary opening count.
+    let inferred = Counter::initial(&session.sim, session.match_config.mobile_start);
+    let effects = session.effect_history.encode(&session.sim)?;
+    let mut power = Vec::new();
+    session
+        .powered_loops
+        .write_history(&session.sim, &mut power);
+    let particles = session.particles.encode(session.sight())?;
+    let cues_version = session.effect_history.required_version(session.sim.tick());
+    let version = if cues_version >= 13 || !particles.is_empty() {
+        cues_version.max(13)
+    } else if !yards.is_empty() {
+        12
+    } else if !sounds.is_empty() {
+        11
+    } else if !power.is_empty() {
+        10
+    } else if !effects.is_empty() {
+        9
+    } else if session.displayed_credits() != inferred.value(session.sim.credits()) {
+        8
+    } else if !construction.is_empty() {
+        7
+    } else if !history.is_empty() {
+        6
+    } else {
+        profile
+    };
+    out.extend(version.to_le_bytes());
     out.extend(session.seed.to_le_bytes());
     out.extend(session.setup_hash.to_le_bytes());
     out.extend(session.sim.state_hash().to_le_bytes());
@@ -68,6 +114,45 @@ pub fn encode(session: &Session) -> Result<Vec<u8>, String> {
         Outcome::Won => 1,
         Outcome::Lost => 2,
     });
+    if version >= 6 {
+        out.push(profile as u8);
+        let length = u32::try_from(history.len()).map_err(|_| INVALID_SAVE)?;
+        out.extend(length.to_le_bytes());
+        out.append(&mut history);
+        if version >= 7 {
+            let length = u32::try_from(construction.len()).map_err(|_| INVALID_SAVE)?;
+            out.extend(length.to_le_bytes());
+            out.append(&mut construction);
+        }
+        if version >= 8 {
+            out.extend(session.displayed_credits().to_le_bytes());
+        }
+        if version >= 9 {
+            let len = u16::try_from(effects.len()).map_err(|_| INVALID_SAVE)?;
+            out.extend(len.to_le_bytes());
+            out.extend(effects);
+        }
+        if version >= 10 {
+            let len = u32::try_from(power.len()).map_err(|_| INVALID_SAVE)?;
+            out.extend(len.to_le_bytes());
+            out.append(&mut power);
+        }
+        if version >= 11 {
+            let len = u16::try_from(sounds.len()).map_err(|_| INVALID_SAVE)?;
+            out.extend(len.to_le_bytes());
+            out.extend(sounds);
+        }
+        if version >= 12 {
+            let len = u32::try_from(yards.len()).map_err(|_| INVALID_SAVE)?;
+            out.extend(len.to_le_bytes());
+            out.extend(yards);
+        }
+        if version >= 13 {
+            let len = u16::try_from(particles.len()).map_err(|_| INVALID_SAVE)?;
+            out.extend(len.to_le_bytes());
+            out.extend(particles);
+        }
+    }
     if configured || map.is_some() {
         let name = map.unwrap_or("");
         out.extend((name.len() as u16).to_le_bytes());
@@ -78,7 +163,7 @@ pub fn encode(session: &Session) -> Result<Vec<u8>, String> {
         out.extend(options.credits.unwrap_or(0).to_le_bytes());
         out.extend(options.units.unwrap_or(0).to_le_bytes());
     }
-    if session.match_config != MatchConfig::default() {
+    if explicit_config {
         let config = serde_json::to_vec(&session.match_config).map_err(|e| e.to_string())?;
         if config.len() > CONFIG_LIMIT {
             return Err("Match configuration exceeds 4 KiB".into());
@@ -87,10 +172,14 @@ pub fn encode(session: &Session) -> Result<Vec<u8>, String> {
         out.extend(config);
     }
     out.extend(session.sim.save_bytes().map_err(|e| e.to_string())?);
+    if out.len() > LIMIT {
+        return Err(INVALID_SAVE.into());
+    }
     Ok(out)
 }
 
 struct Header<'a> {
+    format: u32,
     seed: u64,
     setup_hash: u64,
     state_hash: u64,
@@ -98,31 +187,137 @@ struct Header<'a> {
     map: Option<&'a str>,
     options: StartOptions,
     config: MatchConfig,
+    history: &'a [u8],
+    construction: &'a [u8],
+    effects: &'a [u8],
+    power: &'a [u8],
+    yards: &'a [u8],
+    particles: &'a [u8],
+    sounds: SoundHistory,
+    displayed_credits: Option<i64>,
     payload_at: usize,
 }
 
 fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
     if bytes.len() > LIMIT || bytes.len() < HEADER || &bytes[..8] != MAGIC {
-        return Err("invalid or truncated OpenYR match save (limit 64 MiB)".into());
+        return Err(INVALID_SAVE.into());
     }
-    let version = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
-    if !matches!(version, 1..=5) {
-        return Err(format!(
-            "unsupported match save version {version}; expected 1 through 5"
-        ));
-    }
+    let format = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
+    let mut construction = &[][..];
+    let mut displayed_credits = None;
+    let mut effects = &[][..];
+    let mut power = &[][..];
+    let mut sounds = SoundHistory::default();
+    let mut yards = &[][..];
+    let mut particles = &[][..];
+    let (version, history, fields) = match format {
+        1..=5 => (format, &[][..], HEADER),
+        version @ 6..=14 => {
+            let prefix = bytes.get(HEADER..HEADER + 5).ok_or(INVALID_SAVE)?;
+            let profile = u32::from(prefix[0]);
+            let len = u32::from_le_bytes(prefix[1..5].try_into().unwrap()) as usize;
+            let end = (HEADER + 5).checked_add(len).ok_or(INVALID_SAVE)?;
+            if !(1..=5).contains(&profile)
+                || (len == 0 && version == 6)
+                || !len.is_multiple_of(crate::animation::history::RECORD)
+            {
+                return Err(INVALID_SAVE.into());
+            }
+            let history = bytes.get(HEADER + 5..end).ok_or(INVALID_SAVE)?;
+            let mut fields = end;
+            if version >= 7 {
+                let start = end.checked_add(4).ok_or(INVALID_SAVE)?;
+                let size = bytes.get(end..start).ok_or(INVALID_SAVE)?;
+                let length = u32::from_le_bytes(size.try_into().unwrap()) as usize;
+                if (length == 0 && version == 7)
+                    || !length.is_multiple_of(crate::animation::construction::RECORD)
+                {
+                    return Err(INVALID_SAVE.into());
+                }
+                fields = start.checked_add(length).ok_or(INVALID_SAVE)?;
+                construction = bytes.get(start..fields).ok_or(INVALID_SAVE)?;
+            }
+            if version >= 8 {
+                let end = fields.checked_add(8).ok_or(INVALID_SAVE)?;
+                let raw = bytes.get(fields..end).ok_or(INVALID_SAVE)?;
+                let shown = i64::from_le_bytes(raw.try_into().unwrap());
+                if shown < 0 {
+                    return Err(INVALID_SAVE.into());
+                }
+                displayed_credits = Some(shown);
+                fields = end;
+            }
+            if version >= 9 {
+                let start = fields.checked_add(2).ok_or(INVALID_SAVE)?;
+                let size = bytes.get(fields..start).ok_or(INVALID_SAVE)?;
+                let length = usize::from(u16::from_le_bytes(size.try_into().unwrap()));
+                if length == 0 && version == 9 {
+                    return Err(INVALID_SAVE.into());
+                }
+                fields = start.checked_add(length).ok_or(INVALID_SAVE)?;
+                effects = bytes.get(start..fields).ok_or(INVALID_SAVE)?;
+            }
+            if version >= 10 {
+                let start = fields.checked_add(4).ok_or(INVALID_SAVE)?;
+                let size = bytes.get(fields..start).ok_or(INVALID_SAVE)?;
+                let length = u32::from_le_bytes(size.try_into().unwrap()) as usize;
+                if (length == 0 && version == 10)
+                    || !length.is_multiple_of(crate::animation::power::RECORD)
+                {
+                    return Err(INVALID_SAVE.into());
+                }
+                fields = start.checked_add(length).ok_or(INVALID_SAVE)?;
+                power = bytes.get(start..fields).ok_or(INVALID_SAVE)?;
+            }
+            if version >= 11 {
+                let start = fields.checked_add(2).ok_or(INVALID_SAVE)?;
+                let size = bytes.get(fields..start).ok_or(INVALID_SAVE)?;
+                let length = usize::from(u16::from_le_bytes(size.try_into().unwrap()));
+                fields = start.checked_add(length).ok_or(INVALID_SAVE)?;
+                if length != 0 || version == 11 {
+                    sounds = SoundHistory::decode(bytes.get(start..fields).ok_or(INVALID_SAVE)?)
+                        .ok_or(INVALID_SAVE)?;
+                }
+            }
+            if version >= 12 {
+                let start = fields.checked_add(4).ok_or(INVALID_SAVE)?;
+                let size = bytes.get(fields..start).ok_or(INVALID_SAVE)?;
+                let length = u32::from_le_bytes(size.try_into().unwrap()) as usize;
+                if (length == 0 && version == 12)
+                    || !length.is_multiple_of(crate::animation::construction::RECORD)
+                {
+                    return Err(INVALID_SAVE.into());
+                }
+                fields = start.checked_add(length).ok_or(INVALID_SAVE)?;
+                yards = bytes.get(start..fields).ok_or(INVALID_SAVE)?;
+            }
+            if version >= 13 {
+                let start = fields.checked_add(2).ok_or(INVALID_SAVE)?;
+                let size = bytes.get(fields..start).ok_or(INVALID_SAVE)?;
+                let length = usize::from(u16::from_le_bytes(size.try_into().unwrap()));
+                fields = start.checked_add(length).ok_or(INVALID_SAVE)?;
+                particles = bytes.get(start..fields).ok_or(INVALID_SAVE)?;
+            }
+            (profile, history, fields)
+        }
+        _ => {
+            return Err(format!(
+                "unsupported match save version {format}; expected 1 through 14"
+            ))
+        }
+    };
     let (map, mut payload_at) = if version >= 2 {
         let length = bytes
-            .get(HEADER..HEADER + 2)
+            .get(fields..fields + 2)
             .ok_or("truncated saved map length")?;
         let length = usize::from(u16::from_le_bytes(length.try_into().unwrap()));
         if (length == 0 && version == 2) || length > MAP_LIMIT {
             return Err("invalid saved map length".into());
         }
-        let end = HEADER + 2 + length;
+        let end = fields + 2 + length;
         let name = std::str::from_utf8(
             bytes
-                .get(HEADER + 2..end)
+                .get(fields + 2..end)
                 .ok_or("truncated saved map reference")?,
         )
         .map_err(|_| "invalid saved map encoding")?;
@@ -131,7 +326,7 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
         }
         ((!name.is_empty()).then_some(name), end)
     } else {
-        (None, HEADER)
+        (None, fields)
     };
     let mut options = StartOptions {
         shared_forces: version >= 3,
@@ -177,13 +372,14 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
         payload_at = end;
         config
     } else {
-        MatchConfig::default()
+        MatchConfig::implicit()
     };
     if bytes.len() - payload_at > yr_sim::save::MAX_SAVE_BYTES {
         return Err("OpenYR simulation payload exceeds 64 MiB".into());
     }
     let value = |at| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
     Ok(Header {
+        format,
         seed: value(12),
         setup_hash: value(20),
         state_hash: value(28),
@@ -196,6 +392,14 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
         map,
         options,
         config,
+        history,
+        construction,
+        effects,
+        power,
+        yards,
+        particles,
+        sounds,
+        displayed_credits,
         payload_at,
     })
 }
@@ -224,8 +428,62 @@ fn restore_with_cancel(
     if cancelled.is_some_and(|cancelled| cancelled()) {
         return Err("Loading cancelled".into());
     }
+    if sim.uses_legacy_kernels() != session.sim.uses_legacy_kernels() {
+        return Err("save simulation rules do not match this engine setup".into());
+    }
+    if !sim.garrison_types().is_empty()
+        && (!sim.restore_garrison_types(&session.garrison_rules)
+            || sim.condition_red() != session.garrison_red)
+    {
+        return Err("save garrison rules do not match this setup".into());
+    }
+    if let Some(saved) = sim.vehicle_turn_rates() {
+        // A caller can replace the live sim with an empty one before restore.
+        // The session still owns the ordered kind tags.
+        if saved.len() != session.kinds.len()
+            || session
+                .sim
+                .vehicle_turn_rates()
+                .is_some_and(|rates| rates != saved)
+        {
+            return Err("save vehicle turn rates do not match this setup".into());
+        }
+    }
     if sim.state_hash() != h.state_hash {
         return Err("save state hash mismatch; file is damaged".into());
+    }
+    sim.restore_yard_queues(|kind| {
+        session
+            .buildables
+            .get(usize::from(kind))
+            .is_some_and(|b| b.factory == yr_sim::Factory::Defence)
+    })
+    .map_err(|err| err.to_string())?;
+    if !sim.garrison_types().is_empty()
+        && !sim.restore_garrison_fire(session.garrison_fire.as_ref())
+    {
+        return Err("save garrison fire rules do not match this setup".into());
+    }
+    for u in sim.units() {
+        if let Some(saved) = u.firing_stance() {
+            if session.stances.get(&u.kind) != Some(saved) {
+                return Err("save infantry stance does not match this setup".into());
+            }
+        }
+    }
+    for yard in sim.buildings().iter().filter(|b| b.packing.is_some()) {
+        if !h.config.mcv_repacks
+            || !sim.uses_yard_turns()
+            || !session.valid_packing_order(yard, sim.tick())
+        {
+            return Err("save yard packing order does not match this setup".into());
+        }
+    }
+    if !sim.restore_transports(session.transport_rules.as_ref()) {
+        return Err("save transport rules do not match this setup".into());
+    }
+    if !sim.restore_engineers(session.engineer_rules.as_ref()) {
+        return Err("save engineer rules do not match this setup".into());
     }
     let free_for_all = h.config.second_computer.is_some();
     let compatible_opponents = |sim: &yr_sim::Sim| match sim.ai_players() {
@@ -244,7 +502,59 @@ fn restore_with_cancel(
             sim.enable_exploration(sight.to_vec());
         }
     }
+    let credit_counter = match h.displayed_credits {
+        Some(shown) => Counter::from_value(shown, sim.credits()),
+        None => Counter::initial(&sim, h.config.mobile_start),
+    };
+    let animations = crate::animation::UnitAnimations::from_history(
+        crate::visibility::Sight::new(&sim, session.explored_terrain_fog),
+        session.initial_id_limit,
+        h.history,
+        cancelled,
+    )?;
+    let sight = crate::visibility::Sight::new(&sim, session.explored_terrain_fog);
+    let effects = crate::effects::history::History::decode(
+        h.effects,
+        sight,
+        &session.particle_sources,
+        session.kinds.len(),
+    )?;
+    let cues_version = effects.required_version(sim.tick());
+    if cues_version > h.format
+        || (h.format == 14 && cues_version != 14)
+        || (h.format == 13 && h.particles.is_empty() && cues_version != 13)
+    {
+        return Err(INVALID_SAVE.into());
+    }
+    let particles = crate::effects::Particles::decode(
+        h.particles,
+        &session.particle_sources,
+        sight,
+        session.kinds.len(),
+    )?;
+    let powered_loops = session.powered_loops.restored(&sim, h.power, cancelled)?;
+    session.construction.restore(
+        &sim,
+        session.initial_id_limit,
+        h.construction,
+        h.yards,
+        cancelled,
+    )?;
     session.sim = sim;
+    session.credit_counter = credit_counter;
+    session.animations = animations;
+    session.sound_history = h.sounds;
+    session.effect_history = effects;
+    session.particles = particles;
+    // Older saves have no launch records. A visible firing cue can still
+    // identify the start if the first segment has not faded.
+    session.particles.remember_launches(
+        &session.effect_history,
+        &session.particle_sources,
+        session.sim.terrain(),
+        0,
+    );
+    session.powered_loops = powered_loops;
     session.radar.reset(&session.sim, &session.kinds);
     session.outcome = h.outcome;
     session.start_options = h.options;
@@ -265,7 +575,7 @@ fn read(path: &Path, cancelled: &dyn Fn() -> bool) -> Result<Vec<u8>, String> {
         }
     };
     check_cancel()?;
-    // Do not trust metadata length or allocate from a count in the file.
+    // Keep the read limit in case the file grows after the opened-file check.
     let mut file = storage::open(path)?.take(LIMIT as u64 + 1);
     let mut bytes = Vec::new();
     loop {
@@ -372,13 +682,13 @@ fn load_bytes(
     cancelled: Option<&dyn Fn() -> bool>,
 ) -> Result<LoadedSession, String> {
     let h = header(bytes)?;
-    let mut loaded = crate::session::load_with_setup_hash(
+    let mut loaded = crate::session::load_with_setup(
         open_assets,
         map_name,
         h.seed,
         h.options,
         h.config,
-        Some(h.setup_hash),
+        crate::session::SetupMode::saved(h.setup_hash),
         cancelled.unwrap_or(&|| false),
     )?;
     let session = &mut loaded.session;
@@ -395,16 +705,22 @@ fn load_bytes(
 
 /// Replace a save only after all bytes reach a sibling temporary file.
 pub fn save(session: &Session, path: &Path) -> Result<(), String> {
-    save_to(session, path, storage::Publish::Replace)
+    save_with_audio(session, path, Publish::Replace, None)
 }
 
 /// Publish a complete new save only when the destination name is unoccupied.
 pub fn save_new(session: &Session, path: &Path) -> Result<(), String> {
-    save_to(session, path, storage::Publish::Create)
+    save_with_audio(session, path, Publish::Create, None)
 }
 
-fn save_to(session: &Session, path: &Path, publish: storage::Publish) -> Result<(), String> {
-    let bytes = encode(session)?;
+/// Saving without an audio device keeps any choices from the loaded match.
+pub fn save_with_audio(
+    session: &Session,
+    path: &Path,
+    publish: Publish,
+    sounds: Option<&SoundHistory>,
+) -> Result<(), String> {
+    let bytes = encode_with_history(session, sounds.unwrap_or(&session.sound_history))?;
     storage::write(path, &bytes, publish)?;
     println!(
         "OpenYR: saved {} at tick {}, hash {:016x}, {:?}",
@@ -432,6 +748,42 @@ mod tests {
         bytes.extend(declared.to_le_bytes());
         bytes.extend(name);
         bytes
+    }
+
+    #[test]
+    fn legacy_match_envelope_validates_the_old_state_hash() {
+        let fresh = || crate::session::save_tests::fresh("GI", 200, None);
+        let mut legacy = fresh();
+        legacy.sim = yr_sim::Sim::new_with_legacy_kernels(42);
+        legacy.sim.next_random();
+        let bytes = encode(&legacy).unwrap();
+
+        let mut restored = fresh();
+        restored.sim = yr_sim::Sim::new_with_legacy_kernels(42);
+        restore(&mut restored, &bytes).unwrap();
+        assert_eq!(encode(&restored).unwrap(), bytes);
+
+        let mut wrong_setup = bytes.clone();
+        wrong_setup[20] ^= 1;
+        assert!(restore(&mut restored, &wrong_setup)
+            .unwrap_err()
+            .contains("save does not match this map, rules or engine setup"));
+
+        let mut changed = bytes.clone();
+        changed[28] ^= 1;
+        assert_eq!(
+            restore(&mut restored, &changed).unwrap_err(),
+            "save state hash mismatch; file is damaged"
+        );
+        assert_eq!(encode(&restored).unwrap(), bytes);
+
+        assert_eq!(
+            restore(&mut fresh(), &bytes).unwrap_err(),
+            "save simulation rules do not match this engine setup"
+        );
+        println!(
+            "The old state checksum passes. Changed setup keys, damaged checksums and mixed RNG formats are rejected."
+        );
     }
 
     #[test]

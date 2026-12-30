@@ -20,6 +20,7 @@ mod combat_depth_tests;
 mod control_groups;
 #[cfg(test)]
 mod death_tests;
+mod frame_clock;
 mod front_flow;
 mod hover_feedback;
 mod keyboard_input;
@@ -28,6 +29,7 @@ mod menu_flow;
 #[cfg(test)]
 mod missile_tests;
 mod next_unit;
+mod object_hits;
 mod order_feedback;
 mod preferences_storage;
 #[cfg(test)]
@@ -43,6 +45,7 @@ mod smoke_tests;
 #[cfg(test)]
 mod sprite_blit_tests;
 mod surface_input;
+mod terrain_frame;
 mod type_selection;
 mod unit_follow;
 #[cfg(test)]
@@ -50,6 +53,7 @@ mod unit_model_retention_tests;
 mod unit_status;
 mod window_size;
 
+use object_hits::{Click, ClickCheck};
 use pixels::{Pixels, SurfaceTexture};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -117,17 +121,21 @@ impl View {
 
 struct App {
     frame_size: (u32, u32),
+    // The last framebuffer can outlive a usable physical coordinate space.
+    surface_ready: bool,
+    occluded: bool,
     gamedir: String,
     map_name: String,
     scale: u32,
     window: Option<std::sync::Arc<Window>>,
     pixels: Option<Pixels<'static>>,
     map: Option<yr_render::RenderedMap>,
+    /// Installed shroud and fog diamonds. Missing files keep the hard edge.
+    boundary_masks: Option<yr_render::BoundaryMasks>,
     /// Retail art for live units/buildings (decoded lazily while drawing).
     sprites: Option<std::cell::RefCell<yr_render::sprites::SpriteBank>>,
     session: Option<Session>,
     audio: Option<yr_app::audio::AudioScene>,
-    animations: yr_app::animation::UnitAnimations,
     effects: yr_app::effects::EffectScene,
     view: View,
     camera: camera::Input,
@@ -154,9 +162,17 @@ struct App {
     keys: std::collections::HashSet<KeyCode>,
     suppressed_keys: std::collections::HashSet<KeyCode>,
     held_keys: std::collections::HashSet<KeyCode>,
+    direct_start_pending: bool,
     last_tick: Instant,
+    next_frame: Instant,
+    display_period: Duration,
+    terrain_frame: terrain_frame::TerrainFrame,
+    object_hits: std::cell::RefCell<object_hits::ObjectHits>,
+    // Elapsed duration scaled by the selected rate. Each whole second is one tick.
     accum: Duration,
-    title: String,
+    // Time already simulated before an order arrived between redraws.
+    order_elapsed: Duration,
+    last_title: Option<frame_clock::MatchTitle>,
     /// The match result has been printed once.
     announced: bool,
     /// Sidebar slot of the finished structure being placed.
@@ -176,6 +192,7 @@ struct App {
     quit_requested: bool,
     startup_menu: bool,
     front_art: yr_app::frontend::Art,
+    front_audio_load: yr_app::audio::FrontAudioLoad,
     front_preview: Option<yr_app::frontend::Preview>,
     chooser_preview: Option<yr_app::frontend::Preview>,
     chooser_job: Option<front_flow::chooser::Job>,
@@ -186,6 +203,15 @@ struct App {
 }
 
 impl App {
+    fn install_session(&mut self, session: Session) {
+        self.effects = self.sprites.as_ref().map_or_else(Default::default, |bank| {
+            yr_app::effects::EffectScene::resume(&session, &mut bank.borrow_mut())
+        });
+        self.last_title = None;
+        self.object_hits = Default::default();
+        self.session = Some(session);
+    }
+
     fn load_session(&self) -> Result<Session, String> {
         match &self.load_path {
             Some(path) => yr_app::snapshot::load(&self.gamedir, &self.map_name, path),
@@ -203,19 +229,22 @@ impl App {
     }
 
     fn window_to_map(&self, pos: (f64, f64)) -> (f32, f32) {
-        (
-            self.view.cam_x + pos.0 as f32 / self.view.zoom,
-            self.view.cam_y + pos.1 as f32 / self.view.zoom,
-        )
+        Self::map_point(self.input_projection(), pos)
+    }
+
+    fn map_point((x, y): (camera::Axis, camera::Axis), pos: (f64, f64)) -> (f32, f32) {
+        (x.map_at(pos.0) as f32, y.map_at(pos.1) as f32)
     }
 
     fn window_to_cell(&self, pos: (f64, f64)) -> Option<(f32, f32)> {
-        let map = self.map.as_ref()?;
-        let (mx, my) = self.window_to_map(pos);
+        self.map_to_cell(self.window_to_map(pos))
+    }
+
+    fn map_to_cell(&self, point: (f32, f32)) -> Option<(f32, f32)> {
         Some(yr_app::interaction::cell_at(
-            map,
+            self.map.as_ref()?,
             self.session.as_ref().and_then(|s| s.sim.terrain()),
-            (mx, my),
+            point,
         ))
     }
 
@@ -224,31 +253,30 @@ impl App {
         (c(cell.0), c(cell.1))
     }
 
-    fn select_at(&mut self, pos: (f64, f64), additive: bool) {
+    // Buildings and inspected civilians never join a group of mobile units.
+    fn individual_selection(&self) -> bool {
+        self.session.as_ref().is_some_and(|session| {
+            yr_app::interaction::selected_building(&session.sim, &self.selected).is_some()
+                || yr_app::interaction::inspecting_unit(session, &self.selected)
+        })
+    }
+
+    fn select_target(&mut self, target: Option<u32>, additive: bool) {
         self.groups.interrupt();
         self.interrupt_type_press();
         self.order_feedback.clear();
-        let Some(cell) = self.window_to_cell(pos) else {
-            return;
-        };
-        if !additive {
+        if !additive || (target.is_some() && self.individual_selection()) {
             self.selected.clear();
+            self.groups.reset_selection_order();
         }
-        if let Some(session) = &self.session {
-            let (cx, cy) = (cell.0.floor() as i32, cell.1.floor() as i32);
-            if let Some(u) = session.sim.units().iter().find(|u| {
-                u.owner == yr_sim::OWNER_PLAYER
-                    && u.x.to_int_floor() == cx
-                    && u.y.to_int_floor() == cy
-            }) {
-                if additive && self.selected.contains(&u.id) {
-                    self.selected.remove(&u.id);
-                } else {
-                    self.selected.insert(u.id);
-                }
+        if let Some(id) = target {
+            if !additive || !self.selected.remove(&id) {
+                self.selected.insert(id);
+            }
+            if !self.individual_selection() {
+                self.selection_audio();
             }
         }
-        self.selection_audio();
         self.view.dirty = true;
     }
 
@@ -256,8 +284,9 @@ impl App {
         self.groups.interrupt();
         self.interrupt_type_press();
         self.order_feedback.clear();
-        if !additive {
+        if !additive || self.individual_selection() {
             self.selected.clear();
+            self.groups.reset_selection_order();
         }
         let Some(bounds) = selection_box::Bounds::new(a, b, self.camera_size()) else {
             return;
@@ -265,8 +294,12 @@ impl App {
         let (Some(map), Some(session)) = (&self.map, &self.session) else {
             return;
         };
-        self.selected
-            .extend(bounds.ids(map, &session.sim, &self.view));
+        self.selected.extend(bounds.ids(
+            map,
+            &session.sim,
+            self.input_projection(),
+            self.object_hits.borrow().positions(self, session),
+        ));
         self.selection_audio();
         self.view.dirty = true;
     }
@@ -283,18 +316,20 @@ impl App {
 
     fn world_action(&self, pos: (f64, f64)) -> Option<yr_app::interaction::Action> {
         let session = self.session.as_ref()?;
-        let cell = self.window_to_cell(pos)?;
-        if !cell.0.is_finite() || !cell.1.is_finite() {
-            return None;
-        }
-        Some(yr_app::interaction::at(
+        let hit = self.order_point(pos)?;
+        let mut action = yr_app::interaction::at_frame(
             session,
+            self.object_hits.borrow().positions(self, session),
             &self.selected,
-            (cell.0.floor() as i32, cell.1.floor() as i32),
+            hit,
             self.attack_move_requested(),
             self.shift && !self.control,
             self.service_mode,
-        ))
+        );
+        if session.sim.uses_field_timing() {
+            self.groups.order_boarders(&mut action.commands);
+        }
+        Some(action)
     }
 
     fn left_click(&mut self, pos: (f64, f64)) {
@@ -302,27 +337,49 @@ impl App {
             return;
         };
         if action.select.is_some() || (self.shift && !self.control) {
-            self.select_at(pos, self.shift);
-        } else if !self.selected.is_empty() {
+            self.select_target(action.select, self.shift);
+        } else if action.cursor == yr_app::cursor::Kind::Pointer || self.selected.is_empty() {
+            self.select_target(None, false);
+        } else {
             self.acknowledge_order(&action, pos, Instant::now());
+            if let [Command::Undeploy {
+                id,
+                destination: Some(_),
+                ..
+            }] = action.commands.as_slice()
+            {
+                // A second destination before the tick replaces the first one.
+                self.pending.retain(|cmd| match cmd {
+                    Command::Undeploy {
+                        id: old,
+                        destination: Some(_),
+                        ..
+                    } => old != id,
+                    _ => true,
+                });
+            }
             self.pending.extend(action.commands);
             self.attack_move = false;
-        } else {
-            self.select_at(pos, false);
         }
         self.view.dirty = true;
     }
 
-    fn left_press(&mut self) {
+    fn left_press(&mut self, at: f64, delivered: f64) {
         self.camera.follow = None;
         // Edge arrows own the gesture, including blocked map boundaries.
         if self.edge_cursor(self.camera_size()).is_some() {
             return;
         }
-        if self.service_mode != ServiceMode::None {
-            self.service_click();
-        } else if self.placing.is_some() {
-            self.try_place();
+        let immediate = if self.service_mode != ServiceMode::None {
+            Some(Click::Service(self.cursor, self.service_mode))
+        } else {
+            self.placing.map(|slot| Click::Place(self.cursor, slot))
+        };
+        self.object_hits
+            .get_mut()
+            .remember_press(self.cursor, at, delivered, immediate.is_some());
+        if let Some(click) = immediate {
+            self.finish_click(click, ClickCheck::IfReady);
         } else {
             self.left_down = Some(self.cursor);
             self.left_dragged = false;
@@ -336,8 +393,28 @@ impl App {
             if selection_box::exceeds_threshold(a, self.cursor) {
                 self.select_box(a, self.cursor, self.shift);
             } else if !dragged && !self.in_sidebar(self.cursor) {
-                self.left_click(self.cursor);
+                self.finish_click(Click::Release(self.cursor), ClickCheck::IfReady);
+                return;
             }
+        }
+        self.object_hits.get_mut().cancel_press();
+    }
+
+    fn finish_click(&mut self, click: Click, check: ClickCheck) {
+        if !self.resolve_press(click, check) {
+            return;
+        }
+        match click {
+            Click::Release(point) => self.left_click(point),
+            Click::Service(point, mode) if self.service_mode == mode => self.service_click(point),
+            Click::Place(point, slot) if self.placing == Some(slot) => self.try_place(point),
+            _ => {}
+        }
+    }
+
+    fn check_pending_click(&mut self, check: ClickCheck) {
+        if let Some(click) = self.object_hits.get_mut().pending_click() {
+            self.displayed_input(|app| app.finish_click(click, check));
         }
     }
 
@@ -355,9 +432,10 @@ impl App {
         self.menu.wheel_remainder = 0.0;
         self.menu.maps.drag = None;
         self.menu.slider_drag = None;
-        self.menu.awaiting_key = false;
         self.menu.setup.drag = None;
-        self.menu.setup.popup = None;
+        if self.menu.setup.popup.take().is_some() {
+            self.suppress_held_keys();
+        }
         self.menu.pressed = None;
         self.menu.activation = None;
     }
@@ -366,6 +444,7 @@ impl App {
         self.camera.follow = None;
         self.camera.edge_armed = false;
         self.left_down = None;
+        self.object_hits.get_mut().cancel_press();
         self.left_dragged = false;
         self.right_down = None;
         self.right_panning = false;
@@ -381,6 +460,7 @@ impl App {
             && !self.attack_move
         {
             self.selected.clear();
+            self.groups.reset_selection_order();
         }
         self.service_mode = ServiceMode::None;
         self.attack_move = false;
@@ -390,6 +470,7 @@ impl App {
     fn focus_changed(&mut self, focused: bool) {
         self.pointer.focused = focused;
         if !focused {
+            self.menu.awaiting_key = false;
             self.menu.name_selected = false;
             self.menu.setup.name_selected = false;
             self.menu.refresh_heading();
@@ -445,6 +526,7 @@ impl App {
     fn radar_order_cursor(&self, size: (u32, u32)) -> yr_app::cursor::Kind {
         use yr_app::cursor::Kind;
         if self.selected.is_empty()
+            || self.individual_selection()
             || self.menu.visible()
             || !self.pointer.active(size, self.cursor)
             || self.left_down.is_some()
@@ -462,7 +544,7 @@ impl App {
         }) else {
             return Kind::Pointer;
         };
-        if self.radar_order_units(&session.sim, x, y).next().is_none() {
+        if self.radar_order_units(session, x, y).next().is_none() {
             Kind::Blocked
         } else if self.attack_move_requested() {
             Kind::AttackMove
@@ -473,44 +555,70 @@ impl App {
 
     fn radar_order_units<'a>(
         &'a self,
-        sim: &'a yr_sim::Sim,
+        session: &'a Session,
         x: Fix,
         y: Fix,
     ) -> impl Iterator<Item = u32> + 'a {
-        sim.units()
+        let routes = session.sight().routes();
+        session
+            .sim
+            .units()
             .iter()
             .filter(move |unit| {
                 unit.owner == yr_sim::OWNER_PLAYER
                     && self.selected.contains(&unit.id)
-                    && sim.can_move_to(unit.id, x, y)
+                    && routes.can_move_to(unit.id, x, y)
             })
             .map(|unit| unit.id)
     }
 
-    fn custom_cursor_art(&self, size: (u32, u32)) -> Option<&yr_app::cursor::Art> {
-        let art = if self.menu.page == yr_app::menu::Page::Loading && self.menu.loading.battle {
+    fn custom_cursor(
+        &self,
+        size: (u32, u32),
+    ) -> Option<(
+        &yr_app::cursor::Art,
+        yr_app::cursor::Kind,
+        u64,
+        yr_app::match_config::GameSpeed,
+    )> {
+        use yr_app::{cursor::Kind, match_config::GameSpeed, menu::Page};
+        let art = if self.menu.page == Page::Loading && self.menu.loading.battle {
             &self.loading_art.cursor
         } else if self.menu.front {
             &self.front_art.cursor
         } else {
             &self.session.as_ref()?.cursor_art
         };
-        self.pointer.custom(art, size, self.cursor).then_some(art)
+        if !self.pointer.custom(art, size, self.cursor) {
+            return None;
+        }
+        let (kind, tick, speed) = if self.menu.front || self.menu.visible() {
+            (Kind::Pointer, 0, GameSpeed::default())
+        } else {
+            let session = self.session.as_ref()?;
+            (
+                self.cursor_kind(size),
+                session.sim.tick(),
+                session.match_config.speed,
+            )
+        };
+        art.has_visible_frame(size, self.cursor, kind, tick, speed)
+            .then_some((art, kind, tick, speed))
     }
 
     fn update_pointer_visibility(&self) {
         if let Some(window) = &self.window {
             let custom = self.pixels.as_ref().is_some_and(|pixels| {
-                self.custom_cursor_art((pixels.texture().width(), pixels.texture().height()))
+                self.custom_cursor((pixels.texture().width(), pixels.texture().height()))
                     .is_some()
             });
             window.set_cursor_visible(!custom);
         }
     }
 
-    fn draw_menu_cursor(&self, frame: &mut [u8], size: (u32, u32)) {
-        if let Some(art) = self.custom_cursor_art(size) {
-            art.draw(frame, size, self.cursor, yr_app::cursor::Kind::Pointer, 0);
+    fn draw_cursor(&self, frame: &mut [u8], size: (u32, u32)) {
+        if let Some((art, kind, tick, speed)) = self.custom_cursor(size) {
+            art.draw_at_speed(frame, size, self.cursor, kind, tick, speed);
         }
     }
 
@@ -537,26 +645,28 @@ impl App {
             cell,
             viewport,
         );
+        self.camera.reset_pan_position(&self.view);
     }
 
     fn radar_click(&mut self, cell: (f32, f32)) {
         let Some(session) = &self.session else {
             return;
         };
-        if self.selected.is_empty() && self.keyboard_pan() != (0.0, 0.0) {
+        let navigate = self.selected.is_empty() || self.individual_selection();
+        if navigate && self.keyboard_pan() != (0.0, 0.0) {
             return;
         }
         self.order_feedback.clear();
         self.service_mode = ServiceMode::None;
         self.placing = None;
-        if self.selected.is_empty() {
+        if navigate {
             self.radar_drag = true;
             self.radar_pan(cell);
         } else {
             let (x, y) = Self::cell_leptons(cell);
             let attack_move = self.attack_move_requested();
             let commands: Vec<_> = self
-                .radar_order_units(&session.sim, x, y)
+                .radar_order_units(session, x, y)
                 .map(|id| {
                     if attack_move {
                         Command::AttackMove { id, x, y }
@@ -581,10 +691,11 @@ impl App {
         self.view.dirty = true;
     }
 
-    fn service_click(&mut self) {
-        let Some(cell) = self.window_to_cell(self.cursor) else {
+    fn service_click(&mut self, point: (f64, f64)) {
+        let Some(hit) = self.order_point(point) else {
             return;
         };
+        let cell = hit.ground;
         let command = self.session.as_ref().and_then(|session| {
             self.service_mode
                 .command(session, (cell.0.floor() as i32, cell.1.floor() as i32))
@@ -597,12 +708,16 @@ impl App {
     /// Footprint origin and validity for the structure being placed,
     /// with the cursor over the map.
     fn placement_target(&self) -> Option<(usize, (u16, u16), bool)> {
+        self.placement_target_at(self.cursor)
+    }
+
+    fn placement_target_at(&self, point: (f64, f64)) -> Option<(usize, (u16, u16), bool)> {
         let slot = self.placing?;
-        if self.in_sidebar(self.cursor) {
+        if self.in_sidebar(point) {
             return None;
         }
         let session = self.session.as_ref()?;
-        let cell = self.window_to_cell(self.cursor)?;
+        let cell = self.window_to_cell(point)?;
         let origin =
             session.placement_origin(slot, (cell.0.floor() as i32, cell.1.floor() as i32))?;
         Some((slot, origin, session.can_place(slot, origin)))
@@ -610,18 +725,20 @@ impl App {
 
     /// Left-click on the map while placing: put the structure down when
     /// the ghost is green, otherwise keep placing.
-    fn try_place(&mut self) {
+    fn try_place(&mut self, point: (f64, f64)) {
         if self.placing.is_none() {
             return;
         }
-        let Some(cell) = self.window_to_cell(self.cursor) else {
+        let Some(cell) = self.window_to_cell(point) else {
             return;
         };
-        let command = self.placement_target().and_then(|(slot, origin, valid)| {
-            valid
-                .then(|| self.session.as_ref()?.place(slot, origin))
-                .flatten()
-        });
+        let command = self
+            .placement_target_at(point)
+            .and_then(|(slot, origin, valid)| {
+                valid
+                    .then(|| self.session.as_ref()?.place(slot, origin))
+                    .flatten()
+            });
         self.acknowledge_placement_order(command.as_ref(), cell, Instant::now());
         if command.is_some() {
             self.placing = None;
@@ -638,7 +755,7 @@ impl App {
             self.order_feedback.clear();
             return;
         };
-        if session.ready_structure() == Some(slot) {
+        if session.slot_ready(slot) {
             self.camera.follow = None;
             self.attack_move = false;
             self.placing = Some(slot);
@@ -716,6 +833,7 @@ impl App {
             self.order_feedback.clear();
             self.interrupt_type_press();
             self.selected.clear();
+            self.groups.reset_selection_order();
             self.attack_move = false;
             self.placing = None;
             self.view.dirty = true;
@@ -758,6 +876,10 @@ impl App {
     }
 
     fn match_wheel(&mut self, delta: MouseScrollDelta, size: (u32, u32)) {
+        self.match_wheel_at(Instant::now(), delta, size);
+    }
+
+    fn match_wheel_at(&mut self, now: Instant, delta: MouseScrollDelta, size: (u32, u32)) {
         if !self.pointer.focused
             || self.sidebar_view.pointer_pressed()
             || !self.pointer.inside
@@ -782,7 +904,7 @@ impl App {
             }
         } else {
             let factor = 1.1_f64.powf(rows);
-            self.zoom_camera((f64::from(self.view.zoom) * factor) as f32);
+            self.zoom_camera_at(now, (f64::from(self.view.zoom) * factor) as f32);
         }
         self.view.dirty = true;
     }
@@ -791,56 +913,113 @@ impl App {
         if self.menu.visible() {
             return;
         }
+        self.check_pending_click(ClickCheck::BeforeInputOrTick);
+        let field_width = self.camera_size().0.saturating_sub(SIDEBAR_W);
         let Some(session) = &mut self.session else {
             return;
         };
         let cmds = std::mem::take(&mut self.pending);
         self.effects.remember(session);
-        self.animations.update(&session.sim);
         if let Some(audio) = &mut self.audio {
             audio.commands(session, &cmds);
         }
         session.step(&cmds);
-        self.animations.update(&session.sim);
         let events = session.sim.drain_events();
         if let Some(bank) = &self.sprites {
             self.effects
                 .update(session, &events, &mut bank.borrow_mut());
         }
         if let Some(audio) = &mut self.audio {
-            audio.update(session, &events);
+            let balance = |world_x: f32| {
+                camera::field_pan((world_x - self.view.cam_x) * self.view.zoom, field_width)
+            };
+            let pan = |host, window: Option<u8>| {
+                let Some(map) = &self.map else { return 0.0 };
+                // Like the flash, a window starts at the foundation cell.
+                // On rectangular buildings this differs from the centre.
+                let window_x = window.and_then(|slot| {
+                    let b = session.sim.buildings().iter().find(|b| b.id == host)?;
+                    let kind = session.kinds.get(usize::from(b.kind))?;
+                    let (dx, _) = self
+                        .sprites
+                        .as_ref()?
+                        .borrow()
+                        .occupant_offset(kind, slot)?;
+                    let (x, _) = map.cell_to_px(f32::from(b.cell.0), f32::from(b.cell.1));
+                    Some(x + f32::from(dx) / map.scale.max(1) as f32)
+                });
+                let Some(world_x) = window_x.or_else(|| {
+                    let (x, y) = session.sim.target_pos(host)?;
+                    Some(
+                        map.cell_to_px(x.raw() as f32 / 256.0, y.raw() as f32 / 256.0)
+                            .0,
+                    )
+                }) else {
+                    return 0.0;
+                };
+                balance(world_x)
+            };
+            audio.update_spatial(session, &events, pan, |_, x, y| {
+                let Some(map) = &self.map else { return 0.0 };
+                balance(
+                    map.cell_to_px(x.raw() as f32 / 256., y.raw() as f32 / 256.)
+                        .0,
+                )
+            });
         }
-        self.selected
-            .retain(|id| session.sim.units().iter().any(|u| u.id == *id));
-        if self.placing.is_some() && session.ready_structure() != self.placing {
+        // Follow a conversion only while the original entity is selected.
+        if self.selected.len() == 1 {
+            for event in &events {
+                let (id, source) = match event {
+                    yr_sim::Event::Placed {
+                        id,
+                        vehicle_id: Some(source),
+                        ..
+                    } if session.building_selectable(*id)
+                        && session.sim.buildings().iter().any(|b| {
+                            b.id == *id
+                                && b.owner == OWNER_PLAYER
+                                && b.role == yr_sim::Role::ConstructionYard
+                        }) =>
+                    {
+                        (*id, *source)
+                    }
+                    yr_sim::Event::Undeployed {
+                        id,
+                        yard_id: Some(source),
+                        ..
+                    } => (*id, *source),
+                    _ => continue,
+                };
+                if self.selected.contains(&source) {
+                    self.selected = [id].into();
+                    self.groups.reset_selection_order();
+                    break;
+                }
+            }
+        }
+        self.selected.retain(|id| {
+            session
+                .sim
+                .units()
+                .iter()
+                .any(|u| u.id == *id && session.sight().unit(u))
+                || session.sim.buildings().iter().any(|b| {
+                    b.id == *id
+                        && b.hp > 0
+                        && session.sight().building(b)
+                        && (b.owner == OWNER_PLAYER
+                            || !cmds.contains(&Command::Evacuate { building: b.id })
+                            || !session.sim.occupants(b.id).is_empty())
+                })
+        });
+        if self.placing.is_some_and(|slot| !session.slot_ready(slot)) {
             self.placing = None;
+            self.order_feedback.clear();
         }
-        let groups = session.sim.ai().map_or(0, |ai| ai.groups_sent());
-        let enemy = format!("AI groups {groups}");
-        let title = format!(
-            "OpenYR: {} | ${} | tick {} | {enemy} | {} selected{} | {:?}",
-            self.map_name,
-            session.sim.credits(),
-            session.sim.tick(),
-            self.selected.len(),
-            if self.placing.is_some() {
-                " | PLACING"
-            } else if self.attack_move {
-                " | ATTACK-MOVE"
-            } else {
-                ""
-            },
-            session.outcome,
-        );
-        if title != self.title {
-            self.title = title.clone();
-            if session.outcome != Outcome::Ongoing && !self.announced {
-                self.announced = true;
-                println!("OpenYR: match {title}");
-            }
-            if let Some(w) = &self.window {
-                w.set_title(&title);
-            }
+        if session.outcome != Outcome::Ongoing && !self.announced {
+            self.announced = true;
+            println!("OpenYR: match {}", self.match_title_text());
         }
         self.view.dirty = true;
     }
@@ -850,9 +1029,92 @@ impl App {
             return;
         };
         let (fw, fh) = (pixels.texture().width(), pixels.texture().height());
-        self.compose(pixels.frame_mut(), fw, fh);
+        let mut terrain = std::mem::take(&mut self.terrain_frame);
+        self.draw_frame(pixels.frame_mut(), fw, fh, Instant::now(), &mut terrain);
+        self.terrain_frame = terrain;
         self.pixels = Some(pixels);
         self.view.dirty = false;
+    }
+
+    fn prepared_boundaries(
+        &self,
+        map: &yr_render::RenderedMap,
+        fog: bool,
+    ) -> Vec<Option<PreparedBoundary>> {
+        let (Some(_), Some(session), Some(coverage)) = (
+            self.boundary_masks.as_ref(),
+            self.session.as_ref(),
+            map.terrain_coverage.as_ref(),
+        ) else {
+            return Vec::new();
+        };
+        if !session.blended_fog || session.sim.exploration_sight().is_none() {
+            return Vec::new();
+        }
+        let mut edges: Vec<Option<PreparedBoundary>> = vec![None; coverage.cells().len() + 1];
+        for (index, (&(x, y), &level)) in coverage.cells().iter().zip(coverage.levels()).enumerate()
+        {
+            let self_rank = knowledge_rank(
+                session
+                    .sim
+                    .cell_knowledge(OWNER_PLAYER, x, y)
+                    .unwrap_or(CellKnowledge::Unexplored),
+                fog,
+            );
+            if self_rank == 2 {
+                continue;
+            }
+            let at = |dx: i32, dy: i32| {
+                let nx = i32::from(x) + dx;
+                let ny = i32::from(y) + dy;
+                let (Ok(nx), Ok(ny)) = (u16::try_from(nx), u16::try_from(ny)) else {
+                    return 2;
+                };
+                knowledge_rank(
+                    session
+                        .sim
+                        .cell_knowledge(OWNER_PLAYER, nx, ny)
+                        .unwrap_or(CellKnowledge::Unexplored),
+                    fog,
+                )
+            };
+            let ortho = [at(0, -1), at(1, 0), at(0, 1), at(-1, 0)];
+            let edge = yr_render::boundary_edge(
+                self_rank,
+                ortho,
+                [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)],
+            );
+            // A clear tile can still meet the last row of a shroud mask.
+            // Resolve both upper neighbours once, before sampling the viewport.
+            let mut upper = [UpperMask::Own; 2];
+            if self_rank == 0 && edge.is_none_or(|e| e.is_shroud_only()) {
+                let slots = coverage.upper_ground_slots(index + 1);
+                for side in 0..2 {
+                    let slot = slots[side] as usize;
+                    if slot == 0 {
+                        continue;
+                    }
+                    let rank = [ortho[3], ortho[0]][side];
+                    let neighbour = edges[slot].and_then(|p| p.edge);
+                    upper[side] = match (rank, neighbour) {
+                        (2, _) => UpperMask::Hidden,
+                        (0, Some(e)) if e.is_shroud_only() => UpperMask::Edge(e),
+                        (0, None) if edge.is_some() => UpperMask::Clear,
+                        _ => UpperMask::Own,
+                    };
+                }
+            }
+            if edge.is_none() && upper == [UpperMask::Own; 2] {
+                continue;
+            }
+            edges[index + 1] = Some(PreparedBoundary {
+                edge,
+                upper,
+                cell: (x, y),
+                level,
+            });
+        }
+        edges
     }
 
     /// Draw the full window frame (map, markers, sidebar, rubber band)
@@ -862,6 +1124,41 @@ impl App {
     }
 
     fn compose_at(&self, frame: &mut [u8], fw: u32, fh: u32, now: Instant) {
+        self.draw_frame(
+            frame,
+            fw,
+            fh,
+            now,
+            &mut terrain_frame::TerrainFrame::default(),
+        );
+    }
+
+    fn draw_frame(
+        &self,
+        frame: &mut [u8],
+        fw: u32,
+        fh: u32,
+        now: Instant,
+        terrain: &mut terrain_frame::TerrainFrame,
+    ) {
+        self.draw_frame_observed(
+            frame,
+            (fw, fh),
+            now,
+            terrain,
+            #[cfg(test)]
+            |_| {},
+        );
+    }
+
+    fn draw_frame_observed(
+        &self,
+        frame: &mut [u8],
+        (fw, fh): (u32, u32),
+        now: Instant,
+        terrain: &mut terrain_frame::TerrainFrame,
+        #[cfg(test)] mut stage_done: impl FnMut(&'static str),
+    ) {
         let loading = &self.menu.loading;
         if self.menu.page == yr_app::menu::Page::Loading && loading.battle {
             let preview = self.loading_preview.as_deref().or_else(|| {
@@ -882,7 +1179,7 @@ impl App {
                 preview,
                 self.cursor,
             );
-            self.draw_menu_cursor(frame, (fw, fh));
+            self.draw_cursor(frame, (fw, fh));
             return;
         }
         if self.menu.front {
@@ -905,7 +1202,7 @@ impl App {
                     cursor: self.cursor,
                 },
             );
-            self.draw_menu_cursor(frame, (fw, fh));
+            self.draw_cursor(frame, (fw, fh));
             return;
         }
         if self.menu.visible() {
@@ -918,17 +1215,18 @@ impl App {
                 self.cursor,
                 self.session.as_ref(),
             );
-            self.draw_menu_cursor(frame, (fw, fh));
+            self.draw_cursor(frame, (fw, fh));
             return;
         }
         let Some(map) = &self.map else {
             return;
         };
-        let (mw, mh) = (map.width as i32, map.height as i32);
         // Copy the terrain frame through the viewport, then collect
         // entity markers (needs `map` borrowed while frame is mutably
         // borrowed, so gather screen positions first).
-        struct Marker {
+        struct Marker<'a> {
+            object_id: u32,
+            selected_unit: Option<&'a yr_sim::Unit>,
             footprint: yr_render::depth::Footprint,
             /// Window position of the sprite anchor.
             ax: f32,
@@ -937,32 +1235,97 @@ impl App {
             wx: f32,
             wy: f32,
             half_w: f32,
-            col: [u8; 4],
-            selected: bool,
-            hp: f32,
+            fallback: Option<[u8; 4]>,
             /// Rules id + sim facing + owner, when art may exist.
             art: Option<(String, u8, u8)>,
-            /// Turret heading and whether the barrel is in its fire kick.
-            /// Hull facing stays on `art`. Infantry leave this empty.
-            turret: Option<(u8, bool)>,
+            passenger: Option<&'a str>,
+            empty_rack: bool,
+            tilt: [i8; 2],
+            turret: Option<u8>,
             animation: yr_render::sprites::InfantryAnimation,
             building: Option<yr_render::sprites::BuildingAnimation>,
             death: Option<(u8, u64)>,
             map_remap: Option<[u8; 3]>,
         }
+        impl Marker<'_> {
+            fn unit_sprite<'a>(
+                &self,
+                bank: &'a mut yr_render::sprites::SpriteBank,
+                id: &str,
+                facing: u8,
+                remap: [u8; 3],
+                tick: u64,
+            ) -> Option<yr_render::sprites::SpriteCanvas<'a>> {
+                if let Some((sequence, age)) = self.death {
+                    return bank
+                        .get_infantry_death(id, sequence, facing, remap, age)
+                        .map(Into::into);
+                }
+                // Use the same interpolated position as the ground anchor.
+                let cell = (self.footprint.x as u16, self.footprint.y as u16);
+                let unit = yr_render::sprites::UnitAppearance {
+                    kind: id,
+                    passenger: self.passenger,
+                    empty_rack: self.empty_rack,
+                    tilt: self.tilt,
+                    turret: self.turret,
+                };
+                bank.unit_canvas_in_cell(unit, facing, remap, self.animation, tick, Some(cell))
+            }
+        }
+        let shroud = terrain.draw(self, map, frame, (fw, fh));
+        #[cfg(test)]
+        stage_done("terrain");
+        let k = self.view.zoom / map.scale.max(1) as f32;
         let tick = self.session.as_ref().map_or(0, |s| s.sim.tick());
+        let mut shadowed = vec![false; (fw * fh) as usize];
         let mut markers: Vec<Marker> = Vec::new();
+        let mut ramps = std::collections::BTreeMap::new();
+        let mut building_status = Vec::new();
         // Placement ghost: window centres of the footprint cells.
         let mut ghost: Vec<(f32, f32)> = Vec::new();
         let mut ghost_ok = false;
         let cell_half = 30.0 / map.scale.max(1) as f32 * self.view.zoom;
+        let grid = self.session.as_ref().and_then(|s| s.sim.terrain());
+        let zoom = self.view.zoom;
+        let (cam_x, cam_y) = self.camera.projection(&self.view);
+        let project = |cx: f32, cy: f32| {
+            let (x, y) = yr_app::interaction::ground_point(map, grid, (cx, cy));
+            (cam_x.project(x), cam_y.project(y))
+        };
+        // Round before applying each sprite's canvas offset. Keep
+        // geometric centres precise until selection vertices are known.
+        let sprite_anchor = |cx, cy| {
+            let (x, y) = project(cx, cy);
+            (sprite_pixel(x) as f32, sprite_pixel(y) as f32)
+        };
         if let Some(session) = &self.session {
             let sim = &session.sim;
-            let zoom = self.view.zoom;
-            let to_win = |cx: f32, cy: f32| {
-                let (mx, my) = yr_app::interaction::ground_point(map, sim.terrain(), (cx, cy));
-                ((mx - self.view.cam_x) * zoom, (my - self.view.cam_y) * zoom)
+            let to_win = |cx, cy| {
+                let (x, y) = project(cx, cy);
+                (x as f32, y as f32)
             };
+            // Remains sit under live objects and never enter the object hit map.
+            if let Some(bank) = &self.sprites {
+                let mut bank = bank.borrow_mut();
+                for (kind, cell) in session.cleared_civilian_sites() {
+                    let Some(sprite) = bank.map_rubble(kind, cell) else {
+                        continue;
+                    };
+                    let (ax, ay) = sprite_anchor(f32::from(cell.0) + 0.5, f32::from(cell.1) + 0.5);
+                    blit_sprite(
+                        frame,
+                        fw,
+                        fh,
+                        sprite,
+                        ax,
+                        ay,
+                        k,
+                        SpritePass::Shadow(&mut shadowed),
+                    );
+                    blit_sprite(frame, fw, fh, sprite, ax, ay, k, SpritePass::Body);
+                }
+            }
             let kind_id = |k: u16| session.kinds.get(usize::from(k)).cloned();
             if let Some((slot, (ox, oy), ok)) = self.placement_target() {
                 let (w, h) = session.buildables[slot].footprint().unwrap_or((1, 1));
@@ -974,29 +1337,60 @@ impl App {
                     }
                 }
             }
-            let building_animations = yr_app::animation::BuildingAnimations::new(sim);
+            let building_animations = yr_app::animation::BuildingAnimations::for_session(session);
+            let sight = session.sight();
             for b in sim.buildings() {
-                if !yr_app::visibility::building_visible(sim, b) {
-                    continue;
-                }
-                // Only reconstructable neutral buildings were omitted from
-                // the background. Unsupported static art stays baked there.
-                if b.owner == yr_sim::OWNER_NEUTRAL
-                    && !kind_id(b.kind).is_some_and(|id| {
-                        self.sprites.as_ref().is_some_and(|bank| {
-                            bank.borrow().map_structure_color(&id, b.cell).is_some()
-                        })
-                    })
-                {
+                let contact = sight.building(b);
+                if !contact && !sight.neutral_exterior(b) {
                     continue;
                 }
                 let (bx, by) = b.centre();
                 let (wx, wy) = to_win(bx.raw() as f32 / 256.0, by.raw() as f32 / 256.0);
-                let (ax, ay) = to_win(f32::from(b.cell.0) + 0.5, f32::from(b.cell.1) + 0.5);
-                let half = ((f32::from(b.size.0 + b.size.1)) * 15.0 / map.scale.max(1) as f32
+                let half = ((f32::from(b.size.0) + f32::from(b.size.1)) * 15.0
+                    / map.scale.max(1) as f32
                     * zoom)
                     .max(8.0);
+                if contact && self.selected.contains(&b.id) {
+                    let rally = b
+                        .rally
+                        .map(|(x, y)| to_win(f32::from(x) + 0.5, f32::from(y) + 0.5));
+                    building_status.push((b, (wx, wy), rally));
+                }
+                // Static buildings still have live selection and status overlays.
+                let kind = session.kinds.get(usize::from(b.kind));
+                let structure = if b.owner == yr_sim::OWNER_NEUTRAL {
+                    let Some(art) = kind
+                        .and_then(|id| self.sprites.as_ref()?.borrow().map_structure(id, b.cell))
+                    else {
+                        continue;
+                    };
+                    Some(art)
+                } else {
+                    None
+                };
+                let (ax, ay) = sprite_anchor(f32::from(b.cell.0) + 0.5, f32::from(b.cell.1) + 0.5);
+                let animation = if contact {
+                    building_animations.get(b)
+                } else {
+                    let Some((mask, art)) = shroud.zip(structure) else {
+                        continue;
+                    };
+                    if !terrain_frame::exposed_canvas(mask, (fw, fh), (ax, ay), art.idle_extent, k)
+                    {
+                        continue;
+                    }
+                    // Keep hidden damage, occupants and production out of the exterior.
+                    yr_render::sprites::BuildingAnimation {
+                        cell: Some(b.cell),
+                        elapsed: tick,
+                        powered: true,
+                        ..Default::default()
+                    }
+                };
+                let display_owner = animation.garrison_owner.unwrap_or(b.owner);
                 markers.push(Marker {
+                    object_id: if contact { b.id } else { 0 },
+                    selected_unit: None,
                     footprint: yr_render::depth::Footprint {
                         x: f32::from(b.cell.0),
                         y: f32::from(b.cell.1),
@@ -1008,19 +1402,23 @@ impl App {
                     wx,
                     wy,
                     half_w: half,
-                    col: selected_owner_col(self.session.as_ref(), b.owner),
-                    selected: false,
-                    hp: hp_frac(b.hp, b.max_hp),
-                    art: kind_id(b.kind).map(|k| (k, 0, b.owner)),
+                    fallback: contact
+                        .then(|| selected_owner_col(self.session.as_ref(), display_owner)),
+                    art: kind.cloned().map(|id| (id, 0, display_owner)),
+                    passenger: None,
+                    empty_rack: false,
+                    tilt: [0; 2],
                     turret: None,
                     animation: Default::default(),
-                    building: Some(building_animations.get(b)),
+                    building: Some(animation),
                     death: None,
-                    map_remap: None,
+                    map_remap: structure
+                        .filter(|_| display_owner == yr_sim::OWNER_NEUTRAL)
+                        .map(|s| s.color),
                 });
             }
             for u in sim.units() {
-                if !yr_app::visibility::unit_visible(sim, u) {
+                if !session.sight().unit(u) {
                     continue;
                 }
                 let map_house = session.map_unit_house(u);
@@ -1039,9 +1437,20 @@ impl App {
                 {
                     continue;
                 }
-                let (fx, fy) = (u.x.raw() as f32 / 256.0, u.y.raw() as f32 / 256.0);
-                let (wx, wy) = to_win(fx, fy);
+                let ((fx, fy), facing) = session.animations.pose(u);
+                let (wx, wy) = sprite_anchor(fx, fy);
+                if let Some(host) = u.rolling_out_of() {
+                    // Only pair visible entities. A lost factory leaves
+                    // the vehicle in ordinary world order.
+                    if let Some(index) = markers
+                        .iter()
+                        .position(|m| m.object_id == host && m.building.is_some())
+                    {
+                        ramps.insert(markers.len(), index);
+                    }
+                }
                 markers.push(Marker {
+                    object_id: u.id,
                     footprint: yr_render::depth::Footprint {
                         x: fx,
                         y: fy,
@@ -1053,14 +1462,20 @@ impl App {
                     wx,
                     wy,
                     half_w: (14.0 * zoom).max(5.0),
-                    col: selected_owner_col(self.session.as_ref(), u.owner),
-                    selected: self.selected.contains(&u.id),
-                    hp: hp_frac(u.hp, u.max_hp),
+                    fallback: Some(selected_owner_col(self.session.as_ref(), u.owner)),
+                    selected_unit: self.selected.contains(&u.id).then_some(u),
                     art: (u.owner != yr_sim::OWNER_NEUTRAL || map_unit)
-                        .then(|| kind_id(u.kind).map(|k| (k, u.facing, u.owner)))
+                        .then(|| kind_id(u.kind).map(|k| (k, facing, u.owner)))
                         .flatten(),
-                    turret: Some(turret_pose(u)),
-                    animation: self.animations.get(u.id),
+                    passenger: sim
+                        .passengers(u.id)
+                        .first()
+                        .and_then(|p| session.kinds.get(usize::from(p.kind)))
+                        .map(String::as_str),
+                    animation: session.animations.get(u.id),
+                    empty_rack: sim.missile_rack_empty(u),
+                    tilt: session.vehicle_tilt(u.id),
+                    turret: session.animations.turret_pose(u),
                     building: None,
                     death: None,
                     map_remap: (u.owner == yr_sim::OWNER_NEUTRAL && map_unit)
@@ -1073,14 +1488,13 @@ impl App {
                 });
             }
             for death in &self.effects.deaths {
-                if death.owner != yr_sim::OWNER_PLAYER
-                    && !yr_app::visibility::point_in_sight(sim, death.x, death.y)
-                {
+                if death.owner != yr_sim::OWNER_PLAYER && !session.sight().point(death.x, death.y) {
                     continue;
                 }
                 let (fx, fy) = (death.x.raw() as f32 / 256.0, death.y.raw() as f32 / 256.0);
-                let (wx, wy) = to_win(fx, fy);
+                let (wx, wy) = sprite_anchor(fx, fy);
                 markers.push(Marker {
+                    object_id: 0,
                     footprint: yr_render::depth::Footprint {
                         x: fx,
                         y: fy,
@@ -1091,11 +1505,13 @@ impl App {
                     ay: wy,
                     wx,
                     wy,
+                    selected_unit: None,
                     half_w: 0.0,
-                    col: [0; 4],
-                    selected: false,
-                    hp: 1.0,
+                    fallback: None,
                     art: Some((death.kind.clone(), death.facing, death.owner)),
+                    passenger: None,
+                    empty_rack: false,
+                    tilt: [0; 2],
                     turret: None,
                     animation: Default::default(),
                     building: None,
@@ -1110,9 +1526,9 @@ impl App {
         #[derive(Clone, Copy)]
         enum WorldArt<'a> {
             Entity(usize),
-            Projectile(u64, Option<(i32, i32)>),
+            Projectile(&'a yr_app::animation::ProjectileFrame),
             Effect(&'a yr_app::effects::Effect),
-            Trail(&'a yr_app::effects::Trail),
+            Trail(&'a yr_app::effects::Trail, (f32, f32)),
             Smoke(&'a yr_app::effects::DamageSmoke),
         }
         let mut world: Vec<_> = markers
@@ -1129,57 +1545,60 @@ impl App {
         let in_sight = |x, y| {
             self.session
                 .as_ref()
-                .is_none_or(|session| yr_app::visibility::point_in_sight(&session.sim, x, y))
+                .is_none_or(|session| session.sight().point(x, y))
         };
+        let (shots, trails) = self
+            .session
+            .as_ref()
+            .map(Session::flight_layer)
+            .unwrap_or_default();
         world.extend(
-            self.effects
-                .trails
+            trails
                 .iter()
+                .chain(shots.iter().filter_map(|shot| shot.tip.as_ref()))
                 .filter(|trail| {
                     in_sight(trail.from.0, trail.from.1) && in_sight(trail.to.0, trail.to.1)
                 })
                 .map(|trail| {
+                    let end = trail.display_end(self.session.as_ref());
+                    // Preserve whole-lepton depth ties for existing segments.
+                    // Only the live endpoint may lie between leptons.
+                    let middle = |from: Fix, to: Fix, displayed: f32| {
+                        if displayed == to.raw() as f32 / 256. {
+                            ((i64::from(from.raw()) + i64::from(to.raw())) / 2) as f32 / 256.
+                        } else {
+                            (from.raw() as f32 / 256. + displayed) * 0.5
+                        }
+                    };
                     (
-                        point(
-                            Fix::from_raw(
-                                ((i64::from(trail.from.0.raw()) + i64::from(trail.to.0.raw())) / 2)
-                                    as i32,
-                            ),
-                            Fix::from_raw(
-                                ((i64::from(trail.from.1.raw()) + i64::from(trail.to.1.raw())) / 2)
-                                    as i32,
-                            ),
-                        ),
-                        WorldArt::Trail(trail),
+                        yr_render::depth::Footprint {
+                            x: middle(trail.from.0, trail.to.0, end.0),
+                            y: middle(trail.from.1, trail.to.1, end.1),
+                            w: 0.,
+                            h: 0.,
+                        },
+                        WorldArt::Trail(trail, end),
                     )
                 }),
         );
-        if let Some(session) = &self.session {
-            world.extend(session.sim.projectiles().iter().filter_map(|projectile| {
-                if !in_sight(projectile.x, projectile.y) {
-                    return None;
-                }
-                Some((
-                    point(projectile.x, projectile.y),
-                    WorldArt::Projectile(
-                        projectile.origin?.weapon?,
-                        session
-                            .sim
-                            .projectile_motion(projectile)
-                            .map(|(x, y)| (x.raw(), y.raw())),
-                    ),
-                ))
-            }));
-        }
+        world.extend(shots.iter().map(|shot| {
+            (
+                point(shot.position.0, shot.position.1),
+                WorldArt::Projectile(shot),
+            )
+        }));
         world.extend(
             self.effects
                 .active
                 .iter()
-                .filter(|effect| in_sight(effect.x, effect.y))
+                .filter(|effect| tick >= effect.born && in_sight(effect.x, effect.y))
                 .map(|effect| {
                     (
                         effect.foundation.map_or_else(
-                            || point(effect.x, effect.y),
+                            || {
+                                let (x, y) = effect.display_position(self.session.as_ref());
+                                yr_render::depth::Footprint { x, y, w: 0., h: 0. }
+                            },
                             |foundation| yr_render::depth::Footprint {
                                 x: f32::from(foundation.cell.0),
                                 y: f32::from(foundation.cell.1),
@@ -1192,110 +1611,39 @@ impl App {
                 }),
         );
         world.extend(
-            self.effects
-                .smoke
+            self.session
                 .iter()
+                .flat_map(|s| &s.particles.smoke)
                 .filter(|p| in_sight(p.x, p.y))
                 .map(|p| (point(p.x, p.y), WorldArt::Smoke(p))),
         );
-        let order = yr_render::depth::painter_order(
+        let mut order = yr_render::depth::painter_order(
             &world
                 .iter()
                 .map(|(footprint, _)| *footprint)
                 .collect::<Vec<_>>(),
         );
-        let terrain_shading = self
-            .session
-            .as_ref()
-            .zip(map.terrain_coverage.as_ref())
-            .filter(|(session, _)| session.sim.exploration_sight().is_some())
-            .map(|(session, coverage)| {
-                let shades: Vec<_> = std::iter::once(CellKnowledge::Unexplored)
-                    .chain(coverage.cells().iter().map(|&(x, y)| {
-                        session
-                            .sim
-                            .cell_knowledge(OWNER_PLAYER, x, y)
-                            .unwrap_or(CellKnowledge::Unexplored)
-                    }))
-                    .collect();
-                (
-                    coverage.owners(),
-                    shades,
-                    coverage.scenery(),
-                    coverage.ground(),
-                )
-            });
-        for sy in 0..fh as i32 {
-            let my = self.view.cam_y + sy as f32 / self.view.zoom;
-            for sx in 0..fw as i32 {
-                let mx = self.view.cam_x + sx as f32 / self.view.zoom;
-                let dst = ((sy * fw as i32 + sx) * 4) as usize;
-                if mx >= 0.0 && my >= 0.0 && (mx as i32) < mw && (my as i32) < mh {
-                    let pixel = (my as i32 * mw + mx as i32) as usize;
-                    let src = pixel * 4;
-                    let color = &map.rgba[src..src + 4];
-                    let mut sample = [color[0], color[1], color[2], color[3]];
-                    let knowledge =
-                        if let Some((owners, shades, scenery, ground)) = terrain_shading.as_ref() {
-                            let mut knowledge = shades
-                                .get(owners[pixel] as usize)
-                                .copied()
-                                .unwrap_or(CellKnowledge::Unexplored);
-                            let scene = scenery[pixel];
-                            if scene != 0 {
-                                let object_knowledge = shades
-                                    .get(scene as usize)
-                                    .copied()
-                                    .unwrap_or(CellKnowledge::Unexplored);
-                                if object_knowledge == CellKnowledge::Unexplored {
-                                    sample.copy_from_slice(&ground[src..src + 4]);
-                                } else {
-                                    knowledge = object_knowledge;
-                                }
-                            }
-                            knowledge
-                        } else {
-                            CellKnowledge::Visible
-                        };
-                    let target = &mut frame[dst..dst + 4];
-                    match knowledge {
-                        CellKnowledge::Visible => target.copy_from_slice(&sample),
-                        CellKnowledge::Explored => {
-                            target.copy_from_slice(&[
-                                sample[0] / 2,
-                                sample[1] / 2,
-                                sample[2] / 2,
-                                255,
-                            ]);
-                        }
-                        CellKnowledge::Unexplored => target.copy_from_slice(&[0, 0, 0, 255]),
-                    }
-                } else {
-                    frame[dst..dst + 4].copy_from_slice(&[16, 16, 20, 255]);
-                }
-            }
+        // The entity prefix of world has the same indices as markers.
+        // Keep each departing vehicle next to its factory in painter order.
+        for (&vehicle, &factory) in &ramps {
+            let pos = order.iter().position(|&i| i == vehicle).unwrap();
+            order.remove(pos);
+            let pos = order.iter().position(|&i| i == factory).unwrap();
+            order.insert(pos + 1, vehicle);
         }
-        // Sprites in painter order; types without art fall back to a
-        // filled owner-colour diamond.
-        let k = self.view.zoom / map.scale.max(1) as f32;
         let mut bank = self.sprites.as_ref().map(|b| b.borrow_mut());
-        let marker_remap = |bank: &yr_render::sprites::SpriteBank, m: &Marker, id: &str, owner| {
+        let marker_remap = |bank: &yr_render::sprites::SpriteBank, m: &Marker, owner| {
             if let Some(color) = m.map_remap {
                 return color;
             }
-            if m.building.is_some() && owner == yr_sim::OWNER_NEUTRAL {
-                bank.map_structure_color(id, (m.footprint.x as u16, m.footprint.y as u16))
-                    .unwrap_or_else(|| owner_remap(bank, owner, self.session.as_ref()))
-            } else {
-                owner_remap(bank, owner, self.session.as_ref())
-            }
+            owner_remap(bank, owner, self.session.as_ref())
         };
         // Bibs belong to the ground, below every unit and building body.
         for m in &markers {
             if let (Some((id, _, owner)), Some(animation), Some(bank)) =
                 (&m.art, m.building, bank.as_mut())
             {
-                let remap = marker_remap(bank, m, id, *owner);
+                let remap = marker_remap(bank, m, *owner);
                 if let Some(bib) = bank.get_building(id, remap, animation).and_then(|b| b.bib) {
                     blit_sprite(frame, fw, fh, bib, m.ax, m.ay, k, SpritePass::Body);
                 }
@@ -1303,14 +1651,13 @@ impl App {
         }
         // Union the shadow masks on the ground before drawing bodies.
         // Overlapping base/overlay shadows darken a pixel only once.
-        let mut shadowed = vec![false; (fw * fh) as usize];
         for m in &markers {
             // Generic death sheets contain effect pixels, not unit shadows.
             if m.death.is_some_and(|(sequence, _)| sequence > 2) {
                 continue;
             }
             if let (Some((id, facing, owner)), Some(bank)) = (&m.art, bank.as_mut()) {
-                let remap = marker_remap(bank, m, id, *owner);
+                let remap = marker_remap(bank, m, *owner);
                 if let Some(animation) = m.building {
                     if let Some(building) = bank.get_building(id, remap, animation) {
                         for layer in building.bib.into_iter().chain(building.layers) {
@@ -1326,12 +1673,7 @@ impl App {
                             );
                         }
                     }
-                } else if let Some(sprite) = match m.death {
-                    Some((sequence, age)) => {
-                        bank.get_infantry_death(id, sequence, *facing, remap, age)
-                    }
-                    None => aimed_sprite(bank, id, *facing, m.turret, remap, m.animation, tick),
-                } {
+                } else if let Some(sprite) = m.unit_sprite(bank, id, *facing, remap, tick) {
                     blit_sprite(
                         frame,
                         fw,
@@ -1345,59 +1687,98 @@ impl App {
                 }
             }
         }
+        let mut hits = self.object_hits.borrow_mut();
+        let ids = hits.begin((fw, fh), (cam_x, cam_y));
         for &index in &order {
             let (footprint, art) = world[index];
             let WorldArt::Entity(index) = art else {
-                if let WorldArt::Trail(trail) = art {
+                if let WorldArt::Trail(trail, end) = art {
                     yr_app::trails::draw(
                         frame,
                         trail,
+                        end,
                         tick,
                         yr_app::trails::View {
                             size: (fw, fh),
                             viewport_width: fw.saturating_sub(SIDEBAR_W),
                             map,
-                            terrain: self.session.as_ref().and_then(|s| s.sim.terrain()),
-                            camera: (self.view.cam_x, self.view.cam_y, self.view.zoom),
+                            zoom,
                         },
+                        project,
                     );
                     continue;
                 }
                 if let Some(bank) = bank.as_mut() {
-                    let (sprite, position, rise) = match art {
-                        WorldArt::Projectile(source, motion) => (
-                            bank.get_projectile_directed_at(source, motion, tick),
-                            (footprint.x, footprint.y),
-                            0.0,
-                        ),
+                    let (sprite, position, rise, (dx, dy)) = match art {
+                        WorldArt::Projectile(shot) => {
+                            let Some((sprite, tip)) = bank.get_projectile_posed_at(
+                                shot.source,
+                                shot.motion,
+                                shot.pitch,
+                                tick,
+                            ) else {
+                                continue;
+                            };
+                            let offset = (
+                                shot.offset.0 - tip[0] * shot.nose_fraction,
+                                shot.offset.1 - tip[1] * shot.nose_fraction,
+                            );
+                            (Some(sprite), (footprint.x, footprint.y), 0.0, offset)
+                        }
                         WorldArt::Effect(effect) => (
-                            bank.get_effect(&effect.name, tick.saturating_sub(effect.born)),
-                            (effect.x.raw() as f32 / 256.0, effect.y.raw() as f32 / 256.0),
+                            if effect.window.is_some() {
+                                bank.get_window_effect(
+                                    &effect.name,
+                                    tick.saturating_sub(effect.born),
+                                )
+                            } else {
+                                bank.get_effect(&effect.name, tick.saturating_sub(effect.born))
+                            },
+                            match (effect.window, effect.foundation) {
+                                (Some(_), Some(base)) => {
+                                    (f32::from(base.cell.0), f32::from(base.cell.1))
+                                }
+                                (_, None) => (footprint.x, footprint.y),
+                                _ => (effect.x.raw() as f32 / 256.0, effect.y.raw() as f32 / 256.0),
+                            },
                             0.0,
+                            effect
+                                .window
+                                .map_or(effect.offset, |(x, y)| (f32::from(x), f32::from(y))),
                         ),
                         WorldArt::Smoke(p) => (
                             bank.get_damage_smoke(&p.particle, tick.saturating_sub(p.born)),
                             (p.x.raw() as f32 / 256.0, p.y.raw() as f32 / 256.0),
                             // Native presentation policy, pending original offsets/drift.
                             (8.0 + tick.saturating_sub(p.born).min(240) as f32) * k,
+                            (0., 0.),
                         ),
-                        WorldArt::Entity(_) | WorldArt::Trail(_) => unreachable!(),
+                        WorldArt::Entity(_) | WorldArt::Trail(..) => unreachable!(),
                     };
                     if let Some(sprite) = sprite {
-                        let (mx, my) = yr_app::interaction::ground_point(
-                            map,
-                            self.session.as_ref().and_then(|s| s.sim.terrain()),
-                            position,
-                        );
+                        let window = match art {
+                            WorldArt::Effect(e) => e.window,
+                            _ => None,
+                        };
+                        let (ax, ay) = if matches!(art, WorldArt::Effect(e)
+                            if e.impact_target.is_some() && e.foundation.is_none())
+                        {
+                            sprite_anchor(position.0, position.1)
+                        } else {
+                            let (x, y) = project(position.0, position.1);
+                            (x as f32, y as f32)
+                        };
                         blit_sprite(
                             frame,
                             fw,
                             fh,
                             sprite,
-                            (mx - self.view.cam_x) * self.view.zoom,
-                            (my - self.view.cam_y) * self.view.zoom - rise,
+                            ax + dx * k,
+                            ay - rise + dy * k,
                             k,
-                            SpritePass::Effect,
+                            SpritePass::Effect(
+                                map.lighting.as_deref().filter(|_| window.is_none()),
+                            ),
                         );
                     }
                 }
@@ -1406,30 +1787,36 @@ impl App {
             let m = &markers[index];
             let drawn = match (&m.art, bank.as_mut()) {
                 (Some((id, facing, owner)), Some(bank)) => {
-                    let remap = marker_remap(bank, m, id, *owner);
+                    let remap = marker_remap(bank, m, *owner);
                     if let Some(animation) = m.building {
-                        if let Some(building) = bank.get_building(id, remap, animation) {
+                        let open = ramps.values().any(|&host| host == index);
+                        if let Some(building) =
+                            bank.get_building_with_ramp(id, remap, animation, open)
+                        {
                             for layer in building.layers {
-                                blit_sprite(frame, fw, fh, layer, m.ax, m.ay, k, SpritePass::Body);
+                                blit_sprite(
+                                    frame,
+                                    fw,
+                                    fh,
+                                    layer,
+                                    m.ax,
+                                    m.ay,
+                                    k,
+                                    SpritePass::Object(ids, m.object_id),
+                                );
                             }
                             true
                         } else {
                             false
                         }
                     } else {
-                        let sprite = match m.death {
-                            Some((sequence, age)) => {
-                                bank.get_infantry_death(id, sequence, *facing, remap, age)
-                            }
-                            None => {
-                                aimed_sprite(bank, id, *facing, m.turret, remap, m.animation, tick)
-                            }
-                        };
+                        let sprite = m.unit_sprite(bank, id, *facing, remap, tick);
                         if let Some(s) = sprite {
                             let pass = if m.death.is_some_and(|(sequence, _)| sequence > 2) {
-                                SpritePass::Effect
+                                SpritePass::Effect(map.lighting.as_deref())
                             } else {
-                                SpritePass::Body
+                                // Live units claim their pixels. Death poses clear them.
+                                SpritePass::Object(ids, m.object_id)
                             };
                             blit_sprite(frame, fw, fh, s, m.ax, m.ay, k, pass);
                             true
@@ -1440,21 +1827,58 @@ impl App {
                 }
                 _ => false,
             };
-            if !drawn && m.death.is_none() {
-                draw_diamond(frame, fw, fh, m.wx, m.wy, m.half_w, m.col);
+            if let Some(mut col) = m.fallback.filter(|_| !drawn) {
+                if let Some(light) = map.lighting.as_deref() {
+                    light.apply(&mut col);
+                }
+                draw_diamond(frame, (fw, fh), (m.wx, m.wy), m.half_w, col, Some(ids));
+            }
+            // Paint the arch over the moving hull. Reclaim exactly the
+            // same pixels for picking, including transparent gaps.
+            if let Some(&factory) = ramps.get(&index) {
+                let host = &markers[factory];
+                if let (Some((id, _, owner)), Some(animation), Some(bank)) =
+                    (&host.art, host.building, bank.as_mut())
+                {
+                    let remap = marker_remap(bank, host, *owner);
+                    if let Some(building) = bank.get_building_with_ramp(id, remap, animation, true)
+                    {
+                        if let Some(start) = building.roof_start {
+                            for &layer in &building.layers[start..] {
+                                blit_sprite(
+                                    frame,
+                                    fw,
+                                    fh,
+                                    layer,
+                                    host.ax,
+                                    host.ay,
+                                    k,
+                                    SpritePass::Object(ids, host.object_id),
+                                );
+                            }
+                        }
+                    }
+                }
             }
         }
+        #[cfg(test)]
+        stage_done("objects");
+        terrain.apply_shroud(frame, ids);
+        drop(hits);
         drop(bank);
+        #[cfg(test)]
+        stage_done("shroud");
         for m in &markers {
-            // Preserve the existing selected-or-damaged visibility policy.
-            if m.selected || m.hp < 1.0 {
-                unit_status::draw_health(
-                    frame,
-                    (fw, fh),
-                    (m.wx, m.wy - (m.half_w.max(8.0) + 6.0) * 0.5 - 6.0),
-                    m.half_w * 2.0,
-                    m.hp,
-                );
+            if let Some(u) = m.selected_unit {
+                self.draw_mobile_status(frame, (fw, fh), u, (m.wx, m.wy));
+            }
+        }
+        if let Some(session) = &self.session {
+            for (b, pos, rally) in building_status {
+                if let Some(end) = rally {
+                    order_feedback::draw_rally_line(frame, (fw, fh), pos, end, tick);
+                }
+                session.draw_building_status(frame, (fw, fh), b, pos, k, true);
             }
         }
         let tint = if ghost_ok { GHOST_OK } else { GHOST_BAD };
@@ -1505,43 +1929,34 @@ impl App {
                 }
             }
         }
-        if let Some(art) = self.custom_cursor_art((fw, fh)) {
-            art.draw(
-                frame,
-                (fw, fh),
-                self.cursor,
-                self.cursor_kind((fw, fh)),
-                tick,
-            );
-        }
+        self.draw_cursor(frame, (fw, fh));
+        #[cfg(test)]
+        stage_done("overlays");
     }
 }
 
-/// Hull heading stays the sim facing. The turret, when the unit is
-/// shooting, yaws toward that target at ROT. The Grizzly does not set
-/// TurretRecoil, so the barrel stays on the authored voxel.
-fn turret_pose(u: &yr_sim::Unit) -> (u8, bool) {
-    (u.aim_heading(), false)
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UpperMask {
+    Own,
+    Clear,
+    Hidden,
+    Edge(yr_render::BoundaryEdge),
 }
 
-fn aimed_sprite<'a>(
-    bank: &'a mut yr_render::sprites::SpriteBank,
-    id: &str,
-    facing: u8,
-    turret: Option<(u8, bool)>,
-    remap: [u8; 3],
-    animation: yr_render::sprites::InfantryAnimation,
-    tick: u64,
-) -> Option<&'a yr_render::sprites::Sprite> {
-    let (aim, recoil) = turret.unwrap_or((facing, false));
-    bank.get_aimed_at(
-        id,
-        facing,
-        yr_render::sprites::TurretPose { aim, recoil },
-        remap,
-        animation,
-        tick,
-    )
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct PreparedBoundary {
+    edge: Option<yr_render::BoundaryEdge>,
+    upper: [UpperMask; 2],
+    cell: (u16, u16),
+    level: u8,
+}
+
+fn knowledge_rank(knowledge: CellKnowledge, fog: bool) -> u8 {
+    match knowledge {
+        CellKnowledge::Unexplored => 2,
+        CellKnowledge::Explored if fog => 1,
+        CellKnowledge::Visible | CellKnowledge::Explored => 0,
+    }
 }
 
 fn selected_owner_col(session: Option<&Session>, owner: u8) -> [u8; 4] {
@@ -1581,8 +1996,15 @@ fn owner_remap(
 
 enum SpritePass<'a> {
     Body,
-    Effect,
+    Object(&'a mut [u32], u32),
+    Effect(Option<&'a yr_render::MapLighting>),
     Shadow(&'a mut [bool]),
+}
+
+/// Half pixels go right or down, even just outside the viewport. Rounding
+/// away from zero would turn a pan from -0.5 to 0.5 into a two-pixel jump.
+fn sprite_pixel(position: f64) -> f64 {
+    (position + 0.5).floor()
 }
 
 /// Visible offsets within a scaled sprite, retaining its sampling origin.
@@ -1591,79 +2013,147 @@ fn clipped_sprite_axis(origin: i32, extent: i32, limit: u32) -> std::ops::Range<
     0.max(-origin)..i64::from(extent).min(i64::from(limit) - origin)
 }
 
+/// Sample a fixed canvas from its rounded top left corner.
+fn sheet_axis(
+    anchor: f32,
+    offset: i32,
+    size: u32,
+    scale: f32,
+    limit: u32,
+) -> impl Iterator<Item = (u32, u32)> + Clone {
+    let origin = sprite_pixel(f64::from(anchor) - f64::from(offset as f32 * scale)) as i32;
+    let extent = (size as f32 * scale).ceil() as i32;
+    clipped_sprite_axis(origin, extent, limit).filter_map(move |d| {
+        let src = ((d as f32 + 0.5) / scale) as u32;
+        (src < size).then_some(((i64::from(origin) + d) as u32, src))
+    })
+}
+
+/// Projected bounds change as a model turns. Round each pixel boundary
+/// relative to the same ground point, with ties towards increasing coordinates.
+fn projected_axis(
+    anchor: f32,
+    offset: i32,
+    size: u32,
+    scale: f32,
+    limit: u32,
+) -> impl Iterator<Item = (u32, u32)> + Clone {
+    let pivot = sprite_pixel(f64::from(anchor));
+    let offset = f64::from(offset);
+    let scale = f64::from(scale);
+    let edge = |i: u32| {
+        let screen = pivot + sprite_pixel((f64::from(i) - offset) * scale);
+        (screen as u32).min(limit)
+    };
+    (edge(0)..edge(size)).filter_map(move |dst| {
+        // Invert the half-open spans between consecutive rounded edges.
+        let distance = (f64::from(dst) - pivot + 0.5) / scale;
+        let src = offset + distance.ceil() - 1.;
+        (src >= 0. && src < f64::from(size)).then_some((dst, src as u32))
+    })
+}
+
 /// Nearest-neighbour blit with `k` window pixels per sprite pixel.
 /// Shadows halve the ground once, using the shared coverage mask.
 #[allow(clippy::too_many_arguments)]
-fn blit_sprite(
+fn blit_sprite<'a>(
     frame: &mut [u8],
     fw: u32,
     fh: u32,
-    s: &yr_render::sprites::Sprite,
+    canvas: impl Into<yr_render::sprites::SpriteCanvas<'a>>,
     ax: f32,
     ay: f32,
     k: f32,
-    mut pass: SpritePass<'_>,
+    pass: SpritePass<'_>,
 ) {
+    use yr_render::sprites::SpriteCanvas;
     if k <= 0.0 || !k.is_finite() || !ax.is_finite() || !ay.is_finite() {
         return;
     }
-    let x0 = (ax - s.ax as f32 * k).round() as i32;
-    let y0 = (ay - s.ay as f32 * k).round() as i32;
-    let (dw, dh) = (
-        (s.w as f32 * k).ceil() as i32,
-        (s.h as f32 * k).ceil() as i32,
-    );
-    // Clip before visiting pixels. Large or offscreen canvases must not
-    // cost their full scaled area on each body, effect and shadow pass.
-    let xs = clipped_sprite_axis(x0, dw, fw);
-    let ys = clipped_sprite_axis(y0, dh, fh);
-    if xs.is_empty() || ys.is_empty() {
+    match canvas.into() {
+        SpriteCanvas::Projected(s) if k.fract() != 0. => blit_samples(
+            frame,
+            fw,
+            s,
+            projected_axis(ax, s.ax, s.w, k, fw),
+            projected_axis(ay, s.ay, s.h, k, fh),
+            pass,
+        ),
+        SpriteCanvas::Sheet(s) | SpriteCanvas::Projected(s) => blit_samples(
+            frame,
+            fw,
+            s,
+            sheet_axis(ax, s.ax, s.w, k, fw),
+            sheet_axis(ay, s.ay, s.h, k, fh),
+            pass,
+        ),
+    }
+}
+
+fn blit_samples(
+    frame: &mut [u8],
+    fw: u32,
+    s: &yr_render::sprites::Sprite,
+    xs: impl Iterator<Item = (u32, u32)>,
+    ys: impl Iterator<Item = (u32, u32)>,
+    mut pass: SpritePass<'_>,
+) {
+    let mut rows = ys.peekable();
+    if rows.peek().is_none() {
         return;
     }
-    for dy in ys {
-        let py = i64::from(y0) + dy;
-        let sy = ((dy as f32 + 0.5) / k) as u32;
-        if sy >= s.h {
-            continue;
-        }
-        for dx in xs.clone() {
-            let px = i64::from(x0) + dx;
-            let sx = ((dx as f32 + 0.5) / k) as u32;
-            if sx >= s.w {
-                continue;
+    // Scaling and clipping produce the same source columns on every row.
+    let mut columns = Vec::with_capacity(xs.size_hint().1.unwrap_or(0).min(fw as usize));
+    columns.extend(xs);
+    if columns.is_empty() {
+        return;
+    }
+    let source = s.rgba.as_chunks::<4>().0;
+    let pixels = frame.as_chunks_mut::<4>().0;
+    for (py, sy) in rows {
+        for &(px, sx) in &columns {
+            let src = source[(sy * s.w + sx) as usize];
+            let dst = (py * fw + px) as usize;
+            let alpha = src[3];
+            if let SpritePass::Object(ids, id) = &mut pass {
+                if alpha != 0 && alpha != yr_render::sprites::SHADOW_ALPHA {
+                    ids[dst] = *id;
+                }
             }
-            let src = ((sy * s.w + sx) * 4) as usize;
-            let dst = ((py as u32 * fw + px as u32) * 4) as usize;
-            match (s.rgba[src + 3], &mut pass) {
+            match (alpha, &mut pass) {
                 (yr_render::sprites::SHADOW_ALPHA, SpritePass::Shadow(mask)) => {
-                    if !mask[dst / 4] {
-                        for c in &mut frame[dst..dst + 3] {
+                    if !mask[dst] {
+                        for c in &mut pixels[dst][..3] {
                             *c /= 2;
                         }
-                        mask[dst / 4] = true;
+                        mask[dst] = true;
                     }
                 }
-                (255, SpritePass::Body) => {
-                    frame[dst..dst + 4].copy_from_slice(&s.rgba[src..src + 4]);
+                (255, SpritePass::Body | SpritePass::Object(..)) => {
+                    pixels[dst] = src;
                 }
-                (alpha, SpritePass::Body)
+                (alpha, SpritePass::Body | SpritePass::Object(..))
                     if alpha > 0 && alpha != yr_render::sprites::SHADOW_ALPHA =>
                 {
                     let alpha = u32::from(alpha);
-                    let da = u32::from(frame[dst + 3]);
+                    let da = u32::from(pixels[dst][3]);
                     let weight = alpha * 255 + da * (255 - alpha);
                     for c in 0..3 {
-                        frame[dst + c] = ((u32::from(s.rgba[src + c]) * alpha * 255
-                            + u32::from(frame[dst + c]) * da * (255 - alpha)
+                        pixels[dst][c] = ((u32::from(src[c]) * alpha * 255
+                            + u32::from(pixels[dst][c]) * da * (255 - alpha)
                             + weight / 2)
                             / weight) as u8;
                     }
-                    frame[dst + 3] = ((weight + 127) / 255) as u8;
+                    pixels[dst][3] = ((weight + 127) / 255) as u8;
                 }
-                (alpha, SpritePass::Effect) if alpha > 0 => {
+                (alpha, SpritePass::Effect(light)) if alpha > 0 => {
+                    let mut color = src;
+                    if let Some(light) = light {
+                        light.apply(&mut color);
+                    }
                     for c in 0..3 {
-                        frame[dst + c] = ((u32::from(s.rgba[src + c]) * u32::from(alpha)
-                            + u32::from(frame[dst + c]) * u32::from(255 - alpha))
+                        pixels[dst][c] = ((u32::from(color[c]) * u32::from(alpha)
+                            + u32::from(pixels[dst][c]) * u32::from(255 - alpha))
                             / 255) as u8;
                     }
                 }
@@ -1688,13 +2178,26 @@ fn set_px(frame: &mut [u8], fw: u32, fh: u32, x: i32, y: i32, col: [u8; 4]) {
     }
 }
 
-fn draw_diamond(frame: &mut [u8], fw: u32, fh: u32, cx: f32, cy: f32, half_w: f32, col: [u8; 4]) {
+fn draw_diamond(
+    frame: &mut [u8],
+    (fw, fh): (u32, u32),
+    (cx, cy): (f32, f32),
+    half_w: f32,
+    col: [u8; 4],
+    mut hits: Option<&mut [u32]>,
+) {
     let half_h = (half_w * 0.5).max(1.0);
     for dy in -(half_h as i32)..=(half_h as i32) {
         // Width shrinks linearly to the diamond points.
         let w = (half_w - (dy as f32).abs() * half_w / half_h).max(0.0);
         for dx in -(w as i32)..=(w as i32) {
-            set_px(frame, fw, fh, cx as i32 + dx, cy as i32 + dy, col);
+            let (x, y) = (cx as i32 + dx, cy as i32 + dy);
+            set_px(frame, fw, fh, x, y, col);
+            if let Some(ids) = hits.as_deref_mut() {
+                if (x as u32) < fw && (y as u32) < fh {
+                    ids[y as usize * fw as usize + x as usize] = 0;
+                }
+            }
         }
     }
 }
@@ -1754,10 +2257,13 @@ impl ApplicationHandler for App {
             }
         };
         let size = window.inner_size();
+        #[cfg(target_os = "macos")]
+        object_hits::metal::install(&window);
         let surface = SurfaceTexture::new(size.width.max(1), size.height.max(1), window.clone());
         let frame =
-            window_size::frame_for_surface((size.width, size.height), window.scale_factor())
-                .unwrap_or((1, 1));
+            window_size::frame_for_surface((size.width, size.height), window.scale_factor());
+        self.surface_ready = frame.is_some();
+        let frame = frame.unwrap_or((1, 1));
         let pixels = match Pixels::new(frame.0, frame.1, surface) {
             Ok(pixels) => pixels,
             Err(e) => {
@@ -1771,18 +2277,12 @@ impl ApplicationHandler for App {
             self.menu_art = yr_app::menu::Art::load(&fs);
             self.loading_art = yr_app::loading::Art::load(&fs);
         }
+        self.display_period = frame_clock::window_period(&window);
         self.pointer.focused = window.has_focus();
         if self.startup_menu {
             self.window = Some(window);
             self.pixels = Some(pixels);
-            let preferences_error = match &self.menu.page {
-                yr_app::menu::Page::Message { text, .. } => Some(text.clone()),
-                _ => None,
-            };
-            self.enter_front();
-            if let Some(error) = preferences_error {
-                self.menu.message(error, yr_app::menu::Page::Main);
-            }
+            self.enter_front_at_startup();
             return;
         }
         match yr_render::render_map_background(&self.gamedir, &self.map_name, self.scale) {
@@ -1790,7 +2290,10 @@ impl ApplicationHandler for App {
                 println!("OpenYR: rendered {}", map.summary);
                 self.view
                     .center_map(&map, (frame.0.saturating_sub(SIDEBAR_W), frame.1));
+                self.terrain_frame = Default::default();
+                self.object_hits = Default::default();
                 self.map = Some(map);
+                self.boundary_masks = yr_render::load_boundary_masks(&self.gamedir);
                 self.sprites = load_sprites(&self.gamedir, &self.map_name);
             }
             Err(e) => {
@@ -1816,7 +2319,7 @@ impl ApplicationHandler for App {
                     Ok(audio) => self.set_match_audio(Some(audio)),
                     Err(e) => eprintln!("OpenYR: audio unavailable ({e}); continuing silently"),
                 }
-                self.session = Some(s);
+                self.install_session(s);
             }
             Err(e) => {
                 self.startup_error = Some(format!("session unavailable ({e})"));
@@ -1826,15 +2329,48 @@ impl ApplicationHandler for App {
         }
         self.center_match_view();
         println!("OpenYR: left-click select/order, box select, T=select visible matching types, P=select all owned units, N=next owned unit, F=follow selected unit, Ctrl+1-9=assign team, 1-9=recall (twice=center), Shift+number=add team, right-click cancel, A=attack-move, S=stop, H=center base, Ctrl+H=harvest, K=repair, L=sell, M=mute, F5=save, F9=load, Esc=pause, right-drag/arrows pan, wheel zoom; sidebar: Q/W/E/R select categories, left-click build or place a ready structure, right-click hold/cancel");
-        window.request_redraw();
         self.window = Some(window);
         self.pixels = Some(pixels);
+        self.request_redraw();
         self.update_pointer_visibility();
         self.view.dirty = true;
-        self.last_tick = Instant::now();
+        self.direct_start_pending = true;
+    }
+
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        if self.window.is_none() {
+            return;
+        }
+        if let Some(sample) = self.frame_sample(Instant::now()) {
+            self.repeat_sidebar_scroll(Instant::now());
+            self.view.dirty |= self.order_feedback.expire(Instant::now());
+            self.poll_front_presentation();
+            self.poll_menu_load();
+            self.poll_front_audio();
+            self.poll_match_music();
+            self.present_match_frame(sample);
+            if self.view.dirty {
+                self.request_redraw();
+            }
+        }
+        el.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(self.next_frame));
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        if self.direct_start_pending {
+            self.start_clock_for_event(&event, Instant::now());
+        }
+        self.check_click_before_event(&event);
+        if matches!(
+            event,
+            WindowEvent::Moved(_)
+                | WindowEvent::ScaleFactorChanged { .. }
+                | WindowEvent::Focused(true)
+        ) {
+            if let Some(window) = &self.window {
+                self.display_period = frame_clock::window_period(window);
+            }
+        }
         match event {
             WindowEvent::CloseRequested => {
                 if self
@@ -1876,38 +2412,44 @@ impl ApplicationHandler for App {
                 self.invalidate_pointer()
             }
             WindowEvent::ModifiersChanged(m) => self.modifiers_changed(m.state()),
-            WindowEvent::MouseInput { state, button, .. } => self.pointer_button(state, button),
-            WindowEvent::CursorMoved { position, .. } => {
-                self.pointer_moved((position.x, position.y))
+            WindowEvent::MouseInput { state, button, .. } => {
+                self.window_button_at(Instant::now(), state, button)
             }
+            WindowEvent::CursorMoved { position, .. } => self.pan_input_at(Instant::now(), |app| {
+                app.pointer_moved((position.x, position.y))
+            }),
             WindowEvent::MouseWheel { delta, .. } => self.pointer_wheel(delta),
             WindowEvent::KeyboardInput {
                 event,
                 is_synthetic,
                 ..
-            } => self.keyboard_input(
+            } => self.window_key_at(
+                Instant::now(),
                 event.physical_key,
                 event.state,
                 event.text.as_deref(),
                 event.repeat,
                 is_synthetic,
             ),
-            WindowEvent::RedrawRequested => {
-                self.repeat_sidebar_scroll(Instant::now());
-                self.view.dirty |= self.order_feedback.expire(Instant::now());
-                self.poll_front_presentation();
-                self.poll_menu_load();
-                self.poll_match_music();
-                let stepped = self.advance_clock(Instant::now());
-                self.update_camera(Instant::now(), self.camera_size());
-                if self.view.dirty || stepped {
+            WindowEvent::Occluded(occluded) => self.set_occluded(occluded),
+            // A request can already be queued when the window is covered.
+            WindowEvent::RedrawRequested if self.can_redraw() => {
+                if self.view.dirty {
                     self.blit();
+                    // Read a newly reported time before the renderer can
+                    // acquire the same drawable for a different frame.
+                    self.check_pending_click(ClickCheck::IfReady);
                 }
-                if let Some(p) = &mut self.pixels {
-                    let _ = p.render();
+                if let Some(p) = &self.pixels {
+                    let session = self.session.as_ref().filter(|_| !self.menu.visible());
+                    self.object_hits.get_mut().render(p, session);
                 }
-                if let Some(w) = &self.window {
-                    w.request_redraw();
+                self.check_pending_click(ClickCheck::IfReady);
+                // Keep native title work out of the path to frame submission.
+                if let Some(title) = self.next_match_title(Instant::now()) {
+                    if let Some(window) = &self.window {
+                        window.set_title(&title);
+                    }
                 }
             }
             _ => {}
@@ -1945,16 +2487,18 @@ fn sprites_or_markers(
 fn new_app(gamedir: String, map_name: String, scale: u32) -> App {
     App {
         frame_size: (WIN_W, WIN_H),
+        surface_ready: true,
+        occluded: false,
         gamedir,
         map_name,
         scale,
         window: None,
         pixels: None,
         map: None,
+        boundary_masks: None,
         sprites: None,
         session: None,
         audio: None,
-        animations: Default::default(),
         effects: Default::default(),
         view: View {
             cam_x: 0.0,
@@ -1987,9 +2531,15 @@ fn new_app(gamedir: String, map_name: String, scale: u32) -> App {
         keys: std::collections::HashSet::new(),
         suppressed_keys: std::collections::HashSet::new(),
         held_keys: std::collections::HashSet::new(),
+        direct_start_pending: false,
         last_tick: Instant::now(),
+        next_frame: Instant::now(),
+        display_period: frame_clock::display_period(None),
+        terrain_frame: Default::default(),
+        object_hits: Default::default(),
         accum: Duration::ZERO,
-        title: String::new(),
+        order_elapsed: Duration::ZERO,
+        last_title: None,
         announced: false,
         placing: None,
         sidebar_view: Default::default(),
@@ -2007,6 +2557,7 @@ fn new_app(gamedir: String, map_name: String, scale: u32) -> App {
         quit_requested: false,
         startup_menu: false,
         front_art: Default::default(),
+        front_audio_load: Default::default(),
         front_preview: None,
         chooser_preview: None,
         chooser_job: None,
@@ -2044,6 +2595,15 @@ fn demo_spot(session: &Session, slot: usize, near: (u16, u16)) -> Option<(u16, u
 
 /// Script decisions use absolute sim ticks and current state so a saved
 /// demo resumes with the same future commands as an uninterrupted demo.
+const FRAME_TIMING_FILE: &str = "frame-timing.json";
+
+#[derive(serde::Serialize)]
+struct FrameTiming {
+    tick: u64,
+    audio_start_frame: u32,
+    audio_end_frame: u32,
+}
+
 fn headless_frames(
     mut app: App,
     dir: Option<&str>,
@@ -2061,14 +2621,22 @@ fn headless_frames(
     if end < start || ticks.iter().any(|t| *t < start || *t > end) {
         return Err(format!("requested tick precedes loaded tick {start}"));
     }
+    let ticks_per_second = session.match_config.speed.ticks_per_second();
     if let Some(dir) = dir {
         app.map = Some(yr_render::render_map_background(
             &app.gamedir,
             &app.map_name,
             app.scale,
         )?);
+        app.boundary_masks = yr_render::load_boundary_masks(&app.gamedir);
         app.sprites = load_sprites(&app.gamedir, &app.map_name);
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        let timing = PathBuf::from(dir).join(FRAME_TIMING_FILE);
+        match std::fs::remove_file(&timing) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("{}: {error}", timing.display())),
+        }
         app.audio = Some(yr_app::audio::AudioScene::capture(
             &app.gamedir,
             &app.map_name,
@@ -2076,11 +2644,18 @@ fn headless_frames(
             dir,
         )?);
     }
-    app.session = Some(session);
+    app.install_session(session);
     app.pointer.inside = true;
     app.pointer.focused = true;
     let (fw, fh) = (WIN_W, WIN_H);
     let mut frame = vec![0u8; (fw * fh * 4) as usize];
+    let mut frame_timing = Vec::new();
+    let captured_frames = |app: &App| {
+        app.audio
+            .as_ref()
+            .and_then(yr_app::audio::AudioScene::captured_frames)
+            .unwrap_or(0)
+    };
     // Map cell the camera holds on until a tick (placement close-ups).
     let mut focus: Option<((u16, u16), u64)> = None;
     for t in start..=end {
@@ -2145,7 +2720,7 @@ fn headless_frames(
             .sim
             .units()
             .iter()
-            .filter(|u| u.owner == yr_sim::OWNER_PLAYER && u.weapon.is_some())
+            .filter(|u| u.owner == yr_sim::OWNER_PLAYER && session.sim.unit_weapon(u).is_some())
             .map(|u| u.id)
             .collect();
         if advancing && t % 450 == 0 && !passive {
@@ -2161,14 +2736,18 @@ fn headless_frames(
                 .collect();
             if let Some(&(x, y)) = enemy.first() {
                 for &id in &army {
-                    app.pending.push(Command::AttackMove { id, x, y });
+                    if !session.sim.is_repair_carrier(id) {
+                        app.pending.push(Command::AttackMove { id, x, y });
+                    }
                 }
             }
         }
         app.selected = army.iter().copied().collect();
-        if t == start {
+        // A resumed recording restores the highlight without a new selection.
+        if t == start && app.load_path.is_none() {
             app.selection_audio();
         }
+        let audio_start_frame = captured_frames(&app);
         if advancing {
             app.tick_session();
         }
@@ -2177,30 +2756,11 @@ fn headless_frames(
             let session = app.session.as_ref().ok_or("no session")?;
             let map = app.map.as_ref().ok_or("no map")?;
             let sim = &session.sim;
-            let mine: Vec<_> = sim
-                .units()
-                .iter()
-                .filter(|u| u.owner == yr_sim::OWNER_PLAYER)
-                .collect();
             let held = focus.filter(|(_, until)| t <= *until).map(|(c, _)| c);
-            let centre = match held {
-                Some(c) => Some((f32::from(c.0), f32::from(c.1))),
-                None if !mine.is_empty() => {
-                    let n = mine.len() as f32;
-                    let cx = mine.iter().map(|u| u.x.to_int_floor() as f32).sum::<f32>() / n;
-                    let cy = mine.iter().map(|u| u.y.to_int_floor() as f32).sum::<f32>() / n;
-                    Some((cx, cy))
-                }
-                None => None,
-            };
-            if let Some((cx, cy)) = centre {
+            if let Some(centre) = base_navigation::frame_focus(sim, held) {
                 let (vw, vh) = ((fw - SIDEBAR_W) as f32 / 2.0, fh as f32 / 2.0);
-                app.view.center_on_ground(
-                    map,
-                    sim.terrain(),
-                    (cx + 0.5, cy + 0.5),
-                    (fw - SIDEBAR_W, fh),
-                );
+                app.view
+                    .center_on_ground(map, sim.terrain(), centre, (fw - SIDEBAR_W, fh));
                 // The ghost follows the cursor: park it mid-view.
                 app.cursor = (f64::from(vw), f64::from(vh));
             }
@@ -2219,6 +2779,11 @@ fn headless_frames(
                     .map_err(|e| e.to_string())?;
                 println!("{path}: {} tab", category.label());
             }
+            frame_timing.push(FrameTiming {
+                tick: t,
+                audio_start_frame,
+                audio_end_frame: captured_frames(&app),
+            });
             let count = |o: u8| sim.units().iter().filter(|u| u.owner == o).count();
             println!(
                 "AI: ${}, queue {}, groups {}, scout {}, hash {:016x}",
@@ -2256,10 +2821,26 @@ fn headless_frames(
             }
         }
     }
+    let audio_frame_count = captured_frames(&app);
+    let mut sounds = None;
     if let Some(audio) = app.audio.take() {
+        if app.save_requested {
+            sounds = Some(audio.sound_history().clone());
+        }
         audio.finish()?;
     }
     if let Some(dir) = dir {
+        let timing = serde_json::json!({
+            "ticks_per_second": ticks_per_second,
+            "audio_sample_rate": yr_app::audio::CAPTURE_RATE,
+            "start_tick": start,
+            "end_tick": end,
+            "audio_frame_count": audio_frame_count,
+            "frames": frame_timing,
+        });
+        let path = PathBuf::from(dir).join(FRAME_TIMING_FILE);
+        let bytes = serde_json::to_vec_pretty(&timing).map_err(|e| e.to_string())?;
+        std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
         println!(
             "{dir}/audio.wav: stereo 44100 Hz, {} ticks; cues in {dir}/audio-cues.tsv",
             end - start
@@ -2273,7 +2854,12 @@ fn headless_frames(
         session.outcome
     );
     if app.save_requested {
-        yr_app::snapshot::save(session, &app.save_path)?;
+        yr_app::snapshot::save_with_audio(
+            session,
+            &app.save_path,
+            yr_app::snapshot::Publish::Replace,
+            sounds.as_ref(),
+        )?;
     }
     Ok(())
 }
@@ -2440,7 +3026,16 @@ mod render_tests {
             rgba: vec![240, 120, 0, 128, 255, 255, 255, 0],
         };
         let mut frame = vec![100, 80, 60, 255, 100, 80, 60, 255];
-        blit_sprite(&mut frame, 2, 1, &sprite, 0.0, 0.0, 1.0, SpritePass::Effect);
+        blit_sprite(
+            &mut frame,
+            2,
+            1,
+            &sprite,
+            0.0,
+            0.0,
+            1.0,
+            SpritePass::Effect(None),
+        );
         assert_eq!(frame, [170, 100, 29, 255, 100, 80, 60, 255]);
     }
 
@@ -2843,13 +3438,7 @@ mod render_tests {
                 app.effects.active = active
                     .iter()
                     .filter(|e| e.name != "S_CLSN22")
-                    .map(|e| yr_app::effects::Effect {
-                        name: e.name.clone(),
-                        x: e.x,
-                        y: e.y,
-                        born: e.born,
-                        foundation: e.foundation,
-                    })
+                    .cloned()
                     .collect();
                 let without = capture(&app, "impact-without-same-tick", true);
                 app.effects.active = active;
@@ -2885,6 +3474,7 @@ mod render_tests {
                 height: 4000 / scale,
                 rgba: Vec::new(),
                 terrain_coverage: None,
+                lighting: None,
                 summary: String::new(),
                 origin_x: -90,
                 origin_y: -200,
@@ -3022,7 +3612,7 @@ mod render_tests {
                         .unwrap();
                     assert!((hit.0 - cell.0).abs() < 0.001 && (hit.1 - cell.1).abs() < 0.001);
                     app.selected.clear();
-                    app.select_at((f64::from(after.0), f64::from(after.1)), false);
+                    app.left_click((f64::from(after.0), f64::from(after.1)));
                     assert_eq!(app.selected, [id].into());
                     app.selected.clear();
                     app.select_box(
@@ -3060,6 +3650,7 @@ mod render_tests {
             height: 100,
             rgba: Vec::new(),
             terrain_coverage: None,
+            lighting: None,
             summary: String::new(),
             origin_x: -20,
             origin_y: -40,
@@ -3098,6 +3689,7 @@ mod render_tests {
             height: 10,
             rgba: Vec::new(),
             terrain_coverage: None,
+            lighting: None,
             summary: String::new(),
             origin_x: -90,
             origin_y: -200,
@@ -3182,6 +3774,39 @@ mod render_tests {
     }
 
     #[test]
+    fn retail_headless_load_keeps_the_army_highlight_without_a_selection_voice() {
+        let dir = crate::menu_flow::retail_directory();
+        if !dir.is_dir() {
+            return;
+        }
+        let scratch = crate::menu_flow::Scratch::new();
+        let mut first = new_app(dir.to_str().unwrap().into(), "EB1.MMX".into(), 1);
+        let session = first.load_session().unwrap();
+        let tick = session.sim.tick();
+        first.session = Some(session);
+        let path = scratch.0.join("first.oyrsave");
+        first.save_requested = true;
+        first.save_path = path.clone();
+        let record = |app, name| {
+            let folder = scratch.0.join(name);
+            headless_frames(app, folder.to_str(), &[tick], Some(tick), true).unwrap();
+            (
+                std::fs::read(folder.join(format!("frame-{tick:05}.png"))).unwrap(),
+                std::fs::read_to_string(folder.join("audio-cues.tsv")).unwrap(),
+            )
+        };
+        let (picture, cues) = record(first, "first");
+        assert_eq!(cues.matches("\tSelection\t").count(), 1, "{cues}");
+        assert!(!cues.contains("\tResponse\t"), "{cues}");
+        let mut next = new_app(dir.to_str().unwrap().into(), "EB1.MMX".into(), 1);
+        next.load_path = Some(path);
+        let (resumed, cues) = record(next, "resumed");
+        assert!(picture == resumed);
+        assert!(!cues.contains("\tSelection\t"), "{cues}");
+        assert!(!cues.contains("\tResponse\t"), "{cues}");
+    }
+
+    #[test]
     fn headless_rejects_ticks_before_a_save_without_touching_outputs() {
         use std::fmt::Write as _;
         use std::fs;
@@ -3246,7 +3871,12 @@ mod render_tests {
         let existing = scratch.0.join("existing");
         let absent = scratch.0.join("absent");
         fs::create_dir(&existing).unwrap();
-        let outputs = ["audio.wav", "audio-cues.tsv", "frame-00001.png"];
+        let outputs = [
+            "audio.wav",
+            "audio-cues.tsv",
+            "frame-00001.png",
+            FRAME_TIMING_FILE,
+        ];
         for name in outputs {
             fs::write(existing.join(name), name).unwrap();
         }
@@ -3278,6 +3908,15 @@ mod render_tests {
         assert_eq!(
             fs::read(absent.join("audio-cues.tsv")).unwrap(),
             b"tick\tbus\tevent\tsample\n"
+        );
+        let timing: serde_json::Value =
+            serde_json::from_slice(&fs::read(absent.join(FRAME_TIMING_FILE)).unwrap()).unwrap();
+        assert_eq!(timing["audio_frame_count"], 0);
+        assert_eq!(
+            timing["frames"],
+            serde_json::json!([
+                {"tick": 1, "audio_start_frame": 0, "audio_end_frame": 0}
+            ])
         );
         assert_eq!(fs::read(save).unwrap(), saved);
         println!("Tick 1 accepted with a PNG, WAV and cue log, and the source save stayed byte-identical.");

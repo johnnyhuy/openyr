@@ -75,6 +75,115 @@ fn letterboxing_targets_only_painted_cells() {
     }
 }
 
+fn scout_radar(cell: [u8; 3]) -> Radar {
+    let mut terrain = Terrain {
+        width: 31,
+        height: 16,
+        offset: (0, -9),
+        map_width: 16,
+        colors: vec![[0; 3]; 31 * 16],
+        cells: vec![None; 31 * 16],
+    };
+    for y in 0..16 {
+        for x in 0..16 {
+            let (rx, ry) = terrain.project((f32::from(x), f32::from(y)));
+            let index = terrain.index(rx as i32, ry.floor() as i32).unwrap();
+            terrain.cells[index] = Some((x, y));
+            terrain.colors[index] = cell;
+        }
+    }
+    Radar {
+        terrain,
+        providers: ["E1".into()].into(),
+        colors: [[72, 160, 250], [220, 50, 60], [170; 3], [170; 3]],
+        ..Radar::default()
+    }
+}
+
+#[test]
+fn garrison_radar_returns_to_neutral_after_exit_and_keeps_shroud() {
+    use crate::session::save_tests::fresh;
+    use yr_sim::{terrain::Loco, Fix, GarrisonType, TerrainGrid, OWNER_NEUTRAL};
+    let mut s = fresh("Scout", 100, None);
+    s.kinds.push("HOUSE".into());
+    s.radar = scout_radar([80, 144, 96]);
+    s.sim.set_terrain(TerrainGrid::new(0, 0, 16, 16));
+    let building = |kind, x, y, owner| Command::PlaceBuilding {
+        kind,
+        x,
+        y,
+        w: 1,
+        h: 1,
+        hp: 100,
+        armor: 0,
+        power: 100,
+        owner,
+        role: Role::Combat,
+    };
+    s.sim.step(&[
+        building(0, 1, 1, OWNER_PLAYER),
+        building(1, 8, 6, OWNER_NEUTRAL),
+    ]);
+    s.radar.reset(&s.sim, &s.kinds);
+    let pixel = |s: &Session| {
+        let mut frame = vec![0; WIDTH as usize * 200 * 4];
+        sidebar::draw(&mut frame, WIDTH, 200, s, Category::Structures, None);
+        let (x, y) = s
+            .radar
+            .point(s.radar.terrain.fit(WIDTH).unwrap(), (8.5, 6.5));
+        let at = (y as usize * WIDTH as usize + x as usize) * 4;
+        frame[at..at + 4].to_vec()
+    };
+    assert_eq!(pixel(&s), s.radar.object_color(OWNER_NEUTRAL));
+    s.sim.enable_exploration(vec![2, 0]);
+    assert_eq!(pixel(&s), [0, 0, 0, 255]);
+    let id = s.sim.next_id_peek();
+    s.sim.step(&[
+        Command::Spawn {
+            kind: 0,
+            x: Fix::from_int(7),
+            y: Fix::from_int(6),
+            loco: Loco::Foot,
+            speed: Fix::ONE,
+            hp: 100,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id,
+            owner: OWNER_PLAYER,
+        },
+    ]);
+    assert_eq!(pixel(&s), s.radar.object_color(OWNER_NEUTRAL));
+    let empty = s.sim.clone();
+    s.sim
+        .configure_garrisons(vec![GarrisonType::Infantry, GarrisonType::Bunker(1)]);
+    s.sim.step(&[Command::EnterBuilding { id, building: 2 }]);
+    assert_eq!(s.sim.occupants(2).len(), 1);
+    assert_eq!(pixel(&s), s.radar.object_color(OWNER_NEUTRAL));
+    s.sim = empty;
+    s.sim
+        .configure_garrisons(vec![GarrisonType::Infantry, GarrisonType::Building(1)]);
+    s.sim.step(&[Command::EnterBuilding { id, building: 2 }]);
+    assert_eq!(pixel(&s), s.radar.object_color(OWNER_PLAYER));
+    assert_eq!(s.sim.buildings()[1].owner, OWNER_NEUTRAL);
+    s.sim.step(&[Command::Evacuate { building: 2 }]);
+    assert_eq!(pixel(&s), s.radar.object_color(OWNER_NEUTRAL));
+    s.explored_terrain_fog = true;
+    s.sim.step(&[Command::AssignOwner {
+        id,
+        owner: yr_sim::OWNER_ENEMY,
+    }]);
+    let fog = pixel(&s);
+    s.sim.step(&[Command::EnterBuilding { id, building: 2 }]);
+    assert_eq!(s.sim.occupants(2).len(), 1);
+    assert_eq!(pixel(&s), fog);
+    s.sim = yr_sim::Sim::from_save_bytes(&s.sim.save_bytes().unwrap()).unwrap();
+    assert_eq!(pixel(&s), fog);
+    s.sim.step(&[building(0, 8, 7, OWNER_PLAYER)]);
+    assert_eq!(pixel(&s), s.radar.object_color(yr_sim::OWNER_ENEMY));
+}
+
 #[test]
 fn powered_radar_uses_player_sight_through_scouting_power_and_restore() {
     use crate::{session::save_tests::fresh, snapshot};
@@ -90,28 +199,7 @@ fn powered_radar_uses_player_sight_through_scouting_power_and_restore() {
     const ENEMY: [u8; 4] = [220, 50, 60, 255];
 
     let mut session = fresh("Scout", 100, None);
-    let mut terrain = Terrain {
-        width: 31,
-        height: 16,
-        offset: (0, -9),
-        map_width: 16,
-        colors: vec![[0; 3]; 31 * 16],
-        cells: vec![None; 31 * 16],
-    };
-    for y in 0..16 {
-        for x in 0..16 {
-            let (rx, ry) = terrain.project((f32::from(x), f32::from(y)));
-            let index = terrain.index(rx as i32, ry.floor() as i32).unwrap();
-            terrain.cells[index] = Some((x, y));
-            terrain.colors[index] = CELL;
-        }
-    }
-    session.radar = Radar {
-        terrain,
-        providers: ["E1".into()].into(),
-        colors: [[72, 160, 250], [220, 50, 60], [170; 3], [170; 3]],
-        ..Radar::default()
-    };
+    session.radar = scout_radar(CELL);
     let mut grid = TerrainGrid::new(0, 0, 16, 16);
     grid.set_resource(7, 6, Overlay::Ore, 10);
     session.sim.set_terrain(grid);
@@ -254,7 +342,21 @@ fn powered_radar_uses_player_sight_through_scouting_power_and_restore() {
         session.sim.cell_knowledge(OWNER_ENEMY, 6, 7),
         Some(CellKnowledge::Visible)
     );
-    println!("Radar power recovery preserved both players' exploration and hid stale resource and enemy markers.");
+    let saved = snapshot::encode(&session).unwrap();
+    session.explored_terrain_fog = false;
+    // Restore rebuilds the radar colours from the session palette.
+    let restored_enemy = session.radar.object_color(OWNER_ENEMY);
+    assert_ne!(restored_enemy, GROUND);
+    let without_fog = frame(&session, "power-restored-fog-off");
+    for (x, y) in [(3, 6), (6, 13)] {
+        assert_eq!(pixel(&session, &without_fog, x, y), GROUND);
+    }
+    assert_eq!(pixel(&session, &without_fog, 6, 7), restored_enemy);
+    assert_eq!(pixel(&session, &without_fog, 7, 6), [220, 200, 32, 255]);
+    assert_eq!(pixel(&session, &without_fog, 8, 6), restored_enemy);
+    assert_eq!(pixel(&session, &without_fog, 9, 6), BLACK);
+    assert_eq!(snapshot::encode(&session).unwrap(), saved);
+    println!("Radar shows live contacts on explored cells only when fog is off.");
 }
 
 fn capture(session: &Session, name: &str) {
@@ -308,7 +410,7 @@ fn retail_radar_frames_rules_power_live_map_and_save_roundtrip() {
     let raw_map = MapFile::parse(&String::from_utf8_lossy(fs.read("EB1.MMX").unwrap())).unwrap();
     let mut bad_map = raw_map.clone();
     bad_map.local_size.2 = i32::MAX;
-    assert!(Terrain::load(&fs, &bad_map).is_err());
+    assert!(Terrain::load(&fs, &bad_map, &|| false).is_err());
     assert_eq!(
         (session.radar.terrain.width, session.radar.terrain.height),
         (112, 52)
@@ -595,17 +697,144 @@ fn retail_radar_frames_rules_power_live_map_and_save_roundtrip() {
 }
 
 #[test]
+fn radar_uses_the_same_ground_edges_after_reloading_reordered_cells() {
+    let diamond = |colour| {
+        let mut file: Vec<_> = [1u32, 1, 8, 4, 20]
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect();
+        file.extend([0; 52]);
+        file[63..69].fill(colour);
+        file.extend([1; 16]);
+        file
+    };
+    let ini = "[General]\nSandTile=1\nClearToSandLat=2\n\
+               [TileSet0000]\nFileName=Plain\nTilesInSet=1\n\
+               [TileSet0001]\nFileName=Dune\nTilesInSet=1\n\
+               [TileSet0002]\nFileName=Edge\nTilesInSet=16\n";
+    let fs = AssetFs::from_files(vec![
+        ("TEMPERATMD.INI".into(), ini.as_bytes().to_vec()),
+        ("PLAIN01.TEM".into(), diamond(1)),
+        ("DUNE01.TEM".into(), diamond(2)),
+        ("EDGE16.TEM".into(), diamond(3)),
+        ("EDGE16A.TEM".into(), diamond(4)),
+    ]);
+    let mut map = MapFile::parse("[Map]\nTheater=TEMPERATE\nSize=0,0,16,16\nLocalSize=0,0,16,16\n[IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n").unwrap();
+    map.tiles = [(10, 11), (9, 11), (11, 11), (10, 10), (10, 12)]
+        .map(|(x, y)| yr_formats::IsoTile {
+            x,
+            y,
+            tile: (x == 10 && y == 11).then_some(1),
+            subtile: 0,
+            level: 0,
+        })
+        .to_vec();
+    let first = Terrain::load(&fs, &map, &|| false).unwrap();
+    let i = first
+        .cells
+        .iter()
+        .position(|&pos| pos == Some((10, 11)))
+        .unwrap();
+    assert_eq!(first.colors[i], [4; 3]);
+    map.tiles.reverse();
+    let second = Terrain::load(&fs, &map, &|| false).unwrap();
+    assert_eq!(second.colors, first.colors);
+    assert_eq!(second.cells, first.cells);
+}
+
+#[test]
+fn radar_load_cancels_during_ini_index_and_painting_and_retries_cleanly() {
+    use std::cell::Cell;
+
+    let mut tmp = Vec::new();
+    for value in [1u32, 1, 8, 4, 20] {
+        tmp.extend(value.to_le_bytes());
+    }
+    tmp.extend([0; 52]);
+    tmp[63..69].copy_from_slice(&[60, 100, 140, 100, 140, 180]);
+    tmp.extend([1; 16]);
+    let mut alternate = tmp.clone();
+    alternate[63..69].copy_from_slice(&[80, 20, 40, 120, 60, 80]);
+    alternate[72..].fill(2);
+    let ini = format!(
+        "[TileSet0000]\nFileName=Clear\nTilesInSet=512\n{}",
+        "; padding\n".repeat(61)
+    );
+    let fs = AssetFs::from_files(vec![
+        ("TEMPERATMD.INI".into(), ini.into_bytes()),
+        ("CLEAR01.TEM".into(), tmp),
+        ("CLEAR01B.TEM".into(), alternate),
+    ]);
+    let mut map = MapFile::parse("[Map]\nTheater=TEMPERATE\nSize=0,0,16,16\nLocalSize=0,0,16,16\n[IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n").unwrap();
+    map.tiles = (0..32)
+        .flat_map(|y| {
+            (0..32).map(move |x| yr_formats::map::IsoTile {
+                x,
+                y,
+                tile: Some(0),
+                subtile: 0,
+                level: 0,
+            })
+        })
+        .collect();
+    let rules = Rules::default();
+    let colors = [[127; 3]; 4];
+    let open = |cancelled: &dyn Fn() -> bool| Radar::load(&fs, &map, &rules, colors, cancelled);
+    let total = Cell::new(0);
+    let expected = open(&|| {
+        total.set(total.get() + 1);
+        false
+    })
+    .unwrap();
+    let terrain = &expected.terrain;
+    let colours = [[80, 120, 160], [100, 40, 60]];
+    for colour in colours {
+        assert!(terrain.colors.contains(&colour));
+    }
+    for (cell, colour) in terrain.cells.iter().zip(&terrain.colors) {
+        if let Some((x, y)) = cell {
+            assert_eq!(*colour, colours[usize::from((x ^ y) & 1)]);
+        }
+    }
+
+    for (stage, abort_at) in [
+        ("INI", 2),
+        ("index", 3),
+        ("variants", 15),
+        ("tile painting", total.get() - 1),
+    ] {
+        let checks = Cell::new(0);
+        let cancelled = open(&|| {
+            checks.set(checks.get() + 1);
+            checks.get() == abort_at
+        });
+        assert_eq!(cancelled.err().as_deref(), Some("Loading cancelled"));
+        assert_eq!(checks.get(), abort_at);
+        let retry = open(&|| false).unwrap();
+        assert_eq!(retry.terrain.colors, expected.terrain.colors);
+        assert_eq!(retry.terrain.cells, expected.terrain.cells);
+        println!("Cancelled radar {stage} at check {abort_at}. Retry reproduced identical terrain colours and cells.");
+    }
+
+    let absent = AssetFs::from_files(Vec::new());
+    let fallback = Radar::load(&absent, &map, &rules, colors, &|| false).unwrap();
+    assert!(fallback.terrain.cells.is_empty());
+}
+
+#[test]
 fn tileset_budget_error_reaches_radar_terrain_loading() {
     let fs = AssetFs::from_files(vec![(
         "TEMPERATMD.INI".into(),
         b"[TileSet0000]\nFileName=Clear\nTilesInSet=4294967295\n".to_vec(),
     )]);
     let map = MapFile::parse("[Map]\nTheater=TEMPERATE\nSize=0,0,2,2\nLocalSize=0,0,2,2\n[IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n").unwrap();
-    let error = Terrain::load(&fs, &map).err().unwrap();
+    let error = Terrain::load(&fs, &map, &|| false).err().unwrap();
     assert_eq!(
         error,
         "radar tileset: theater tile index exceeds 65536 filenames"
     );
+    let radar = Radar::load(&fs, &map, &Rules::default(), [[127; 3]; 4], &|| false).unwrap();
+    assert!(radar.terrain.cells.is_empty());
     println!("Radar terrain loader returned: {error}");
 }
 
@@ -621,8 +850,61 @@ fn map_extent_budget_revalidates_programmatic_radar_maps_before_loading() {
     });
     let fs = AssetFs::from_files(Vec::new());
     assert_eq!(
-        Terrain::load(&fs, &map).err().unwrap(),
+        Terrain::load(&fs, &map, &|| false).err().unwrap(),
         "map terrain coordinate extent exceeds 262144 cells"
     );
     println!("Programmatic radar input rejects excessive declared terrain extents before loading assets or coordinate-sized buffers.");
+}
+
+#[test]
+fn building_light_post_has_no_contact_or_pointer_target() {
+    use crate::{
+        interaction, localization::SidebarNames, selection::BuildingUi, session::save_tests::fresh,
+        sidebar::ServiceMode,
+    };
+    use yr_sim::{TerrainGrid, OWNER_NEUTRAL};
+    let mut session = fresh("Scout", 100, None);
+    session.kinds.push("LAMP".into());
+    session.radar = scout_radar([80, 144, 96]);
+    session.sim.set_terrain(TerrainGrid::new(0, 0, 16, 16));
+    let building = |kind, x, y, owner| Command::PlaceBuilding {
+        kind,
+        x,
+        y,
+        w: 1,
+        h: 1,
+        hp: 100,
+        armor: 0,
+        power: 100,
+        owner,
+        role: Role::Combat,
+    };
+    session.sim.step(&[building(0, 1, 1, OWNER_PLAYER)]);
+    session.radar.reset(&session.sim, &session.kinds);
+    let radar = |s: &Session| {
+        let mut frame = vec![0; WIDTH as usize * 200 * 4];
+        sidebar::draw(&mut frame, WIDTH, 200, s, Category::Structures, None);
+        frame
+    };
+    let empty = radar(&session);
+    session.sim.step(&[building(1, 8, 6, OWNER_NEUTRAL)]);
+    assert!(empty != radar(&session));
+    let fs = AssetFs::from_files(vec![]);
+    let names = SidebarNames::load_with_cancel(&fs, &|| false).unwrap();
+    let rules = Rules::load(
+        &IniFile::parse(
+            "[BuildingTypes]\n0=LAMP\n[LAMP]\nStrength=100\nInvisibleInGame=yes\nSelectable=yes\n",
+        ),
+        &IniFile::parse(""),
+    );
+    session.building_ui =
+        BuildingUi::load(&fs, &rules, &IniFile::parse(""), &session.kinds, &names);
+    assert!(!session.sight().building(&session.sim.buildings()[1]));
+    assert!(empty == radar(&session));
+    for mode in [ServiceMode::None, ServiceMode::Sell, ServiceMode::Repair] {
+        let action = interaction::at(&session, &Default::default(), (8, 6), false, false, mode);
+        assert!(action.select.is_none());
+        assert!(action.building_target.is_none());
+        assert!(action.commands.is_empty());
+    }
 }

@@ -127,6 +127,8 @@ fn deploy_key_creates_a_working_yard_and_survives_save_restore() {
             &format!("[{vehicle}]\nDeploysInto={yard}\n"),
         );
         fs::write(&rules_path, rules).unwrap();
+        fs::write(dir.0.join("MOBILE.MAP"), map("[Waypoints]\n0=21021\n")).unwrap();
+        super::mobile_opening::check_authored_start(root, country);
 
         let mut app = new_app(root.into(), MAP.into(), 1);
         app.frame_size = SIZE;
@@ -211,6 +213,11 @@ fn deploy_key_creates_a_working_yard_and_survives_save_restore() {
         assert!(app.session.as_ref().unwrap().sim.buildings().is_empty());
         assert_eq!(app.session.as_ref().unwrap().sim.units().len(), 2);
         assert!(app.selected.contains(&id));
+        point_at(&mut app, id, SIZE);
+        assert_eq!(app.cursor_kind(SIZE), Kind::NoDeploy);
+        click(&mut app);
+        assert!(app.pending.is_empty());
+        assert_eq!(app.selected, [id].into());
         app.pending.push(Command::Destroy { id: blocker });
         app.tick_session();
 
@@ -220,13 +227,19 @@ fn deploy_key_creates_a_working_yard_and_survives_save_restore() {
         for restored in [false, true] {
             if restored {
                 app.session = Some(snapshot::load(root, MAP, &before).unwrap());
-                app.selected.insert(id);
+                app.selected = [id].into();
             }
             app.super_key = true;
             press_key(&mut app, KeyCode::KeyD);
             app.super_key = false;
             assert!(app.pending.is_empty());
-            press_key(&mut app, KeyCode::KeyD);
+            point_at(&mut app, id, SIZE);
+            assert_eq!(app.cursor_kind(SIZE), Kind::Deploy);
+            if restored {
+                click(&mut app);
+            } else {
+                press_key(&mut app, KeyCode::KeyD);
+            }
             assert!(
                 matches!(app.pending.as_slice(), [Command::Deploy { id: target, .. }] if *target == id)
             );
@@ -235,10 +248,11 @@ fn deploy_key_creates_a_working_yard_and_survives_save_restore() {
             app.tick_session();
             let session = app.session.as_ref().unwrap();
             assert!(session.sim.units().is_empty());
-            assert!(app.selected.is_empty());
             let [building] = session.sim.buildings() else {
                 panic!("expected one deployed yard")
             };
+            assert_eq!(app.selected, [building.id].into());
+            assert!(session.sim.is_primary_factory(building));
             assert_eq!(session.kinds[usize::from(building.kind)], yard);
             assert_eq!(
                 (building.cell, building.size, building.role, building.owner),
@@ -281,7 +295,7 @@ fn deploy_key_creates_a_working_yard_and_survives_save_restore() {
             .unwrap()
             .id;
         capture(&mut app, proof.as_deref(), country, "power");
-        app.selected.insert(power_id);
+        app.selected = [power_id].into();
         press_key(&mut app, KeyCode::KeyD);
         assert!(app.pending.is_empty());
         app.audio.take().unwrap().finish().unwrap();

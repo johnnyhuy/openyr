@@ -1,5 +1,6 @@
 //! Side-specific sidebar assets, kept outside the world's shared filename namespace.
 
+use super::Layout;
 use crate::match_config::Side;
 use yr_assets::AssetFs;
 use yr_formats::{mix_id, MixArchive, Palette, ShpFile, UnicodeFont};
@@ -12,7 +13,7 @@ pub(crate) struct Image {
 
 #[derive(Default)]
 pub struct SidebarArt {
-    pub(super) tab_size: Option<(u16, u16)>,
+    pub(super) layout: Layout,
     pub(crate) font: Option<UnicodeFont>,
     pub(super) credits: Option<Image>,
     pub(super) top: Option<Image>,
@@ -24,22 +25,70 @@ pub struct SidebarArt {
     pub(super) sell: Vec<Image>,
     pub(super) power: Vec<Image>,
     pub(super) tabs: [Vec<Image>; 4],
-    /// Coverage only. The clock's palette colour is not painted on the cameo.
+    // Keep one index per pixel for all 55 phases, including loose overrides.
     pub(super) clock: Vec<Vec<u8>>,
+    pub(super) clock_palette: Option<Box<Palette>>,
+}
+
+// A malformed optional sheet must not hide the remaining panel. Limit
+// decoded size to the expected canvas and convert each frame as it arrives.
+fn decode<T>(
+    data: Option<&[u8]>,
+    name: &str,
+    dimensions: (u16, u16, usize),
+    check_cancel: &impl Fn() -> Result<(), &'static str>,
+    convert: impl Fn(Vec<u8>) -> T,
+) -> Result<Vec<T>, &'static str> {
+    check_cancel()?;
+    let Some(shp) = data.and_then(|bytes| ShpFile::parse(bytes).ok()) else {
+        return Ok(Vec::new());
+    };
+    if (shp.width, shp.height, shp.frames.len()) != dimensions {
+        eprintln!("OpenYR: unexpected sidebar sheet {name}");
+        return Ok(Vec::new());
+    }
+    let mut frames = Vec::with_capacity(shp.frames.len());
+    for frame in 0..shp.frames.len() {
+        if frame != 0 && frame.is_multiple_of(4) {
+            check_cancel()?;
+        }
+        let Ok(indices) = shp.decode_frame_canvas(frame) else {
+            return Ok(Vec::new());
+        };
+        frames.push(convert(indices));
+    }
+    Ok(frames)
 }
 
 impl SidebarArt {
     pub fn load(fs: &AssetFs) -> Self {
         Self::load_for_side(fs, Side::Allied)
     }
+
     pub fn load_for_side(fs: &AssetFs, side: Side) -> Self {
-        let (control_w, control_h, pip_w, tab_w, tab_h) = match side {
-            Side::Allied => (64, 31, 12, 28, 27),
-            Side::Soviet => (52, 32, 16, 32, 28),
-            // SIDEC02MD.MIX has no production button sheets, so these sizes
-            // only reject an unexpected file of the Allied control names.
-            Side::Yuri => (64, 31, 12, 28, 27),
+        Self::load_for_side_with_cancel(fs, side, &|| false)
+            .expect("sidebar loading without cancellation")
+    }
+
+    pub(crate) fn load_for_side_with_cancel(
+        fs: &AssetFs,
+        side: Side,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self, &'static str> {
+        let check_cancel = || -> Result<(), &'static str> {
+            if cancelled() {
+                Err("Loading cancelled")
+            } else {
+                Ok(())
+            }
         };
+        check_cancel()?;
+        let layout = match side {
+            Side::Allied => Layout::ALLIED,
+            Side::Soviet | Side::Yuri => Layout::SOVIET,
+        };
+        let (control_w, control_h) = layout.service_size;
+        let (tab_w, tab_h) = layout.tab_size;
         let font = fs
             .read("GAME.FNT")
             .and_then(|data| match UnicodeFont::parse(data) {
@@ -55,92 +104,91 @@ impl SidebarArt {
                     None
                 }
             });
-        // SIDEC archives repeat
-        // filenames, so mounting all sides would silently mix their artwork.
-        let archive = fs.read(side.sidebar()).and_then(|bytes| {
-            MixArchive::parse(bytes)
-                .inspect_err(|_| eprintln!("OpenYR: cannot decode selected sidebar archive"))
+        // Yuri supplies the radar and its palette in an expansion archive.
+        // Resolve each name locally so a missing sheet cannot pull in art
+        // from an unrelated side through the shared filename namespace.
+        let archive = |side: Side| {
+            MixArchive::parse(fs.read(side.sidebar())?)
+                .inspect_err(|_| eprintln!("OpenYR: cannot decode {}", side.sidebar()))
                 .ok()
-        });
-        let read = |name: &str| {
-            fs.read_loose(name)
-                .or_else(|| archive.as_ref()?.get_by_id(mix_id(name)))
         };
-        let decode_frames =
-            |name: &str, w: u16, h: u16, count: usize, palette: &Palette| -> Vec<Image> {
-                let Some(shp) = read(name).and_then(|data| ShpFile::parse(data).ok()) else {
-                    return Vec::new();
-                };
-                // Bound decoded UI memory by the observed retail canvas/count.
-                // A malformed optional sheet must not hide the remaining panel.
-                if (shp.width, shp.height, shp.frames.len()) != (w, h, count) {
-                    eprintln!("OpenYR: unexpected sidebar sheet {name}");
-                    return Vec::new();
-                }
-                (0..count)
-                    .map(|frame| {
-                        let indices = shp.decode_frame_canvas(frame).ok()?;
-                        let pixels = indices
-                            .into_iter()
-                            .flat_map(|i| if i == 0 { [0; 4] } else { palette.rgba(i) })
-                            .collect();
-                        Some(Image {
-                            width: u32::from(w),
-                            height: u32::from(h),
-                            pixels,
-                        })
-                    })
-                    .collect::<Option<Vec<_>>>()
-                    .unwrap_or_default()
-            };
-        let palette = read("SIDEBAR.PAL").and_then(Palette::parse);
-        let radar = if side == Side::Yuri {
-            read("RADARYURI.PAL")
-                .and_then(Palette::parse)
-                .map_or_else(Vec::new, |pal| {
-                    decode_frames("RADARY.SHP", 168, 110, 33, &pal)
-                })
-        } else {
-            palette.as_ref().map_or_else(Vec::new, |pal| {
-                decode_frames("RADAR.SHP", 168, 110, 33, pal)
+        let selected = archive(side);
+        let base = (side == Side::Yuri)
+            .then(|| archive(Side::Soviet))
+            .flatten();
+        let read = |name: &str| {
+            fs.read_loose(name).or_else(|| {
+                let id = mix_id(name);
+                selected
+                    .as_ref()
+                    .and_then(|a| a.get_by_id(id))
+                    .or_else(|| base.as_ref()?.get_by_id(id))
             })
         };
+        let decode_frames = |name: &str, w, h, count, palette: &Palette| {
+            decode(read(name), name, (w, h, count), &check_cancel, |data| {
+                Image {
+                    width: u32::from(w),
+                    height: u32::from(h),
+                    pixels: data
+                        .into_iter()
+                        .flat_map(|i| if i == 0 { [0; 4] } else { palette.rgba(i) })
+                        .collect(),
+                }
+            })
+        };
+        let palette = read("SIDEBAR.PAL").and_then(Palette::parse);
+        let radar = if side == Side::Yuri {
+            if let Some(pal) = read("RADARYURI.PAL").and_then(Palette::parse) {
+                decode_frames("RADARY.SHP", 168, 110, 33, &pal)?
+            } else {
+                Vec::new()
+            }
+        } else if let Some(pal) = &palette {
+            decode_frames("RADAR.SHP", 168, 110, 33, pal)?
+        } else {
+            Vec::new()
+        };
         let Some(palette) = palette else {
-            return Self {
+            check_cancel()?;
+            return Ok(Self {
                 font,
                 radar,
-                tab_size: Some((tab_w, tab_h)),
+                layout,
                 ..Self::default()
-            };
+            });
         };
         let frames = |name: &str, w, h, count| decode_frames(name, w, h, count, &palette);
-        let one = |name, w, h| frames(name, w, h, 1).pop();
-        Self {
+        let one = |name, w, h| frames(name, w, h, 1).map(|mut images| images.pop());
+        let art = Self {
             font,
-            tab_size: Some((tab_w, tab_h)),
-            credits: one("CREDITS.SHP", 168, 16),
-            top: one("TOP.SHP", 168, 32),
+            layout,
+            credits: one("CREDITS.SHP", 168, 16)?,
+            top: one("TOP.SHP", 168, 32)?,
             radar,
-            header: one("SIDE1.SHP", 168, 69),
-            row: one("SIDE2.SHP", 168, 50),
-            bottom: one("SIDE3.SHP", 168, 26),
-            repair: frames("REPAIR.SHP", control_w, control_h, 2),
-            sell: frames("SELL.SHP", control_w, control_h, 2),
-            power: frames("POWERP.SHP", pip_w, 2, 5),
-            tabs: std::array::from_fn(|i| frames(&format!("TAB{i:02}.SHP"), tab_w, tab_h, 5)),
-            clock: frames("GCLOCK2.SHP", 60, 48, 55)
-                .into_iter()
-                .map(|image| {
-                    image
-                        .pixels
-                        .as_chunks::<4>()
-                        .0
-                        .iter()
-                        .map(|p| p[3])
-                        .collect()
-                })
-                .collect(),
-        }
+            header: one("SIDE1.SHP", 168, 69)?,
+            row: one("SIDE2.SHP", 168, 50)?,
+            bottom: one("SIDE3.SHP", 168, 26)?,
+            repair: frames("REPAIR.SHP", control_w, control_h, 2)?,
+            sell: frames("SELL.SHP", control_w, control_h, 2)?,
+            power: frames("POWERP.SHP", layout.pip_width, 2, 5)?,
+            tabs: [
+                frames("TAB00.SHP", tab_w, tab_h, 5)?,
+                frames("TAB01.SHP", tab_w, tab_h, 5)?,
+                frames("TAB02.SHP", tab_w, tab_h, 5)?,
+                frames("TAB03.SHP", tab_w, tab_h, 5)?,
+            ],
+            clock: decode(
+                read("GCLOCK2.SHP"),
+                "GCLOCK2.SHP",
+                (60, 48, 55),
+                &check_cancel,
+                std::convert::identity,
+            )?,
+            clock_palette: Some(Box::new(palette)),
+        };
+        check_cancel()?;
+        Ok(art)
     }
     pub(crate) fn radar_frame(&self, index: usize) -> Option<&Image> {
         self.radar.get(index)
@@ -154,7 +202,9 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
-    fn yuri_radar_uses_its_side_archive_and_own_palette() {
+    fn sidebar_art_cancels_mid_sheet_and_retries_with_yuri_palette() {
+        use std::cell::Cell;
+
         let mut sheet: Vec<u8> = [0u16, 168, 110, 33]
             .into_iter()
             .flat_map(u16::to_le_bytes)
@@ -184,65 +234,109 @@ mod tests {
             archive.extend(bytes);
         }
         let fs = AssetFs::from_files(vec![("SIDEC02MD.MIX".into(), archive)]);
-        let yuri = SidebarArt::load_for_side(&fs, Side::Yuri);
+        let checks = Cell::new(0);
+        let cancelled = SidebarArt::load_for_side_with_cancel(&fs, Side::Yuri, &|| {
+            checks.set(checks.get() + 1);
+            // Entry, sheet lookup and three frame-batch checkpoints.
+            checks.get() == 5
+        });
+        assert!(matches!(cancelled, Err("Loading cancelled")));
+        assert_eq!(checks.get(), 5);
+
+        let yuri = SidebarArt::load_for_side_with_cancel(&fs, Side::Yuri, &|| false).unwrap();
         assert_eq!(yuri.radar.len(), 33);
         for frame in &yuri.radar {
-            assert_eq!(&frame.pixels[..4], &[85, 125, 166, 255]);
+            assert_eq!((frame.width, frame.height), (168, 110));
+            assert_eq!(frame.pixels.len(), 168 * 110 * 4);
+            assert!(frame
+                .pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|pixel| *pixel == [85, 125, 166, 255]));
         }
         assert!(yuri.tabs.iter().all(Vec::is_empty));
         assert!(SidebarArt::load(&fs).radar.is_empty());
-        println!("All 33 Yuri radar frames use RADARYURI.PAL with no SIDEBAR.PAL. Allied stays independent.");
+        println!("Cancelled during Yuri radar decoding. The retry verified every pixel in all 33 frames against RADARYURI.PAL.");
     }
 
     #[test]
-    fn retail_soviet_controls_use_source_dimensions_and_bounded_hits() {
+    fn retail_sidebar_soviet_and_yuri_controls_match_source_and_hit_masks() {
+        use crate::match_config::Country;
+        use sidebar::ServiceMode::{Repair, Sell};
         let Some(dir) = sidebar::retail_directory() else {
             eprintln!("skip: retail install not present");
             return;
         };
         let fs = AssetFs::open(&dir).unwrap();
-        let mut config = crate::match_config::MatchConfig::default();
-        config.players[0].country = crate::match_config::Country::Russia;
-        let session = crate::session::load_with_config(
-            dir.to_str().unwrap(),
-            "EB1.MMX",
-            42,
-            Default::default(),
-            config,
-        )
-        .unwrap();
-        let art = &session.sidebar_art;
         let archive = MixArchive::parse(fs.read("SIDEC02.MIX").unwrap()).unwrap();
         let palette = Palette::parse(archive.get_by_id(mix_id("SIDEBAR.PAL")).unwrap()).unwrap();
-        for (name, images, dimensions) in [
-            ("REPAIR.SHP", &art.repair, (52, 32, 2)),
-            ("SELL.SHP", &art.sell, (52, 32, 2)),
-            ("POWERP.SHP", &art.power, (16, 2, 5)),
-            ("TAB00.SHP", &art.tabs[0], (32, 28, 5)),
-        ] {
-            assert_eq!(images.len(), dimensions.2);
-            let source = ShpFile::parse(archive.get_by_id(mix_id(name)).unwrap()).unwrap();
-            for (index, image) in images.iter().enumerate() {
-                assert_eq!((image.width, image.height), (dimensions.0, dimensions.1));
-                let expected: Vec<_> = source
-                    .decode_frame_canvas(index)
-                    .unwrap()
-                    .into_iter()
-                    .flat_map(|i| if i == 0 { [0; 4] } else { palette.rgba(i) })
-                    .collect();
-                assert_eq!(image.pixels, expected, "{name} frame {index}");
+        let mask = |name: &str| {
+            ShpFile::parse(archive.get_by_id(mix_id(name)).unwrap())
+                .unwrap()
+                .decode_frame_canvas(0)
+                .unwrap()
+        };
+        let buttons = [
+            (33, Repair, mask("REPAIR.SHP")),
+            (85, Sell, mask("SELL.SHP")),
+        ];
+        for country in [Country::Russia, Country::Yuri] {
+            let mut config = crate::match_config::MatchConfig::default();
+            config.players[0].country = country;
+            let session = crate::session::load_with_config(
+                dir.to_str().unwrap(),
+                "EB1.MMX",
+                42,
+                Default::default(),
+                config,
+            )
+            .unwrap();
+            let art = &session.sidebar_art;
+            assert_eq!(art.radar.len(), 33);
+            assert_eq!(art.clock.len(), 55);
+            assert!(art.tabs.iter().all(|frames| frames.len() == 5));
+            for (name, images, dimensions) in [
+                ("REPAIR.SHP", &art.repair, (52, 32, 2)),
+                ("SELL.SHP", &art.sell, (52, 32, 2)),
+                ("POWERP.SHP", &art.power, (16, 2, 5)),
+                ("TAB00.SHP", &art.tabs[0], (32, 28, 5)),
+            ] {
+                assert_eq!(images.len(), dimensions.2);
+                let source = ShpFile::parse(archive.get_by_id(mix_id(name)).unwrap()).unwrap();
+                for (index, image) in images.iter().enumerate() {
+                    assert_eq!((image.width, image.height), (dimensions.0, dimensions.1));
+                    let expected: Vec<_> = source
+                        .decode_frame_canvas(index)
+                        .unwrap()
+                        .into_iter()
+                        .flat_map(|i| if i == 0 { [0; 4] } else { palette.rgba(i) })
+                        .collect();
+                    assert_eq!(image.pixels, expected, "{name} frame {index}");
+                }
             }
-        }
-        for y in 160..201 {
-            for x in 0..168 {
-                let _ = sidebar::control_at(168, &session, (f64::from(x), f64::from(y)));
+            for y in 160..201 {
+                for x in 0..168 {
+                    let expected = buttons.iter().find_map(|(left, mode, pixels)| {
+                        let (dx, dy) = (x - left, y - 165);
+                        ((0..52).contains(&dx)
+                            && (0..32).contains(&dy)
+                            && pixels[(dy * 52 + dx) as usize] != 0)
+                            .then_some(*mode)
+                    });
+                    assert_eq!(
+                        sidebar::control_at(168, &session, (f64::from(x), f64::from(y))),
+                        expected,
+                        "{country:?} {x},{y}"
+                    );
+                }
             }
-        }
-        for (i, category) in Category::ALL.into_iter().enumerate() {
-            assert_eq!(
-                sidebar::session_tab_at(168, &session, ((26 + i * 32 + 31) as f64, 224.0)),
-                Some(category)
-            );
+            for (i, category) in Category::ALL.into_iter().enumerate() {
+                assert_eq!(
+                    sidebar::session_tab_at(168, &session, ((20 + i * 32 + 31) as f64, 224.0)),
+                    Some(category)
+                );
+            }
         }
     }
 
@@ -266,7 +360,7 @@ mod tests {
             let raw = clock.decode_frame_canvas(i).unwrap();
             assert_eq!(mask.len(), 60 * 48);
             for (&pixel, &coverage) in raw.iter().zip(mask) {
-                assert_eq!(coverage != 0, pixel != 0, "clock {i}");
+                assert_eq!(coverage, pixel, "clock {i}");
             }
             let covered = raw.iter().filter(|&&p| p != 0).count();
             if i > 1 {
@@ -297,9 +391,9 @@ mod tests {
             ("TOP.SHP", 0, x0, 16),
             ("RADAR.SHP", 0, x0, 48),
             ("TAB00.SHP", 0, x0 + 26, 197),
-            ("TAB01.SHP", 0, x0 + 54, 197),
-            ("TAB02.SHP", 0, x0 + 82, 197),
-            ("TAB03.SHP", 1, x0 + 110, 197),
+            ("TAB01.SHP", 0, x0 + 55, 197),
+            ("TAB02.SHP", 0, x0 + 84, 197),
+            ("TAB03.SHP", 1, x0 + 113, 197),
             ("SIDE2.SHP", 0, x0, 427),
             ("SIDE3.SHP", 0, x0, 774),
         ] {
@@ -312,7 +406,7 @@ mod tests {
                     p as u32 / u32::from(shp.width),
                 );
                 // Credit glyphs overlay the source strip.
-                if index == 0 || (name == "CREDITS.SHP" && (4..13).contains(&dy)) {
+                if index == 0 || (name == "CREDITS.SHP" && (4..15).contains(&dy)) {
                     continue;
                 }
                 let at = (((y + dy) * width + x + dx) * 4) as usize;
@@ -357,10 +451,12 @@ mod tests {
                 None,
             );
             for (p, &coverage) in mask.iter().enumerate() {
-                let at = (((228 + p as u32 / 60) * width + x0 + 23 + p as u32 % 60) * 4) as usize;
+                let at = (((228 + p as u32 / 60) * width + x0 + 22 + p as u32 % 60) * 4) as usize;
                 for c in 0..3 {
                     let expected = if coverage != 0 {
-                        baseline[at + c] / 3
+                        let tint = palette.rgba(coverage)[c];
+                        let step = [8, 4, 8][c];
+                        (baseline[at + c] / (2 * step) + tint / (2 * step)) * step
                     } else {
                         baseline[at + c]
                     };
@@ -393,7 +489,7 @@ mod tests {
                     None,
                 );
                 for y in 228..276 {
-                    let start = ((y * width + x0 + 23) * 4) as usize;
+                    let start = ((y * width + x0 + 22) * 4) as usize;
                     assert_eq!(&frame[start..start + 60 * 4], &funded[start..start + 60 * 4],
                         "an active paid head keeps its brightness when credits fall below full price");
                 }

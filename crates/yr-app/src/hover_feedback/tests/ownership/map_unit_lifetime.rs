@@ -53,18 +53,45 @@ pub(super) fn shp(body: usize) -> Vec<u8> {
 }
 fn vxl() -> Vec<u8> {
     // Authored asymmetric 16x3x3 body with a differently colored nose.
-    let columns = 48usize;
+    voxel_part(
+        [16, 3, 3],
+        [-8., -1.5, 0.],
+        |x, _, _| if x < 12 { 16 } else { 48 },
+    )
+}
+
+// Zero denotes clear space. Encode a skip before each run of solid voxels.
+pub(super) fn voxel_part(
+    size: [u8; 3],
+    origin: [f32; 3],
+    colour: impl Fn(u8, u8, u8) -> u8,
+) -> Vec<u8> {
+    let [w, h, d] = size;
+    let columns = usize::from(w) * usize::from(h);
     let mut spans = Vec::new();
     let mut starts = Vec::new();
     let mut ends = Vec::new();
-    for i in 0..columns {
-        starts.extend((spans.len() as i32).to_le_bytes());
-        spans.extend([0, 3]);
-        for _ in 0..3 {
-            spans.extend([if i % 16 < 12 { 16 } else { 48 }, 0]);
+    for y in 0..h {
+        for x in 0..w {
+            starts.extend((spans.len() as i32).to_le_bytes());
+            let mut z = 0;
+            while z < d {
+                let skip = z;
+                while z < d && colour(x, y, z) == 0 {
+                    z += 1;
+                }
+                let first = z;
+                while z < d && colour(x, y, z) != 0 {
+                    z += 1;
+                }
+                spans.extend([first - skip, z - first]);
+                for i in first..z {
+                    spans.extend([colour(x, y, i), 0]);
+                }
+                spans.push(z - first);
+            }
+            ends.extend(((spans.len() - 1) as i32).to_le_bytes());
         }
-        spans.push(3);
-        ends.extend(((spans.len() - 1) as i32).to_le_bytes());
     }
     let mut body = starts;
     body.extend(ends);
@@ -84,25 +111,38 @@ fn vxl() -> Vec<u8> {
         bytes.extend(v.to_le_bytes());
     }
     bytes.extend(1f32.to_le_bytes());
-    for v in [
-        1f32, 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., -8., -1.5, 0., 8., 1.5, 3.,
-    ] {
+    for v in [1f32, 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.] {
         bytes.extend(v.to_le_bytes());
     }
-    bytes.extend([16, 3, 3, 4]);
+    for v in origin
+        .into_iter()
+        .chain(std::array::from_fn::<_, 3, _>(|i| {
+            origin[i] + f32::from(size[i])
+        }))
+    {
+        bytes.extend(v.to_le_bytes());
+    }
+    bytes.extend(size);
+    bytes.push(4);
     assert!(yr_formats::VxlFile::parse(&bytes).is_ok());
     bytes
 }
+fn scratch() -> Fixture {
+    for n in 0..128 {
+        let path =
+            std::env::temp_dir().join(format!("openyr-unit-life-{}-{n}", std::process::id()));
+        match fs::create_dir(&path) {
+            Ok(()) => return Fixture(path),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => panic!("cannot create {}: {e}", path.display()),
+        }
+    }
+    panic!("no free unit-life fixture directory");
+}
+
 pub(super) fn fixture() -> Fixture {
-    let path = std::env::temp_dir().join(format!(
-        "openyr-unit-life-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir_all(&path).unwrap();
+    let dir = scratch();
+    let path = &dir.0;
     let mut pal = [0u8; 768];
     pal[3..6].copy_from_slice(&[8, 10, 8]);
     for i in 16..=31 {
@@ -139,7 +179,7 @@ pub(super) fn fixture() -> Fixture {
     tmp[61] = 13;
     tmp.extend([1; 900]);
     fs::write(path.join("CLEAR01.TEM"), tmp).unwrap();
-    Fixture(path)
+    dir
 }
 pub(super) fn map(objects: &str) -> String {
     format!("[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n[IsoMapPack5]\n1=uAC0AMUUABQAAAAAAAAAABUAFAAAAAAAAAAAFgAUAAAAAAAAAAAXABQAAAAAAAAAABQAFQAAAAAAAAAAFQAVAAAAAAAAAAAWABUAAAAAAAAAABcAFQAAAAAAAAAAFAAWAAAAAAAAAAAVABYAAAAAAAAAABYAFgAAAAAAAAAAFwAWAAAAAAAAAAAUABcAAAAAAAAAABUAFwAAAAAAAAAAFgAXAAAAAAAAAAAXABcAAAAAAAAAAAAAAAARAAA=\n{objects}")
@@ -197,7 +237,17 @@ fn frame(app: &App, size: (u32, u32), phase: &str, ids: &[u32]) -> Vec<u8> {
             session.owner_colors[usize::from(u.owner)]
         };
         assert_ne!(bank.house_color(house), bank.house_color(""));
-        let sprite = bank.get(kind, u.facing, remap).unwrap();
+        let cell = (u.x.to_int_floor() as u16, u.y.to_int_floor() as u16);
+        let sprite = bank
+            .get_animated_in_cell(
+                kind,
+                u.facing,
+                remap,
+                Default::default(),
+                session.sim.tick(),
+                Some(cell),
+            )
+            .unwrap();
         let (mx, my) = yr_app::interaction::ground_point(
             app.map.as_ref().unwrap(),
             session.sim.terrain(),
@@ -242,10 +292,9 @@ fn frame(app: &App, size: (u32, u32), phase: &str, ids: &[u32]) -> Vec<u8> {
         }
         assert!(body > previous.0, "visible body for {phase} {kind}");
         if kind == "MTNK" {
-            assert!(coverage > previous.2);
-        } else {
-            assert!(shadow > previous.1);
+            assert_eq!(coverage, previous.2, "fractional vehicle body in {phase}");
         }
+        assert!(shadow > previous.1, "ground shadow for {phase} {kind}");
     }
     if !ids.is_empty() {
         assert!(body > 0);
@@ -420,4 +469,111 @@ fn map_unit_lifetime_missing_bank_uses_a_marker_without_mutating_state() {
     );
     assert_eq!(yr_app::snapshot::encode(session).unwrap(), before);
     println!("An unavailable live sprite bank degrades tracked map units to markers rather than hiding healthy bodies; Session bytes remain unchanged.");
+}
+
+#[test]
+fn vehicle_shadow_stops_at_the_sidebar_and_preserves_neighbouring_units() {
+    let size = (640, 480);
+    let dir = fixture();
+    let vehicle = "[Units]\n0=FixtureHouse,MTNK,256,20,20,96\n";
+    let draw = |extra: &str, offset: i32| {
+        let mut app = app_for(&dir, &format!("{vehicle}{extra}"), size);
+        app.view.cam_x -= offset as f32;
+        let mut pixels = vec![0; (size.0 * size.1 * 4) as usize];
+        app.compose(&mut pixels, size.0, size.1);
+        pixels
+    };
+    let edge = (size.0 - SIDEBAR_W) as i32;
+    let plain = "[MTNK]\nNoShadow=yes\n";
+    let normal = draw("", 0);
+    let without = draw(plain, 0);
+    let changed = normal
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(without.as_chunks::<4>().0)
+        .enumerate()
+        .filter_map(|(i, (a, b))| {
+            if a == b {
+                return None;
+            }
+            assert_eq!(*a, [b[0] / 2, b[1] / 2, b[2] / 2, 255]);
+            Some(i as i32 % size.0 as i32)
+        })
+        .collect::<Vec<_>>();
+    let shift = edge
+        - changed
+            .iter()
+            .min()
+            .expect("vehicle must cast a visible shadow");
+    assert!(
+        draw("", shift) == draw(plain, shift),
+        "shadow crossed the sidebar"
+    );
+    // A second facing puts opaque pixels across the first footprint.
+    let other = "1=FixtureHouse,MTNK,256,20,20,32\n";
+    let pair = draw(other, 0);
+    let bare = draw(&format!("{other}{plain}"), 0);
+    let mut protected = 0;
+    for (i, (a, b)) in normal
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(without.as_chunks::<4>().0)
+        .enumerate()
+    {
+        if a != b
+            && bare[4 * i..4 * i + 4] != *b
+            && pair[4 * i..4 * i + 4] == bare[4 * i..4 * i + 4]
+        {
+            protected += 1;
+        }
+    }
+    assert!(protected > 0);
+}
+
+#[test]
+fn vehicle_light_follows_the_unit_out_of_range_and_back() {
+    let size = (640, 480);
+    let dir = fixture();
+    let mut app = app_for(
+        &dir,
+        "[Units]\n0=FixtureHouse,MTNK,256,20,20,128\n\
+         [Structures]\n0=Neutral,POST,256,20,19,0\n\
+         [POST]\nInvisibleInGame=yes\nLightVisibility=1024\nLightIntensity=.5\n\
+         [AudioVisual]\nExtraUnitLight=.2\n",
+        size,
+    );
+    let unit = |app: &App| {
+        let sim = &app.session.as_ref().unwrap().sim;
+        let u = sim.units().iter().find(|u| u.id == 1).unwrap();
+        u.y.to_int_floor()
+    };
+    let start = frame(&app, size, "lit-start", &[1]);
+    let mut current = 20;
+    for target in [23, 20] {
+        let sim = &mut app.session.as_mut().unwrap().sim;
+        sim.step(&[Command::Move {
+            id: 1,
+            x: Fix::from_raw(20 * 256 + 128),
+            y: Fix::from_raw(target * 256 + 128),
+        }]);
+        for _ in 0..160 {
+            let row = unit(&app);
+            if row != current {
+                assert_eq!(row.abs_diff(current), 1);
+                current = row;
+                let seen = frame(&app, size, &format!("lit-to-{target}-row-{row}"), &[1]);
+                let sidebar = (size.0 as usize - SIDEBAR_W as usize) * 4;
+                for (before, after) in start
+                    .chunks_exact(size.0 as usize * 4)
+                    .zip(seen.chunks_exact(size.0 as usize * 4))
+                {
+                    assert_eq!(&before[sidebar..], &after[sidebar..]);
+                }
+            }
+            app.session.as_mut().unwrap().sim.step(&[]);
+        }
+        assert_eq!(current, target);
+    }
 }

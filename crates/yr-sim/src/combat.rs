@@ -2,14 +2,65 @@
 //!
 //! Damage rule (this slice): `applied = floor(damage * verse)` where
 //! verse is the warhead's multiplier against the target's armour class,
-//! both as exact decimals from the rules tables. Splash, falloff and
-//! radiation are later slices (parity issue tracks verification).
+//! both as exact decimals from the rules tables. Travelling rounds can
+//! also apply a separate falloff to nearby targets (see blast.rs).
 
 use crate::Fix;
 use yr_rules::{Armor, Decimal, Rules};
 
+// Numbered gunner slots use indices 0..64.
+pub(crate) const PRIMARY: u8 = 64;
+pub(crate) const SECONDARY: u8 = 65;
+pub(crate) const OCCUPANT: u8 = 66;
+
+pub(crate) fn slot(mode: Option<u8>, secondary: bool) -> u8 {
+    mode.unwrap_or(if secondary { SECONDARY } else { PRIMARY })
+}
+
+/// Ordinary firing slots, independent of rank and garrison overrides.
+pub(crate) fn slots(t: &yr_rules::TechnoType) -> impl Iterator<Item = (u8, &str)> {
+    [(PRIMARY, &t.primary), (SECONDARY, &t.secondary)]
+        .into_iter()
+        .filter_map(|(index, id)| Some((index, id.as_deref()?)))
+        .chain(
+            t.weapons
+                .iter()
+                .filter(|(n, _)| **n < PRIMARY)
+                .map(|(&n, id)| (n, id.as_str())),
+        )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InstantFire {
+    Bullet,
+    Flak,
+}
+
+/// Zero speed alone can also mean an incomplete definition or a special action.
+pub(crate) fn instant_fire(rules: &Rules, weapon: &yr_rules::WeaponType) -> Option<InstantFire> {
+    if weapon.missile.is_some()
+        || weapon.is_laser == Some(true)
+        || weapon.is_electric_bolt == Some(true)
+    {
+        return None;
+    }
+    let p = rules.projectiles.get(weapon.projectile.as_deref()?)?;
+    let wh = rules.warheads.get(weapon.warhead.as_deref()?)?;
+    if p.inviso != Some(true) || !wh.defined || wh.mind_control == Some(true) {
+        return None;
+    }
+    if p.flak_scatter == Some(true) {
+        return (p.anti_air == Some(true) && p.anti_ground == Some(false))
+            .then_some(InstantFire::Flak);
+    }
+    (wh.bullets == Some(true)).then_some(InstantFire::Bullet)
+}
+
 /// Armour classes are indexed by `yr_rules::Armor::ALL` order.
 pub const ARMOR_COUNT: usize = 11;
+
+/// Number of leptons per tick represented by one speed unit.
+pub(crate) const SPEED_SCALE: i64 = 4;
 
 /// Match the bounded velocity domain accepted by simulation snapshots.
 pub(crate) const MAX_PROJECTILE_SPEED: i32 = 1 << 24;
@@ -40,7 +91,18 @@ impl WeaponSpec {
     /// Resolve a rules weapon (by ID) against all armour classes.
     /// `None` when data is incomplete or outside the native weapon-field domain.
     pub fn from_rules(rules: &Rules, weapon_id: &str) -> Option<WeaponSpec> {
+        Self::resolve(rules, weapon_id, true)
+    }
+
+    /// Keep a unit's original trigger in its setup and production records.
+    /// Per-kind launch profiles replace it when selecting a target.
+    pub fn trigger(rules: &Rules, weapon_id: &str) -> Option<Self> {
+        Self::resolve(rules, weapon_id, false)
+    }
+
+    fn resolve(rules: &Rules, weapon_id: &str, payload: bool) -> Option<Self> {
         let w = rules.weapons.get(weapon_id)?;
+        let missile = w.missile.as_ref().filter(|_| payload);
         if !w.defined {
             return None;
         }
@@ -48,7 +110,11 @@ impl WeaponSpec {
         if range.units() < 0 || !(0..=i64::from(MAX_WEAPON_RANGE)).contains(&range.to_leptons()) {
             return None;
         }
-        let warhead = w.warhead.as_ref().and_then(|id| rules.warheads.get(id))?;
+        let warhead = rules.warheads.get(if payload {
+            w.impact_warhead()?
+        } else {
+            w.warhead.as_deref()?
+        })?;
         let mut verses = [Decimal::ZERO; ARMOR_COUNT];
         for (i, armor) in Armor::ALL.iter().enumerate() {
             verses[i] = warhead.verse(*armor);
@@ -56,18 +122,23 @@ impl WeaponSpec {
         // Four raw leptons/tick per weapon Speed unit is the native policy,
         // pending original timing observation. One Fix backing unit is one
         // lepton; from_int would multiply the velocity by another 256.
-        let projectile_speed = match w.projectile.as_deref() {
-            None => Fix::ZERO,
-            Some(id) => {
-                let p = rules.projectiles.get(id).filter(|p| p.defined)?;
-                if p.inviso == Some(true) {
-                    Fix::ZERO
-                } else {
-                    let raw = i32::try_from(w.speed.unwrap_or(0).checked_mul(4)?).ok()?;
-                    if !(0..=MAX_PROJECTILE_SPEED).contains(&raw) {
-                        return None;
+        let projectile_speed = if let Some(m) = missile {
+            Fix::from_raw(m.speed.checked_mul(SPEED_SCALE)?.try_into().ok()?)
+        } else {
+            match w.projectile.as_deref() {
+                None => Fix::ZERO,
+                Some(id) => {
+                    let p = rules.projectiles.get(id).filter(|p| p.defined)?;
+                    if p.inviso == Some(true) {
+                        Fix::ZERO
+                    } else {
+                        let raw =
+                            i32::try_from(w.speed.unwrap_or(0).checked_mul(SPEED_SCALE)?).ok()?;
+                        if !(0..=MAX_PROJECTILE_SPEED).contains(&raw) {
+                            return None;
+                        }
+                        Fix::from_raw(raw)
                     }
-                    Fix::from_raw(raw)
                 }
             }
         };
@@ -79,7 +150,7 @@ impl WeaponSpec {
                 .count()
                 == 1)
                 .then(|| w.source_id()),
-            damage: w.damage?,
+            damage: missile.map(|m| m.damage).or(w.damage)?,
             rof_ticks: u32::try_from(w.rof.unwrap_or(0).max(0)).ok()?,
             range: cells_to_leptons(range),
             projectile_speed,
@@ -146,6 +217,9 @@ mod tests {
         assert!(launch.iter().any(|e| matches!(
             e,
             Event::Fired {
+                follow_up: false,
+                secondary: false,
+                mode: None,
                 shooter: 1,
                 target: 2
             }

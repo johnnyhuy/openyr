@@ -27,7 +27,7 @@ impl App {
             .units()
             .iter()
             .filter(|u| u.owner == yr_sim::OWNER_PLAYER && u.hp > 0)
-            .map(|u| (u.id, (u.x.raw() as f32 / 256.0, u.y.raw() as f32 / 256.0)))
+            .map(|u| (u.id, session.animations.pose(u).0))
             .collect();
         units.sort_unstable_by_key(|&(id, _)| id);
         let current = units
@@ -44,6 +44,7 @@ impl App {
             .unwrap_or_default();
         let changed = self.selected != selected;
         self.selected = selected;
+        self.groups.reset_selection_order();
         self.interrupt_type_press();
         self.groups.interrupt();
         self.cancel_pointer_action();

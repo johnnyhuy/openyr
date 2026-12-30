@@ -8,7 +8,19 @@
 //! low-power speeds.
 
 use crate::production::{is_zero_u32, is_zero_u8, SlaveSpec};
-use crate::Fix;
+use crate::{Fix, Role};
+
+/// `Factory=` decides which production queue a building hosts.
+/// `Refinery=yes` or `ResourceDestination=yes` takes resource deliveries.
+pub fn building_role(t: &yr_rules::TechnoType) -> Role {
+    match t.factory.as_deref() {
+        Some(f) if f.eq_ignore_ascii_case("BuildingType") => Role::ConstructionYard,
+        Some(f) if f.eq_ignore_ascii_case("UnitType") => Role::WarFactory,
+        Some(f) if f.eq_ignore_ascii_case("InfantryType") => Role::Barracks,
+        _ if t.refinery == Some(true) || t.resource_destination == Some(true) => Role::Refinery,
+        _ => Role::Combat,
+    }
+}
 
 /// Live slave-miner clock. The roster comes from the rules; the counters
 /// are how many slaves are still regenerating and when the next one leaves.
@@ -43,12 +55,31 @@ pub struct Building {
     pub role: crate::Role,
     /// Later buildings may place against this one (`BaseNormal=`).
     pub base_normal: bool,
+    /// Ground destination for units completed here. Older saves have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rally: Option<(u16, u16)>,
     /// Slave gatherers maintained by this structure. Omitted when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slaves: Option<SlaveMiner>,
+    /// The yard keeps its footprint until the last packing tick has been drawn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub packing: Option<Box<YardPacking>>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct YardPacking {
+    pub last_tick: u64,
+    pub vehicle_kind: u16,
+    pub vehicle: crate::UnitSpec,
+    pub destination: Option<(u16, u16)>,
 }
 
 impl Building {
+    pub(crate) fn at_red_health(&self, threshold: yr_rules::Decimal) -> bool {
+        self.hp <= threshold.mul_int(self.max_hp)
+    }
+
     /// Power this building currently contributes to its owner totals.
     ///
     /// Producers scale linearly with the health fraction, via the RA2
@@ -92,7 +123,9 @@ mod tests {
             owner: 0,
             role: crate::Role::Combat,
             base_normal: true,
+            rally: None,
             slaves: None,
+            packing: None,
         }
     }
 

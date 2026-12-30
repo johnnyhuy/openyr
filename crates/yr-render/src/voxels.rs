@@ -2,14 +2,53 @@
 //! Authored bounds and HVA poses place every part in model space.
 
 use yr_assets::AssetFs;
-use yr_formats::vpl::VoxelLightTable;
+use yr_formats::{hva::Transform, vpl::VoxelLightTable, IniFile, Palette, VxlFile};
+use yr_rules::{TechnoKind, TechnoType};
 
 pub(super) fn light_table(vfs: &AssetFs) -> Option<VoxelLightTable<'_>> {
     VoxelLightTable::parse(vfs.read("VOXELS.VPL")?)
 }
-use yr_formats::{hva::Transform, Palette, VxlFile};
 
+mod directions;
 mod lighting;
+mod shadow;
+pub(crate) use shadow::VehicleCoverage;
+
+/// Body sampling is independent of whether a vehicle casts a shadow.
+#[derive(Clone, Copy)]
+pub(crate) enum VoxelStyle {
+    Filtered,
+    Missile { pitch: i8 },
+    Vehicle { shadow: Option<usize> },
+}
+
+impl VoxelStyle {
+    pub(crate) fn for_type(techno: &TechnoType, rules: &IniFile, art: &IniFile) -> Self {
+        if techno.kind != TechnoKind::Vehicle {
+            return Self::Filtered;
+        }
+        let shadow = if rules
+            .section(&techno.id)
+            .and_then(|s| s.get_bool("NoShadow"))
+            == Some(true)
+        {
+            None
+        } else {
+            match art.value(&techno.image, "ShadowIndex") {
+                None => Some(0),
+                Some(index) => index.trim().parse().ok(),
+            }
+        };
+        Self::Vehicle { shadow }
+    }
+
+    pub(crate) fn shadow_limb(self) -> Option<usize> {
+        match self {
+            Self::Vehicle { shadow } => shadow,
+            Self::Filtered | Self::Missile { .. } => None,
+        }
+    }
+}
 
 struct Part {
     vxl: VxlFile,
@@ -31,36 +70,70 @@ pub(crate) struct VoxelModel {
 /// Presentation cadence at 15 ticks/s, pending the Wine comparison.
 const HVA_FRAME_TICKS: u64 = 2;
 
-/// How far a firing barrel slides back along its authored forward axis.
-/// Retail tank barrels such as `MTNKBARL` ship a single rest pose, so the
-/// kick is not an extra HVA frame. The distance is a presentation choice.
-const BARREL_RECOIL: f32 = 6.;
+const MAX_SPRITE_SIDE: f32 = 512.0;
 
-/// Ticks the barrel stays back after a shot. The match drawer uses this
-/// with the weapon cooldown; it does not change when the sim fires.
-pub const BARREL_RECOIL_TICKS: u32 = 4;
-
-/// Hull and turret can yaw apart. The barrel, when the model has one,
-/// shares the turret yaw and slides back while `recoil` is set.
-#[derive(Clone, Copy)]
-pub(crate) struct SectionAim {
-    pub body: u16,
-    pub turret: u16,
-    pub recoil: bool,
+/// The heading byte runs clockwise from cell -Y. Model +X starts at
+/// heading 64 and the camera adds another 32 before projecting.
+pub(crate) fn unit_rotation(heading: u8) -> u16 {
+    u16::from(heading.wrapping_sub(64 + 32))
 }
 
-impl SectionAim {
-    pub(crate) fn aligned(facing: u16) -> Self {
-        let step = u16::from(voxel_facing_step(facing as u8));
-        Self {
-            body: step,
-            turret: step,
-            recoil: false,
-        }
-    }
+/// Project forward, lateral and height from the firing pose into native
+/// pixels. One cell occupies 256 leptons along either horizontal map axis.
+pub fn firing_offset(facing: u8, offset: [i16; 3]) -> (f32, f32) {
+    tilted_firing_offset(facing, offset, [0; 2])
+}
+
+/// Apply the same map-axis lean as the barrel, in 1/256 radians.
+pub fn tilted_firing_offset(facing: u8, offset: [i16; 3], tilt: [i8; 2]) -> (f32, f32) {
+    let scale = crate::HALF_W as f32 * std::f32::consts::SQRT_2 / 256.;
+    let local = offset.map(|d| f32::from(d) * scale);
+    let projection = Projection::new(unit_rotation(facing));
+    let point = if tilt == [0; 2] {
+        local
+    } else {
+        lean(tilt, projection)(local)
+    };
+    let [x, y, _] = projection.apply(point);
+    (x, y)
 }
 
 impl VoxelModel {
+    pub(crate) fn has_attachments(&self) -> bool {
+        self.parts.len() > 1
+    }
+
+    /// Bound the initial pose at every heading before removing a map unit
+    /// from the background. Include the ground anchor in the model bounds.
+    pub(crate) fn fits_unit_sprite(&self) -> bool {
+        let mut min = [0.0_f32; 3];
+        let mut max = [0.0_f32; 3];
+        let mut visible = false;
+        for part in &self.parts {
+            for limb in &part.vxl.limbs {
+                let Some(m) = pose(part, limb, 0) else {
+                    continue;
+                };
+                for voxel in &limb.voxels {
+                    let Some(p) = model_point(limb, &m, voxel) else {
+                        continue;
+                    };
+                    visible = true;
+                    for axis in 0..3 {
+                        min[axis] = min[axis].min(p[axis]);
+                        max[axis] = max[axis].max(p[axis]);
+                    }
+                }
+            }
+        }
+        // No ground-plane rotation spans more than the box diagonal.
+        // The camera halves ground depth and projects height at cos(30).
+        // Allow four pixels for the raster border and two for rounding.
+        let span = (max[0] - min[0]).hypot(max[1] - min[1]);
+        let height = span * 0.5 + (max[2] - min[2]) * Projection::vertical_scale();
+        visible && span.max(height) <= MAX_SPRITE_SIDE - 6.0
+    }
+
     /// Heap capacities retained by parsed parts, geometry, normals and HVA poses.
     /// Allocator bookkeeping and temporary parsing/projection storage are separate.
     pub(crate) fn retained_bytes(&self) -> usize {
@@ -108,6 +181,10 @@ impl VoxelModel {
     }
 
     pub(crate) fn load(vfs: &AssetFs, image: &str) -> Option<Self> {
+        Self::load_variant(vfs, image, 0)
+    }
+
+    pub(crate) fn load_variant(vfs: &AssetFs, image: &str, variant: u8) -> Option<Self> {
         let load = |suffix: &str| {
             let stem = format!("{image}{suffix}");
             let vxl = VxlFile::parse(vfs.read(&format!("{stem}.VXL"))?).ok()?;
@@ -118,13 +195,93 @@ impl VoxelModel {
         };
         let body = load("")?;
         let mut parts = vec![body];
+        if variant != 0 {
+            if let Some(top) = load(&format!("TUR{variant}")).filter(|part| {
+                part.vxl.limbs.iter().any(|limb| {
+                    let Some(m) = pose(part, limb, 0) else {
+                        return false;
+                    };
+                    limb.voxels
+                        .iter()
+                        .any(|voxel| model_point(limb, &m, voxel).is_some())
+                })
+            }) {
+                parts.push(top);
+                parts.extend(load(&format!("BARL{variant}")));
+                let model = Self { parts };
+                if model.fits_unit_sprite() {
+                    return Some(model);
+                }
+                parts = model.parts;
+                parts.truncate(1);
+            }
+        }
+        // A missing or unusable optional attachment keeps the original set.
         parts.extend(["TUR", "BARL"].into_iter().filter_map(load));
         Some(Self { parts })
     }
 }
 
-/// Size live sprites from their projected pixels, keeping the model origin
-/// as the anchor. Bounds are capped before allocation for loose/modded data.
+/// Colour inputs for one pose. A lighting table resolves a vehicle's
+/// surface to a palette index before applying the team shade and cell light.
+pub(crate) struct VoxelPaint<'a> {
+    pub(crate) tilt: [i8; 2],
+    pub(crate) turret: Option<u16>,
+    palette: &'a Palette,
+    remap: Option<[u8; 3]>,
+    style: VoxelStyle,
+    table: Option<VoxelLightTable<'a>>,
+    indexed: Option<crate::colours::IndexedColours<'a>>,
+    light: Option<&'a crate::MapLighting>,
+}
+
+impl<'a> VoxelPaint<'a> {
+    pub(crate) fn plain(palette: &'a Palette, remap: Option<[u8; 3]>, style: VoxelStyle) -> Self {
+        Self {
+            palette,
+            remap,
+            style,
+            tilt: [0; 2],
+            turret: None,
+            table: None,
+            indexed: None,
+            light: None,
+        }
+    }
+
+    pub(crate) fn with_lighting(
+        mut self,
+        table: Option<VoxelLightTable<'a>>,
+        light: Option<&'a crate::MapLighting>,
+        houses: &crate::colours::HouseRamps,
+    ) -> Self {
+        self.table = table;
+        self.light = None;
+        self.indexed = None;
+        if table.is_some() && matches!(self.style, VoxelStyle::Vehicle { .. }) {
+            self.indexed = Some(crate::colours::IndexedColours::new(
+                self.palette,
+                light,
+                self.remap.map(|rgb| houses.shades(rgb)),
+            ));
+        } else {
+            // Geometry-based shading still needs the map light after shading.
+            self.light = light;
+        }
+        self
+    }
+
+    fn colour(&self, index: u8, brightness: u8) -> [u8; 4] {
+        match &self.indexed {
+            Some(colours) => colours.rgba(index),
+            None => lighting::shade(
+                crate::remap_rgba(self.palette, index, self.remap),
+                brightness,
+            ),
+        }
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn sprite(
     model: &VoxelModel,
@@ -132,73 +289,87 @@ pub(crate) fn sprite(
     pal: &Palette,
     remap: [u8; 3],
 ) -> Option<crate::sprites::Sprite> {
-    animated_sprite(model, facing, &[], pal, remap, None)
+    animated_sprite(
+        model,
+        facing,
+        &[],
+        VoxelPaint::plain(pal, Some(remap), VoxelStyle::Filtered),
+    )
 }
 
+/// Ownerless bodies keep the authored palette without a house remap.
+pub(crate) fn animated_sprite_unremapped(
+    model: &VoxelModel,
+    facing: u16,
+    pitch: i8,
+    frames: &[usize],
+    pal: &Palette,
+) -> Option<(crate::sprites::Sprite, [f32; 2])> {
+    sprite_with_nose(
+        model,
+        facing,
+        frames,
+        VoxelPaint::plain(pal, None, VoxelStyle::Missile { pitch }),
+    )
+}
+
+/// Size live sprites from their projected pixels, keeping the model origin
+/// as the anchor. Bounds are capped before allocation for loose/modded data.
 pub(crate) fn animated_sprite(
     model: &VoxelModel,
     facing: u16,
     frames: &[usize],
-    pal: &Palette,
-    remap: [u8; 3],
-    table: Option<VoxelLightTable<'_>>,
+    paint: VoxelPaint<'_>,
 ) -> Option<crate::sprites::Sprite> {
-    animated_sprite_remap(
-        model,
-        SectionAim::aligned(facing),
-        frames,
-        pal,
-        Some(remap),
-        table,
-    )
+    sprite_with_nose(model, facing, frames, paint).map(|(sprite, _)| sprite)
 }
 
-/// Ownerless bodies (projectiles) keep their authored palette colours;
-/// the remap range is not tinted toward any house.
-pub(crate) fn animated_sprite_unremapped(
+fn sprite_with_nose(
     model: &VoxelModel,
     facing: u16,
     frames: &[usize],
-    pal: &Palette,
-) -> Option<crate::sprites::Sprite> {
-    animated_sprite_remap(model, SectionAim::aligned(facing), frames, pal, None, None)
-}
-
-pub(crate) fn animated_aimed(
-    model: &VoxelModel,
-    aim: SectionAim,
-    frames: &[usize],
-    pal: &Palette,
-    remap: [u8; 3],
-    table: Option<VoxelLightTable<'_>>,
-) -> Option<crate::sprites::Sprite> {
-    animated_sprite_remap(model, aim, frames, pal, Some(remap), table)
-}
-
-fn animated_sprite_remap(
-    model: &VoxelModel,
-    aim: SectionAim,
-    frames: &[usize],
-    pal: &Palette,
-    remap: Option<[u8; 3]>,
-    table: Option<VoxelLightTable<'_>>,
-) -> Option<crate::sprites::Sprite> {
-    let points = projected_points_aimed(model, aim, frames, table);
-    if points.is_empty() {
+    paint: VoxelPaint<'_>,
+) -> Option<(crate::sprites::Sprite, [f32; 2])> {
+    let projected = projected_points(
+        model,
+        facing,
+        frames,
+        paint.table,
+        paint.style,
+        paint.tilt,
+        paint.turret,
+    );
+    if projected.points.is_empty() {
         return None;
     }
     let mut min = [0.0_f32; 2];
     let mut max = [0.0_f32; 2];
-    for (p, _, _) in &points {
+    for (p, _, _) in &projected.points {
         for axis in 0..2 {
             min[axis] = min[axis].min(p[axis].floor() - 1.);
             max[axis] = max[axis].max(p[axis].ceil() + 2.);
         }
     }
+    let shadow = model.shadow_pixels(facing, frames, paint.style.shadow_limb());
+    // A large or elevated custom model must never lose its body to a shadow.
+    let (mut lo, mut hi) = (min, max);
+    for pixel in shadow.clone() {
+        for i in 0..2 {
+            lo[i] = lo[i].min(pixel[i] as f32);
+            hi[i] = hi[i].max(pixel[i] as f32);
+        }
+    }
+    if (0..2).all(|i| hi[i] - lo[i] + 1. <= MAX_SPRITE_SIDE) {
+        (min, max) = (lo, hi);
+    }
     let [w, h] = std::array::from_fn(|i| max[i] - min[i] + 1.);
-    if w > 512. || h > 512. {
+    if w > MAX_SPRITE_SIDE || h > MAX_SPRITE_SIDE {
         return None;
     }
+    let nose = match paint.style {
+        VoxelStyle::Missile { pitch } => projected.nose(facing, pitch),
+        _ => [0.; 2],
+    };
     let (w, h, ax, ay) = (w as u32, h as u32, -min[0] as i32, -min[1] as i32);
     let mut rgba = vec![0; w as usize * h as usize * 4];
     raster(
@@ -207,12 +378,20 @@ fn animated_sprite_remap(
         h as usize,
         ax,
         ay,
-        points,
-        pal,
-        remap,
+        projected,
+        paint,
         |_, _, _| {},
     );
-    Some(crate::sprites::Sprite { w, h, ax, ay, rgba })
+    for [dx, dy] in shadow {
+        let (x, y) = ((ax + dx) as u32, (ay + dy) as u32);
+        if x < w && y < h {
+            let alpha = &mut rgba[((y * w + x) * 4 + 3) as usize];
+            if *alpha == 0 {
+                *alpha = crate::sprites::SHADOW_ALPHA;
+            }
+        }
+    }
+    Some((crate::sprites::Sprite { w, h, ax, ay, rgba }, nose))
 }
 
 fn finite_transform(m: &Transform) -> bool {
@@ -258,60 +437,57 @@ fn model_point(
         // Sample voxel centres inside the limb's authored box.
         local[axis] = min + (f32::from(index) + 0.5) * (max - min) / f32::from(limb.size[axis]);
     }
+    transform_point(m, local)
+}
+
+fn transform_point(m: &Transform, local: [f32; 3]) -> Option<[f32; 3]> {
     let point = m.map(|row| row[0] * local[0] + row[1] * local[1] + row[2] * local[2] + row[3]);
     point.iter().all(|v| v.is_finite()).then_some(point)
 }
 
-/// The voxel renderer draws one of 32 headings. An 8-bit facing is the
-/// high byte of the 16-bit heading, and the original rounds that to the
-/// nearest 5-bit step: `((facing >> 2) + 1) >> 1`, masked to 0..31.
-pub(crate) fn voxel_facing_step(facing: u8) -> u8 {
-    ((((u32::from(facing) >> 2) + 1) >> 1) & 31) as u8
+/// Fixed orthographic camera: 45 degree azimuth, 30 degree elevation.
+/// One model unit keeps the same pixel scale across parts and facings.
+#[derive(Clone, Copy)]
+struct Projection {
+    sin: f32,
+    cos: f32,
+    vertical: f32,
 }
 
-/// Retail camera. Column-major, pure rotation, no scale. The bits are the
-/// view matrix the game builds at startup (rotate X by the table pitch,
-/// then Z by the table yaw). A guessed 30-degree camera does not match it.
-const VOXEL_CAMERA: [f32; 12] = [
-    f32::from_bits(0x3f35_4bfb),
-    f32::from_bits(0xbeb4_d24b),
-    f32::from_bits(0x3f1c_80e9),
-    f32::from_bits(0x3f34_bdcf),
-    f32::from_bits(0x3eb5_6087),
-    f32::from_bits(0xbf1c_fc05),
-    f32::from_bits(0x0000_0000),
-    f32::from_bits(0x3f5d_ab76),
-    f32::from_bits(0x3f00_0e82),
-    f32::from_bits(0x0000_0000),
-    f32::from_bits(0x0000_0000),
-    f32::from_bits(0x0000_0000),
-];
+impl Projection {
+    fn vertical_scale() -> f32 {
+        3.0_f32.sqrt() / 2.0
+    }
 
-/// Yaw a model point about Z by one of the 32 voxel steps, then apply the
-/// shared camera. The step index is offset by 8, which is how the facing
-/// table is read. Turret and barrel use their own step so they spin on the
-/// hull instead of orbiting it.
-pub(super) fn project_step([x, y, z]: [f32; 3], step: u8) -> [f32; 3] {
-    let ang = (f32::from(step) - 8.0) * (std::f32::consts::TAU / 32.0);
-    let (sin, cos) = ang.sin_cos();
-    let (x, y) = (x * cos + y * sin, y * cos - x * sin);
-    let m = VOXEL_CAMERA;
-    [
-        m[0] * x + m[3] * y + m[6] * z,
-        m[1] * x + m[4] * y + m[7] * z,
-        m[2] * x + m[5] * y + m[8] * z,
-    ]
+    fn new(facing: u16) -> Self {
+        let ang = f32::from((facing % 256 + 32) % 256) * (std::f32::consts::TAU / 256.0);
+        let (sin, cos) = ang.sin_cos();
+        Self {
+            sin,
+            cos,
+            vertical: Self::vertical_scale(),
+        }
+    }
+
+    fn apply(self, [x, y, z]: [f32; 3]) -> [f32; 3] {
+        let (rx, ry) = (x * self.cos - y * self.sin, x * self.sin + y * self.cos);
+        let horizontal = (rx + ry) * std::f32::consts::FRAC_1_SQRT_2;
+        [
+            (rx - ry) * std::f32::consts::FRAC_1_SQRT_2,
+            horizontal * 0.5 - z * self.vertical,
+            horizontal * self.vertical + z * 0.5,
+        ]
+    }
 }
 
 #[cfg(test)]
 fn project(point: [f32; 3], facing: u16) -> [f32; 3] {
-    project_step(point, voxel_facing_step(facing as u8))
+    Projection::new(facing).apply(point)
 }
 
 /// Draw the combined body/turret/barrel with one ground anchor and one
-/// depth ordering. Subpixel samples retain coverage in the projected grid;
-/// geometry-derived lighting approximates surface shading. Static map objects use
-/// frame zero; live sprites select their per-part frames separately.
+/// depth ordering. Static objects use frame zero. Live sprites select
+/// their per-part frames separately and share the same sampling rules.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_voxel(
     rgba: &mut [u8],
@@ -321,9 +497,7 @@ pub(crate) fn draw_voxel(
     cy: i32,
     model: &VoxelModel,
     facing: u16,
-    pal: &Palette,
-    remap: Option<[u8; 3]>,
-    table: Option<VoxelLightTable<'_>>,
+    paint: VoxelPaint<'_>,
     on_pixel: impl FnMut(usize, usize, [u8; 4]),
 ) {
     raster(
@@ -332,73 +506,221 @@ pub(crate) fn draw_voxel(
         h,
         cx,
         cy,
-        projected_points(model, facing, &[], table),
-        pal,
-        remap,
+        projected_points(
+            model,
+            facing,
+            &[],
+            paint.table,
+            paint.style,
+            paint.tilt,
+            paint.turret,
+        ),
+        paint,
         on_pixel,
     );
 }
 
 type Point = ([f32; 3], u8, u8);
 
+struct Projected {
+    points: Vec<Point>,
+    phase: [f64; 2],
+}
+
+impl Projected {
+    // Projection preserves lengths in three dimensions. Use depth as well
+    // as screen position to find the front of a foreshortened body. Average
+    // the front plane so a blunt nose does not alternate between corners.
+    fn nose(&self, facing: u16, pitch: i8) -> [f32; 2] {
+        let (sin, cos) = f32::from(pitch).to_radians().sin_cos();
+        let axis = Projection::new(facing).apply([cos, 0., sin]);
+        let along = |p: &[f32; 3]| p[0] * axis[0] + p[1] * axis[1] + p[2] * axis[2];
+        let front = self
+            .points
+            .iter()
+            .map(|(p, _, _)| along(p))
+            .fold(0., f32::max);
+        if !(0.0..=MAX_SPRITE_SIDE).contains(&front) || front == 0. {
+            return [0.; 2];
+        }
+        let mut count = 0.;
+        let mut centre = [0.; 2];
+        for (p, _, _) in &self.points {
+            if along(p) >= front - 0.001 {
+                count += 1.;
+                for i in 0..2 {
+                    centre[i] += (p[i] - centre[i]) / count;
+                }
+            }
+        }
+        centre
+    }
+
+    fn fixed(points: Vec<Point>) -> Self {
+        Self {
+            points,
+            phase: [0.375; 2],
+        }
+    }
+}
+
+/// Pull towards the nearest sample by at most a quarter pixel. Fade the
+/// correction back to zero as two adjacent samples become equally close.
+fn sample_correction(distance: f64) -> f64 {
+    let d = distance - distance.round();
+    let limit = (1. - 2. * d.abs()).clamp(0., 0.25);
+    d.clamp(-limit, limit)
+}
+
+impl Projection {
+    /// The first body limb sets one sampling grid for the whole assembly.
+    /// Only rasterisation uses this offset. Bounds and depth keep the
+    /// continuous coordinates, including for independently posed parts.
+    fn vehicle_phase(
+        self,
+        facing: u16,
+        limb: &yr_formats::vxl::VxlLimb,
+        pose: &Transform,
+    ) -> Option<[f64; 2]> {
+        if limb.voxels.is_empty()
+            || limb.size.contains(&0)
+            || !limb.scale.is_finite()
+            || limb.scale <= 0.
+        {
+            return None;
+        }
+        let mut centre = [0.; 3];
+        for (axis, component) in centre.iter_mut().enumerate() {
+            let (lo, hi) = (limb.min_bounds[axis], limb.max_bounds[axis]);
+            if !lo.is_finite() || !hi.is_finite() || hi <= lo {
+                return None;
+            }
+            *component = lo.midpoint(hi);
+        }
+        let p = transform_point(pose, centre)?;
+        // Measurements are one eighth-turn apart. Interpolate only the
+        // sampling offset so a turn never snaps the body to a new grid.
+        let step = facing % 32;
+        if step == 0 {
+            return self.phase_at(p);
+        }
+        let start = facing % 256 - step;
+        let a = Self::new(start).phase_at(p)?;
+        let b = Self::new(start + 32).phase_at(p)?;
+        let t = f64::from(step) / 32.;
+        Some(std::array::from_fn(|i| a[i] + t * (b[i] - a[i])))
+    }
+
+    fn phase_at(self, p: [f32; 3]) -> Option<[f64; 2]> {
+        let [x, y, _] = self.apply(p);
+        if !x.is_finite() || !y.is_finite() {
+            return None;
+        }
+        // The horizontal target varies continuously from a whole pixel
+        // on a diagonal to half a pixel along a screen axis.
+        let target = f64::from((self.sin * self.cos).abs());
+        const BIAS: f64 = 3. / 16.;
+        Some([
+            (BIAS + sample_correction(target - BIAS - f64::from(x))).max(0.),
+            0.5 + sample_correction(BIAS - 0.5 - f64::from(y)),
+        ])
+    }
+}
+
+// The impulse is in map coordinates. Rotate its axis back into model space,
+// then apply the same rigid rotation to every limb and attachment. Keep the
+// ground anchor, shadow and surface sampling phase on the untilted chassis.
+fn tilted(mut pose: Transform, tilt: [i8; 2], projection: Projection) -> Transform {
+    if tilt == [0, 0] {
+        return pose;
+    }
+    let rotate = lean(tilt, projection);
+    for col in 0..4 {
+        [pose[0][col], pose[1][col], pose[2][col]] =
+            rotate([pose[0][col], pose[1][col], pose[2][col]]);
+    }
+    pose
+}
+
+fn lean(tilt: [i8; 2], projection: Projection) -> impl Fn([f32; 3]) -> [f32; 3] {
+    let [x, y] = tilt.map(f32::from);
+    let length = x.hypot(y);
+    let dx = (x * projection.cos + y * projection.sin) / length;
+    let dy = (y * projection.cos - x * projection.sin) / length;
+    let (sin, cos) = (length / 256.).sin_cos();
+    move |[x, y, z]| {
+        let along = dx * x + dy * y;
+        let shift = (cos - 1.) * along + sin * z;
+        [x + dx * shift, y + dy * shift, cos * z - sin * along]
+    }
+}
+
+// Model +X points towards the nose. Rotate the full authored pose,
+// including limb translations, about the model origin before camera yaw.
+fn pitched(mut pose: Transform, pitch: i8) -> Transform {
+    if pitch != 0 {
+        let (sin, cos) = f32::from(pitch).to_radians().sin_cos();
+        for col in 0..4 {
+            let (x, z) = (pose[0][col], pose[2][col]);
+            pose[0][col] = x * cos - z * sin;
+            pose[2][col] = x * sin + z * cos;
+        }
+    }
+    pose
+}
+
 fn projected_points(
     model: &VoxelModel,
     facing: u16,
     frames: &[usize],
     table: Option<VoxelLightTable<'_>>,
-) -> Vec<Point> {
-    let step = u16::from(voxel_facing_step(facing as u8));
-    projected_points_aimed(
-        model,
-        SectionAim {
-            body: step,
-            turret: step,
-            recoil: false,
-        },
-        frames,
-        table,
-    )
-}
-
-fn projected_points_aimed(
-    model: &VoxelModel,
-    aim: SectionAim,
-    frames: &[usize],
-    table: Option<VoxelLightTable<'_>>,
-) -> Vec<Point> {
-    let mut points = Vec::new();
-    // `aim` already stores the 32-step. Quantizing again would collapse it.
-    let body = (aim.body as u8) & 31;
-    let turret = (aim.turret as u8) & 31;
-    // Body, then the optional TUR and BARL files. Only the barrel slides.
-    let barrel = model.parts.len() >= 3;
+    style: VoxelStyle,
+    tilt: [i8; 2],
+    turret: Option<u16>,
+) -> Projected {
+    let mut projected = Projected::fixed(Vec::new());
+    let hull = Projection::new(facing);
+    let top = turret.map(Projection::new).unwrap_or(hull);
     for (i, part) in model.parts.iter().enumerate() {
-        let step = if i == 0 { body } else { turret };
+        let projection = if i == 0 { hull } else { top };
         for (limb_index, limb) in part.vxl.limbs.iter().enumerate() {
             let Some(m) = pose(part, limb, frames.get(i).copied().unwrap_or(0)) else {
                 continue;
             };
-            let light = lighting::Lighting::new(&m, step);
+            if i == 0 && limb_index == 0 && matches!(style, VoxelStyle::Vehicle { .. }) {
+                if let Some(phase) = projection.vehicle_phase(facing, limb, &m) {
+                    projected.phase = phase;
+                }
+            }
+            let m = match style {
+                VoxelStyle::Missile { pitch } => pitched(m, pitch),
+                _ => tilted(m, tilt, projection),
+            };
+            let light = lighting::Lighting::new(&m, projection);
+            let mut rows = lighting::VehicleRows::new(&light, style, limb.normals_mode);
             for (voxel_index, v) in limb.voxels.iter().enumerate() {
-                let Some(mut p) = model_point(limb, &m, v) else {
+                let Some(p) = model_point(limb, &m, v) else {
                     continue;
                 };
-                if barrel && i + 1 == model.parts.len() && aim.recoil {
-                    p[0] -= BARREL_RECOIL;
-                }
-                let p = project_step(p, step);
+                let p = projection.apply(p);
                 if p.iter().all(|v| v.is_finite()) {
                     let normal = part.normals[limb_index][voxel_index];
                     let (index, brightness) = match table {
-                        Some(table) => (light.lit_index(v.color, normal, table), 255),
+                        Some(table) => {
+                            let index = match rows.get(v.normal) {
+                                Some(row) => table.rows()[row][usize::from(v.color)],
+                                None => light.lit_index(v.color, normal, table),
+                            };
+                            (index, 255)
+                        }
                         None => (v.color, light.brightness(normal)),
                     };
-                    points.push((p, index, brightness));
+                    projected.points.push((p, index, brightness));
                 }
             }
         }
     }
-    points
+    projected
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -408,20 +730,24 @@ fn raster(
     h: usize,
     cx: i32,
     cy: i32,
-    mut points: Vec<Point>,
-    pal: &Palette,
-    remap: Option<[u8; 3]>,
+    projected: Projected,
+    paint: VoxelPaint<'_>,
     mut on_pixel: impl FnMut(usize, usize, [u8; 4]),
 ) {
     if w.checked_mul(h).and_then(|n| n.checked_mul(4)) != Some(rgba.len()) {
         return;
     }
-    points.sort_by(|a, b| a.0[2].total_cmp(&b.0[2]));
+    let Projected { mut points, phase } = projected;
+    let vehicle = matches!(paint.style, VoxelStyle::Vehicle { .. });
+    if !vehicle {
+        // Overlapping stamps still need back-to-front order on the sample grid.
+        points.sort_by(|a, b| a.0[2].total_cmp(&b.0[2]));
+    }
     let points: Vec<_> = points
         .into_iter()
-        .filter_map(|([x, y, _], color, brightness)| {
+        .filter_map(|([x, y, depth], color, brightness)| {
             let (px, py) = (f64::from(cx) + f64::from(x), f64::from(cy) + f64::from(y));
-            let color = lighting::shade(crate::remap_rgba(pal, color, remap), brightness);
+            let color = paint.colour(color, brightness);
             (px.is_finite()
                 && py.is_finite()
                 && px >= -2.
@@ -429,7 +755,7 @@ fn raster(
                 && px < w as f64
                 && py < h as f64
                 && color[3] != 0)
-                .then_some((px, py, color))
+                .then_some((px, py, color, depth))
         })
         .collect();
     if points.is_empty() {
@@ -460,9 +786,35 @@ fn raster(
     if width == 0 || height == 0 || width > 512 || height > 512 {
         return;
     }
+    if vehicle {
+        // One sample per pixel. Keep full depth precision and let the later
+        // part win ties, just as drawing in stable depth order would.
+        let mut pixels = vec![(f32::NEG_INFINITY, [0u8; 4]); width * height];
+        for (px, py, color, depth) in points {
+            let x = (px + phase[0]).floor();
+            let y = (py + phase[1]).floor();
+            if x >= left as f64 && y >= top as f64 && x < right as f64 && y < bottom as f64 {
+                let pixel = &mut pixels[(y as usize - top) * width + x as usize - left];
+                if !depth.total_cmp(&pixel.0).is_lt() {
+                    *pixel = (depth, color);
+                }
+            }
+        }
+        for (i, (_, pixel)) in pixels.into_iter().enumerate() {
+            if pixel[3] == 0 {
+                continue;
+            }
+            let source = crate::lighting::lit(paint.light, pixel);
+            let (x, y) = (left + i % width, top + i / width);
+            let at = (y * w + x) * 4;
+            rgba[at..at + 4].copy_from_slice(&source);
+            on_pixel(x, y, source);
+        }
+        return;
+    }
     let (sw, sh) = (width * 2, height * 2);
     let mut samples = vec![[0_u8; 4]; sw * sh];
-    for (px, py, color) in points {
+    for (px, py, color, _) in points {
         let x = ((px - left as f64) * 2.).round() as i64 - 1;
         let y = ((py - top as f64) * 2.).round() as i64 - 1;
         // A 1.5-pixel footprint on a half-pixel grid replaces hard 2x2 stamps.
@@ -479,15 +831,23 @@ fn raster(
     }
     for y in 0..height {
         for x in 0..width {
-            let mut sum = [0_u32; 3];
+            // Prefer the lower-right covered sample for the unit colour.
+            // Keep the coverage estimate independent of that choice. Ownerless
+            // effects retain their filtered colours.
+            let mut surface = [0; 4];
+            let mut sum = [0u32; 3];
             let mut covered = 0_u32;
             for dy in 0..2 {
                 for dx in 0..2 {
                     let c = samples[(y * 2 + dy) * sw + x * 2 + dx];
                     if c[3] != 0 {
                         covered += 1;
-                        for i in 0..3 {
-                            sum[i] += u32::from(c[i]);
+                        if paint.remap.is_some() {
+                            surface = c;
+                        } else {
+                            for i in 0..3 {
+                                sum[i] += u32::from(c[i]);
+                            }
                         }
                     }
                 }
@@ -501,8 +861,11 @@ fn raster(
             if alpha == u32::from(crate::sprites::SHADOW_ALPHA) {
                 alpha -= 1;
             }
-            let [r, g, b] = sum.map(|value| ((value + covered / 2) / covered) as u8);
-            let source = [r, g, b, alpha as u8];
+            if paint.remap.is_none() {
+                surface[..3].copy_from_slice(&sum.map(|v| ((v + covered / 2) / covered) as u8));
+            }
+            surface[3] = alpha as u8;
+            let source = crate::lighting::lit(paint.light, surface);
             let (x, y) = (left + x, top + y);
             let at = (y * w + x) * 4;
             blend_pixel(&mut rgba[at..at + 4], source);
@@ -533,6 +896,23 @@ mod tests {
     use crate::retail_support::install_dir;
     use yr_formats::vxl::{Voxel, VxlLimb};
     const IDENTITY: Transform = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.]];
+
+    #[test]
+    fn firing_point_tracks_barrel_translation_at_every_heading() {
+        let offset = [150_i16, -35, 80];
+        let mut barrel = IDENTITY;
+        for (row, d) in barrel.iter_mut().zip(offset) {
+            row[3] = f32::from(d) * (30. * 2_f32.sqrt() / 256.);
+        }
+        for facing in 0..=255 {
+            let projection = Projection::new(unit_rotation(facing));
+            for tilt in [[0, 0], [44, 0], [-16, 51], [0, -64]] {
+                let pose = tilted(barrel, tilt, projection);
+                let [x, y, _] = projection.apply(pose.map(|row| row[3]));
+                assert_eq!(tilted_firing_offset(facing, offset, tilt), (x, y));
+            }
+        }
+    }
 
     fn limb(name: &str) -> VxlLimb {
         VxlLimb {
@@ -568,53 +948,6 @@ mod tests {
         for (a, b) in a.into_iter().zip(b) {
             assert!((a - b).abs() < 0.0001, "{a} != {b}");
         }
-    }
-
-    #[test]
-    fn turret_aim_leaves_the_hull_and_the_shot_slides_only_the_barrel() {
-        let mut turret = limb("turret");
-        turret.min_bounds = [0., 10., 8.];
-        turret.max_bounds = [2., 14., 12.];
-        let mut barrel = limb("barrel");
-        barrel.min_bounds = [20., -1., 8.];
-        barrel.max_bounds = [24., 1., 12.];
-        let model = VoxelModel {
-            parts: vec![
-                part(vec![limb("body")]),
-                part(vec![turret]),
-                part(vec![barrel]),
-            ],
-        };
-        let rest = projected_points_aimed(&model, SectionAim::aligned(0), &[], None);
-        let aimed = projected_points_aimed(
-            &model,
-            SectionAim {
-                body: 0,
-                turret: 8,
-                recoil: false,
-            },
-            &[],
-            None,
-        );
-        let kicked = projected_points_aimed(
-            &model,
-            SectionAim {
-                body: 0,
-                turret: 0,
-                recoil: true,
-            },
-            &[],
-            None,
-        );
-        assert_eq!(rest.len(), 3);
-        assert_eq!(rest[0].0, aimed[0].0, "hull stays on the body heading");
-        assert_ne!(rest[1].0, aimed[1].0, "turret yaws toward the target");
-        assert_eq!(rest[0].0, kicked[0].0, "recoil does not shift the hull");
-        assert_eq!(rest[1].0, kicked[1].0, "recoil does not shift the turret");
-        assert_ne!(
-            rest[2].0, kicked[2].0,
-            "barrel slides back along its forward axis"
-        );
     }
 
     #[test]
@@ -736,9 +1069,7 @@ mod tests {
                     &model,
                     facing,
                     &model.frames_at(ticks),
-                    &pal,
-                    [220, 30, 30],
-                    None,
+                    VoxelPaint::plain(&pal, Some([220, 30, 30]), VoxelStyle::Filtered),
                 )
                 .unwrap();
                 assert_eq!(
@@ -814,6 +1145,66 @@ mod tests {
     }
 
     #[test]
+    fn projected_nose_follows_the_foremost_plane_across_headings_and_pitch() {
+        for facing in 0..256 {
+            for pitch in [-90i8, -35, 0, 27, 90] {
+                let (sin, cos) = f32::from(pitch).to_radians().sin_cos();
+                let points =
+                    [[20., -2., 0.], [20., 2., 0.], [0., 0., 0.], [18., 0., 8.]].map(|[x, y, z]| {
+                        (
+                            project([cos * x - sin * z, y, sin * x + cos * z], facing),
+                            1,
+                            0,
+                        )
+                    });
+                let nose = Projected::fixed(points.to_vec()).nose(facing, pitch);
+                let expected = project([cos * 20., 0., sin * 20.], facing);
+                for i in 0..2 {
+                    assert!((nose[i] - expected[i]).abs() < 0.001);
+                }
+            }
+        }
+        for end in [-1., 0., MAX_SPRITE_SIDE + 1.] {
+            let p = Projected::fixed(vec![(project([end, 0., 0.], 0), 1, 0)]);
+            assert_eq!(p.nose(0, 0), [0.; 2]);
+        }
+    }
+
+    #[test]
+    fn unit_headings_project_the_model_axis_along_the_cell_direction() {
+        for heading in 0..=u8::MAX {
+            let angle = f64::from(heading) * std::f64::consts::TAU / 256.0;
+            let (dx, dy) = (angle.sin(), -angle.cos());
+            let [x, y, _] = project([1., 0., 0.], unit_rotation(heading));
+            let scale = std::f64::consts::FRAC_1_SQRT_2;
+            assert!((f64::from(x) - (dx - dy) * scale).abs() < 1e-6, "{heading}");
+            assert!(
+                (f64::from(y) - (dx + dy) * scale / 2.).abs() < 1e-6,
+                "{heading}"
+            );
+        }
+    }
+
+    #[test]
+    fn unit_headings_check_the_whole_initial_pose_before_omitting_baked_art() {
+        let mut model = VoxelModel {
+            parts: vec![part(vec![limb("body")])],
+        };
+        assert!(model.fits_unit_sprite());
+        // Each axis fits alone, but rotating this offset point can exceed 512.
+        model.parts[0].vxl.limbs[0].transform[0][3] = 400.;
+        model.parts[0].vxl.limbs[0].transform[1][3] = 400.;
+        assert!(!model.fits_unit_sprite());
+        model.parts.push(part(vec![limb("other")]));
+        model.parts[0].vxl.limbs[0].transform = IDENTITY;
+        model.parts[1].vxl.limbs[0].transform[2][3] = 600.;
+        assert!(!model.fits_unit_sprite());
+        model.parts.truncate(1);
+        model.parts[0].vxl.limbs[0].voxels.clear();
+        assert!(!model.fits_unit_sprite());
+    }
+
+    #[test]
     fn fixed_camera_preserves_origin_size_and_wraps_extreme_facings() {
         for facing in [0, 32, 64, 128, 192, 255, u16::MAX] {
             close(project([0.; 3], facing), [0.; 3]);
@@ -824,10 +1215,12 @@ mod tests {
             let a = project([2., 4., 6.], facing);
             close(project([4., 8., 12.], facing), a.map(|v| v * 2.));
         }
-        let flat = project([1., 0., 0.], 0);
-        let turned = project([1., 0., 0.], 64);
-        assert!(flat[0].abs() + flat[1].abs() > 0.5);
-        assert!((flat[0] - turned[0]).abs() + (flat[1] - turned[1]).abs() > 0.2);
+        // Facing 224 cancels the camera's +32 rotation.
+        close(
+            project([1., 1., 0.], 224),
+            [0., std::f32::consts::FRAC_1_SQRT_2, 1.5_f32.sqrt()],
+        );
+        close(project([0., 0., 2.], 224), [0., -3.0_f32.sqrt(), 1.]);
     }
 
     #[test]
@@ -839,12 +1232,10 @@ mod tests {
         let mut near = far.clone();
         near.name = "near".into();
         near.voxels[0].color = 43;
-        // Facing 60 is voxel step 8, whose yaw is zero, so a shift along
-        // the camera's depth row keeps the screen position and changes depth.
-        assert_eq!(voxel_facing_step(60), 8);
-        near.transform[0][3] = VOXEL_CAMERA[2] * 4.;
-        near.transform[1][3] = VOXEL_CAMERA[5] * 4.;
-        near.transform[2][3] = VOXEL_CAMERA[8] * 4.;
+        // Move along the view ray. Same screen position, greater depth.
+        near.transform[0][3] = 6.0_f32.sqrt();
+        near.transform[1][3] = 6.0_f32.sqrt();
+        near.transform[2][3] = 2.;
         let mut pal = Palette::parse(&[0; 768]).unwrap();
         pal.entries[42] = (63, 0, 0);
         pal.entries[43] = (0, 63, 0);
@@ -859,10 +1250,8 @@ mod tests {
             16,
             16,
             &model,
-            60,
-            &pal,
-            None,
-            None,
+            224,
+            VoxelPaint::plain(&pal, None, VoxelStyle::Filtered),
             |_, _, _| {},
         );
         assert!(rgba
@@ -887,9 +1276,7 @@ mod tests {
             i32::MIN,
             &model,
             u16::MAX,
-            &pal,
-            None,
-            None,
+            VoxelPaint::plain(&pal, None, VoxelStyle::Filtered),
             |_, _, _| {},
         );
         assert!(rgba.iter().all(|v| *v == 0));
@@ -906,9 +1293,7 @@ mod tests {
             16,
             &model,
             0,
-            &pal,
-            None,
-            None,
+            VoxelPaint::plain(&pal, None, VoxelStyle::Filtered),
             |_, _, _| {},
         );
     }
@@ -927,9 +1312,8 @@ mod tests {
             6,
             0,
             0,
-            points.clone(),
-            &pal,
-            remap,
+            Projected::fixed(points.clone()),
+            VoxelPaint::plain(&pal, remap, VoxelStyle::Filtered),
             |_, _, _| {},
         );
         let mut unlit = vec![0; shaded.len()];
@@ -939,9 +1323,8 @@ mod tests {
             6,
             0,
             0,
-            points.into_iter().map(|(p, c, _)| (p, c, 255)).collect(),
-            &pal,
-            remap,
+            Projected::fixed(points.into_iter().map(|(p, c, _)| (p, c, 255)).collect()),
+            VoxelPaint::plain(&pal, remap, VoxelStyle::Filtered),
             |_, _, _| {},
         );
         let expected = [[158, 77, 37, 255], [72, 10, 10, 255]];
@@ -1020,6 +1403,10 @@ mod tests {
         }
         for id in ["MTNK", "HTNK", "CMIN", "ROBO", "SHAD", "ZEP"] {
             let model = VoxelModel::load(&fs, id).unwrap();
+            assert!(
+                model.fits_unit_sprite(),
+                "{id} must remain eligible for live drawing"
+            );
             for facing in (0..256).step_by(32) {
                 let s = sprite(&model, facing, &pal, [220, 30, 30]).expect("bounded retail sprite");
                 let mut expected = vec![0; 256 * 256 * 4];
@@ -1050,9 +1437,7 @@ mod tests {
                     128,
                     &model,
                     facing,
-                    &pal,
-                    Some([220, 30, 30]),
-                    None,
+                    VoxelPaint::plain(&pal, Some([220, 30, 30]), VoxelStyle::Filtered),
                     |_, _, _| {},
                 );
                 assert_eq!(
@@ -1083,3 +1468,6 @@ mod appearance_tests;
 
 #[cfg(test)]
 mod setup_tests;
+
+#[cfg(test)]
+mod normal_tests;

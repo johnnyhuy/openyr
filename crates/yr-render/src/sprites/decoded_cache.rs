@@ -87,6 +87,7 @@ mod tests {
 
     fn key(frame: usize) -> LayerKey {
         LayerKey {
+            light_level: None,
             file: "WORK.SHP".into(),
             frame,
             shadow: true,

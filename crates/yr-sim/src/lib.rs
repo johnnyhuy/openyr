@@ -1,9 +1,11 @@
 //! Deterministic simulation core for OpenYR.
 //!
-//! Rules (docs/architecture.md): fixed-point maths only, no floats, no
+//! Rules (docs/architecture.md): fixed-point tick maths, no
 //! `HashMap`/`HashSet` iteration in sim paths, fixed tick order, seeded
 //! RNG carried in the state, and a state hash so identical command
 //! streams provably produce identical games. No I/O, no wall clock.
+//! The retail lepton distance and scatter kernels live in `native` and
+//! use the original floating operations. Callers here only see integers.
 //!
 //! This is the M4 skeleton: units with positions and move targets on a
 //! flat plane. Terrain, combat and economy arrive in later issues and
@@ -12,15 +14,34 @@
 pub mod ai;
 pub mod building;
 pub mod combat;
+mod defence;
+mod deployment;
+mod engineer;
 pub mod exploration;
 mod fix;
+mod garrison;
+mod harvest;
 mod hash;
 #[cfg(test)]
 mod impact_tests;
+mod launcher;
+pub use launcher::Launch;
+mod movement;
+mod stance;
+pub use stance::{FiringStance, InfantryPhase};
+mod transport;
+use deployment::YardOrder;
+mod blast;
+mod burst;
 mod native;
 pub mod path;
+mod primary;
 pub mod production;
+mod reach;
 mod rng;
+mod routes;
+mod targets;
+pub use routes::Routes;
 pub mod save;
 pub mod service;
 pub mod terrain;
@@ -28,45 +49,16 @@ pub mod terrain;
 pub use building::Building;
 pub use building::SlaveMiner;
 pub use combat::WeaponSpec;
-pub use exploration::CellKnowledge;
+pub use engineer::{EngineerAction, EngineerRules, SiteBenefit};
+pub use exploration::{CellKnowledge, PlayerSight};
 pub use fix::Fix;
+pub use garrison::{GarrisonFireRules, GarrisonType};
+pub use movement::INFANTRY_OFFSETS;
 pub use production::{BuildOrder, BuildingSpec, Factory, Product, SlaveSpec, UnitSpec};
 pub use rng::Rng;
 pub use service::RepairSpec;
 pub use terrain::TerrainGrid;
-
-/// Cell heading. 0 is -Y, clockwise in 256ths. Movement and the turret
-/// both use this so a shot at a building and a drive step share one bearing.
-pub fn aim_facing(dx: i32, dy: i32) -> u8 {
-    native::facing(dx, dy)
-}
-
-/// A turret holds its shot until it is this close to the target, in 256ths.
-const FIRE_ARC: u8 = 16;
-
-/// Move toward `(tx, ty)`. A tracked vehicle snaps its hull onto the
-/// track heading, which is how a drive locomotor consumes a path. The
-/// turret eases at `ROT`. Other units keep the instant heading.
-fn advance_body(u: &mut Unit, tx: Fix, ty: Fix, step: Fix) -> bool {
-    let (dx, dy) = (tx - u.x, ty - u.y);
-    if dx == Fix::ZERO && dy == Fix::ZERO {
-        return true;
-    }
-    if u.rot == 0 || u.loco != terrain::Loco::Track {
-        u.facing = native::facing(dx.raw(), dy.raw());
-        let (nx, ny) = native::approach(u.x, u.y, tx, ty, step);
-        u.x = nx;
-        u.y = ny;
-        return u.x == tx && u.y == ty;
-    }
-    // A drive locomotor snaps the hull onto the track heading and moves.
-    // The turret is the part that eases around at ROT.
-    u.facing = native::facing(dx.raw(), dy.raw());
-    let (nx, ny) = native::approach(u.x, u.y, tx, ty, step);
-    u.x = nx;
-    u.y = ny;
-    u.x == tx && u.y == ty
-}
+pub use transport::TransportRules;
 
 /// One cell in leptons: positions are in leptons (256 per cell), the
 /// original game's sub-cell unit.
@@ -100,6 +92,29 @@ pub enum Command {
         armor: u8,
         weapon: Option<WeaponSpec>,
     },
+    Engineer {
+        id: u32,
+        building: u32,
+        action: EngineerAction,
+    },
+    EnterBuilding {
+        id: u32,
+        building: u32,
+    },
+    Board {
+        id: u32,
+        carrier: u32,
+    },
+    RepairVehicle {
+        id: u32,
+        target: u32,
+    },
+    Unload {
+        id: u32,
+    },
+    Evacuate {
+        building: u32,
+    },
     Move {
         id: u32,
         x: Fix,
@@ -118,6 +133,11 @@ pub enum Command {
     /// Send a harvester into its auto-loop (ore -> refinery -> ore).
     Harvest {
         id: u32,
+    },
+    /// Start the gathering loop at a specific deposit.
+    HarvestAt {
+        id: u32,
+        cell: (u16, u16),
     },
     /// Mark a unit's economy role (scenario setup).
     AssignRole {
@@ -142,14 +162,6 @@ pub enum Command {
     SetMapUnitFacing {
         id: u32,
         facing: u8,
-    },
-    /// Scenario setup: rules `ROT=` and `Turret=` for a vehicle. `rot` is
-    /// how many facing steps the hull may take per tick. A turret keeps
-    /// its own heading. Missing ids are ignored.
-    SetDrive {
-        id: u32,
-        rot: u8,
-        turret: bool,
     },
     /// Place a building: footprint cells, health, armour, power
     /// (positive produces, negative drains).
@@ -204,6 +216,20 @@ pub enum Command {
         x: u16,
         y: u16,
     },
+    /// Choose the local production building for its queue.
+    SetPrimary {
+        id: u32,
+    },
+    /// Set the destination for future units from this production building.
+    SetRally {
+        id: u32,
+        cell: (u16, u16),
+    },
+    /// Take up a firing position, or pack up the existing position.
+    SetStance {
+        id: u32,
+        stance: Option<FiringStance>,
+    },
     /// Convert a player-owned deployable vehicle into its rules-defined structure.
     Deploy {
         id: u32,
@@ -223,6 +249,10 @@ pub enum Command {
         building_kind: u16,
         vehicle_kind: u16,
         vehicle: UnitSpec,
+        /// Zero keeps immediate conversion for structures without a packing sequence.
+        packing_ticks: u32,
+        /// A ground order must reach this exact cell after the yard packs.
+        destination: Option<(u16, u16)>,
     },
     /// Toggle repair of a player-owned structure using a rules recipe.
     Repair {
@@ -253,14 +283,88 @@ pub enum Command {
     },
 }
 
+/// Resolve every shooter before applying instant hits, including occupants.
+#[derive(Default)]
+struct Shots {
+    spawned: Vec<Projectile>,
+    instant: Vec<InstantHit>,
+}
+
+struct InstantHit {
+    origin: ShotOrigin,
+    target: u32,
+    damage: i64,
+    blast: Option<blast::Key>,
+}
+
+struct TargetInfo {
+    pos: (Fix, Fix),
+    armor: u8,
+    air: bool,
+}
+
+impl Shots {
+    fn fire(
+        &mut self,
+        shooter: u32,
+        (x, y): (Fix, Fix),
+        w: WeaponSpec,
+        (target, armor): (u32, u8),
+        launch: Option<Launch>,
+        blast: Option<blast::Key>,
+    ) {
+        let damage = w.damage_against(armor);
+        let origin = ShotOrigin {
+            shooter,
+            weapon: w.source,
+            damage: w.damage,
+        };
+        if w.projectile_speed == Fix::ZERO {
+            self.instant.push(InstantHit {
+                origin,
+                target,
+                damage,
+                blast,
+            });
+        } else {
+            self.spawned.push(Projectile {
+                blast,
+                launch,
+                origin: Some(origin),
+                x,
+                y,
+                owner: shooter,
+                target,
+                damage,
+                speed: w.projectile_speed,
+            });
+        }
+    }
+}
+
 /// Things that happened during a tick, for the renderer/audio to react
 /// to. Deterministic, drained by the caller after each step.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
+    Passenger {
+        carrier: u32,
+        kind: u16,
+        entered: bool,
+    },
     RepairStarted {
         id: u32,
     },
+    RepairCancelled {
+        id: u32,
+    },
+    BuildingCaptured {
+        id: u32,
+        kind: u16,
+    },
     RepairCompleted {
+        id: u32,
+    },
+    EngineerRepaired {
         id: u32,
     },
     Sold {
@@ -268,8 +372,27 @@ pub enum Event {
         value: i64,
         total: i64,
     },
+    StanceChanged {
+        id: u32,
+        deploying: bool,
+    },
     Fired {
+        /// Select the alternate firing point for this round.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        follow_up: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        secondary: bool,
         shooter: u32,
+        target: u32,
+        /// Numbered weapon at launch, even if the passenger has since left.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mode: Option<u8>,
+    },
+    GarrisonFired {
+        building: u32,
+        shooter: u32,
+        kind: u16,
+        slot: u8,
         target: u32,
     },
     /// Actual flight segment, including the final step to an impact. This
@@ -291,6 +414,10 @@ pub enum Event {
         x: Fix,
         y: Fix,
         origin: Option<ShotOrigin>,
+        /// Start of this projectile's final step. Instant shots and
+        /// events from older saves have no flight segment.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        flight_from: Option<(Fix, Fix)>,
     },
     /// The positive-health target was killed by this hit. Later arrivals in
     /// the same phase cannot replace the lethal shot's provenance.
@@ -306,9 +433,12 @@ pub enum Event {
     Died {
         id: u32,
     },
-    /// A surviving structure crossed from above half health to half or below.
+    /// Keep each surviving hit distinct even if another lands on this tick.
     BuildingDamaged {
-        kind: u16,
+        target: u32,
+        before: i64,
+        after: i64,
+        max_hp: i64,
     },
     /// A harvester took positive damage, including a lethal hit.
     HarvesterDamaged {
@@ -343,10 +473,23 @@ pub enum Event {
         kind: u16,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         deployed_from: Option<u16>,
+        /// The production host at the instant the order was placed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        yard_id: Option<u32>,
+        /// The vehicle consumed by this placement. Used to follow selection.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vehicle_id: Option<u32>,
+    },
+    /// An accepted ground order uses the vehicle's voice while the yard still exists.
+    YardMoveOrdered {
+        vehicle_kind: u16,
     },
     /// A deployed structure packed back into its vehicle.
     Undeployed {
         id: u32,
+        /// Follow the selected yard without guessing the next unit ID.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        yard_id: Option<u32>,
         vehicle_kind: u16,
         building_kind: u16,
     },
@@ -408,18 +551,16 @@ pub struct Unit {
     /// Leptons per tick at 100% terrain speed.
     pub speed: Fix,
     pub loco: terrain::Loco,
-    /// 0 is cell -y, clockwise in 256ths.
+    /// Zero is cell -y, clockwise in 256ths.
     pub facing: u8,
-    /// Rules `ROT=`. Zero keeps the instant heading used by older units.
-    #[serde(default, skip_serializing_if = "production::is_zero_u8")]
-    rot: u8,
-    /// `Turret=yes`. The turret heading is then independent of the hull.
-    #[serde(default, skip_serializing_if = "is_false")]
-    turret: bool,
-    /// Turret heading in the same 256ths as `facing`. Equals the hull
-    /// when the unit has no turret.
-    #[serde(default, skip_serializing_if = "production::is_zero_u8")]
-    turret_facing: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    turret_aim: Option<u8>,
+    /// A started steering step can outlive the route that requested it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    drive_turn: Option<u8>,
+    /// Waypoint whose remaining displacement would turn an aligned hull.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    drive_leg: Option<(Fix, Fix)>,
     /// Remaining waypoints (map cells) from the last A* plan.
     pub path: std::collections::VecDeque<(u16, u16)>,
     pub hp: i64,
@@ -428,6 +569,10 @@ pub struct Unit {
     pub armor: u8,
     pub weapon: Option<WeaponSpec>,
     pub cooldown: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rack: Option<Box<launcher::Rack>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    burst: Option<burst::Pending>,
     pub attack: Option<u32>,
     /// Attack-move destination: resume towards it once no hostile is in range.
     guard: Option<(Fix, Fix)>,
@@ -438,6 +583,9 @@ pub struct Unit {
     pub cargo: i64,
     pub bails: u8,
     harvest: Harvest,
+    /// A deposit chosen while the current load is on its way to a refinery.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    resume_ore: Option<(u16, u16)>,
     /// Consecutive ticks spent waiting on a cell another unit holds.
     blocked: u16,
     /// Structure this slave returns ore to. Ordinary units omit it.
@@ -449,25 +597,71 @@ pub struct Unit {
     /// Ticks to gather one bail. Zero uses the shared harvest interval.
     #[serde(default, skip_serializing_if = "production::is_zero_u32")]
     gather_ticks: u32,
-}
-
-fn is_false(value: &bool) -> bool {
-    !*value
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pending_yard: Option<Box<YardOrder>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stance: Option<Box<stance::Position>>,
+    /// Reserved outdoor cell. Orders can change while this first step finishes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    landing: Option<(u16, u16)>,
+    /// Origin of the current step. A departing passenger finishes the step
+    /// even if the vehicle moves away or is lost.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    exit_from: Option<u32>,
+    /// Keep the ramp position if the factory disappears mid-step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rollout: Option<production::Rollout>,
 }
 
 impl Unit {
+    /// Release the pursuit but keep any guard destination for acquisition.
+    fn abandon_target(&mut self) {
+        self.attack = None;
+        self.cancel_salvo();
+        self.drive_leg = None;
+        self.target = None;
+        self.path.clear();
+    }
+
+    /// Heading of the weapon in world space, independent of steering.
+    pub fn weapon_facing(&self) -> u8 {
+        self.turret_aim.unwrap_or(self.facing)
+    }
+
+    fn aim_turret(&mut self, dx: Fix, dy: Fix) {
+        let bearing = native::facing(dx.raw(), dy.raw());
+        self.turret_aim = (bearing != self.facing).then_some(bearing);
+    }
+
+    /// Occupancy and planning use the reserved destination. Sight and
+    /// presentation always use the current position.
+    fn held_cell(&self) -> (i32, i32) {
+        match self.landing {
+            Some((x, y)) => (i32::from(x), i32::from(y)),
+            None => (self.x.to_int_floor(), self.y.to_int_floor()),
+        }
+    }
+
+    pub fn leaving_barracks(&self) -> bool {
+        self.walking_out() && self.exit_from.is_none() && self.rollout.is_none()
+    }
+
+    /// The host whose roof can still obscure this unit.
+    pub fn rolling_out_of(&self) -> Option<u32> {
+        self.rollout.map(|r| r.factory)
+    }
+
+    pub fn disembarking(&self) -> bool {
+        self.exit_from.is_some()
+    }
+
+    fn walking_out(&self) -> bool {
+        self.landing.is_some()
+    }
+
     /// Structure this slave hauls ore back to.
     pub fn master(&self) -> Option<u32> {
         self.enslaver
-    }
-
-    /// Heading the turret (or the hull, when there is no turret) is using.
-    pub fn aim_heading(&self) -> u8 {
-        if self.turret {
-            self.turret_facing
-        } else {
-            self.facing
-        }
     }
 }
 
@@ -487,6 +681,10 @@ pub struct ShotOrigin {
 #[serde(deny_unknown_fields)]
 pub struct Projectile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    blast: Option<blast::Key>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch: Option<Launch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<ShotOrigin>,
     pub x: Fix,
     pub y: Fix,
@@ -497,9 +695,9 @@ pub struct Projectile {
 }
 
 impl Projectile {
-    fn motion_to(&self, tx: Fix, ty: Fix) -> (Fix, Fix) {
-        let (nx, ny) = native::approach(self.x, self.y, tx, ty, self.speed);
-        (nx - self.x, ny - self.y)
+    /// Resolve through the viewer's sight policy before displaying a target.
+    pub fn target_id(&self) -> u32 {
+        self.target
     }
 }
 
@@ -513,6 +711,18 @@ pub struct Sim {
     units: Vec<Unit>,
     terrain: Option<TerrainGrid>,
     projectiles: Vec<Projectile>,
+    #[serde(default, skip_serializing_if = "launcher::Launchers::empty")]
+    launchers: launcher::Launchers,
+    #[serde(default, skip_serializing_if = "reach::MinimumRanges::empty")]
+    minimum_ranges: reach::MinimumRanges,
+    #[serde(default, skip_serializing_if = "burst::Bursts::empty")]
+    bursts: burst::Bursts,
+    #[serde(default, skip_serializing_if = "blast::Blasts::empty")]
+    blasts: blast::Blasts,
+    #[serde(default, skip_serializing_if = "targets::TargetRules::empty")]
+    target_rules: targets::TargetRules,
+    #[serde(default, skip_serializing_if = "defence::Defences::empty")]
+    defences: defence::Defences,
     events: Vec<Event>,
     economies: std::collections::BTreeMap<u8, Economy>,
     ai: Option<ai::ComputerPlayers>,
@@ -523,6 +733,15 @@ pub struct Sim {
     repairs: std::collections::BTreeMap<u32, service::RepairJob>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     exploration: Option<exploration::Exploration>,
+    /// Saves without this table keep the earlier waypoint and turning rules.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    vehicle_turn_rates: Option<movement::VehicleTiming>,
+    #[serde(default, skip_serializing_if = "garrison::Garrisons::empty")]
+    garrisons: garrison::Garrisons,
+    #[serde(default, skip_serializing_if = "engineer::Engineers::empty")]
+    engineers: engineer::Engineers,
+    #[serde(default, skip_serializing_if = "transport::Transports::empty")]
+    transports: transport::Transports,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default)]
@@ -530,6 +749,10 @@ pub struct Sim {
 struct Economy {
     credits: i64,
     production: Vec<BuildOrder>,
+    /// Missing keys use the first factory. A vacant choice after sale keeps
+    /// production available without marking a surviving factory as primary.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    primary: std::collections::BTreeMap<Factory, Option<u32>>,
 }
 
 /// Exterior one-cell ring around a footprint. The building's own cells
@@ -546,15 +769,47 @@ fn beside_footprint(origin: (u16, u16), size: (u16, u16), cell: (u16, u16)) -> b
     !inside && cx >= x - 1 && cx <= right && cy >= y - 1 && cy <= bottom
 }
 
+fn footprint_perimeter(origin: (u16, u16), size: (u16, u16)) -> impl Iterator<Item = (u16, u16)> {
+    let (x, y) = origin;
+    let right = x.saturating_add(size.0);
+    let bottom = y.saturating_add(size.1);
+    let left = x.saturating_sub(1);
+    let top = y.saturating_sub(1);
+    (left..=right)
+        .flat_map(move |cx| [(cx, bottom), (cx, top)])
+        .chain((y..bottom).flat_map(move |cy| [(left, cy), (right, cy)]))
+        .filter(move |&p| beside_footprint(origin, size, p))
+}
+
 impl Sim {
     pub fn new(seed: u64) -> Sim {
+        Self::new_with_rng(native::Streams::from_seed(seed))
+    }
+
+    /// Rebuild the initial setup of a match saved with the older engine.
+    pub fn new_with_legacy_kernels(seed: u64) -> Sim {
+        Self::new_with_rng(native::Streams::Legacy(Rng::new(seed)))
+    }
+
+    /// Whether this match retains OpenYR's pre-Random2 simulation rules.
+    pub fn uses_legacy_kernels(&self) -> bool {
+        self.rng.is_legacy()
+    }
+
+    fn new_with_rng(rng: native::Streams) -> Sim {
         Sim {
             tick: 0,
-            rng: native::Streams::from_seed(seed),
+            rng,
             next_id: 1,
             units: Vec::new(),
             terrain: None,
             projectiles: Vec::new(),
+            launchers: Default::default(),
+            minimum_ranges: Default::default(),
+            bursts: Default::default(),
+            blasts: Default::default(),
+            target_rules: Default::default(),
+            defences: Default::default(),
             events: Vec::new(),
             economies: std::collections::BTreeMap::new(),
             ai: None,
@@ -562,6 +817,10 @@ impl Sim {
             low_power_speeds: (Fix::from_raw(128), Fix::ONE),
             repairs: Default::default(),
             exploration: None,
+            vehicle_turn_rates: None,
+            garrisons: Default::default(),
+            engineers: Default::default(),
+            transports: Default::default(),
         }
     }
 
@@ -589,6 +848,31 @@ impl Sim {
         &self.units
     }
 
+    /// Units off the field that keep their identity until release or loss.
+    pub fn contained_units(&self) -> impl Iterator<Item = &Unit> {
+        self.garrisons
+            .inside
+            .values()
+            .chain(self.transports.inside.values())
+            .flatten()
+    }
+
+    fn interrupt_unit(&mut self, id: u32) -> Option<&mut Unit> {
+        let unit = self.interrupt_route(id)?;
+        unit.drive_turn = None;
+        unit.drive_leg = None;
+        Some(unit)
+    }
+
+    fn interrupt_route(&mut self, id: u32) -> Option<&mut Unit> {
+        self.transports.cancel_unload(id);
+        self.cancel_entry(id);
+        let unit = self.units.iter_mut().find(|u| u.id == id)?;
+        unit.pending_yard = None;
+        unit.cancel_harvest();
+        Some(unit)
+    }
+
     pub fn projectiles(&self) -> &[Projectile] {
         &self.projectiles
     }
@@ -596,8 +880,36 @@ impl Sim {
     /// Advance one tick: apply commands (in order), then move units (in
     /// id order). Phase order is part of the determinism contract.
     pub fn step(&mut self, commands: &[Command]) {
+        self.step_with_player_sight(commands, PlayerSight::Current);
+    }
+
+    /// Apply the scenario's sight policy even on ticks without new orders.
+    pub fn step_with_player_sight(&mut self, commands: &[Command], sight: PlayerSight) {
+        let legacy = self.rng.is_legacy();
+        for u in &mut self.units {
+            u.advance_stance();
+        }
+        let group_moves = self.group_moves(commands, sight);
         for cmd in commands {
             match *cmd {
+                Command::Engineer {
+                    id,
+                    building,
+                    action,
+                } => self.order_engineer(id, building, action, sight),
+                Command::EnterBuilding { id, building } => self.order_entry(id, building),
+                Command::Board { id, carrier } => self.order_boarding(id, carrier),
+                Command::Unload { id } => self.unload(id),
+                Command::Evacuate { building } => {
+                    if let Some(b) = self
+                        .buildings
+                        .iter()
+                        .find(|b| b.id == building && self.can_evacuate(b))
+                        .cloned()
+                    {
+                        self.evacuate(&b, garrison::Evacuation::ThroughOpening);
+                    }
+                }
                 Command::Spawn {
                     kind,
                     x,
@@ -619,15 +931,14 @@ impl Sim {
                         speed,
                         loco,
                         facing: 128,
-                        rot: 0,
-                        turret: false,
-                        turret_facing: 0,
                         path: std::collections::VecDeque::new(),
                         hp,
                         max_hp: hp,
                         armor,
                         weapon,
                         cooldown: 0,
+                        rack: None,
+                        burst: None,
                         attack: None,
                         guard: None,
                         shots: 0,
@@ -637,10 +948,19 @@ impl Sim {
                         cargo: 0,
                         bails: 0,
                         harvest: Harvest::Idle,
+                        resume_ore: None,
                         blocked: 0,
                         enslaver: None,
                         capacity: 0,
                         gather_ticks: 0,
+                        stance: None,
+                        pending_yard: None,
+                        drive_turn: None,
+                        drive_leg: None,
+                        turret_aim: None,
+                        landing: None,
+                        exit_from: None,
+                        rollout: None,
                     });
                 }
                 Command::PlaceBuilding {
@@ -684,19 +1004,10 @@ impl Sim {
                 }
                 Command::SetMapUnitFacing { id, facing } => {
                     if let Some(unit) = self.units.iter_mut().find(|u| u.id == id) {
+                        unit.drive_turn = None;
+                        unit.drive_leg = None;
                         unit.facing = facing;
-                        if unit.turret {
-                            unit.turret_facing = facing;
-                        }
-                    }
-                }
-                Command::SetDrive { id, rot, turret } => {
-                    if let Some(unit) = self.units.iter_mut().find(|u| u.id == id) {
-                        unit.rot = rot;
-                        unit.turret = turret;
-                        if turret {
-                            unit.turret_facing = unit.facing;
-                        }
+                        unit.turret_aim = None;
                     }
                 }
                 Command::SetMapUnitHealth { id, health } => {
@@ -704,27 +1015,43 @@ impl Sim {
                         (unit.hp, unit.max_hp) = initial_map_health(unit.max_hp, health);
                     }
                 }
+                Command::SetPrimary { id } => self.set_primary(id),
+                Command::SetRally { id, cell } => self.set_rally(id, Some(cell)),
                 Command::PlaceProduced { kind, x, y } => {
                     self.place_produced(OWNER_PLAYER, kind, x, y);
                 }
+                Command::SetStance { id, stance } => self.set_stance(id, stance),
                 Command::Deploy {
                     id,
                     vehicle_kind,
                     building_kind,
                     building,
-                } => self.deploy(id, vehicle_kind, building_kind, building),
+                } => self.deploy(OWNER_PLAYER, id, vehicle_kind, building_kind, building),
                 Command::Undeploy {
                     id,
                     building_kind,
                     vehicle_kind,
                     vehicle,
-                } => self.undeploy(id, building_kind, vehicle_kind, vehicle),
+                    destination,
+                    packing_ticks,
+                } => self.order_packing(
+                    id,
+                    building_kind,
+                    vehicle_kind,
+                    vehicle,
+                    destination,
+                    packing_ticks,
+                ),
                 Command::ArmSlaves { id, slaves } => self.arm_slaves(id, slaves),
                 Command::Repair { id, spec } => self.set_repair(id, spec),
                 Command::Sell { id, cost, percent } => self.sell_structure(id, cost, percent),
                 Command::AssignOwner { id, owner } => {
-                    if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
+                    if let Some(u) = self.interrupt_unit(id) {
                         u.owner = owner;
+                        if owner != OWNER_PLAYER {
+                            u.stance = None;
+                            self.lose_transport(id);
+                        }
                     }
                 }
                 Command::Destroy { id } => {
@@ -737,33 +1064,92 @@ impl Sim {
                     self.reap_dead();
                 }
                 Command::AssignRole { id, role } => {
-                    if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
+                    if let Some(u) = self.interrupt_unit(id) {
                         u.role = role;
-                    }
-                }
-                Command::Harvest { id } => {
-                    if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
-                        if u.role == Role::Harvester && u.harvest == Harvest::Idle {
-                            u.harvest = Harvest::ToOre(u16::MAX, u16::MAX);
+                        if role != Role::Combat {
+                            u.stance = None;
+                            self.lose_transport(id);
                         }
                     }
                 }
+                Command::Harvest { id } => self.order_harvest(id, None, sight),
+                Command::HarvestAt { id, cell } => self.order_harvest(id, Some(cell), sight),
+                Command::RepairVehicle { id, target } => {
+                    if self.can_repair_vehicle(id, target) {
+                        let host = self.interrupt_unit(id).unwrap();
+                        garrison::stop_entry(host);
+                        host.attack = Some(target);
+                        host.guard = None;
+                    }
+                }
                 Command::Attack { id, target } => {
-                    if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
+                    if self.is_repair_carrier(id)
+                        || self.ground_unit(id).is_some_and(|u| {
+                            if u.stance.is_some() {
+                                !self.can_attack_target(u, target)
+                            } else {
+                                self.target_info(target)
+                                    .is_some_and(|t| self.rejects_target(u, t))
+                            }
+                        })
+                    {
+                        continue;
+                    }
+                    if let Some(u) = self.interrupt_route(id) {
+                        u.drive_turn = None;
+                        if u.attack != Some(target) {
+                            u.drive_leg = None;
+                            u.burst = None;
+                        }
                         u.attack = Some(target);
                         u.guard = None;
+                    } else if self.can_order_defence_attack(id, target) {
+                        self.defences.order(id, target);
+                    } else if self.can_order_garrison_attack(id, target) {
+                        self.garrisons.volleys.entry(id).or_default().target = Some(target);
                     }
                 }
                 Command::AttackMove { id, x, y } => {
-                    if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
+                    let field = self.uses_field_timing();
+                    if let Some(u) = self.interrupt_route(id).filter(|u| u.stance.is_none()) {
+                        u.drive_turn = None;
+                        if u.target != Some((x, y)) {
+                            u.drive_leg = None;
+                        }
+                        // Repeating the order must not undo a detour around
+                        // another unit. A pursuit has its own route.
+                        if !field
+                            || u.guard != Some((x, y))
+                            || u.target != u.guard
+                            || u.attack.is_some()
+                        {
+                            u.path.clear();
+                            if field {
+                                u.blocked = 0;
+                            }
+                        }
+                        u.burst = None;
                         u.attack = None;
                         u.guard = Some((x, y));
                         u.target = Some((x, y));
-                        u.path.clear();
                     }
                 }
                 Command::Stop { id } => {
-                    if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
+                    // The carrier finishes releasing passengers and turning in place.
+                    if self.transports.unloading.contains(&id)
+                        || self.transports.exit_turns.contains(&id)
+                    {
+                        continue;
+                    }
+                    self.stop_garrison_attack(id);
+                    self.stop_defence_attack(id);
+                    self.set_rally(id, None);
+                    if let Ok(i) = self.buildings.binary_search_by_key(&id, |b| b.id) {
+                        self.buildings[i].packing = None;
+                    }
+                    if let Some(u) = self.interrupt_route(id) {
+                        u.drive_leg = None;
+                        u.cancel_salvo();
                         u.attack = None;
                         u.guard = None;
                         u.target = None;
@@ -771,13 +1157,23 @@ impl Sim {
                     }
                 }
                 Command::Move { id, x, y } => {
-                    if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
+                    let (x, y) = group_moves.get(&(id, (x, y))).copied().unwrap_or((x, y));
+                    let clear_route = self.vehicle_turn_rates.is_some();
+                    if let Some(u) = self.interrupt_route(id).filter(|u| u.stance.is_none()) {
+                        u.burst = None;
                         u.attack = None;
                         u.guard = None;
+                        if clear_route && u.target != Some((x, y)) {
+                            u.drive_leg = None;
+                            u.path.clear();
+                            u.blocked = 0;
+                        }
                         u.target = Some((x, y));
                     }
                 }
                 Command::Remove { id } => {
+                    self.cancel_entry(id);
+                    self.lose_transport(id);
                     self.units.retain(|u| u.id != id);
                 }
                 Command::Produce { .. }
@@ -793,21 +1189,35 @@ impl Sim {
                 }
             }
         }
+        self.finish_packing();
         // Commands apply first, so losing a factory stops AI production this tick.
         if let Some(mut ai) = self.ai.take() {
             ai.step(self);
             self.ai = Some(ai);
         }
+        self.advance_yard_turns();
+        let first_new_id = self.next_id;
         self.production_phase();
         self.service_phase();
+        self.cash_phase();
+        self.recovery_phase();
         self.slave_phase();
-        self.harvest_phase();
+        if let Some(mut grid) = self.terrain.take() {
+            self.harvest_phase(&mut grid);
+            self.terrain = Some(grid);
+        }
         // Idle armed units defend themselves: an idle combat unit (no
         // order of any kind) engages the nearest hostile in weapon range.
         // Pursuit then follows the normal attack rules below.
         for i in 0..self.units.len() {
+            self.clear_invalid_target(i);
             let u = &self.units[i];
             if u.role != Role::Combat
+                || u.deploying()
+                || u.steering()
+                || self.transports.unloading.contains(&u.id)
+                || self.transports.exit_turns.contains(&u.id)
+                || u.walking_out()
                 || u.guard.is_some()
                 || u.attack.is_some()
                 || u.target.is_some()
@@ -821,6 +1231,9 @@ impl Sim {
         // Attack-move: engage the nearest hostile in weapon range, else
         // keep (or resume) moving to the guarded destination.
         for i in 0..self.units.len() {
+            if self.units[i].walking_out() {
+                continue;
+            }
             let Some(dest) = self.units[i].guard else {
                 continue;
             };
@@ -847,54 +1260,119 @@ impl Sim {
         }
         // Attackers close to range; in-range attackers hold position.
         for i in 0..self.units.len() {
+            if self.units[i].walking_out() {
+                continue;
+            }
             let Some(enemy) = self.units[i].attack else {
                 continue;
             };
-            let (Some(w), Some(e)) = (self.units[i].weapon, self.target_pos(enemy)) else {
+            let Some((mode, w)) = self.armament(&self.units[i]) else {
                 continue;
             };
-            let (ex, ey) = (e.0, e.1);
+            if mode.is_some() && w.damage < 0 && !self.can_repair_vehicle(self.units[i].id, enemy) {
+                self.end_repair(i);
+                continue;
+            }
+            let Some(target) = self.target_info(enemy) else {
+                continue;
+            };
+            let (ex, ey) = target.pos;
             let (dx, dy) = (ex - self.units[i].x, ey - self.units[i].y);
-            if dist2(dx, dy) <= i64::from(w.range.raw()) * i64::from(w.range.raw()) {
+            if self.targeting(&self.units[i], mode, &w)(target.pos, target.air)
+                .is_some_and(|r| r.in_range)
+            {
+                let turret = self.has_turret(&self.units[i]);
                 self.units[i].path.clear();
                 let u = &mut self.units[i];
                 u.target = None;
-                // A turret stays on the hull heading it arrived with.
-                // Everything else turns onto the target, at ROT when set.
-                if !u.turret {
-                    let desired = native::facing(dx.raw(), dy.raw());
-                    u.facing = if u.rot == 0 {
-                        desired
+                u.drive_turn = None;
+                if turret {
+                    u.aim_turret(dx, dy);
+                } else {
+                    u.facing = if legacy {
+                        native::legacy_facing(dx, dy)
                     } else {
-                        native::turn_toward(u.facing, desired, u.rot)
+                        native::facing(dx.raw(), dy.raw())
                     };
                 }
+            } else if self.units[i].stance.is_some() {
+                self.units[i].attack = None;
             } else {
                 self.units[i].target = Some((ex, ey));
             }
         }
-        // Movement phase (id order). With terrain, units follow A*
-        // waypoints at terrain-adjusted speed; without, direct steps.
-        let terrain = self.terrain.clone();
+        // Lend the grid to movement and restore it before passenger placement.
+        let terrain = self.terrain.take();
+        self.movement_phase(terrain.as_ref(), first_new_id, legacy);
+        self.terrain = terrain;
+        self.release_passengers();
+        self.admit_infantry();
+        self.admit_passengers();
+        self.resolve_engineers(sight);
+        self.fire_phase();
+        self.projectile_phase();
+        self.evacuate_damaged_garrisons();
+        self.refresh_exploration();
+        self.tick += 1;
+    }
+
+    /// Move in ID order, following A* waypoints when terrain is available.
+    fn movement_phase(&mut self, terrain: Option<&TerrainGrid>, first_new_id: u32, legacy: bool) {
+        let mut routes = terrain.map(path::MoveRoutes::new);
         for i in 0..self.units.len() {
+            let leg = self.units[i].drive_leg.take();
+            if let Some(landing) = self.units[i].landing {
+                // Units keep their reserved landing until their first
+                // outdoor step is complete, even when Stop clears the route.
+                if self.units[i].id < first_new_id {
+                    self.walk_out(i, landing, terrain);
+                }
+                continue;
+            }
+            // Finish the current heading even if Stop has cleared the route.
+            // A replacement route can travel on that heading this tick,
+            // but must wait for the next tick to turn again.
+            if self.units[i].steering() || self.units[i].target.is_some() {
+                self.units[i].turret_aim = None;
+            }
+            let drive = if let Some(goal) = self.units[i].drive_turn {
+                let (rate, _) = self.drive_step(i);
+                if !self.units[i].turn_towards(goal, rate) {
+                    continue;
+                }
+                self.units[i].drive_turn = None;
+                movement::Drive::Turned
+            } else {
+                leg.map_or(movement::Drive::Start, movement::Drive::Continue)
+            };
             let Some((tx, ty)) = self.units[i].target else {
                 continue;
             };
-            match &terrain {
-                Some(grid) => self.move_on_grid(i, grid, tx, ty),
+            match &mut routes {
+                Some(routes) => self.move_on_grid(i, routes, tx, ty, drive),
                 None => {
+                    let (rate, speed) = self.drive_step(i);
+                    if !legacy && !self.align_for_drive(i, (tx, ty), rate, drive) {
+                        continue;
+                    }
+                    let field = self.uses_field_timing();
                     let u = &mut self.units[i];
-                    if advance_body(u, tx, ty, u.speed) {
+                    let approach = if legacy {
+                        native::legacy_approach
+                    } else {
+                        native::approach
+                    };
+                    let (nx, ny) = approach(u.x, u.y, tx, ty, speed);
+                    u.x = nx;
+                    u.y = ny;
+                    if u.x == tx && u.y == ty {
                         u.target = None;
+                    } else if !legacy && field && rate != 0 {
+                        u.keep_course((tx, ty));
                     }
                 }
             }
         }
-        self.turn_turrets();
-        self.fire_phase();
-        self.projectile_phase();
-        self.refresh_exploration();
-        self.tick += 1;
     }
 
     /// Nearest hostile (other non-neutral owner) unit or building within
@@ -905,39 +1383,47 @@ impl Sim {
         if me.owner == OWNER_NEUTRAL {
             return None;
         }
-        let w = me.weapon?;
-        let range2 = i64::from(w.range.raw()) * i64::from(w.range.raw());
+        let (mode, w) = self.armament(me).filter(|(_, w)| w.damage > 0)?;
+        let legacy = self.rng.is_legacy();
+        let reach = self.targeting(me, mode, &w);
         let mut best: Option<(i64, u32)> = None;
-        let mut consider = |id: u32, owner: u8, x: Fix, y: Fix| {
+        let mut consider = |id: u32, owner: u8, x: Fix, y: Fix, air: bool| {
             if owner == me.owner || owner == OWNER_NEUTRAL {
                 return;
             }
-            let d = dist2(x - me.x, y - me.y);
-            if d <= range2 && best.is_none_or(|(bd, _)| d < bd) {
+            let (dx, dy) = (x - me.x, y - me.y);
+            if !reach((x, y), air).is_some_and(|r| r.in_range) {
+                return;
+            }
+            let d = if legacy {
+                dist2(dx, dy)
+            } else {
+                i64::from(native::lepton_distance(dx.raw(), dy.raw()))
+            };
+            if best.is_none_or(|(bd, _)| d < bd) {
                 best = Some((d, id));
             }
         };
         for o in &self.units {
             if o.id != me.id {
-                consider(o.id, o.owner, o.x, o.y);
+                consider(o.id, o.owner, o.x, o.y, o.loco == terrain::Loco::Fly);
             }
         }
         for b in &self.buildings {
             let (bx, by) = b.centre();
-            consider(b.id, b.owner, bx, by);
+            consider(b.id, self.visible_controller(b, me.owner), bx, by, false);
         }
         best.map(|(_, id)| id)
     }
 
     /// Harvester state machine (runs before movement): pick ore, drive,
     /// load bails, return to the first refinery, unload into credits.
-    fn harvest_phase(&mut self) {
-        let Some(mut grid) = self.terrain.clone() else {
-            return;
-        };
-        let mut grid_dirty = false;
+    fn harvest_phase(&mut self, grid: &mut TerrainGrid) {
         for i in 0..self.units.len() {
-            if self.units[i].hp <= 0 || self.units[i].role != Role::Harvester {
+            if self.units[i].hp <= 0
+                || self.units[i].role != Role::Harvester
+                || self.units[i].walking_out()
+            {
                 continue;
             }
             let cell = (
@@ -956,6 +1442,9 @@ impl Sim {
                     };
                     match target {
                         Some((ox, oy, _)) => {
+                            if (ox, oy) != (tx, ty) {
+                                garrison::stop_entry(&mut self.units[i]);
+                            }
                             self.units[i].harvest = Harvest::ToOre(ox, oy);
                             if (ox, oy) == cell {
                                 self.units[i].harvest = Harvest::Loading(self.gather_interval(i));
@@ -969,7 +1458,8 @@ impl Sim {
                             }
                         }
                         None => {
-                            // No ore left: unload whatever we carry.
+                            // An exhausted deposit must not leave a route to empty ground.
+                            garrison::stop_entry(&mut self.units[i]);
                             if self.units[i].bails > 0 {
                                 if let Some(rc) = self.dock_cell(i) {
                                     self.units[i].harvest = Harvest::ToRefinery(rc.0, rc.1);
@@ -987,7 +1477,6 @@ impl Sim {
                         left -= 1;
                         self.units[i].harvest = Harvest::Loading(left);
                     } else if let Some(kind) = grid.take_bail(cell.0, cell.1) {
-                        grid_dirty = true;
                         self.units[i].bails += 1;
                         self.units[i].cargo += match kind {
                             terrain::Overlay::Gem => BAIL_GEM,
@@ -1020,6 +1509,8 @@ impl Sim {
                         self.units[i].harvest = Harvest::Unloading(UNLOAD_TICKS);
                         self.units[i].target = None;
                         self.units[i].path.clear();
+                    } else if self.vehicle_turn_rates.is_some() {
+                        self.route_to_dock(i, grid, cell, rcell);
                     } else {
                         self.units[i].target = Some((
                             Fix::from_int(i32::from(rcell.0)) + Fix::from_raw(128),
@@ -1048,13 +1539,14 @@ impl Sim {
                             value,
                             total: economy.credits,
                         });
-                        self.units[i].harvest = Harvest::ToOre(u16::MAX, u16::MAX);
+                        let (x, y) = self.units[i]
+                            .resume_ore
+                            .take()
+                            .unwrap_or((u16::MAX, u16::MAX));
+                        self.units[i].harvest = Harvest::ToOre(x, y);
                     }
                 }
             }
-        }
-        if grid_dirty {
-            self.terrain = Some(grid);
         }
     }
 
@@ -1199,6 +1691,34 @@ impl Sim {
         self.refinery_cell(unit.owner)
     }
 
+    fn route_to_dock(&mut self, i: usize, grid: &TerrainGrid, start: (u16, u16), dock: (u16, u16)) {
+        let u = &self.units[i];
+        if u.path.back().is_none_or(|&cell| !self.at_dock(i, cell)) {
+            if u.path.is_empty() && u.blocked != 0 {
+                self.units[i].blocked -= 1;
+                return;
+            }
+            let avoid = self.occupied_cells_except(i);
+            let route = path::find_path_until(grid.into(), u.loco, start, dock, &avoid, |cell| {
+                self.at_dock(i, cell)
+            });
+            self.units[i].path = route.unwrap_or_default().into();
+            // A surrounded refinery can make the search visit the whole map.
+            if self.units[i].path.is_empty() {
+                self.units[i].target = None;
+                self.units[i].blocked = BLOCKED_REPLAN_TICKS - 1;
+                return;
+            }
+        }
+        let u = &mut self.units[i];
+        u.target = u.path.back().map(|&(x, y)| {
+            (
+                Fix::from_int(i32::from(x)) + Fix::from_raw(128),
+                Fix::from_int(i32::from(y)) + Fix::from_raw(128),
+            )
+        });
+    }
+
     fn at_dock(&self, index: usize, cell: (u16, u16)) -> bool {
         let unit = &self.units[index];
         if let Some(id) = unit.enslaver {
@@ -1283,66 +1803,125 @@ impl Sim {
     }
 
     fn fire_phase(&mut self) {
-        let mut spawned: Vec<Projectile> = Vec::new();
-        let mut instant: Vec<(ShotOrigin, u32, i64)> = Vec::new();
+        let mut shots = Shots::default();
         for i in 0..self.units.len() {
-            if self.units[i].cooldown > 0 {
-                self.units[i].cooldown -= 1;
+            let pending = self.units[i].burst.take();
+            let release = self.units[i].firing_slot();
+            if pending.is_none() && release.is_none() {
+                continue;
             }
             let u = &self.units[i];
-            let (Some(w), Some(enemy_id)) = (u.weapon, u.attack) else {
-                continue;
-            };
-            if u.cooldown > 0 {
+            let Some(enemy_id) = u.attack else { continue };
+            if u.walking_out() {
                 continue;
             }
-            let Some(((ex, ey), earmor)) =
-                self.target_pos(enemy_id).zip(self.target_armor(enemy_id))
+            let Some((mode, w)) = self.armament(u) else {
+                continue;
+            };
+            let repairing = mode.is_some() && w.damage < 0;
+            if repairing && !self.can_repair_vehicle(u.id, enemy_id) {
+                self.end_repair(i);
+                continue;
+            }
+            let Some(TargetInfo {
+                pos: (ex, ey),
+                armor: earmor,
+                air,
+            }) = self.target_info(enemy_id)
             else {
                 continue;
             };
-            let (dx, dy) = (ex - u.x, ey - u.y);
-            if dist2(dx, dy) > i64::from(w.range.raw()) * i64::from(w.range.raw()) {
+            let Some(reach) = self.targeting(u, mode, &w)((ex, ey), air) else {
+                continue;
+            };
+            if !reach.in_range {
                 continue;
             }
-            // A turreted vehicle holds the shot until the barrel is on the target.
-            if u.turret || u.rot > 0 {
-                let heading = if u.turret { u.turret_facing } else { u.facing };
-                let aim = native::facing(dx.raw(), dy.raw());
-                if native::facing_delta(heading, aim) > FIRE_ARC {
+            let launcher = reach.launcher.copied();
+            let (w, secondary) = (*reach.weapon, reach.secondary);
+            let second = matches!(release, Some(launcher::Release::FollowUp));
+            let (alternate, next) = if launcher.is_none() && burst::travelling(w) {
+                let Some(round) = self.bursts.round(
+                    (u.kind, u.id),
+                    combat::slot(mode, secondary),
+                    enemy_id,
+                    pending,
+                ) else {
                     continue;
-                }
+                };
+                round
+            } else if pending.is_some() {
+                // Losing the passenger or switching to the missile rack
+                // cannot spend a round reserved for a different weapon.
+                continue;
+            } else {
+                (second, None)
+            };
+            let rack = launcher.and_then(|l| l.rack);
+            if (rack.is_some() && enemy_id == u.id)
+                || (second && !rack.is_some_and(|r| r.paired()))
+                || (rack.is_some() && !u.slot_ready(second))
+            {
+                continue;
             }
+            // Both units may have moved since acquisition, including on
+            // the step that first brings the target into range.
+            let (dx, dy) = (ex - u.x, ey - u.y);
+            if self.has_turret(u) {
+                self.units[i].aim_turret(dx, dy);
+            } else if !self.rng.is_legacy() && (dx, dy) != (Fix::ZERO, Fix::ZERO) {
+                // A fixed gun aims with the hull. At point blank range
+                // there is no new bearing, so keep the approach heading.
+                let gun = &mut self.units[i];
+                gun.drive_turn = None;
+                gun.facing = native::facing(dx.raw(), dy.raw());
+            }
+            let u = &self.units[i];
             self.events.push(Event::Fired {
+                follow_up: alternate,
+                secondary,
                 shooter: u.id,
                 target: enemy_id,
+                mode,
             });
-            let damage = w.damage_against(earmor);
-            let origin = ShotOrigin {
-                shooter: u.id,
-                weapon: w.source,
-                damage: w.damage,
-            };
-            if w.projectile_speed == Fix::ZERO {
-                instant.push((origin, enemy_id, damage));
+            if repairing {
+                let target = self.units.iter_mut().find(|u| u.id == enemy_id).unwrap();
+                target.hp = target
+                    .hp
+                    .saturating_sub(w.damage_against(earmor))
+                    .min(target.max_hp);
+                if target.hp == target.max_hp {
+                    self.end_repair(i);
+                }
             } else {
-                spawned.push(Projectile {
-                    origin: Some(origin),
-                    x: u.x,
-                    y: u.y,
-                    owner: u.id,
-                    target: enemy_id,
-                    damage,
-                    speed: w.projectile_speed,
-                });
+                shots.fire(
+                    u.id,
+                    (u.x, u.y),
+                    w,
+                    (enemy_id, earmor),
+                    launcher.map(|l| l.launch(u, second)),
+                    self.blasts.key(u.kind, mode, secondary, w),
+                );
             }
             let u = &mut self.units[i];
+            // A shot can change the hull heading after the movement phase.
+            u.drive_leg = None;
+            u.burst = next;
             u.shots += 1;
             u.cooldown = w.rof_ticks;
+            if let Some(spec) = rack {
+                spec.release(u, enemy_id, second);
+            }
         }
-        self.projectiles.extend(spawned);
-        for (origin, target, damage) in instant {
-            self.apply_impact(target, damage, Some(origin));
+        self.defence_fire_phase(&mut shots);
+        self.garrison_fire_phase(&mut shots);
+        self.projectiles.extend(shots.spawned);
+        for hit in shots.instant {
+            let origin = Some(hit.origin);
+            let centre = self.apply_impact(hit.target, hit.damage, origin, None);
+            if let (Some(key), Some(pos)) = (hit.blast, centre) {
+                self.apply_blast(key, hit.target, pos, origin);
+            }
         }
         self.reap_dead();
     }
@@ -1350,123 +1929,183 @@ impl Sim {
     /// The homing step toward the current target position, also available after load.
     /// Missing targets have no direction and will be removed by the flight phase.
     pub fn projectile_motion(&self, p: &Projectile) -> Option<(Fix, Fix)> {
-        let (tx, ty) = self.target_pos(p.target)?;
-        Some(p.motion_to(tx, ty))
+        let to = self.target_pos(p.target)?;
+        Some(self.projectile_motion_towards(p, to))
+    }
+
+    /// Predict a step using only the destination known to the viewer.
+    /// Apply acceleration to a copy so redraws cannot advance the motor.
+    pub fn projectile_motion_towards(&self, p: &Projectile, to: (Fix, Fix)) -> (Fix, Fix) {
+        let mut sample = *p;
+        self.advance_projectile(&mut sample, to);
+        (sample.x - p.x, sample.y - p.y)
+    }
+
+    /// Both display prediction and actual movement use this single step.
+    /// Waiting consumes launch time without emitting a movement event.
+    fn advance_projectile(&self, p: &mut Projectile, to: (Fix, Fix)) -> bool {
+        let from = (p.x, p.y);
+        if let Some(launch) = &mut p.launch {
+            if launch.remaining > 0 {
+                launch.remaining -= 1;
+                return false;
+            }
+            if let Some(next) = self.launchers.powered_step(launch, p.speed, from, to) {
+                (p.x, p.y) = next;
+                return next == to;
+            }
+        }
+        let next = native::approach(p.x, p.y, to.0, to.1, p.speed);
+        (p.x, p.y) = if next != to && self.rng.is_legacy() {
+            native::legacy_approach(p.x, p.y, to.0, to.1, p.speed)
+        } else {
+            next
+        };
+        next == to
     }
 
     fn projectile_phase(&mut self) {
-        let mut hits: Vec<(u32, i64, Option<ShotOrigin>)> = Vec::new();
+        let mut hits = Vec::new();
         let mut alive: Vec<Projectile> = Vec::new();
         for mut p in std::mem::take(&mut self.projectiles) {
-            let Some((tx, ty)) = self.target_pos(p.target) else {
+            let Some(target) = self.target_pos(p.target) else {
                 continue;
             };
             let from = (p.x, p.y);
-            let (nx, ny) = native::approach(p.x, p.y, tx, ty, p.speed);
-            if nx == tx && ny == ty {
+            let arrived = self.advance_projectile(&mut p, target);
+            let to = (p.x, p.y);
+            if arrived || from != to {
                 self.events.push(Event::ProjectileMoved {
                     from,
-                    to: (tx, ty),
+                    to,
                     origin: p.origin,
                 });
-                hits.push((p.target, p.damage, p.origin));
+            }
+            if arrived {
+                hits.push((p, from));
             } else {
-                p.x = nx;
-                p.y = ny;
-                self.events.push(Event::ProjectileMoved {
-                    from,
-                    to: (p.x, p.y),
-                    origin: p.origin,
-                });
                 alive.push(p);
             }
         }
         self.projectiles = alive;
-        for (target, damage, origin) in hits {
-            self.apply_impact(target, damage, origin);
+        for (p, from) in hits {
+            self.apply_impact(p.target, p.damage, p.origin, Some(from));
+            if let Some(key) = p.blast {
+                self.apply_blast(key, p.target, (p.x, p.y), p.origin);
+            }
         }
         self.reap_dead();
     }
 
-    fn apply_impact(&mut self, target: u32, damage: i64, origin: Option<ShotOrigin>) {
-        if let Some((x, y)) = self.target_pos(target) {
+    fn apply_impact(
+        &mut self,
+        target: u32,
+        damage: i64,
+        origin: Option<ShotOrigin>,
+        flight_from: Option<(Fix, Fix)>,
+    ) -> Option<(Fix, Fix)> {
+        let centre = self.target_pos(target);
+        if let Some((x, y)) = centre {
             self.events.push(Event::Impact {
                 target,
                 x,
                 y,
                 origin,
+                flight_from,
             });
         }
         if let Some(u) = self.units.iter_mut().find(|x| x.id == target) {
-            if u.hp > 0 && damage > 0 {
-                u.hp -= damage;
-                self.events.push(Event::Hit {
-                    target,
-                    damage,
-                    building_owner: None,
-                });
-                if u.role == Role::Harvester {
-                    self.events.push(Event::HarvesterDamaged { owner: u.owner });
-                }
-                if u.hp <= 0 {
-                    self.events.push(Event::FatalHit {
-                        target,
-                        kind: u.kind,
-                        owner: u.owner,
-                        facing: u.facing,
-                        x: u.x,
-                        y: u.y,
-                        origin,
-                    });
-                }
-            }
-            return;
+            Self::hit_unit(&mut self.events, u, damage, origin);
+        } else if let Some(b) = self.buildings.iter_mut().find(|b| b.id == target) {
+            Self::hit_building(&mut self.events, b, damage, origin);
         }
-        if let Some(b) = self.buildings.iter_mut().find(|b| b.id == target) {
-            if b.hp > 0 && damage > 0 {
-                let half = b.max_hp / 2;
-                let before = b.hp;
-                b.hp -= damage;
-                self.events.push(Event::Hit {
+        centre
+    }
+
+    fn hit_unit(events: &mut Vec<Event>, u: &mut Unit, damage: i64, origin: Option<ShotOrigin>) {
+        let target = u.id;
+        if u.hp > 0 && damage > 0 {
+            u.hp -= damage;
+            events.push(Event::Hit {
+                target,
+                damage,
+                building_owner: None,
+            });
+            if u.role == Role::Harvester {
+                events.push(Event::HarvesterDamaged { owner: u.owner });
+            }
+            if u.hp <= 0 {
+                events.push(Event::FatalHit {
                     target,
-                    damage,
-                    building_owner: Some(b.owner),
+                    kind: u.kind,
+                    owner: u.owner,
+                    facing: u.facing,
+                    x: u.x,
+                    y: u.y,
+                    origin,
                 });
-                if before > half && (1..=half).contains(&b.hp) {
-                    self.events.push(Event::BuildingDamaged { kind: b.kind });
-                }
-                if b.hp <= 0 {
-                    let (x, y) = b.centre();
-                    self.events.push(Event::FatalHit {
-                        target,
-                        kind: b.kind,
-                        owner: b.owner,
-                        facing: 0,
-                        x,
-                        y,
-                        origin,
-                    });
-                }
+            }
+        }
+    }
+
+    fn hit_building(
+        events: &mut Vec<Event>,
+        b: &mut Building,
+        damage: i64,
+        origin: Option<ShotOrigin>,
+    ) {
+        let target = b.id;
+        if b.hp > 0 && damage > 0 {
+            let before = b.hp;
+            b.hp -= damage;
+            events.push(Event::Hit {
+                target,
+                damage,
+                building_owner: Some(b.owner),
+            });
+            if b.hp > 0 {
+                events.push(Event::BuildingDamaged {
+                    target,
+                    before,
+                    after: b.hp,
+                    max_hp: b.max_hp,
+                });
+            } else {
+                let (x, y) = b.centre();
+                events.push(Event::FatalHit {
+                    target,
+                    kind: b.kind,
+                    owner: b.owner,
+                    facing: 0,
+                    x,
+                    y,
+                    origin,
+                });
             }
         }
     }
 
     /// Aim point (leptons) for a unit or building id.
     pub fn target_pos(&self, id: u32) -> Option<(Fix, Fix)> {
-        if let Some(u) = self.units.iter().find(|u| u.id == id) {
-            return Some((u.x, u.y));
+        self.target_info(id).map(|t| t.pos)
+    }
+
+    fn target_info(&self, id: u32) -> Option<TargetInfo> {
+        if let Some(u) = self.ground_unit(id) {
+            return Some(TargetInfo {
+                pos: (u.x, u.y),
+                armor: u.armor,
+                air: u.loco == terrain::Loco::Fly,
+            });
         }
         self.buildings
             .iter()
             .find(|b| b.id == id)
-            .map(Building::centre)
-    }
-
-    fn target_armor(&self, id: u32) -> Option<u8> {
-        if let Some(u) = self.units.iter().find(|u| u.id == id) {
-            return Some(u.armor);
-        }
-        self.buildings.iter().find(|b| b.id == id).map(|b| b.armor)
+            .map(|b| TargetInfo {
+                pos: b.centre(),
+                armor: b.armor,
+                air: false,
+            })
     }
 
     pub fn buildings(&self) -> &[Building] {
@@ -1547,23 +2186,25 @@ impl Sim {
         for master in lost_slaves {
             self.note_slave_death(master);
         }
-        let dead: Vec<u32> = self
+        let dead: Vec<_> = self
             .units
             .iter()
             .filter(|u| u.hp <= 0)
-            .map(|u| u.id)
+            .map(|u| (u.id, garrison::cell(u), u.facing))
             .collect();
         if dead.is_empty() {
             return;
         }
         self.units.retain(|u| u.hp > 0);
-        for id in dead {
+        for (id, origin, facing) in dead {
+            self.garrisons.orders.remove(&id);
+            self.engineers.orders.remove(&id);
+            self.transports.orders.remove(&id);
+            self.escape_transport(id, origin, facing);
             self.events.push(Event::Died { id });
             for u in &mut self.units {
                 if u.attack == Some(id) {
-                    u.attack = None;
-                    u.target = None;
-                    u.path.clear();
+                    u.abandon_target();
                 }
             }
         }
@@ -1616,7 +2257,7 @@ impl Sim {
         let Some(i) = self
             .production_of(owner)
             .iter()
-            .position(|o| o.factory == Factory::Building)
+            .position(|o| o.factory.uses_yard() && o.kind == kind)
         else {
             return;
         };
@@ -1624,11 +2265,11 @@ impl Sim {
         let Product::Building(spec) = order.product else {
             return;
         };
-        let yard = self
-            .buildings
-            .iter()
-            .any(|b| b.owner == owner && b.role == Role::ConstructionYard);
-        if order.kind != kind || !order.done() || !yard || !self.can_place(owner, &spec, x, y) {
+        let Some(yard) = self.production_host(owner, Role::ConstructionYard) else {
+            return;
+        };
+        let yard_id = yard.id;
+        if !order.done() || !self.can_place(owner, &spec, x, y) {
             return;
         }
         self.economies.get_mut(&owner).unwrap().production.remove(i);
@@ -1637,6 +2278,8 @@ impl Sim {
             id,
             kind,
             deployed_from: None,
+            yard_id: Some(yard_id),
+            vehicle_id: None,
         });
         if let Some((unit_kind, unit)) = spec.free_unit {
             if let Some(cell) = self.exit_cell(unit.loco, (x, y), (spec.w, spec.h)) {
@@ -1660,11 +2303,9 @@ impl Sim {
                 else {
                     continue;
                 };
-                let Some(host) = self
-                    .buildings
-                    .iter()
-                    .find(|b| b.owner == owner && b.role == factory.role())
-                    .map(|b| (b.cell, b.size))
+                let Some((host, origin, size, rally)) = self
+                    .production_host(owner, factory.role())
+                    .map(|b| (b.id, b.cell, b.size, b.rally))
                 else {
                     continue;
                 };
@@ -1688,11 +2329,19 @@ impl Sim {
                         continue;
                     }
                 };
-                let Some(cell) = self.exit_cell(spec.loco, host.0, host.1) else {
+                let Some(id) = self.produce_unit(owner, &order, &spec, host, origin, size) else {
                     continue;
                 };
+                // The reserved exit step runs before the unit's ordinary move
+                // target. A direct order can replace it even while leaving.
+                if let Some(cell) =
+                    rally.filter(|_| spec.role == Role::Combat && spec.speed > Fix::ZERO)
+                {
+                    let unit = self.units.last_mut().unwrap();
+                    debug_assert_eq!(unit.id, id);
+                    unit.target = Some(garrison::centre(cell));
+                }
                 self.economies.get_mut(&owner).unwrap().production.remove(i);
-                let id = self.spawn_owned(order.kind, &spec, cell, owner);
                 self.events.push(Event::Produced {
                     id,
                     kind: order.kind,
@@ -1718,15 +2367,14 @@ impl Sim {
             speed: s.speed,
             loco: s.loco,
             facing: 128,
-            rot: s.rot,
-            turret: s.turret,
-            turret_facing: if s.turret { 128 } else { 0 },
             path: std::collections::VecDeque::new(),
             hp: s.hp,
             max_hp: s.hp,
             armor: s.armor,
             weapon: s.weapon,
             cooldown: 0,
+            rack: None,
+            burst: None,
             attack: None,
             guard: None,
             shots: 0,
@@ -1734,6 +2382,7 @@ impl Sim {
             owner,
             cargo: 0,
             bails: 0,
+            resume_ore: None,
             harvest: if s.role == Role::Harvester {
                 Harvest::ToOre(u16::MAX, u16::MAX)
             } else {
@@ -1743,6 +2392,14 @@ impl Sim {
             enslaver: None,
             capacity: 0,
             gather_ticks: 0,
+            stance: None,
+            pending_yard: None,
+            drive_turn: None,
+            drive_leg: None,
+            turret_aim: None,
+            landing: None,
+            exit_from: None,
+            rollout: None,
         });
         id
     }
@@ -1770,6 +2427,8 @@ impl Sim {
             owner,
             role: spec.role,
             base_normal: spec.base_normal,
+            rally: None,
+            packing: None,
             slaves: spec
                 .slaves
                 .filter(|roster| roster.sane())
@@ -1788,20 +2447,28 @@ impl Sim {
 
     /// Inspect a deployment at the vehicle's current cell. The vehicle is the
     /// only ground occupant allowed inside the deployed structure's footprint.
-    fn deploy_site(&self, unit: &Unit, kind: u16, building: &BuildingSpec) -> Option<(u16, u16)> {
+    fn deploy_site(
+        &self,
+        owner: u8,
+        unit: &Unit,
+        kind: u16,
+        building: &BuildingSpec,
+    ) -> Option<(u16, u16)> {
         if unit.kind != kind
-            || unit.owner != OWNER_PLAYER
+            || unit.walking_out()
+            || self.transport_capacity(unit).is_some()
+            || unit.owner != owner
             || unit.loco != terrain::Loco::Track
             || unit.hp <= 0
             || unit.max_hp <= 0
             || !matches!(building.role, Role::ConstructionYard | Role::Refinery)
-            || building.w == 0
-            || building.h == 0
         {
             return None;
         }
-        let x = u16::try_from(unit.x.to_int_floor() - i32::from(building.w / 2)).ok()?;
-        let y = u16::try_from(unit.y.to_int_floor() - i32::from(building.h / 2)).ok()?;
+        let (x, y) = building.deployment_origin((
+            u16::try_from(unit.x.to_int_floor()).ok()?,
+            u16::try_from(unit.y.to_int_floor()).ok()?,
+        ))?;
         self.clear_foundation(building, x, y, Some(unit.id))?;
         Some((x, y))
     }
@@ -1810,12 +2477,13 @@ impl Sim {
         self.units
             .iter()
             .find(|unit| unit.id == id)
-            .and_then(|unit| self.deploy_site(unit, vehicle_kind, building))
+            .and_then(|unit| self.deploy_site(OWNER_PLAYER, unit, vehicle_kind, building))
             .is_some()
     }
 
     fn deploy(
         &mut self,
+        owner: u8,
         id: u32,
         vehicle_kind: u16,
         building_kind: u16,
@@ -1825,20 +2493,32 @@ impl Sim {
             return;
         };
         let unit = &self.units[index];
-        let Some((x, y)) = self.deploy_site(unit, vehicle_kind, &building) else {
+        let Some((x, y)) = self.deploy_site(owner, unit, vehicle_kind, &building) else {
             return;
         };
+        if building.role == Role::ConstructionYard
+            && self.yard_turn_rate(unit) != 0
+            && unit.facing != deployment::YARD_FACING
+        {
+            self.units[index].begin_deployment(YardOrder {
+                vehicle: vehicle_kind,
+                yard: building_kind,
+                building,
+            });
+            return;
+        }
         building.hp = building.hp.clamp(1, i64::from(i32::MAX));
         let hp = i128::from(building.hp) * i128::from(unit.hp.min(unit.max_hp))
             / i128::from(unit.max_hp);
-        let owner = unit.owner;
-        self.units.remove(index);
+        let vehicle_id = self.units.remove(index).id;
         let id = self.place_structure(building_kind, x, y, &building, owner);
         self.buildings.last_mut().unwrap().hp = (hp as i64).max(1);
         self.events.push(Event::Placed {
             id,
             kind: building_kind,
             deployed_from: Some(vehicle_kind),
+            yard_id: None,
+            vehicle_id: Some(vehicle_id),
         });
     }
 
@@ -1859,8 +2539,9 @@ impl Sim {
         {
             return None;
         }
-        let x = building.cell.0.checked_add(building.size.0 / 2)?;
-        let y = building.cell.1.checked_add(building.size.1 / 2)?;
+        let (dx, dy) = deployment::vehicle_offset(building.role, building.size);
+        let x = building.cell.0.checked_add(dx)?;
+        let y = building.cell.1.checked_add(dy)?;
         let grid = self.terrain.as_ref()?;
         if !grid.passable_ignoring_buildings(vehicle.loco, x, y) {
             return None;
@@ -1868,8 +2549,7 @@ impl Sim {
         let occupied = self.units.iter().any(|unit| {
             unit.hp > 0
                 && unit.loco != terrain::Loco::Fly
-                && unit.x.to_int_floor() == i32::from(x)
-                && unit.y.to_int_floor() == i32::from(y)
+                && unit.held_cell() == (i32::from(x), i32::from(y))
         });
         (!occupied).then_some((x, y))
     }
@@ -1880,32 +2560,6 @@ impl Sim {
             .find(|building| building.id == id)
             .and_then(|building| self.undeploy_cell(building, building_kind, vehicle))
             .is_some()
-    }
-
-    fn undeploy(&mut self, id: u32, building_kind: u16, vehicle_kind: u16, vehicle: UnitSpec) {
-        let Some(index) = self.buildings.iter().position(|building| building.id == id) else {
-            return;
-        };
-        let building = &self.buildings[index];
-        let Some(cell) = self.undeploy_cell(building, building_kind, &vehicle) else {
-            return;
-        };
-        let hp = (i128::from(vehicle.hp) * i128::from(building.hp.min(building.max_hp))
-            / i128::from(building.max_hp)) as i64;
-        let owner = building.owner;
-        let building = self.buildings.remove(index);
-        self.release_structure(&building);
-        let id = self.spawn_owned(vehicle_kind, &vehicle, cell, owner);
-        self.units
-            .iter_mut()
-            .find(|unit| unit.id == id)
-            .expect("undeployed vehicle")
-            .hp = hp.max(1);
-        self.events.push(Event::Undeployed {
-            id,
-            vehicle_kind,
-            building_kind,
-        });
     }
 
     /// Whether `owner` may put `spec`'s footprint with its top-left cell
@@ -1950,27 +2604,28 @@ impl Sim {
         let grid = self.terrain.as_ref()?;
         let (w, h) = (spec.w.max(1), spec.h.max(1));
         let (x1, y1) = (x.checked_add(w)?, y.checked_add(h)?);
-        let level = grid.cell(x, y)?.height;
-        for cy in y..y1 {
-            for cx in x..x1 {
-                let c = grid.cell(cx, cy)?;
-                if c.ramp != 0
-                    || c.height != level
-                    || c.overlay != terrain::Overlay::None
-                    || !grid.passable(terrain::Loco::Track, cx, cy)
-                {
-                    return None;
-                }
-            }
-        }
+        grid.supports_foundation(x, y, w, h).then_some(())?;
         let blocked = self.units.iter().any(|u| {
-            let (ux, uy) = (u.x.to_int_floor(), u.y.to_int_floor());
+            let (ux, uy) = u.held_cell();
             Some(u.id) != occupant
                 && u.loco != terrain::Loco::Fly
                 && (i32::from(x)..i32::from(x1)).contains(&ux)
                 && (i32::from(y)..i32::from(y1)).contains(&uy)
         });
         (!blocked).then_some((x1, y1))
+    }
+
+    fn standable_exit(&self, loco: terrain::Loco, x: i32, y: i32) -> Option<(u16, u16)> {
+        let (x, y) = (u16::try_from(x).ok()?, u16::try_from(y).ok()?);
+        let standable = match &self.terrain {
+            Some(g) => g.passable(loco, x, y),
+            None => true,
+        };
+        let taken = self
+            .units
+            .iter()
+            .any(|u| u.held_cell() == (i32::from(x), i32::from(y)));
+        (standable && !taken).then_some((x, y))
     }
 
     /// Free standable cell around a footprint, scanning rings outward
@@ -1985,25 +2640,13 @@ impl Sim {
             i32::from(cell.0) + i32::from(size.0) / 2,
             i32::from(cell.1) + i32::from(size.1),
         );
-        let free = |x: i32, y: i32| -> Option<(u16, u16)> {
-            let (x, y) = (u16::try_from(x).ok()?, u16::try_from(y).ok()?);
-            let standable = match &self.terrain {
-                Some(g) => g.passable(loco, x, y),
-                None => true,
-            };
-            let taken = self
-                .units
-                .iter()
-                .any(|u| u.x.to_int_floor() == i32::from(x) && u.y.to_int_floor() == i32::from(y));
-            (standable && !taken).then_some((x, y))
-        };
         for r in 0..=GOAL_SEARCH_CELLS * 2 {
             for dy in -r..=r {
                 for dx in -r..=r {
                     if dx.abs() != r && dy.abs() != r {
                         continue;
                     }
-                    if let Some(c) = free(origin.0 + dx, origin.1 + dy) {
+                    if let Some(c) = self.standable_exit(loco, origin.0 + dx, origin.1 + dy) {
                         return Some(c);
                     }
                 }
@@ -2051,6 +2694,11 @@ impl Sim {
         self.ai.as_ref().map_or(&[], ai::ComputerPlayers::as_slice)
     }
 
+    /// Observe pending events without consuming them before audio playback.
+    pub fn events(&self) -> &[Event] {
+        &self.events
+    }
+
     /// Events since the last drain (renderer/audio consume these).
     pub fn drain_events(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.events)
@@ -2059,163 +2707,223 @@ impl Sim {
     /// Read-only route preview using the same impassable-goal substitution as movement.
     /// Unit occupancy may change before the order takes effect.
     pub fn can_move_to(&self, id: u32, tx: Fix, ty: Fix) -> bool {
-        let Some(unit) = self.units.iter().find(|u| u.id == id && u.hp > 0) else {
-            return false;
-        };
-        let Some(grid) = self.terrain.as_ref() else {
-            return tx.raw() >= 0 && ty.raw() >= 0;
-        };
-        let cell = |x: Fix, y: Fix| {
-            u16::try_from(x.to_int_floor())
-                .ok()
-                .zip(u16::try_from(y.to_int_floor()).ok())
-        };
-        let Some(start) = cell(unit.x, unit.y) else {
-            return false;
-        };
-        let Some(goal) = cell(tx, ty).filter(|&(x, y)| grid.cell(x, y).is_some()) else {
-            return false;
-        };
-        let Some(goal) = path::nearest_passable(grid, unit.loco, goal, GOAL_SEARCH_CELLS) else {
-            return false;
-        };
-        start == goal || path::find_path(grid, unit.loco, start, goal).is_some()
+        self.routes().can_move_to(id, tx, ty)
     }
 
-    fn move_on_grid(&mut self, i: usize, grid: &TerrainGrid, tx: Fix, ty: Fix) {
+    fn move_on_grid(
+        &mut self,
+        i: usize,
+        routes: &mut path::MoveRoutes<'_>,
+        tx: Fix,
+        ty: Fix,
+        drive: movement::Drive,
+    ) {
+        let grid = routes.terrain();
         let (ux, uy, loco) = {
             let u = &self.units[i];
             (u.x.to_int_floor(), u.y.to_int_floor(), u.loco)
         };
         let centre = |c: u16| Fix::from_int(i32::from(c)) + Fix::from_raw(128);
         let start = (ux as u16, uy as u16);
-        let mut goal = (tx.to_int_floor() as u16, ty.to_int_floor() as u16);
-        let (mut tx, mut ty) = (tx, ty);
-        // A goal no unit can stand on (a building, a cliff) is replaced by
-        // the nearest standable cell; the approach ends at its centre.
-        if !grid.passable(loco, goal.0, goal.1) {
-            let Some(sub) = path::nearest_passable(grid, loco, goal, GOAL_SEARCH_CELLS) else {
-                self.units[i].target = None;
-                return;
-            };
-            goal = sub;
-            (tx, ty) = (centre(sub.0), centre(sub.1));
+        let requested = (tx.to_int_floor() as u16, ty.to_int_floor() as u16);
+        let Some(mut goal) = movement::move_goal(grid.into(), loco, requested) else {
+            self.units[i].target = None;
+            return;
+        };
+        let current = self.vehicle_turn_rates.is_some();
+        let u = &mut self.units[i];
+        if current && u.path.back().is_some_and(|&cell| cell != goal) {
+            u.path.clear();
+            u.blocked = 0;
         }
-        if self.units[i].path.is_empty() && start != goal {
-            match path::find_path(grid, loco, start, goal) {
-                Some(p) => self.units[i].path = p.into(),
-                None => {
-                    self.units[i].target = None;
-                    return;
-                }
-            }
-        }
-        if self.units[i].path.is_empty() {
-            let factor = grid
-                .speed_factor(loco, start.0, start.1)
-                .unwrap_or(Fix::ONE);
-            let u = &mut self.units[i];
-            let step = u.speed * factor;
-            if advance_body(u, tx, ty, step) {
+        if u.path.is_empty() && start != goal {
+            if routes.disconnected(loco, start, goal) {
                 u.target = None;
+                return;
             }
+            if let Some(route) = routes.route(loco, start, goal) {
+                u.path = route.into();
+            } else if !self.rng.is_legacy() && requested == goal {
+                let Some(stop) = u.approach_obstruction(grid, start, goal) else {
+                    u.target = None;
+                    return;
+                };
+                goal = stop;
+            } else {
+                u.target = None;
+                return;
+            }
+        }
+        let (tx, ty) = if goal == requested {
+            (tx, ty)
+        } else {
+            (centre(goal.0), centre(goal.1))
+        };
+        if current {
+            self.follow_route(i, grid, goal, (tx, ty), drive);
             return;
         }
         let Some(&(wx, wy)) = self.units[i].path.front() else {
             self.units[i].target = None;
             return;
         };
-        // Ground units may not enter a cell another ground unit holds.
-        if loco != terrain::Loco::Fly {
-            let holder = |sim: &Sim, cx: u16, cy: u16| {
-                sim.units.iter().enumerate().any(|(j, o)| {
-                    j != i
-                        && o.loco != terrain::Loco::Fly
-                        && o.x.to_int_floor() as u16 == cx
-                        && o.y.to_int_floor() as u16 == cy
-                })
+        if self.waypoint_blocked(i, grid, start, (wx, wy), goal) {
+            return;
+        }
+        let (px, py) = (centre(wx), centre(wy));
+        let factor = grid
+            .speed_factor(loco, start.0, start.1)
+            .unwrap_or(Fix::ONE);
+        let legacy = self.rng.is_legacy();
+        let approach = if legacy {
+            native::legacy_approach
+        } else {
+            native::approach
+        };
+        let u = &mut self.units[i];
+        u.blocked = 0;
+        let step = u.speed * factor;
+        let (dx, dy) = (px - u.x, py - u.y);
+        if dx != Fix::ZERO || dy != Fix::ZERO {
+            u.facing = if legacy {
+                native::legacy_facing(dx, dy)
+            } else {
+                native::facing(dx.raw(), dy.raw())
             };
-            if holder(self, wx, wy) {
+        }
+        let (nx, ny) = approach(u.x, u.y, px, py, step);
+        u.x = nx;
+        u.y = ny;
+        if u.x == px && u.y == py {
+            u.path.pop_front();
+            if u.path.is_empty() {
+                // Final approach to the exact target leptons.
+                let (dx, dy) = (tx - u.x, ty - u.y);
+                if !legacy && (dx != Fix::ZERO || dy != Fix::ZERO) {
+                    u.facing = native::facing(dx.raw(), dy.raw());
+                }
+                let (nx, ny) = approach(u.x, u.y, tx, ty, step);
+                u.x = nx;
+                u.y = ny;
+                if u.x == tx && u.y == ty {
+                    u.target = None;
+                }
+            }
+        }
+    }
+
+    fn occupied_cells_except(&self, i: usize) -> Vec<(u16, u16)> {
+        self.units
+            .iter()
+            .enumerate()
+            .filter(|(j, o)| *j != i && o.loco != terrain::Loco::Fly)
+            .map(|(_, o)| garrison::cell(o))
+            .collect()
+    }
+
+    fn waypoint_blocked(
+        &mut self,
+        i: usize,
+        grid: &TerrainGrid,
+        start: (u16, u16),
+        (wx, wy): (u16, u16),
+        goal: (u16, u16),
+    ) -> bool {
+        let loco = self.units[i].loco;
+        // Check every holder, including other walkers sharing a destination.
+        if loco != terrain::Loco::Fly {
+            let walker = &self.units[i];
+            // Allow a two-step route at one lepton per tick. An
+            // interrupted crossing must not reserve the turn forever.
+            const TURN_WAIT: u16 = 2 * Fix::ONE.raw() as u16;
+            let arriving = walker.blocked < TURN_WAIT
+                && walker.path.len() == 1
+                && start != goal
+                && self.uses_field_timing();
+            let taking_place = arriving && walker.heading_for_place(goal);
+            let parking = arriving && loco == terrain::Loco::Track;
+            if (taking_place || parking)
+                && self.units.iter().any(|other| {
+                    other.owner == walker.owner
+                        && other.path.len() == 2
+                        && other.path.front() == Some(&goal)
+                        && (parking || garrison::cell(other) == start)
+                        && other
+                            .path
+                            .back()
+                            .is_some_and(|&p| p != start && other.heading_for_place(p))
+                })
+            {
+                // Keep a turn clear for walkers leaving together, including
+                // when a vehicle approaches from outside the opening.
+                self.units[i].blocked += 1;
+                return true;
+            }
+            if let Some(holder) = self.units.iter().find(|o| {
+                o.id != walker.id
+                    && o.loco != terrain::Loco::Fly
+                    && garrison::cell(o) == (wx, wy)
+                    && !(walker.path.len() == 1
+                        && self.uses_field_timing()
+                        && walker.can_stand_beside(o, goal))
+            }) {
+                if walker.path.len() == 1 && self.transports.same_carrier(walker.id, holder.id) {
+                    self.try_boarding_detour(i, holder.id, grid);
+                    return true;
+                }
+                if walker.path.len() == 1
+                    && (self.garrisons.shares_entrance(walker, holder)
+                        || (self.uses_field_timing()
+                            && start != goal
+                            && walker.approaching_together(holder, goal)))
+                {
+                    return true;
+                }
+                // A slow walker may take longer than the ordinary
+                // replan interval to cross the destination. Keep waiting
+                // while it moves on to a different place.
+                if (taking_place || parking)
+                    && walker.owner == holder.owner
+                    && holder.path.back().is_some_and(|&p| {
+                        p != goal
+                            && ((taking_place && walker.blocked < BLOCKED_REPLAN_TICKS)
+                                || (holder.blocked == 0
+                                    && p != start
+                                    && holder.heading_for_place(p)))
+                    })
+                {
+                    self.units[i].blocked += 1;
+                    return true;
+                }
                 let u = &mut self.units[i];
                 if u.path.len() == 1 {
                     // The goal cell itself is held: arrived as near as possible.
                     u.path.clear();
                     u.target = None;
                     u.blocked = 0;
-                    return;
+                    return true;
                 }
-                u.blocked += 1;
+                u.blocked = u.blocked.saturating_add(1);
                 if u.blocked >= BLOCKED_REPLAN_TICKS {
                     u.blocked = 0;
-                    let avoid: Vec<(u16, u16)> = self
-                        .units
-                        .iter()
-                        .enumerate()
-                        .filter(|(j, o)| *j != i && o.loco != terrain::Loco::Fly)
-                        .map(|(_, o)| (o.x.to_int_floor() as u16, o.y.to_int_floor() as u16))
-                        .collect();
-                    // No detour: keep the old path and wait for the cell.
+                    let avoid = self.occupied_cells_except(i);
                     if let Some(p) = path::find_path_avoiding(grid, loco, start, goal, &avoid) {
                         if !p.is_empty() {
                             self.units[i].path = p.into();
                         }
+                    } else {
+                        self.park_near_group(i, grid, start, goal, &avoid);
                     }
                 }
-                return;
+                return true;
             }
         }
-        let (px, py) = (centre(wx), centre(wy));
-        let factor = grid
-            .speed_factor(loco, start.0, start.1)
-            .unwrap_or(Fix::ONE);
-        let u = &mut self.units[i];
-        u.blocked = 0;
-        let step = u.speed * factor;
-        if advance_body(u, px, py, step) && u.x == px && u.y == py {
-            u.path.pop_front();
-            if u.path.is_empty() && advance_body(u, tx, ty, step) {
-                u.target = None;
-            }
-        }
+        false
     }
 
-    /// Turrets yaw toward the current target at the unit's `ROT`.
-    /// There is no separate turret rate.
-    fn turn_turrets(&mut self) {
-        let aims: Vec<u8> = self
-            .units
-            .iter()
-            .map(|u| {
-                if !u.turret {
-                    return u.facing;
-                }
-                u.attack
-                    .and_then(|id| self.target_pos(id))
-                    .map(|(tx, ty)| {
-                        native::facing(
-                            tx.raw().saturating_sub(u.x.raw()),
-                            ty.raw().saturating_sub(u.y.raw()),
-                        )
-                    })
-                    .unwrap_or(u.facing)
-            })
-            .collect();
-        for (u, aim) in self.units.iter_mut().zip(aims) {
-            if !u.turret {
-                u.turret_facing = 0;
-                continue;
-            }
-            u.turret_facing = if u.rot == 0 {
-                aim
-            } else {
-                native::turn_toward(u.turret_facing, aim, u.rot)
-            };
-        }
-    }
-
-    /// Draw the scenario Random2 stream. The global stream is separate.
+    /// Draw from the active match's scenario random stream.
     pub fn next_random(&mut self) -> u64 {
-        self.rng.draw_scenario() as u32 as u64
+        self.rng.draw_scenario()
     }
 
     /// Hash of everything that defines the game state.
@@ -2224,10 +2932,20 @@ impl Sim {
     }
 }
 
-/// Squared lepton distance (no floats, no sqrt).
+/// Squared lepton distance. Legacy matches and guard arrival still use it.
 fn dist2(dx: Fix, dy: Fix) -> i64 {
     let (a, b) = (i64::from(dx.raw()), i64::from(dy.raw()));
     a * a + b * b
+}
+
+/// In weapon range. New matches use the retail lepton distance. Legacy
+/// matches keep the squared comparison so old combat does not move.
+fn weapon_reaches(dx: Fix, dy: Fix, range: Fix, legacy: bool) -> bool {
+    if legacy {
+        dist2(dx, dy) <= i64::from(range.raw()) * i64::from(range.raw())
+    } else {
+        native::lepton_distance(dx.raw(), dy.raw()) <= range.raw()
+    }
 }
 
 #[cfg(test)]
@@ -2479,102 +3197,6 @@ mod tests {
         assert_eq!(sim.units()[0].x, centre(5), "arrived after the gap freed");
     }
 
-    #[test]
-    fn tracked_hull_turns_before_it_drives_and_the_turret_fires_on_a_building() {
-        let mut sim = Sim::new(1);
-        let mut verses = [yr_rules::Decimal::ZERO; crate::combat::ARMOR_COUNT];
-        verses.fill(yr_rules::Decimal::ONE);
-        let weapon = WeaponSpec {
-            source: None,
-            damage: 40,
-            rof_ticks: 20,
-            range: Fix::from_int(3),
-            projectile_speed: Fix::ZERO,
-            verses,
-        };
-        sim.step(&[
-            Command::Spawn {
-                kind: 1,
-                x: Fix::from_raw(128),
-                y: Fix::from_raw(128),
-                loco: terrain::Loco::Track,
-                speed: Fix::from_raw(40),
-                hp: 300,
-                armor: 0,
-                weapon: Some(weapon),
-            },
-            Command::SetDrive {
-                id: 1,
-                rot: 5,
-                turret: true,
-            },
-            Command::SetMapUnitFacing { id: 1, facing: 0 },
-            Command::AssignOwner {
-                id: 1,
-                owner: OWNER_PLAYER,
-            },
-            Command::PlaceBuilding {
-                kind: 2,
-                x: 8,
-                y: 0,
-                w: 2,
-                h: 2,
-                hp: 200,
-                armor: 0,
-                power: 0,
-                owner: OWNER_ENEMY,
-                role: Role::Combat,
-            },
-        ]);
-        let building = sim.buildings()[0].id;
-        let tank = sim.units()[0].id;
-        assert_eq!(sim.units()[0].facing, 0, "map heading is north");
-        assert_eq!(
-            sim.units()[0].aim_heading(),
-            0,
-            "turret starts with the hull"
-        );
-        sim.step(&[Command::Attack {
-            id: tank,
-            target: building,
-        }]);
-        let after = &sim.units()[0];
-        assert_ne!(after.x, Fix::from_raw(128), "drive moves on the first tick");
-        assert!(
-            native::facing_delta(after.facing, 0) > 16,
-            "the hull snaps onto the track, facing {}",
-            after.facing
-        );
-        assert!(
-            native::facing_delta(after.aim_heading(), 0) <= 5,
-            "the turret steps by ROT, heading {}",
-            after.aim_heading()
-        );
-        assert_eq!(after.shots, 0, "the barrel is not on the building yet");
-        let mut fired_at = None;
-        for tick in 0..120 {
-            sim.step(&[]);
-            if sim.units()[0].shots > 0 {
-                fired_at = Some(tick);
-                break;
-            }
-        }
-        let fired_at = fired_at.expect("tank reaches the building and shoots");
-        assert!(fired_at > 5, "it drives before the shot, tick {fired_at}");
-        assert!(sim.buildings()[0].hp < 200, "the building takes the hit");
-        let shooter = &sim.units()[0];
-        let (bx, by) = sim.target_pos(building).unwrap();
-        let aim = native::facing(
-            bx.raw().saturating_sub(shooter.x.raw()),
-            by.raw().saturating_sub(shooter.y.raw()),
-        );
-        assert!(
-            native::facing_delta(shooter.aim_heading(), aim) <= FIRE_ARC,
-            "turret is on the building when it fires, heading {} aim {aim}",
-            shooter.aim_heading()
-        );
-    }
-
     fn gun(damage: i64, rof: u32, range_cells: i32, speed: Fix) -> WeaponSpec {
         let mut verses = [yr_rules::Decimal::ZERO; crate::combat::ARMOR_COUNT];
         verses[0] = yr_rules::Decimal::ONE;
@@ -2799,6 +3421,59 @@ mod tests {
     }
 
     #[test]
+    fn retail_range_reaches_254_where_squared_distance_does_not() {
+        let mut verses = [yr_rules::Decimal::ZERO; crate::combat::ARMOR_COUNT];
+        verses[0] = yr_rules::Decimal::ONE;
+        let weapon = WeaponSpec {
+            source: None,
+            damage: 50,
+            rof_ticks: 1,
+            range: Fix::from_raw(254),
+            projectile_speed: Fix::ZERO,
+            verses,
+        };
+        let setup = [
+            Command::Spawn {
+                kind: 0,
+                x: Fix::ZERO,
+                y: Fix::ZERO,
+                loco: terrain::Loco::Track,
+                speed: Fix::ZERO,
+                hp: 100,
+                armor: 0,
+                weapon: Some(weapon),
+            },
+            Command::Spawn {
+                kind: 0,
+                x: Fix::from_raw(255),
+                y: Fix::from_raw(1),
+                loco: terrain::Loco::Track,
+                speed: Fix::ZERO,
+                hp: 40,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id: 1,
+                owner: OWNER_PLAYER,
+            },
+            Command::AssignOwner {
+                id: 2,
+                owner: OWNER_ENEMY,
+            },
+        ];
+        let mut current = Sim::new(1);
+        current.step(&setup);
+        assert_eq!(current.units().len(), 1, "distance 254 is in range");
+        assert!(current.units()[0].shots >= 1);
+
+        let mut legacy = Sim::new_with_legacy_kernels(1);
+        legacy.step(&setup);
+        assert_eq!(legacy.units().len(), 2, "255^2 + 1 stays outside 254^2");
+        assert_eq!(legacy.units()[0].shots, 0);
+    }
+
+    #[test]
     fn harvester_loop_earns_credits_and_depletes_ore() {
         let mut grid = TerrainGrid::new(0, 0, 8, 2);
         grid.set_resource(6, 0, terrain::Overlay::Ore, 40);
@@ -2902,8 +3577,6 @@ mod tests {
                 hp: 100,
                 armor: 0,
                 weapon: None,
-                rot: 0,
-                turret: false,
                 role: Role::Harvester,
             },
             (8, 6),
@@ -3040,8 +3713,6 @@ mod tests {
                 hp: 100,
                 armor: 0,
                 weapon: None,
-                rot: 0,
-                turret: false,
                 role: Role::Harvester,
             },
             (8, 1),
@@ -3290,8 +3961,6 @@ mod tests {
             hp: 300,
             armor: 0,
             weapon: None,
-            rot: 0,
-            turret: false,
             role: Role::Combat,
         }
     }
@@ -3454,6 +4123,82 @@ mod tests {
             sim.step(&[]);
         }
         sim
+    }
+
+    #[test]
+    fn yard_queues_share_power_and_funds_but_keep_separate_heads() {
+        let mut sim = Sim::new(5);
+        sim.set_terrain(TerrainGrid::new(0, 0, 16, 16));
+        let defence = Command::Produce {
+            factory: Factory::Defence,
+            kind: 8,
+            product: Product::Building(plant_spec()),
+            cost: 100,
+            ticks: 10,
+        };
+        let orders = [
+            defence,
+            build(7, plant_spec()),
+            defence,
+            build(9, plant_spec()),
+        ];
+        let preview = sim.production_with_pending(&orders);
+        assert_eq!(preview.len(), 2);
+        // Build order is reversed. The fixed queue priority still gives
+        // Structures the first payment when only one is affordable.
+        sim.set_credits(10);
+        sim.step(&orders);
+        assert_eq!(sim.production(), preview);
+        sim.step(&[yard_at(2, 2)]);
+        assert_eq!(
+            (sim.production()[0].paid, sim.production()[1].paid),
+            (0, 10)
+        );
+        assert_eq!(sim.credits(), 0);
+        assert_eq!(
+            sim.events()
+                .iter()
+                .filter(|e| matches!(e, Event::ProductionShortfall))
+                .count(),
+            1
+        );
+        sim.set_credits(190);
+        sim.buildings[0].power = -100;
+        sim.step(&[]);
+        assert_eq!(sim.production_factor(), Fix::from_raw(128));
+        assert_eq!(
+            (sim.production()[0].paid, sim.production()[1].paid),
+            (5, 15)
+        );
+        let stalled = sim.production().to_vec();
+        sim.step(&[Command::Destroy {
+            id: sim.buildings()[0].id,
+        }]);
+        sim.step(&[]);
+        assert_eq!(sim.production(), stalled);
+        assert_eq!(sim.credits(), 180);
+        sim.step(&[yard_at(2, 2)]);
+        sim.drain_events();
+        let mut restored = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+        for _ in 0..23 {
+            sim.step(&[]);
+            restored.step(&[]);
+            assert_eq!(sim.state_hash(), restored.state_hash());
+        }
+        assert_eq!(sim.credits(), 0);
+        assert_eq!(
+            sim.drain_events(),
+            [Event::Ready { kind: 7 }, Event::Ready { kind: 8 }]
+        );
+        let ready = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+        for kind in [7, 8] {
+            let mut placed = ready.clone();
+            placed.step(&[Command::PlaceProduced { kind, x: 4, y: 2 }]);
+            assert_eq!(placed.buildings().last().unwrap().kind, kind);
+            assert_eq!(placed.production().len(), 1);
+            assert_ne!(placed.production()[0].kind, kind);
+            assert!(placed.production()[0].done());
+        }
     }
 
     #[test]
@@ -3890,6 +4635,8 @@ mod tests {
             building_kind,
             vehicle_kind,
             vehicle,
+            packing_ticks: 0,
+            destination: None,
         }]);
         assert_eq!(sim.buildings().len(), 2);
         sim.step(&[Command::Remove { id: blocked }]);
@@ -3900,12 +4647,16 @@ mod tests {
                 building_kind,
                 vehicle_kind,
                 vehicle,
+                packing_ticks: 0,
+                destination: None,
             },
             Command::Undeploy {
                 id,
                 building_kind,
                 vehicle_kind,
                 vehicle,
+                packing_ticks: 0,
+                destination: None,
             },
         ]);
         assert!(sim.buildings().iter().all(|b| b.id != id));

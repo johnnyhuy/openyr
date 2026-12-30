@@ -86,7 +86,7 @@ fn skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all() {
     let mut app = new_app(dir.into(), "FIXTURE.MAP".into(), 1);
     app.menu.front = true;
     app.menu.maps.entries =
-        yr_app::menu::maps::catalog(&yr_assets::AssetFs::open(&fixture.0).unwrap());
+        yr_app::menu::maps::catalog(&yr_assets::AssetFs::open(&fixture.0).unwrap()).unwrap();
     app.open_menu(Page::SinglePlayer);
     button(&mut app, Button::Skirmish);
     wait(&mut app);
@@ -107,6 +107,9 @@ fn skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all() {
     let (x, y, _, _) = app.menu.setup.popup_rect().unwrap();
     click_at(&mut app, x + 4, y + 3 * 22 + 8);
     assert!(app.menu.setup.participant(1).unwrap().start.is_none());
+    assert!(app.menu.setup.popup.is_some());
+    app.menu_key_code(KeyCode::Escape, None, false);
+    assert!(app.menu.setup.popup.is_none());
 
     choose(&mut app, KeyCode::End);
     assert_eq!(app.map_name, "THREE.MAP");
@@ -127,15 +130,56 @@ fn skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all() {
     app.menu_key_code(KeyCode::Enter, None, false);
     println!("Two-player setup reserves cells across waypoint aliases and clears the later conflicting start on map change.");
 
+    let teams = |app: &App| {
+        app.menu
+            .setup
+            .config
+            .players
+            .each_ref()
+            .map(|player| player.team)
+    };
+    let capture = |app: &App, name| {
+        let Some(out) = std::env::var_os("OPENYR_BATTLE_TEAMS_PROOF") else {
+            return;
+        };
+        let out = PathBuf::from(out);
+        std::fs::create_dir_all(&out).unwrap();
+        let mut frame = vec![0; (WIN_W * WIN_H * 4) as usize];
+        app.compose(&mut frame, WIN_W, WIN_H);
+        std::fs::write(
+            out.join(name),
+            yr_render::png::encode_rgba(WIN_W, WIN_H, &frame),
+        )
+        .unwrap();
+    };
     choose(&mut app, KeyCode::End);
+    for row in 0..2 {
+        field(&mut app, Field::Team(row));
+        app.menu_key_code(KeyCode::End, None, false);
+        app.menu_key_code(KeyCode::Enter, None, false);
+    }
+    assert_eq!(teams(&app), [4, 3]);
     field(&mut app, Field::FreeForAll);
     assert!(app.menu.setup.config.second_computer.is_some());
+    assert_eq!(teams(&app), [0, 0]);
     choose(&mut app, KeyCode::Home);
     assert!(app.menu.setup.config.second_computer.is_none());
+    capture(&app, "after-map-change.png");
+    assert_eq!(
+        teams(&app),
+        [4, 3],
+        "two-start map restores the Battle teams"
+    );
     choose(&mut app, KeyCode::End);
     field(&mut app, Field::FreeForAll);
     app.menu_key_code(KeyCode::Space, None, false);
     assert!(app.menu.setup.config.second_computer.is_none());
+    capture(&app, "after-toggle.png");
+    assert_eq!(
+        teams(&app),
+        [4, 3],
+        "turning off Free For All restores the Battle teams"
+    );
     field(&mut app, Field::Start(0));
     let (x, y, _, _) = app.menu.setup.popup_rect().unwrap();
     click_at(&mut app, x + 4, y + 4 * 22 + 8);
@@ -183,6 +227,29 @@ fn skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all() {
     field(&mut app, Field::Name(2));
     app.menu_key_code(KeyCode::KeyS, Some("Scout"), false);
     assert_eq!(app.menu.setup.participant(2).unwrap().name, "Scout");
+    let third = app.menu.setup.participant(2).unwrap().clone();
+
+    field(&mut app, Field::FreeForAll);
+    assert!(app.menu.setup.participant(2).is_none());
+    field(&mut app, Field::FreeForAll);
+    if let Some(out) = std::env::var_os("OPENYR_THIRD_OPPONENT_PROOF") {
+        let out = PathBuf::from(out);
+        std::fs::create_dir_all(&out).unwrap();
+        let mut frame = vec![0; (WIN_W * WIN_H * 4) as usize];
+        app.compose(&mut frame, WIN_W, WIN_H);
+        std::fs::write(
+            out.join("after-toggle.png"),
+            yr_render::png::encode_rgba(WIN_W, WIN_H, &frame),
+        )
+        .unwrap();
+    }
+    assert_eq!(app.menu.setup.participant(2), Some(&third));
+
+    choose(&mut app, KeyCode::Home);
+    assert!(app.menu.setup.participant(2).is_none());
+    choose(&mut app, KeyCode::End);
+    field(&mut app, Field::FreeForAll);
+    assert_eq!(app.menu.setup.participant(2), Some(&third));
     let config = app.menu.setup.config.clone();
     button(&mut app, Button::Start);
     assert_eq!(app.menu.loading.config, config);
@@ -210,6 +277,12 @@ fn skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all() {
     std::fs::write(&file, &bytes).unwrap();
     app.start_menu_load(Some(file));
     wait(&mut app);
+    app.menu.setup.set(Field::FreeForAll, 0);
+    assert_eq!(
+        teams(&app),
+        [0, 0],
+        "a saved match replaces prior form choices"
+    );
     let session = app.session.as_mut().unwrap();
     assert_eq!(yr_app::snapshot::encode(session).unwrap(), bytes);
     for (owner, outcome) in [
@@ -237,8 +310,11 @@ fn skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all() {
     }
     let old_file = fixture.0.join("two.oyrsave");
     std::fs::write(&old_file, &old_save).unwrap();
+    app.menu.setup.set(Field::FreeForAll, 0);
+    assert!(app.menu.setup.inactive_computer.is_some());
     app.start_menu_load(Some(old_file));
     wait(&mut app);
+    assert!(app.menu.setup.inactive_computer.is_none());
     assert_eq!(
         yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
         old_save

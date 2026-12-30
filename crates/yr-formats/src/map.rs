@@ -17,6 +17,12 @@ const MAX_ISO_PACK_BYTES: usize = ISO_ENTRY_BYTES * MAX_TERRAIN_CELLS + ISO_TRAI
 /// No overlay in this cell.
 pub const NO_OVERLAY: u8 = 0xFF;
 
+/// Decode a packed terrain or waypoint cell, stored as y * 1000 + x.
+pub fn parse_packed_cell(value: &str) -> Option<(u16, u16)> {
+    let packed = value.trim().parse::<u32>().ok()?;
+    Some(((packed % 1000) as u16, u16::try_from(packed / 1000).ok()?))
+}
+
 /// One cell from `[IsoMapPack5]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IsoTile {
@@ -163,16 +169,18 @@ impl MapFile {
         let ini = IniFile::parse_with_cancel(text, cancelled).map_err(|_| MapError::Cancelled)?;
         let map = ini.section("Map").ok_or(MapError::MissingSection("Map"))?;
         let rect = |key: &'static str| -> Result<(i32, i32, i32, i32), MapError> {
-            let v: Vec<i32> = map
-                .get(key)
-                .ok_or(MapError::BadValue(key))?
-                .split(',')
-                .map(|p| p.trim().parse().map_err(|_| MapError::BadValue(key)))
-                .collect::<Result<_, _>>()?;
-            match v[..] {
-                [a, b, c, d] => Ok((a, b, c, d)),
-                _ => Err(MapError::BadValue(key)),
+            let mut fields = map.get(key).ok_or(MapError::BadValue(key))?.splitn(5, ',');
+            let mut number = || {
+                fields
+                    .next()
+                    .and_then(|field| field.trim().parse().ok())
+                    .ok_or(MapError::BadValue(key))
+            };
+            let rectangle = (number()?, number()?, number()?, number()?);
+            if fields.next().is_some() {
+                return Err(MapError::BadValue(key));
             }
+            Ok(rectangle)
         };
         let theater = map
             .get("Theater")
@@ -224,12 +232,8 @@ impl MapFile {
         let overlay_data = overlay_pack(&ini, "OverlayDataPack", grid, 0, cancelled)?;
 
         let terrain = parse_records(ini.section("Terrain"), cancelled, |key, value| {
-            let cell: u32 = key.trim().parse().ok()?;
-            Some((
-                (cell % 1000) as u16,
-                (cell / 1000) as u16,
-                value.trim().to_string(),
-            ))
+            let (x, y) = parse_packed_cell(key)?;
+            Some((x, y, value.trim().to_string()))
         })?;
         let objects = |section, fields_before_facing| {
             parse_records(ini.section(section), cancelled, |_, value| {
@@ -385,6 +389,57 @@ mod tests {
         chunk.extend(u16::try_from(bytes.len()).unwrap().to_le_bytes());
         chunk.extend(lzo);
         chunk
+    }
+
+    #[test]
+    fn map_rectangles_require_four_fields_and_keep_local_size_fallback() {
+        let pack = b64(&iso_literal_chunk(
+            &[0; 2 * ISO_ENTRY_BYTES + ISO_TRAILER_BYTES],
+        ));
+        let parse = |size: &str, local: &str| {
+            MapFile::parse(&format!(
+                "[Map]\nTheater=TEMPERATE\nSize={size}\n{local}\n[IsoMapPack5]\n1={pack}\n"
+            ))
+        };
+        let size = "-2147483648, +20, 2147483647, 48";
+        let expected = (i32::MIN, 20, i32::MAX, 48);
+        let map = parse(size, "LocalSize= 2, 4, 46, 40 ").unwrap();
+        assert_eq!(map.size, expected);
+        assert_eq!(map.local_size, (2, 4, 46, 40));
+        assert_eq!(parse(size, "").unwrap().local_size, expected);
+
+        let excess_fields = format!("0,0,50,50{}", ",0".repeat(32_768));
+        for invalid in [
+            "",
+            "0,0,50",
+            "0,0,50,50,",
+            "0,0,2147483648,50",
+            &excess_fields,
+        ] {
+            assert!(matches!(
+                parse(invalid, ""),
+                Err(MapError::BadValue("Size"))
+            ));
+            let local = format!("LocalSize={invalid}");
+            assert_eq!(parse(size, &local).unwrap().local_size, expected);
+        }
+        println!("Four signed values retain their bounds. Too few, trailing, overflowing and 32,772 fields return the required Size error or the optional LocalSize fallback.");
+    }
+
+    #[test]
+    fn packed_map_cells_do_not_wrap_terrain_coordinates() {
+        let packed = b64(&iso_literal_chunk(
+            &[0; 2 * ISO_ENTRY_BYTES + ISO_TRAILER_BYTES],
+        ));
+        let text = format!(
+            "[Map]\nTheater=TEMPERATE\nSize=0,0,10,10\n[IsoMapPack5]\n1={packed}\n[Terrain]\n20010=TREE01\n65545009=WRAPPED\n-1=NEGATIVE\n"
+        );
+        let map = MapFile::parse(&text).unwrap();
+        assert_eq!(map.terrain, [(10, 20, "TREE01".to_owned())]);
+        assert_eq!(parse_packed_cell(" 65535999 "), Some((999, u16::MAX)));
+        assert_eq!(parse_packed_cell("65536000"), None);
+        assert_eq!(parse_packed_cell("-1"), None);
+        println!("Packed cells keep the maximum valid coordinate and skip terrain records with values outside the cell range.");
     }
 
     #[test]

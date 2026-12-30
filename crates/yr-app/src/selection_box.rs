@@ -1,10 +1,12 @@
 //! Shared visible-world bounds for rubber-band drawing and unit picking.
-use super::{set_px, View, SIDEBAR_W};
+use super::{camera, set_px, SIDEBAR_W};
 use yr_render::RenderedMap;
 use yr_sim::{Sim, OWNER_PLAYER};
 
+pub(super) const SLOP: u32 = 6;
+
 pub(super) fn exceeds_threshold(a: (f64, f64), b: (f64, f64)) -> bool {
-    (a.0 - b.0).abs() > 6.0 || (a.1 - b.1).abs() > 6.0
+    (a.0 - b.0).abs() > f64::from(SLOP) || (a.1 - b.1).abs() > f64::from(SLOP)
 }
 
 #[derive(Clone, Copy)]
@@ -54,22 +56,17 @@ impl Bounds {
         self,
         map: &'a RenderedMap,
         sim: &'a Sim,
-        view: &'a View,
+        (cam_x, cam_y): (camera::Axis, camera::Axis),
+        positions: impl Into<yr_app::interaction::UnitPositions<'a>>,
     ) -> impl Iterator<Item = u32> + 'a {
+        let positions = positions.into();
         sim.units().iter().filter_map(move |u| {
-            if u.owner != OWNER_PLAYER {
+            if u.owner != OWNER_PLAYER || u.hp <= 0 {
                 return None;
             }
-            let (mx, my) = yr_app::interaction::ground_point(
-                map,
-                sim.terrain(),
-                (u.x.raw() as f32 / 256.0, u.y.raw() as f32 / 256.0),
-            );
-            self.contains((
-                f64::from((mx - view.cam_x) * view.zoom),
-                f64::from((my - view.cam_y) * view.zoom),
-            ))
-            .then_some(u.id)
+            let (mx, my) = yr_app::interaction::ground_point(map, sim.terrain(), positions.get(u)?);
+            self.contains((cam_x.project(mx), cam_y.project(my)))
+                .then_some(u.id)
         })
     }
 

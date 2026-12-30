@@ -7,7 +7,7 @@ not depend on the checkout or its working directory after packaging.
 
 The bundle contains the release executable, a native log launcher, its
 `Info.plist` and the GPL licence. No EA assets are copied. The script uses
-local ad-hoc signing. The bundle layout follows
+ad-hoc signing by default. The bundle layout follows
 [Apple's bundle structure](https://developer.apple.com/library/archive/documentation/CoreFoundation/Conceptual/CFBundles/BundleTypes/BundleTypes.html).
 
 ## Preparing a download
@@ -17,8 +17,11 @@ local testing. The script writes to `dist` inside the Cargo target directory
 by default (`target/dist` if `CARGO_TARGET_DIR` is unset). Pass a directory
 after `--archive` to choose another destination. For version 0.1.0 on Apple
 Silicon the output is `OpenYR-0.1.0-macos-arm64.zip`. The script reads the
-architecture from the executable and packages a fresh `OpenYR.app`, so files
-left in a previously built app cannot enter the archive.
+architecture from the executable and packages a fresh `OpenYR.app`. Each ZIP
+build compiles the engine and launcher in a private Cargo target and build
+directory to avoid reusing executables from another worktree (#1482). The
+script removes that directory on success or failure. Local app builds continue
+to use the regular Cargo target.
 
 Run `mise run test:package` on macOS to build and extract a temporary ZIP.
 The check verifies the extracted signature, engine-only file list, licence,
@@ -28,14 +31,36 @@ data. The launcher check exercises argument forwarding, log rotation and
 startup when the log directory is unavailable. CI runs the same check on
 Intel macOS.
 
+Pixels 0.17 uses wgpu 29's Metal backend via `objc2-metal` (#1509).
+Check the locked Apple Silicon or Intel dependency tree with
+`cargo tree --locked --target aarch64-apple-darwin -p yr-app` or
+`cargo tree --locked --target x86_64-apple-darwin -p yr-app`. The app
+installs its drawable-reporting `CAMetalLayer` before creating the Pixels
+surface. The backend takes that existing layer from the AppKit view.
+Other platforms use Pixels 0.15. In a Linux Xorg test with software
+OpenGL, Pixels 0.17 could not find an adapter for the window (#1651).
+Hosted Intel macOS presented the authored startup dialog through Metal.
+Live retail match timing remains open in #1645.
+
 The first planned download is a single-architecture ZIP for Apple Silicon.
 The packager also names native Intel builds `macos-x86_64`. Advertise Intel
 support once the downloaded build has passed the same checks on an Intel Mac.
 
 For distribution, the release owner needs an Apple Developer Program team,
 its Developer ID Application signing identity and access to Apple's notary
-service through `notarytool`. Apply hardened runtime and secure timestamps
-when re-signing the executable and then the app. Submit the resulting ZIP
+service through `notarytool`. Use the full certificate name from the
+login keychain and a separate output directory to avoid replacing a local ZIP.
+
+```sh
+./scripts/package-macos.sh --archive --sign 'Developer ID Application: Example (TEAMID)' target/signed
+```
+
+The script signs the engine and then the app (including the launcher) with
+hardened runtime and secure timestamps. Timestamping needs network access.
+Signing or verification failure stops the build before replacing the ZIP.
+A previous ZIP may still exist. Check the exit status before continuing.
+
+Submit the resulting ZIP
 for notarisation, staple the ticket to the app and recreate the ZIP with
 `ditto -c -k --keepParent`. Make the corresponding GPL source for the exact
 build available alongside the download. [Apple's distribution guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution), [Apple's notarisation workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow).
@@ -69,6 +94,9 @@ next discovery step. An invalid `OPENYR_GAMEDIR` reports the supplied path
 and the validation error.
 
 A valid folder selected in the chooser is remembered as a JSON path string.
+Front Controls enables Game data folder on macOS. On other platforms the
+button is disabled and Controls points to the `OPENYR_GAMEDIR` launch
+override (#1682).
 Delete that preference to choose again if the install is outside the standard
 location. Cancel exits normally. Validation failures preserve the preference.
 Authored Linux fixtures check fallback and retry with mixed-case filenames.

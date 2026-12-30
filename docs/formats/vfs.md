@@ -39,6 +39,12 @@ MIX lookup. The index excludes ranges outside the declared body (#795),
 including when the archive is nested. An invalid first record leaves the
 ID absent in that mount, so lookup can continue through the cascade.
 
+The loose and add-on scanners map nonempty regular files. The shared opener
+checks the opened handle as well as the directory entry (#860). On Unix it
+uses a nonblocking open and skips a final-component symlink. Entries that
+disappear during enumeration or open as nonregular files are skipped, so
+lookup can continue through the archive cascade.
+
 ## Cancellation during menu loads
 
 The menu preview, saved-map lookup, session and raster/sprite paths check
@@ -136,7 +142,7 @@ Opening the full install (memory-mapped, 27 mounts) takes about 0.4 s.
 
 ## Known gaps
 
-- **Side archives** (`SIDEC01.MIX`, `SIDEC02MD.MIX`, `SIDENC0x.MIX`) hold
+- **Side archives** (`SIDEC01.MIX`, `SIDEC02.MIX`, `SIDEC02MD.MIX`, `SIDENC0x.MIX`) hold
   per-faction sidebar/UI art under identical names, so they must be selected
   by side and not mounted together. The Allied sidebar now reads
   `SIDEC01.MIX` in a separate UI namespace (`docs/formats/sidebar.md`).
@@ -144,8 +150,9 @@ Opening the full install (memory-mapped, 27 mounts) takes about 0.4 s.
   `SIDEC02MD.MIX` entries are fully hash-named (`docs/formats/menus.md`).
   A Yuri skirmish can start, produce, deploy the slave miner, pack that
   refinery back up, and save. The deployed refinery releases `SLAV` to
-  gather. Its production button sheets are not in that archive. Mind
-  control is still unsupported.
+  gather. The Yuri sidebar resolves missing names in `SIDEC02.MIX` for
+  the production controls, retaining the expansion radar and its palette
+  (#1007). Mind control is still unsupported.
 - **Per-file exceptions.** ModEnc notes the engine expects some files only
   from specific archives (e.g. `unit*.pal` from cached mixes, not
   `EXPANDMD##`). The VFS applies one global order; exceptions will be added

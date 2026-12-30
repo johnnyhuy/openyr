@@ -13,11 +13,14 @@ fn prepared(fresh: Session, path: Option<PathBuf>) -> Prepared {
             origin_y: -200,
             scale: 1,
             terrain_coverage: None,
+            lighting: None,
             summary: "Authored save-target canvas".into(),
         },
         map_name: "NEW.MAP".into(),
         save_path: path,
+        boundary_masks: None,
         sprites: None,
+        audio: Ok(None),
     }
 }
 
@@ -31,6 +34,59 @@ fn queued(app: &mut App, back: Page) -> std::sync::mpsc::Sender<Result<Prepared,
 fn complete(app: &mut App, result: Result<Prepared, String>) {
     queued(app, Page::Skirmish).send(result).ok().unwrap();
     app.poll_menu_load();
+}
+
+#[test]
+fn sound_history_follows_quicksaves_and_named_saves_between_ticks() {
+    use yr_app::{audio::AudioScene, snapshot};
+    use yr_formats::audio::{encode_wav, Pcm};
+    let dir = PreferenceDirectory::new();
+    let root = dir.0.to_str().unwrap();
+    std::fs::write(
+        dir.0.join("SOUNDMD.INI"),
+        "[MenuClick]\nSounds=one two three\n",
+    )
+    .unwrap();
+    for sample in ["one", "two", "three"] {
+        let bytes = encode_wav(&Pcm {
+            sample_rate: 22050,
+            channels: 1,
+            samples: vec![200; 24],
+        })
+        .unwrap();
+        std::fs::write(dir.0.join(format!("{sample}.WAV")), bytes).unwrap();
+    }
+    let (mut app, _, _) = scene((640, 480));
+    let session = app.session.as_ref().unwrap();
+    let tick = session.sim.tick();
+    let before = snapshot::encode(session).unwrap();
+    let quick = dir.0.join("quicksave.oyrsave");
+    app.save_path = quick.clone();
+    app.audio = Some(AudioScene::capture(root, "", session, root).unwrap());
+    app.audio.as_mut().unwrap().menu_click(tick);
+    press_key(&mut app, KeyCode::F5);
+    app.audio.as_mut().unwrap().menu_click(tick);
+    app.open_menu(Page::Save);
+    app.menu.name = "Named".into();
+    app.apply_menu_effect(yr_app::menu::Effect::RequestSave);
+    app.audio.take().unwrap().finish().unwrap();
+    assert_eq!(
+        snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+        before
+    );
+
+    for (save, next) in [(quick, "two"), (dir.0.join("Named.oyrsave"), "three")] {
+        let mut restored = scene((640, 480)).0.session.take().unwrap();
+        let bytes = std::fs::read(save).unwrap();
+        snapshot::restore(&mut restored, &bytes).unwrap();
+        assert_eq!(snapshot::encode(&restored).unwrap(), bytes);
+        let mut audio = AudioScene::capture(root, "", &restored, root).unwrap();
+        audio.menu_click(tick);
+        audio.finish().unwrap();
+        let log = std::fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+        assert_eq!(log.lines().count(), 2);
+        assert!(log.ends_with(&format!("\tMenuClick\t{next}\n")), "{log}");
+    }
 }
 
 #[cfg(unix)]

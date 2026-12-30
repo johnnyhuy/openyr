@@ -1,0 +1,295 @@
+use super::*;
+
+const SIZE: (u32, u32) = (256, 128);
+
+fn authored() -> Indicator {
+    Indicator {
+        width: 18,
+        benefit: None,
+        rise: 23.0,
+        outline: [12; 4],
+        pips: [1, 2, 3, 4].map(|v| [[v; 4]; 4]),
+    }
+}
+
+fn at(frame: &[u8], x: usize, y: usize) -> &[u8] {
+    let start = (y * SIZE.0 as usize + x) * 4;
+    &frame[start..start + 4]
+}
+
+#[test]
+fn pip_thresholds_and_empty_slots_preserve_the_source_colours() {
+    let art = authored();
+    let mut frame = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+    for (hp, tint, filled) in [
+        (1.0, 1, 8),
+        (0.51, 1, 4),
+        (0.5, 2, 4),
+        (0.25, 3, 2),
+        (0.001, 3, 1),
+        (0.0, 3, 0),
+    ] {
+        frame.fill(0);
+        art.draw(&mut frame, SIZE, (40.0, 80.0), 1.0, hp, false);
+        for x in 0..16 {
+            for y in 54..56 {
+                assert_eq!(
+                    at(&frame, 33 + x, y),
+                    [if x < filled * 2 { tint } else { 0 }; 4]
+                );
+            }
+        }
+        assert_eq!(at(&frame, 48, 87), [0; 4], "hover must not select");
+    }
+}
+
+#[test]
+fn zoom_lifts_the_bar_while_clipping_the_selection_to_the_world() {
+    let art = authored();
+    let mut frame = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+    for (zoom, y) in [(0.5, 104), (1.0, 93), (2.0, 70), (4.0, 24)] {
+        frame.fill(0);
+        art.draw(&mut frame, SIZE, (40.0, 120.0), zoom, 1.0, true);
+        assert_eq!(at(&frame, 32, y), [12; 4]);
+        assert_eq!(at(&frame, 48, 127), [0; 4]);
+        assert_eq!(at(&frame, 40, y + 4), [0; 4]);
+    }
+    frame.fill(0);
+    art.draw(&mut frame, SIZE, (87.0, 80.0), 1.0, 1.0, true);
+    assert_eq!(at(&frame, 87, 54), [1; 4]);
+    for row in frame.as_chunks::<{ SIZE.0 as usize * 4 }>().0 {
+        assert!(row[88 * 4..].iter().all(|&v| v == 0));
+    }
+    frame.fill(0);
+    for x in [f32::NAN, f32::MAX, f32::NEG_INFINITY] {
+        art.draw(&mut frame, SIZE, (x, 80.0), 1.0, 1.0, true);
+    }
+    art.draw(&mut frame[4..], SIZE, (40.0, 80.0), 1.0, 1.0, true);
+    assert!(frame.iter().all(|&v| v == 0));
+}
+
+#[test]
+fn missing_or_truncated_art_requests_native_fallback() {
+    assert!(SelectionArt::load(&AssetFs::from_files(vec![])).is_none());
+    let fs = AssetFs::from_files(vec![
+        ("PALETTE.PAL".into(), vec![0; 768]),
+        ("SELECT.SHP".into(), vec![0, 0, 75, 0, 64, 0, 255, 255]),
+        ("PIPS.SHP".into(), vec![0; 8]),
+    ]);
+    assert!(SelectionArt::load(&fs).is_none());
+}
+
+#[test]
+fn retail_selection_uses_the_upper_outline_and_every_health_pixel() {
+    let dir = crate::retail_directory();
+    if !dir.is_dir() {
+        return;
+    }
+    let fs = AssetFs::open(&dir).unwrap();
+    let art = SelectionArt::load(&fs).unwrap();
+    let palette = Palette::parse(fs.read("PALETTE.PAL").unwrap()).unwrap();
+    let pips = ShpFile::parse(fs.read("PIPS.SHP").unwrap()).unwrap();
+    let select = ShpFile::parse(fs.read("SELECT.SHP").unwrap()).unwrap();
+    for (class, i, width, y) in [
+        (TechnoKind::Infantry, 2, 18, 53),
+        (TechnoKind::Vehicle, 3, 36, 48),
+        (TechnoKind::Aircraft, 3, 36, 48),
+    ] {
+        let indicator = art.for_class(class).unwrap();
+        assert_eq!(indicator.width, width);
+        let mut frame = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+        for (health, n) in [(1.0, 16), (0.5, 17), (0.25, 18)] {
+            indicator.draw(&mut frame, SIZE, (40.0, 80.0), 1.0, health, true);
+            let left = 40 + usize::from(width == 18) - width as usize / 2;
+            let canvas = select.decode_frame_canvas(i).unwrap();
+            for (off, _) in canvas.iter().enumerate().filter(|(_, v)| **v != 0) {
+                let x = left + off % 75 - usize::from(select.frames[i].x);
+                let row = off / 75;
+                if row < 32 {
+                    let py = y + row - usize::from(select.frames[i].y);
+                    assert_eq!(at(&frame, x, py), palette.rgba(15));
+                } else {
+                    assert_eq!(at(&frame, x, 80 + row - 32), [0; 4]);
+                }
+            }
+            let pip = pips.decode_frame_canvas(n).unwrap();
+            for dy in 0..2 {
+                for dx in 0..2 {
+                    assert_eq!(
+                        at(&frame, left + 1 + dx, y + 1 + dy),
+                        palette.rgba(pip[(dy + 6) * 16 + 7 + dx])
+                    );
+                }
+            }
+        }
+    }
+    assert!(art.for_class(TechnoKind::Building).is_none());
+}
+
+#[test]
+fn retail_mobile_status_tracks_hover_selection_and_health_on_the_field() {
+    let dir = crate::retail_directory();
+    if !dir.is_dir() {
+        return;
+    }
+    let fs = AssetFs::open(&dir).unwrap();
+    let art = SelectionArt::load(&fs).unwrap();
+    let palette = Palette::parse(fs.read("PALETTE.PAL").unwrap()).unwrap();
+    let sheet = ShpFile::parse(fs.read("PIPS.SHP").unwrap()).unwrap();
+    let mut frame = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+    for (class, x, y, count, levels) in [
+        (TechnoKind::Infantry, 32, 53, 8, [1, 1, 3, 4, 7, 8]),
+        (TechnoKind::Vehicle, 22, 48, 17, [1, 3, 7, 10, 15, 17]),
+    ] {
+        let bar = art.for_class(class).unwrap();
+        for (hp, filled) in [3, 48, 108, 156, 239, 256].into_iter().zip(levels) {
+            let tint = if hp <= 64 {
+                18
+            } else if hp <= 128 {
+                17
+            } else {
+                16
+            };
+            let pip = sheet.decode_frame(tint).unwrap();
+            for selected in [true, false] {
+                frame.fill(11);
+                bar.draw(&mut frame, SIZE, (40., 80.), 1., hp as f32 / 256., selected);
+                for dy in 0..4 {
+                    for dx in 0..2 * count + 2 {
+                        let edge = dy == 0 || dy == 3 || dx == 0 || dx == 2 * count + 1;
+                        let expected = if edge {
+                            if selected {
+                                palette.rgba(15)
+                            } else {
+                                [11; 4]
+                            }
+                        } else if dx <= 2 * filled {
+                            palette.rgba(pip[2 * (dy - 1) + (dx - 1) % 2])
+                        } else if !selected {
+                            [11; 4]
+                        } else if (dx % 2 == 0) == (count == 8) {
+                            palette.rgba(141)
+                        } else {
+                            palette.rgba(12)
+                        };
+                        assert_eq!(
+                            at(&frame, x + dx, y + dy),
+                            expected,
+                            "{class:?} at {dx},{dy} with {hp}, selected {selected}"
+                        );
+                    }
+                }
+                let drawn = frame
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .filter(|p| p[3] != 11)
+                    .count();
+                assert_eq!(
+                    drawn,
+                    if selected {
+                        4 * (2 * count + 2)
+                    } else {
+                        4 * filled
+                    }
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn passenger_strips_anchor_to_the_wide_bar_and_leave_free_slots_clear() {
+    let mut frame = vec![11; (SIZE.0 * SIZE.1 * 4) as usize];
+    let tint = [1, 2, 3, 4].map(|v| [v; 4]);
+    for (places, filled) in [(1, 0), (1, 1), (5, 0), (5, 3), (5, 5), (10, 10)] {
+        frame.fill(11);
+        passenger_strip(&mut frame, SIZE, (40.0, 80.0), places, filled, tint);
+        for y in 0..SIZE.1 as usize {
+            for x in 0..SIZE.0 as usize {
+                let expected = if (21..57).contains(&x) && (83..91).contains(&y) {
+                    let col = x - 21;
+                    let row = y - 83;
+                    let i = row / 4 * 9 + col / 4;
+                    match (i, col % 4, row % 4) {
+                        (i, _, _) if i >= places => [11; 4],
+                        (_, 0 | 3, _) | (_, _, 0 | 3) => [0, 0, 0, 255],
+                        (i, dx, dy) if i < filled => tint[2 * (dy - 1) + dx - 1],
+                        _ => [11; 4],
+                    }
+                } else {
+                    [11; 4]
+                };
+                assert_eq!(at(&frame, x, y), expected, "x {x}, y {y}, places {places}");
+            }
+        }
+    }
+}
+
+#[test]
+fn passenger_strips_clip_at_the_world_edge_and_ignore_invalid_buffers() {
+    let mut frame = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+    let tint = [[1; 4]; 4];
+    passenger_strip(&mut frame, SIZE, (100., 123.), 5, 3, tint);
+    assert_eq!(at(&frame, 86, 127), [1; 4]);
+    for row in frame.as_chunks::<{ SIZE.0 as usize * 4 }>().0 {
+        assert!(row[88 * 4..].iter().all(|v| *v == 0));
+    }
+    frame.fill(0);
+    passenger_strip(&mut frame[4..], SIZE, (50., 45.), 5, 3, tint);
+    for x in [f32::NAN, f32::MAX, f32::NEG_INFINITY] {
+        passenger_strip(&mut frame, SIZE, (x, 45.), 5, 3, tint);
+    }
+    assert!(frame.iter().all(|v| *v == 0));
+}
+
+#[test]
+fn passenger_bevel_shades_the_active_colour_without_tinting_alpha() {
+    let light = [241, 128, 83, 255];
+    let mid = [170, 85, 34, 255];
+    assert_eq!(
+        seat_tint(light, [200, 100, 40, 255]),
+        [light, mid, mid, [140, 70, 28, 255]]
+    );
+}
+
+#[test]
+fn retail_benefit_icons_follow_the_rounded_bar_at_all_zooms() {
+    let dir = crate::retail_directory();
+    if !dir.is_dir() {
+        return;
+    }
+    let fs = AssetFs::open(&dir).unwrap();
+    let art = SelectionArt::load(&fs).unwrap();
+    let sheet = ShpFile::parse(fs.read("PIPS.SHP").unwrap()).unwrap();
+    let palette = Palette::parse(fs.read("PALETTE.PAL").unwrap()).unwrap();
+    for (indicator, index, dx, pixels) in [(&art.infantry, 13, 18, 48), (&art.vehicle, 20, 32, 60)]
+    {
+        let data = sheet.decode_frame(index).unwrap();
+        let width = sheet.frames[index].width as i64;
+        for scale in [0.5, 1., 2.] {
+            for selected in [false, true] {
+                let mut frame = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+                let bar = indicator
+                    .draw(&mut frame, SIZE, (40.6, 82.4), scale, 1., selected)
+                    .unwrap();
+                let mut drawn = Vec::new();
+                assert!(indicator.draw_benefit(bar, |x, y, c| drawn.push((x, y, c))));
+                let expected: Vec<_> = data
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, i)| **i != 0)
+                    .map(|(j, &i)| {
+                        (
+                            bar.0 + dx + j as i64 % width,
+                            bar.1 - 2 + j as i64 / width,
+                            palette.rgba(i),
+                        )
+                    })
+                    .collect();
+                assert_eq!(drawn.len(), pixels);
+                assert_eq!(drawn, expected);
+            }
+        }
+    }
+}

@@ -6,6 +6,7 @@ fn map(width: u32, height: u32) -> yr_render::RenderedMap {
         height,
         rgba: Vec::new(),
         terrain_coverage: None,
+        lighting: None,
         summary: String::new(),
         origin_x: 0,
         origin_y: 0,
@@ -30,7 +31,7 @@ fn pan_distance_is_independent_of_redraw_rate_zoom_and_diagonal() {
                     let elapsed = input.elapsed(
                         start + Duration::from_secs_f64(f64::from(frame) / f64::from(fps)),
                     );
-                    view.pan(direction, elapsed);
+                    input.pan(&mut view, direction, elapsed);
                 }
                 let distance = view.cam_x.hypot(view.cam_y) * zoom;
                 assert!(
@@ -44,6 +45,105 @@ fn pan_distance_is_independent_of_redraw_rate_zoom_and_diagonal() {
     let start = Instant::now();
     assert_eq!(input.elapsed(start), Duration::ZERO);
     assert_eq!(input.elapsed(start + Duration::from_secs(20)), MAX_FRAME);
+}
+
+#[test]
+fn long_pans_reverse_from_the_current_position_after_clamping_or_recentring() {
+    let mut input = Input::default();
+    let mut view = View {
+        cam_x: 8192.,
+        cam_y: 8192.,
+        zoom: 1.5,
+        dirty: false,
+    };
+    let step = crate::frame_clock::display_period(Some(120_000));
+    let map = map(9000, 16000);
+    let viewport = (600, 600);
+    for _ in 0..1200 {
+        input.pan(&mut view, (1., 1.), step);
+        input.constrain(&mut view, &map, viewport);
+    }
+    let axis = 600. * (step * 1200).as_secs_f64() / (1.5 * 2f64.sqrt());
+    let (x, y) = input.origin(&view);
+    assert_eq!(x, 8600.);
+    assert!((y - 8192. - axis).abs() < 0.0001);
+    for _ in 0..1200 {
+        input.pan(&mut view, (-1., -1.), step);
+        input.constrain(&mut view, &map, viewport);
+    }
+    let (x, y) = input.origin(&view);
+    assert!((x - 8600. + axis).abs() < 0.0001);
+    assert!((y - 8192.).abs() < 0.0001);
+    view.center_map(&map, viewport);
+    input.pan(&mut view, (1., 0.), step);
+    let (x, y) = input.origin(&view);
+    assert!(((x - 4300.) * 1.5 - 5.).abs() < 0.0001);
+    assert_eq!(y, 7800.);
+}
+
+#[test]
+fn selection_box_uses_the_fractional_pan_origin() {
+    let size = (800, 600);
+    let mut map = map(9000, 1000);
+    map.origin_x = -8292;
+    map.origin_y = -180;
+    let mut sim = yr_sim::Sim::new(42);
+    let id = sim.next_id_peek();
+    sim.step(&[
+        Command::Spawn {
+            kind: 0,
+            x: Fix::from_int(4),
+            y: Fix::from_int(4),
+            loco: yr_sim::terrain::Loco::Foot,
+            speed: Fix::ONE,
+            hp: 100,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id,
+            owner: yr_sim::OWNER_PLAYER,
+        },
+    ]);
+    let snapshot = sim.save_bytes().unwrap();
+    let mut view = View {
+        cam_x: 8225.333,
+        cam_y: 200.0,
+        zoom: 1.5,
+        dirty: false,
+    };
+    let rounded_x = view.cam_x;
+    let mut camera = Input::default();
+    let bounds = selection_box::Bounds::new((80.0, 130.0), (100.0, 170.0), size).unwrap();
+    let (mx, my) = yr_app::interaction::ground_point(&map, sim.terrain(), (4.0, 4.0));
+    let mut observed = Vec::new();
+    for (step, direction, expected) in [
+        ("initial", 0.0, None),
+        ("pan right", 1.0, Some(id)),
+        ("reverse", -1.0, None),
+    ] {
+        camera.pan(&mut view, (direction, 0.0), Duration::from_micros(1));
+        assert_eq!(view.cam_x, rounded_x);
+        let (cam_x, cam_y) = camera.origin(&view);
+        let anchor = (
+            Axis::new(cam_x, view.zoom).project(mx),
+            Axis::new(cam_y, view.zoom).project(my),
+        );
+        assert_eq!(bounds.contains(anchor), expected.is_some());
+        let pick = bounds
+            .ids(&map, &sim, camera.projection(&view), &Default::default())
+            .next();
+        println!(
+            "tick {} at {step}: camera x={cam_x:.9}, anchor x={:.9}, expected {expected:?}, picked {pick:?}",
+            sim.tick(), anchor.0
+        );
+        observed.push((pick, expected));
+    }
+    assert_eq!(sim.save_bytes().unwrap(), snapshot);
+    assert!(
+        observed.iter().all(|(pick, expected)| pick == expected),
+        "box picks differ from the projected anchors: {observed:?}"
+    );
 }
 
 #[test]
@@ -264,16 +364,18 @@ fn scroll_directions_follow_bounds_for_every_zoom_and_viewport() {
                 zoom,
                 dirty: false,
             };
-            view.constrain(&map, viewport);
+            let mut input = Input::default();
+            input.constrain(&mut view, &map, viewport);
             for requested in Direction::ALL {
-                let available = view.available_scroll(requested, &map, viewport);
+                let available = input.available_scroll(&view, requested, &map, viewport);
                 let before = (view.cam_x, view.cam_y);
                 let mut moved = View { ..view };
+                let mut motion = Input::default();
                 if let Some(direction) = available {
                     let (x, y) = direction.axes();
-                    moved.pan((f32::from(x), f32::from(y)), MAX_FRAME);
+                    motion.pan(&mut moved, (f32::from(x), f32::from(y)), MAX_FRAME);
                 }
-                moved.constrain(&map, viewport);
+                motion.constrain(&mut moved, &map, viewport);
                 let delta = (moved.cam_x - before.0, moved.cam_y - before.1);
                 let sign = |value: f32| match value.partial_cmp(&0.0).unwrap() {
                     std::cmp::Ordering::Less => -1,
@@ -285,17 +387,46 @@ fn scroll_directions_follow_bounds_for_every_zoom_and_viewport() {
             }
             view.cam_x = 0.0;
             view.cam_y = 0.0;
-            view.constrain(&map, viewport);
+            input.constrain(&mut view, &map, viewport);
             assert_eq!(
-                view.available_scroll(Direction::NorthWest, &map, viewport),
+                input.available_scroll(&view, Direction::NorthWest, &map, viewport),
                 None
             );
             assert_eq!(
-                view.available_scroll(Direction::NorthEast, &map, viewport),
+                input.available_scroll(&view, Direction::NorthEast, &map, viewport),
                 ((viewport.0 as f32 / zoom) < map.width as f32).then_some(Direction::East)
             );
         }
     }
+}
+
+#[test]
+fn edge_scroll_keeps_the_last_fraction_before_the_bound() {
+    let map = map(1600, 900);
+    let viewport = (600, 600);
+    let mut view = View {
+        cam_x: 1000.0,
+        cam_y: 200.0,
+        zoom: 1.0,
+        dirty: false,
+    };
+    let mut input = Input::default();
+    let step = Duration::from_nanos(1);
+    input.pan(&mut view, (-1.0, 0.0), step);
+    input.constrain(&mut view, &map, viewport);
+    assert_eq!(view.cam_x, 1000.0);
+    assert!(input.origin(&view).0 < 1000.0);
+    assert_eq!(
+        input.available_scroll(&view, Direction::East, &map, viewport),
+        Some(Direction::East)
+    );
+    input.pan(&mut view, (1.0, 0.0), step * 2);
+    input.constrain(&mut view, &map, viewport);
+    assert_eq!(input.origin(&view), (1000.0, 200.0));
+    assert_eq!(
+        input.available_scroll(&view, Direction::East, &map, viewport),
+        None
+    );
 }
 
 #[test]
@@ -338,7 +469,7 @@ fn retail_edge_cursors_share_motion_guards_and_preserve_match_bytes() {
             for mode in [ServiceMode::None, ServiceMode::Repair, ServiceMode::Sell] {
                 app.service_mode = mode;
                 app.placing = Some(0);
-                app.left_press();
+                app.left_press(0., 0.);
                 app.left_release();
                 assert!(app.left_down.is_none() && app.pending.is_empty());
                 assert_eq!(app.placing, Some(0));
@@ -377,7 +508,7 @@ fn retail_edge_cursors_share_motion_guards_and_preserve_match_bytes() {
     // Once the pointer leaves the edge zone, ordinary press/selection resumes.
     app.cursor = (400.0, 300.0);
     assert!(app.edge_cursor(size).is_none());
-    app.left_press();
+    app.left_press(0., 0.);
     assert_eq!(app.left_down, Some(app.cursor));
     app.cancel_pointer_action();
     app.camera.edge_armed = true;
@@ -419,4 +550,26 @@ fn retail_edge_cursors_share_motion_guards_and_preserve_match_bytes() {
         saved
     );
     println!("EB1: all 16 scroll cursor states, matching movement, guarded clicks, focus/menu/input guards and unchanged complete match bytes passed");
+}
+
+#[test]
+fn field_balance_tracks_the_field_centre_without_the_sidebar() {
+    for (x, attenuation) in [
+        (440., -0.266),
+        (920., 0.295),
+        (860., 0.207),
+        (798., 0.145),
+        (582., -0.114),
+        (808., 0.161),
+        // Three windows in the same office at x = 736.
+        (736. + 45., 0.129),
+        (736. - 45., 0.016),
+        (736. + 8., 0.082),
+    ] {
+        assert!((field_pan(x, 1344) - attenuation).abs() < 0.015);
+    }
+    assert_eq!(field_pan(672., 1344), 0.);
+    assert_eq!(field_pan(230., 0), 0.);
+    assert_eq!(field_pan(f32::NAN, 1344), 0.);
+    assert_eq!(field_pan(-300., 1344), -field_pan(1500., 1344));
 }

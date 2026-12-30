@@ -51,15 +51,30 @@ dimensions must be at most 512x512 and frame counts at most 256 before any
 canvas decoding. The SHP parser separately validates headers against actual
 bytes. Invalid/missing effects are skipped without hiding world objects.
 
+## Building destruction
+
+The installed `GAPOWR` has a 2x2 foundation and six `Explosion` choices.
+All 30 [VERA20k power plant observations](https://github.com/YuriPlanet/vera20k/blob/e1837693bd8b1004bc469e581bc44a6e13fe1454/tools/spatial_oracle/building_death_anims.json)
+record four blasts. Starts span ticks 0 to 3 after destruction. Positions
+fall within a quarter cell of each cell centre on each axis.
+
+OpenYR applies this pattern to other buildings as an approximation (#947).
+A 4x4 `GACNST` gets 16 blasts. The app samples up to 64 cells per building
+and chooses from up to 32 valid explosion names. A separate stream seeded
+by the tick and entity ID keeps the result repeatable without changing
+simulation randomness. The clips retain the lost building's drawing depth.
+Impact effects are separate. Exact random choices, debris and secondary
+damage remain unverified.
+
 ## Presentation policy
 
-`Event::Fired` selects muzzle art from the shooter's actual type/Primary.
+`Event::Fired` selects muzzle art from the shooter's type and weapon slot.
 `Event::Died` selects destruction art from the destroyed type. Before each
 tick the app remembers entity types and positions, preserving effects from
 an entity that fires and dies during that same tick. Surviving entities use
-their current poses. Effects are centered on the entity's ground position
-with the map's actual terrain-height lift. Barrel/infantry muzzle offsets
-and art-specific layer overrides still need original-game observation.
+their current poses. Single effects use the entity's ground position
+with the map's actual terrain-height lift. A configured muzzle can shift
+the drawn pixels independently of this ground anchor (#1399).
 Ground-position effects and cannon bodies now join units, buildings and
 infantry death clips in the footprint painter order (#204). A rear effect
 therefore passes behind a foreground body instead of painting through it.
@@ -85,9 +100,9 @@ traversals of `[LoopStart, LoopEnd)`, defaulting to the full clip. Any prefix
 plays once before the loop and any tail once afterwards. Every endpoint
 must lie within the actual sheet and clip. Zero, negative/infinite, malformed
 and oversized counts are unsupported optional art. No frame copies or timers
-are allocated from loop counts. Positive `Rate` waits `900 / Rate` logic ticks between frames, the delay
-`gamemd.exe` stores when it loads the key. A missing `Rate` keeps that
-delay at 1. Drawing never advances a clock. `Translucent=yes` defaults to
+are allocated from loop counts. A positive ARTMD `Rate` holds each frame for
+`max(1, floor(900 / Rate))` simulation ticks. Missing `Rate` holds for one tick.
+Drawing never advances a clock. `Translucent=yes` defaults to
 50 percent transparency, and a valid `Translucency` percentage overrides it.
 Straight-alpha blending uses widened integer channels. These timings,
 transparency rules, palette lighting and anchors need comparison with the
@@ -105,8 +120,44 @@ not establish original-game cache policy or animation timing.
 At most 256 effects remain active; the oldest is dropped when full. Expired
 clips disappear on simulation updates even without redraws. Cache keys use
 resolved source frames rather than elapsed ticks. Rendering effects does not
-mutate sim hashes, snapshots or RNG. Loading resets transient effects,
-so prior flashes/explosions are not replayed from a snapshot.
+mutate sim hashes, snapshots or RNG.
+
+## Resuming visible effects
+
+Each session records visible unit flashes, occupied window flashes and
+identified impacts as it steps, even without a renderer (#1091). The
+[version 9 save](save.md#visible-effects-1091) stores the last 256 cues
+you could see when they occurred, for up to 120 ticks. The loader checks
+sight again and resolves the clips from the current art. It keeps the
+emission tick, so a four-tick flash loaded at age one lasts three more
+ticks. Missing or expired clips stay off screen. No event or sound is
+sent again.
+
+A unit removed on its firing tick cannot provide a pose for the history.
+A destroyed vehicle leaves its last visible position and kind in the
+cue list (#1223). Its explosion resumes at the saved age. History can
+include expired clips because a session can advance without loading art.
+
+A destroyed building leaves one record with its original footprint and
+the visible samples (#1225). The live scene and the loader both seed a
+private stream from the destruction tick and building ID. They draw each
+offset, clip and delay in the same order, even for samples the player
+cannot see. This preserves later choices across partial sight. A delayed
+blast waits for its original start tick. A recent window flash or impact
+can use the lost footprint for its offset and depth after the host is
+gone. Rubble and selection still follow the actual state of the map.
+
+A visible fatal hit on infantry keeps the lethal weapon, victim type,
+owner, facing and position (#1226). Loading resolves the death sequence
+at its original age. The EB1 test loads at age eight for nine weapons,
+compares the full frame and checks each sequence to expiry. Unsupported
+clips stay absent. Both cases use the [version 14 save](save.md#destroyed-buildings-and-infantry-1225-1226).
+
+The [version 13 save](save.md#particle-history-1219-1220) also retains
+visible vehicle smoke and missile segments. The session advances both
+lists once a tick, including ticks without a draw. A puff needs a visible
+emission point and a segment needs both ends in sight. Losing sight
+discards the entry, so revisiting the area cannot bring it back.
 
 ## Warhead impacts
 
@@ -118,6 +169,32 @@ A shell remains in flight after its shooter dies (#119). Its origin is saved
 with the projectile, so loading does not require a remembered shooter or
 guess a weapon from the victim's type. Target loss still discards the homing
 projectile under the current combat model.
+
+Between ticks a moving unit is still approaching its current position.
+For the arrival tick only, draw the hit and sort it at the visible
+survivor's exact displayed position (#1460). Keep the fractional
+coordinates through the visibility and depth checks. A fraction of
+a lepton can put the effect behind the vehicle. Project the hit with
+the same camera origin as the vehicle and round the screen anchor
+before applying the sprite offset.
+A final line segment uses the same endpoint when the shooter, weapon
+and both ends of the last step identify it uniquely. Resolve trajectory
+offsets before adjusting the displayed endpoint. After that tick the
+blast stays at the impact site as the unit moves on.
+
+A missing or hidden target, a building and a hidden display sample
+keep the world coordinates. Both the hit site and the displayed point
+must pass the visibility checks. Saved trails retain their original
+endpoints. Reload starts at the simulation pose. Impact audio, damage,
+rocking and the flight model keep their original inputs.
+
+In the crossing test the target travels 45 leptons along each axis
+on tick 28. At twice the native scale the earlier hit appeared 10.55
+pixels ahead at the beginning of that tick. Rounding to the nearest
+lepton hid the blast on samples 3, 6 and 8. The test removes the
+effect and compares the actual frame with and without it. With the
+shared pose the blast changes 268 pixels on each of eight samples.
+These measurements describe the OpenYR presentation clock.
 
 Weapon identities use case-insensitive FNV-1a over the rules ID. Both creation
 and lookup reject ambiguous IDs rather than assigning another weapon's art.
@@ -137,19 +214,20 @@ timing observation. No implementation source was used.
 
 The existing bounded effect decoder supplies ANIM.PAL pixels, transparency,
 one-shot playback and terrain-height anchoring. The impact starts at age zero
-on its arrival tick and pauses with the simulation. Loading clears past
-transients but preserves new in-flight shot origins. The exact anchor, depth,
+on its arrival tick and pauses with the simulation. Loading resumes recent
+visible impacts and preserves in-flight shot origins. The exact anchor, depth,
 normal lighting and cadence remain provisional, as above. Random EMEffect
-selection is omitted; water-cell detonation/splash, special warhead overrides,
-impact sounds, craters and scorch are not implemented in this slice.
+selection is omitted. The same band now selects the animation's
+[impact sound](audio.md#impact-sounds-1447). Water-cell splashes, special
+warhead overrides, craters and scorch remain open.
 
 Ordinary infantry `Die1`/`Die2` sequences now use the lethal shot's explicit
 warhead selector and retain victim art and owner outside the sim. Their
 unit-palette bodies and shadows follow world depth ordering; see
 `docs/formats/shp.md` for layout, limits and the provisional playback policy.
 `FatalHit` records only the first positive-health transition to death;
-later same-phase impacts cannot change its cause. Past death clips reset
-on load, while newly arriving saved shots can start them.
+later same-phase impacts cannot change its cause. Recent clips resume on
+load. Newly arriving saved shots can start new ones.
 
 Projectile trails and other projectile classes, smoke/fire, debris,
 environmental animations, other special infantry deaths and special weapon
@@ -178,17 +256,16 @@ Electrocution uses the same retained fatal pose and world painter order as
 ordinary infantry deaths, rather than the transient overlay pass above all
 objects. It has no selectable entity, health bar, occupancy or sim timer.
 The native loop policy repeats frames 0..3 five times, then plays 3..15.
-At default rate 200, its 27 phases occupy ages 0 through 30 and expire at
-age 31. Exclusive LoopEnd, total rather than additional loop count, default
-rate, anchor and palette lighting are provisional native policies pending
-an original-game observation. Source comparisons do not calibrate playback.
+With no `Rate` override, its 27 phases occupy ages 0 through 26 and expire
+at age 27. The original engine's loop endpoints, loop count semantics,
+anchor and palette lighting still need comparison.
 The declared scorch and animation report are not applied by this slice;
 existing unit death audio remains unchanged.
 
 The existing 256-actor death bound and 64-frame effect cache also bound
 electrocution. Repeated phases share the 15 decoded source frames. Updates
-expire clips without redraws; loading resets past deaths while retained
-in-flight weapons can cause new ones after restore. Tests check all source
+expire clips without redraws. Retained in-flight weapons can cause
+new deaths after restore. Tests check all source
 frames, loop boundaries, the tail, extreme ages/rates/counts, eligibility,
 missing art, saved flights after shooter loss and unchanged sim/save bytes.
 The controlled compositor proof adds a retail Tesla Trooper to the test's
@@ -220,11 +297,10 @@ unknown sources and missing or malformed optional art get no guessed melt.
 The saved lethal weapon still resolves after its shooter disappears; the
 victim remains absent from occupancy, selection and simulation state.
 
-The existing default rate 200 plays each source frame once, occupying ages
-0 through 67 and expiring at age 68. Repeated redraws do not advance it.
+Each source frame occupies one tick, from age 0 through 59. The clip expires
+at age 60. Repeated redraws do not advance it.
 Original timing, palette lighting, scorch, animation reports, per-type
-overrides and non-human exceptions remain unverified in #102. Loading
-resets past death clips; later saved-flight arrivals can create new ones.
+overrides and non-human exceptions remain unverified in #102.
 Source comparisons do not establish original-engine parity.
 
 Tests compare all 60 source canvases and anchors, then check eligibility,
@@ -262,11 +338,11 @@ remap. Missing, invalid or malformed optional art suppresses the clip without
 restoring the dead victim or hiding other objects. Other techno classes,
 animals and unknown sources receive no guessed generic death.
 
-The existing bounded effect cache and actor limit apply. At provisional
-default rate 200, frames occupy ages 0 through 33 and expire at age 34.
+The existing bounded effect cache and actor limit apply. Frames occupy
+ages 0 through 29 and expire at age 30.
 Original timing, anchor, palette lighting, scorch, animation reports and
-non-human/per-type exceptions remain unverified in #102. Loading clears
-past transient deaths; saved-flight arrivals can create new ones even after
+non-human/per-type exceptions remain unverified in #102. Saved flights
+can cause a new death even after
 the shooter disappears. Tests verify general-setting overrides, all source
 pixels, expiry, eligibility, optional-art failure, saved-flight provenance
 and unchanged hashes/save bytes. The shared compositor proof exports every
@@ -296,8 +372,8 @@ Missing, unsafe or malformed optional art suppresses the clip without
 restoring the dead victim. Other techno classes, animals and unknown
 sources receive no guessed Virus death.
 
-The section sets no `Rate`, so the clip keeps the one-tick delay. All 35
-frames occupy ages 0 through 34 and it expires at age 35. Drawing never advances the clock. Tests compare
+The clip plays all 35 frames over ages 0 through 34 and expires at age 35.
+Drawing never advances the clock. Tests compare
 all source canvases, check general-setting overrides and optional-art failure,
 and retain the lethal weapon through saved flights after shooter loss.
 The controlled EB1 fixture registers the retail Virus and fires its actual
@@ -333,11 +409,10 @@ invalid names, malformed optional art, unknown sources and non-human victims
 receive no guessed replacement. The existing actor and cache limits apply.
 Rendering never restores occupancy or selection for a dead victim.
 
-The section sets no `Rate`, so the clip keeps the one-tick delay. It
-occupies ages 0 through 59 and expires at age 60. Redraws do not advance it. Original timing, anchor,
+The clip occupies ages 0 through 59 and expires at age 60. Redraws do not
+advance it. Original timing, anchor,
 palette lighting, scorch, animation reports and non-human/per-type exceptions
-remain unverified in #102. Past transients reset on load; saved-flight arrivals
-can still create deaths after the shooter disappears.
+remain unverified in #102.
 
 Tests cover every source frame and anchor, eligibility, general-setting
 replacement/removal, optional-art failure, expiry at normal/extreme ages,
@@ -373,8 +448,8 @@ optional art suppress the clip without restoring the dead victim.
 Other techno classes, animals and unknown sources receive no guessed
 Mutate death.
 
-The section sets no `Rate`, so the clip keeps the one-tick delay. All 60
-frames occupy ages 0 through 59 and it expires at age 60. Drawing never advances the clock.
+The clip plays all 60 frames over ages 0 through 59 and expires at age 60.
+Drawing never advances the clock.
 Tests compare all source canvases, check general-setting overrides
 and optional-art failure, and exercise selector 9 directly, because
 no simulated weapon fires the Mutate warheads yet. The Genetic
@@ -412,12 +487,11 @@ route does not infer eligibility from the shooter's type. Invalid or missing
 settings, unknown sources, non-human victims and malformed optional art
 receive no guessed clip. Existing bounded actor and frame caches apply.
 
-The section sets no `Rate`, so the clip keeps the one-tick delay. Ages 0
-through 12 cover all 13 frames and it expires at age 13. This is the configured explosion only. Original
+Ages 0 through 12 cover all 13 frames. The clip expires at age 13. Original
 flying fragments, movement, cadence, anchors, palette lighting, normalization,
 crater/scorch and animation reports remain unverified in #102. Presentation
-never changes simulation state or restores a dead actor. Past transients reset
-on load; later saved-flight arrivals retain the lethal weapon and can create
+never changes simulation state or restores a dead actor.
+Saved flights retain the lethal weapon and can create
 new clips after shooter loss.
 
 Tests check all source pixels and alpha, human eligibility, general-setting
@@ -458,11 +532,11 @@ missing or malformed optional art receive no guessed burn clip. The art
 uses the existing `ANIM.PAL` and effect blending policy without house remap,
 in world painter order. It creates no simulation entity or occupancy.
 
-`Rate=500` stores a one-tick delay, so the collapse is source frame
-`48 + age` and expires at age 60. Tests compare all 60 collapse canvases
-and anchors at that clock. Redraws preserve
-the simulation hash and complete save bytes. Past transients reset on load;
-saved flights can still create burns after shooter loss. The controlled EB1
+`Rate=500` holds each frame for one simulation tick. The clip uses source
+frame `48 + age` and expires at age 60. Tests compare all 60 independently
+decoded collapse canvases and anchors at that cadence. Redraws preserve
+the simulation hash and complete save bytes. Saved flights can still
+create burns after shooter loss. The controlled EB1
 proof registers a retail Initiate and fires its actual PsychicJab at a GI,
 using `OPENYR_INFANTRY_DEATH_PROOF` as documented above.
 
@@ -496,7 +570,8 @@ undefined projectile is incomplete weapon data and is rejected.
 
 This corrects an internal unit mismatch; the factor of four is still a native
 policy pending controlled original observation in #19. Flight positions keep
-the existing deterministic axis-clamped homing model. Original arcing height,
+a shared speed budget across both axes in current matches. Legacy
+matches still clamp each axis independently. Original arcing height,
 barrel launch offsets, collision, trajectories, trails, palette lighting and
 art-specific layers against tall objects remain unimplemented or uncalibrated.
 Bodies draw
@@ -506,6 +581,64 @@ bodies. No new flight clock or physics approximation is added by rendering.
 Save/load immediately reconstructs the body from saved position/provenance;
 old flights without provenance omit optional art. Rendering never changes
 the sim, save bytes or RNG.
+
+## Vehicle rocking on impact
+
+Installed `RULESMD.INI` gives `ParaDropWeapon` and `HoverMissile` the same
+`AAHeatSeeker2` projectile. Their warheads differ. `MaverickHE` sets
+`Rocker=yes` and `CellSpread=1`, while `HE` sets `Rocker=no`.
+`[AudioVisual]` sets `DirectRockingCoefficient=1.5`. The vehicle sections
+set `IsTilter=yes` on MTNK and HTNK, `Weight=3.5` on HTNK and
+`IsTilter=no` on DRON.
+
+A visible impact with positive damage and a unique weapon source can rock
+surviving tracked vehicles when the warhead opts in. A direct hit uses
+the final segment recorded on that particular impact (#1415). Both ends
+must be visible. Instant and stationary hits can use the visible shooter's
+position. Nearby vehicles lean away from the impact within the configured
+spread. Hidden units and vehicles with `IsTilter=no` are excluded. The voxel assembly
+rotates about its ground anchor before lighting and projection. The route,
+facing, shadow and simulation coordinates stay unchanged.
+
+Twelve installed warheads set `Rocker=yes` with positive `CellSpread` and
+`PercentAtMax` (#1434). OpenYR estimates the visual response by interpolating
+from full strength at the centre to `PercentAtMax` at the radius. The
+fraction defaults to zero and is limited to the range 0 to 1. No spread
+means no nearby motion. For example, V3WH retains a quarter at one cell.
+One lepton further away there is no response. This calculation only
+affects the vehicle pose.
+
+Of the 559 distinct types, 12 name a `DeathWeapon` (#1435). Four reference
+a rocking warhead. Only YAPPPT also sets `Explodes=yes`. A visible fatal
+hit adds its own impulse once, separately from the arriving shot. The
+display uses the weapon's damage times `DeathWeaponDamageModifier`
+(default one), truncated to an integer. YAPPPT scales 250 by 0.01 to
+two. A sale or removal has no lethal hit. DISK, BPLN and SPYP lack the
+explicit explosion flag and their crash timing is unverified.
+
+Two shots with identical weapon, damage, shooter and target can still
+arrive from different directions. The authored test fires from six cells
+away, drives past the target and fires from two cells away on the other
+side. At 16 leptons per tick and 64 ticks between launches, both shots
+arrive on tick 97. The two equal impulses cancel and the vehicle loses
+160 health. The single-shot control still leans on tick 99.
+
+The response is an estimate. The initial scale in 1/256 radians is six
+times the square root of damage divided by weight, capped at 64 after
+applying the direct coefficient or linear distance falloff. The default
+weight is one. A damped sine reverses every six ticks and ends at tick
+18 after the hit. Display frames sample fractional ticks. At most 64
+vehicles retain motion, which expires on loss of sight.
+
+A second hit used to reset the vehicle to level. OpenYR now samples the
+existing lean and angular velocity at contact (#1409). The lean sets the
+cosine term of the new swing. The sine term carries the velocity, with a
+correction for restarting the decay, plus the new impulse. Opposite
+impulses on the same tick cancel before applying the angular limit.
+The authored two-shot test records the same lean of [26, -26] with and
+without the second hit at tick 26. By tick 27 the paired hits give
+[37, -37] and the single hit gives [20, -20]. These are measurements of
+the renderer. The physical constants remain estimates.
 
 ## Directional missile bodies
 
@@ -518,16 +651,22 @@ also rotating. `RA2.MIX/CONQUER.MIX/DRAGON.SHP` is 1,384 bytes with 32
 show a complete directional turn in the first 32 canvases. These are retail
 INI/header/pixel observations, without inspecting original instructions.
 
-The initial native policy selects the nearest of 32 directions,
-counterclockwise from screen up, after projecting the current axis-clamped
-homing step into the 2:1 isometric view. This follows the target's current
-position, including turns after one axis reaches alignment, rather than
-retaining the dead shooter's facing. Direction is reconstructed from saved
-flight/target data on the first draw after load. The read-only sim helper
-shares the clamp used by the flight phase and adds no persisted fields.
-Future target motion may change the next tick's step. Original frame-zero
-orientation and quantization still require a controlled original-game capture;
-source-pixel agreement alone does not establish that calibration.
+The four diagonal frames (4, 12, 20 and 28) in DRAGON have opaque
+pixel axes of 28.9, -24.5, 27.7 and -28.2 degrees from horizontal.
+These are close to the 26.6 degree slope of a projected map axis.
+MEDUSA's diagonals have slopes of plus or minus 45 degrees. Applying the
+screen projection a second time to DRAGON selects frame 6 for a step
+along negative map X. Frame 6 measures 11.8 degrees, frame 4 measures
+28.9 degrees.
+
+At load time compare the variance of the opaque pixels along both
+candidate axes for all four diagonals. Use map directions only when all
+four favour the expected half-height slope. Otherwise use the projected
+screen step. Select the nearest of 32 directions counterclockwise from
+up using the current homing step, including after shooter
+loss and on the first draw after load. No flight state is added. These
+measurements check the long axis of each sprite. Original frame-zero
+orientation, timing and rounding at direction boundaries remain unverified.
 
 Only 32-frame rotating sheets and 64-frame sheets with an entirely empty
 trailing half are supported. Ambiguous counts, nonempty trailing halves,
@@ -542,10 +681,8 @@ world-depth pass. It changes no flight physics, RNG, hash or save schema.
 `DRAGON` declares `UseLineTrail=yes`, `LineTrailColor=216,216,255` and
 `LineTrailColorDecrement=16`; `MEDUSA` declares `UseLineTrail=yes`,
 `LineTrailColor=208,208,208`, `LineTrailColorDecrement=12` and `SpawnDelay=2`.
-Those trails remain unimplemented in #102, along with original launch offsets,
-height, trajectories, lighting, nonempty shadow halves and other projectile
-classes. The body does not imply that these effects or flight behavior match
-the original engine.
+The line renderer uses these fields. Launch height, trajectories, lighting
+and nonempty shadow halves still need calibration (#102).
 
 ```sh
 cargo test -p yr-render projectiles -- --nocapture
@@ -562,6 +699,682 @@ state/motion JSON and an in-flight save, all outside git. Independent source
 checks compare all 32 DRAGON and 32 MEDUSA canvases and verify anchors, empty
 halves, cache bounds and reconstruction after eviction. Synthetic cases reject
 hostile dimensions/counts and unsupported layouts before canvas decoding.
+
+## Spawned missile flight
+
+The installed base rules have four launcher types whose weapon declares
+`Spawner=yes` and whose `Spawns` entry names an aircraft with
+`MissileSpawn=yes` (#1400). V3 uses V3ROCKET, DRED and VLAD use DMISL,
+and BSUB uses CMISL on its secondary. The last resolves to the BSUBMISL
+art section. The launcher weapon has an invisible projectile. Its own
+damage and warhead describe the order, not the airborne payload.
+
+Resolve the aircraft's one matching type key in General, its Damage,
+PauseFrames, TiltFrames, Acceleration and Altitude fields, and the corresponding
+Warhead key in CombatDamage. The V3Rocket prefix shortens to V3 for the
+warhead. Only V3WH explicitly enables vehicle rocking among these three
+regular payloads. Multiple owners of a weapon must agree on its aircraft.
+Ordinary aircraft spawners do not qualify.
+
+The simulation uses the launcher's range and reload interval. It waits
+the configured pause and tilt counts for each homing shot. A
+secondary launcher is selected for known land targets. Water retains the
+primary. The target's armour scales the payload damage once on launch.
+Only arrival applies it. Losing the target cancels the flight. Losing
+the launcher leaves it in flight.
+
+The installed Acceleration values are 0.4 for V3Rocket, 0.8 for DMisl
+and 1.0 for CMisl (#1403). The engine treats these as gains in aircraft
+Speed per horizontal tick, starting from rest and capped at Speed.
+Both use the current conversion of four leptons per tick per speed
+unit. Travel smaller than a lepton carries over on each axis, including
+when tracking a moving target. Missing, malformed or non-positive
+acceleration keeps the previous constant speed. The first four steps
+of a straight flight in the installed rules test are 1/3/5/7, 3/6/10/13
+and 4/8/12/16 leptons respectively.
+
+The display hides the body during the pause and eases it from the firing
+point to the configured altitude during the tilt interval. A quadratic
+descent uses travelled and remaining visible distance. Sight and depth
+use the ground point. Projection uses only observed destinations.
+After lift, accelerated shots point along the visible path even when
+the next step rounds to zero. The speed and acceleration conversions,
+trajectory and delay still need runtime measurements. Interception and
+elite upgrades remain open.
+
+## Missile racks and launchers
+
+The installed rules and art give four vehicles a separately spawned
+missile. Three set `NoSpawnAlt=yes` and have a second VXL and HVA pair
+with `WO` appended to the image stem. BSUB has neither. DEST and CDEST
+also have the flag and paired art, but their spawn is an aircraft.
+
+| Vehicle | Payload | Slots | Replenishment in ticks | Empty model |
+| --- | --- | ---: | ---: | --- |
+| V3 | V3ROCKET | 1 | 400 | V3WO |
+| DRED | DMISL | 2 | 80 | DREDWO |
+| VLAD | DMISL | 2 | 80 | VLADWO |
+| BSUB | CMISL | 2 | 80 | None |
+
+OpenYR uses the saved timers to switch the body and its shadow on
+release of the last missile. A pending second shot still counts as
+loaded. The first slot to replenish brings back the loaded model.
+The weapon cooldown can end at a different time. The exact visual
+switch point in the original game has not been measured.
+
+The installed launcher test fires at a stationary target nine cells
+away. With one volley starting at tick 1 the empty interval is ticks
+1 through 400 for V3 and 2 through 80 for DRED and VLAD. The sprite
+test alternates loaded and empty requests at 16 headings per vehicle
+with a one-model cache. All three optional models differ at every
+heading. BSUB keeps the same body.
+
+The other missile weapons use ordinary projectile references. A scan
+of 559 types and 261 firing references, including numbered, occupied
+and elite slots, grouped the following launchers by projectile.
+
+| Projectile | Firing types |
+| --- | --- |
+| AAHeatSeeker | APOC, NASAM |
+| AAHeatSeeker2 | GGI (deployed), FV (normal and passenger weapon), CAOUTP |
+| MedusaProjectile | AEGIS |
+| AirToGroundMissile | ORCA, BEAG, BPLN |
+
+Some unrelated weapons reuse missile art. HORNET, ASW and PDPLANE
+include bombs, collisions or a drop. WEEDGUY has a cluster weapon
+and a separate launch trigger. A shared image does not tell us
+whether a hit rocks a vehicle. Of the four spawned launchers and
+the ten ordinary loadouts above, only V3 sets `Rocker=yes` on its
+impact warhead. The installed blast test checks nearby tanks too.
+
+## Missile pitch and contact
+
+The installed General section gives the following pairs of
+`PitchInitial` and `PitchFinal` values. Each corresponding art section
+declares a voxel body. Across all three models the long axis runs along
+local X, with the narrow end at positive X.
+
+| Profile | Launchers | Initial | Final |
+| --- | --- | ---: | ---: |
+| V3Rocket | V3 | 0.21 | 0.5 |
+| DMisl | DRED, VLAD | 0 | 0.5 |
+| CMisl | BSUB | 1 | 1 |
+
+OpenYR interprets one as a quarter turn above horizontal (#1423).
+Both values must be in the range zero to one. A missing or invalid
+pair leaves the previous pose and anchor intact. Lift uses the same
+easing as altitude. Over the first altitude of horizontal travel, capped
+at half the visible path, the pitch blends into the tangent of the
+flight path. The path adds a quadratic arc to a straight line between
+the launch and destination heights (#1428).
+
+For progress `p`, horizontal length `L`, configured altitude `h` and
+endpoint rise `r`, the slope is `(r - 2hp) / L`. Convert the rise from
+15 native pixels per level to leptons using the projected lift of one
+vertical lepton. Intermediate terrain affects the ground anchor only.
+The angle is an estimate for a straight flight. Turns still use the
+current position and remaining distance.
+
+In a side view with four levels between endpoints, the earlier pitch
+was -11 degrees in both directions at step 22. The revised pitch was
++11 degrees uphill and -30 downhill. After the launch turn, 207 samples
+across uphill, downhill and level flights came within half a degree of
+the path measured from neighbouring display positions. All three hit
+on step 36. The four installed launcher profiles also passed checks
+with each endpoint raised separately and a ridge between them.
+
+When a target disappears, the display keeps its last observed position
+while at least one incoming shot remains in view (#1426). Shots towards
+the same target share the observation. The effect history can save up
+to 64 such positions. Seeing the target again replaces the estimate.
+Losing sight of the last inbound shot discards it. Older saves without
+observations still load.
+
+The display predicts motion towards that position and holds at the
+current step if the next point would be outside sight. The simulation
+continues to track the actual target. A turn behind fog can therefore
+change the next observed step, but cannot steer an intermediate frame.
+Without an observed destination the display can still use the launch
+bearing or an unambiguous visible trail segment for direction.
+
+If a visible step passes the last observed destination, another step
+towards it would reverse at least one axis (#1430). The renderer repeats
+the last observed displacement for fractional frames. It uses only
+unambiguous movement events with both endpoints visible and matches
+each step by launcher, weapon and endpoint. A second shot in the same
+volley can still be approaching. The effect history can save up to 32
+such legs by projectile index and previous position. Older saves have
+no legs. A new observation or a sight gap ends the estimate.
+
+In the retreat test the missile passes the old position on step 43 and
+the target reappears on step 58. The old prediction moved backwards by
+up to 27 leptons along X. All 320 samples of the two missile profiles,
+trailed rocket and shell now hold or move forward. The earlier position
+still supplies a range estimate for the arc.
+
+In an authored test the spotter disappears at step 28. Previously the
+missile snapped upright. With the two-level rise included it continues
+from -13 to -15 degrees and reaches -36 degrees on step 43. All 42
+sampled poses agree with the visible-target control and damage still
+arrives on step 44.
+
+The renderer rotates each limb and its translation before lighting
+and camera projection. The pose cache includes pitch in whole degrees.
+To locate the nose, it projects the model's forward axis and finds the
+foremost voxel centres along that axis, including depth (#1424). Their
+mean screen position gives the tip displacement. At launch the firing
+point anchors the body. The visible fraction travelled shifts the anchor
+towards the nose so the tip reaches the destination on arrival. The
+renderer uses model geometry for this distance. The meaning of the
+separate `BodyLength` field, angle units and turn rates still need
+independent measurements.
+
+The authored 32-unit test body loses its launcher on step 1. On step
+43 the rightmost red tip pixel used to reach x=491, past the target
+at x=436. With pitch and nose alignment it reaches x=430. Damage still
+arrives on step 44. A separate fractional sample at the end of a
+shorter flight checks the impact point before the damage tick.
+
+## Missile height when a target returns
+
+If the target moves out of sight, replacing the range and elevation
+together can change the height at a single map position (#1431).
+On return, the renderer immediately steers towards the visible target.
+It samples both arcs at the same position and blends the firing offset,
+pitch and nose displacement. The blend uses `t * t * (3 - 2 * t)` over
+six ticks, shortened when the visible distance and current motion put
+impact closer. Six ticks is a display estimate.
+
+The renderer matches a visible missile across a step by its target,
+origin and unambiguous movement event. A new shot cannot inherit a blend
+just by sharing a target. Losing the missile ends the blend. Saves can
+carry the old aim and elapsed ticks by projectile index in `arcs`.
+Previous steps and arcs share the 32-record limit, with steps first.
+
+In the pursuit test, the height change from step 57.75 to step 58
+fell from 3.43 to 0.24 native pixels. At the same map position either
+side of the visibility update the change was zero in all five moving
+cases. The longest retreat also crossed a nine-tick gap in coverage.
+The missile stayed hidden throughout the gap.
+
+## Bursts of travelling rounds
+
+The installed rules specify `Burst=2` on eight ordinary projectile slots
+across five types (#1437). These are both APOC slots, FV primary and
+numbered slots 1 and 17, and the primary weapons of BPLN, BSUB and
+CAOUTP. This is a count of configured slots. The simulation test fires
+the empty and occupied FV using their own selected weapon, and exercises
+the APOC and BPLN primaries in a controlled ground fixture. It does not
+establish air targeting or building orders.
+
+OpenYR releases one travelling round per tick and counts the full reload
+from the last release. The interval within a burst is provisional.
+The next round requires the same target and slot, a valid firing order
+and a fresh range check. Even rounds use the alternate firing point.
+Each round has its own movement, trail, firing event and impact. In the
+authored scene the two hits land on steps 15 and 16 even after the
+shooter is removed. A four-round test fires on steps 0, 1, 2 and 3,
+then starts the next burst at step 12 with a nine-tick reload.
+
+An occupied neutral building can lose its occupants after the firing
+phase (#1596). When the attacker drops the target, it cancels any
+unfired rounds in the same tick. In the authored test, the second
+round launches on tick 5 just before the first reduces the building
+from 100 to 25 hit points. A save on that tick keeps the second round
+in flight and nine ticks of reload. The second hit lands on tick 6.
+At 26 hit points the occupants stay inside and the attack continues.
+A building owned by a player remains a target even after evacuation.
+
+Fresh matches store the counts by kind and slot, separately from art
+identifiers. Pending rounds save the target, slot and number fired.
+Saves without the table keep the old single-shot behaviour. Counts
+outside 2 to 255, instant weapons and repair tools do not queue rounds.
+Spawned missiles still use their own racks.
+
+## Ground damage from travelling rounds
+
+The installed rules give the missile payload its own warhead. For example,
+the V3 payload has a one-cell radius and keeps a quarter of its damage at
+the edge. The launch order alone does not describe that blast. The loaded
+FV also needs the weapon selected by its passenger.
+
+In new matches OpenYR stores a blast profile for each damaging travelling
+weapon with a positive `CellSpread` of up to 256 cells (#1441). The shot
+keeps its firing slot even after the launcher disappears. A garrison uses
+the occupant's scaled weapon. Old saves without profiles keep direct hits
+only. The `Rocker` flag controls vehicle motion independently of damage.
+
+At contact the direct target takes the original hit once. For each other
+living ground unit or ship, including friendlies, OpenYR checks the squared
+distance from its current position to the impact. A building contributes
+only its nearest occupied cell centre. Aircraft and contained units are
+excluded. Air hits do not trigger a ground blast.
+
+Inside the circle, OpenYR applies each target's armour multiplier and then
+interpolates linearly from full damage to `PercentAtMax`. This fraction
+defaults to zero and is clamped to the interval from zero to one. The
+integer square root rounds distance down to whole leptons. The final
+division rounds positive damage down. These choices, friendly fire and
+the footprint rule still need independent measurement (#19).
+
+`cargo test -p yr-sim --test retail -- retail_blast_edges --nocapture`
+checks ten firing cases on armour index 4 after destroying the launcher
+and restoring the flight. V3 deals 140 on contact and 35 at 256 leptons.
+DRED and VLAD deal 240 and 60, BSUB 160 and 40, at 384 leptons. In each
+case the next lepton is outside. The authored two-cell test deals 80,
+50, 20 and zero damage at successive whole cells with either delivery
+method. See #1450 below for instant flak. Secondary explosions on death
+remain separate.
+
+## Paired releases
+
+The installed profiles in the repeated fire test have three launchers
+with both two slots and a two-shot burst (#1404). DRED, VLAD and BSUB
+specify SpawnsNumber 2, Burst 2, SpawnRegenRate 80 and SpawnReloadRate 0.
+V3 has a single slot, no burst and a regeneration interval of 400.
+The earlier implementation applied only the weapon interval. It launched
+the naval shots at ticks 1 and 51, and the single shot at 1, 151 and
+301 when the launcher stayed alive.
+
+OpenYR releases at most one shot per firing phase. A paired launcher
+uses SpawnReloadRate as the gap, with zero allowing the next tick. The
+normal weapon timer restarts after each release. Only the second shot
+on the same target can bypass it. Each slot starts its own regeneration
+timer on release. With the target nine cells away, the naval launches
+now occur at ticks 1, 2, 81 and 82, and the single launches at 1 and 401.
+These are engine measurements. The exact gap and start of regeneration
+still need independent calibration.
+
+If evacuation ends an attack, the launcher drops the reserved second
+release even when another order names the same building (#1597). In
+the authored test, the first missile launches on tick 4. An unrelated
+hit leaves the building at either 25 or 26 HP. After another attack
+order on tick 5, only the occupied building at 26 HP draws the second
+missile on tick 8. The first missile reaches either building on tick 20.
+
+For the second muzzle and missile, apply SecondSpawnOffset in model
+coordinates before projection. BSUB specifies a shift of -70 on its
+forward axis. In the absence of that setting, the renderer mirrors the
+lateral axis of the first point. That symmetry is provisional. Damage
+and visibility continue to use the ground position.
+
+## Minimum firing distance
+
+The installed launcher test (#1406) reads MinimumRange from the selected
+weapon. It records five cells for V3 and eight for DRED, VLAD and the
+land weapon on BSUB. Each test issues three orders on level ground. One
+cell inside the limit, the unit holds fire. At the limit and one cell
+beyond it, the first missile leaves on the order tick. The primary
+torpedo on water has its own limits.
+
+OpenYR compares squared distances in leptons at the inner edge and
+retains the existing distance check at the outer edge. A close order
+leaves an existing order intact. If a target moves too close, the unit
+drops the attack on its next acquisition pass. A check after movement
+also prevents a release on that same tick. Missiles already in flight
+continue. The exact inner rounding and response to a closing target
+still need independent observation.
+
+## Air and ground targets
+
+OpenYR reads `AA` and `AG` from the projectile for the selected firing
+slot (#1443). For a defined projectile the defaults are ground enabled
+and air disabled. Those defaults are a working interpretation. A unit
+using flying locomotion counts as an air target. Buildings and other
+units, including ships, count as ground targets. Landed aircraft and
+changes of altitude are outside this test.
+
+The installed scan visits 559 types and tries an aircraft order for 109
+types with a resolved, positive-damage primary. Five switch from a
+ground primary to a dedicated air-only secondary.
+
+| Type | Secondary | Projectile |
+| --- | --- | --- |
+| APOC | MammothTusk | AAHeatSeeker |
+| FLAKT | FlakGuyAAGun | FlakProj |
+| HTK | FlakTrackAAGun | FlakProj |
+| HYD | FlakWeapon | FlakProj |
+| YTNK | AAGattling | Invisible4 |
+
+The attack cursor, automatic defence, AI, pursuit and firing use the
+same slot permissions. A numbered gunner, a deployed soldier or a
+building occupant keeps its own weapon. An air-capable secondary that
+also targets ground does not give an undeployed soldier a free switch.
+Older saves without permissions keep their previous selection rules.
+
+`cargo test -p yr-sim --test retail -- retail_air_selection --nocapture`
+checks the orders at three cells. These are controlled weapon checks,
+including building weapons on a test unit. They do not establish that a
+building can acquire targets by itself.
+
+`cargo test -p yr-app --bin openyr -- particles::air --nocapture` checks
+both releases and their sound cues on an installed map. APOC fires
+MammothTusk against the flying target and 120mmx against the ground
+target. The authored test changes only the target's movement class.
+It compares both simulations and frames after reloading between shots.
+
+## Travelling weapons on buildings (#1449)
+
+The installed rules have 15 buildings with a primary weapon. Three
+resolve to ordinary travelling shots. These sites use the same slot
+permissions, bursts, damage and impact effects as mobile shooters.
+The owner must supply enough power when the building has `Powered=yes`.
+A drain alone does not establish that requirement.
+
+| Site | Primary | Permitted targets | Rounds | Reload ticks | Needs power |
+| --- | --- | --- | --- | --- | --- |
+| NASAM | RedEye2 | Air | 1 | 55 | Yes |
+| CAOUTP | HoverMissile | Air and ground | 2 | 50 | No |
+| GTGCAN | GrandCannonWeapon | Ground | 1 | 120 | Yes |
+
+An owned site guards against visible hostile units. Distance is measured
+from the footprint, with ties resolved by ID. An explicit order can also
+target a hostile building. A burst keeps its target and checks eligibility
+again before each shot. The second shot uses the alternate firing point.
+Damage is resolved from the projectile even after the site is gone.
+
+A save keeps the resolved weapons, remaining reload, bearing, manual
+target and any pending burst. A match without the table continues with
+the old behaviour. Rebuilding the effect history restores the firing
+point without playing the launch sound again.
+
+Run `cargo test -p yr-sim --test retail -- retail_travelling_defences`
+to check both target classes on all three sites. Run
+`cargo test -p yr-app --bin openyr -- particles::defence` for the
+installed anti-air shot on XMP29U2 and authored burst, power and reload
+scenes. The tests place real building entities on controlled terrain.
+They do not measure original acquisition priority, turret rotation,
+shell arcs or burst timing. Spawned launchers on buildings and special
+tower abilities are outside this path.
+
+## Instant building guns and anti-air flak (#1450)
+
+Twelve of the 15 building primaries specify `Inviso=yes` in the installed
+projectile section. Three have a warhead with `Bullets=yes`. One has
+`FlakScatter=yes`, `AA=yes` and `AG=no` on its projectile. OpenYR enables
+those four guns for new matches. A zero speed alone does not qualify.
+Laser, electric bolt and mind control effects stay separate.
+
+| Site | Primary | Target | Reload ticks | Needs power | Report |
+| --- | --- | --- | --- | --- | --- |
+| GAPILL | Vulcan2 | Ground | 26 | No | PillboxAttack |
+| NALASR | Vulcan | Ground | 26 | Yes | SentryGunAttack |
+| YAREFN | 20mmRapid | Ground | 20 | No | WarMinerAttack |
+| NAFLAK | FlakWeapon | Air | 20 | Yes | FlakCannonAttack |
+
+The firing point and impact appear on the same tick. There is no flight,
+line trail or pending second round. A save retains the reload interval
+and any explicit target. Earlier saves retain their original gun tables.
+
+Instant anti-air flak applies the distance rule above to other flying
+units, including friendlies. It skips ground units and buildings. Against
+armour index 4, NAFLAK and HYD deal 40 directly and 4 at one cell. HTK
+deals 35 and 3. FLAKT deals 16 and 3. The travelling ground flak round
+uses its own ground profile. The simulation centres the burst on the
+target. Scatter, vertical distance and friendly fire need measurement.
+
+Run `cargo test -p yr-sim --test retail -- retail_instant_defences retail_mobile_flak`
+for the installed targets and `cargo test -p yr-app --bin openyr -- particles::defence`
+for the reports, power controls and frame comparisons across reload.
+
+## Rocket and missile sources in the installed rules
+
+The base rules list 65 infantry, 80 vehicles, 12 aircraft and 402 distinct
+buildings. One building appears twice. Following primary, secondary,
+numbered and elite weapons to their projectile and image, and launchers
+to their spawned type, gives these groups (#1411).
+
+| Source | Weapon or route |
+| --- | --- |
+| V3, DRED, VLAD and BSUB | Spawned missiles as described above. BSUB uses the secondary slot against land targets. |
+| Guardian GI (GGI) | Deployed secondary MissileLauncher. Its IFVMode 16 selects weapon 17 in FV. |
+| IFV (FV) | HoverMissile on the primary and weapon 1. CRMissileLauncher on weapon 17. |
+| Apocalypse (APOC) and Aegis (AEGIS) | MammothTusk secondary and Medusa primary for air targets. |
+| Intruder (ORCA), Black Eagle (BEAG) and Soviet MiG (BPLN) | Maverick, Maverick2 and Maverick3. Boris designates the MiG strike. |
+| Cargo plane (PDPLANE) | ParaDropWeapon uses a seeker. The slot alone does not establish a normal attack order. |
+| Patriot (NASAM) and Tech Outpost (CAOUTP) | RedEye2 and HoverMissile. |
+
+The Rocketeer (JUMPJET) lists 20mm. HORNET and ASW share line art for
+bombs, depth charges and collision weapons. WEEDGUY has a cluster weapon
+and a nuclear carrier at tech level -1. The nuclear silo uses a separate
+superweapon. Shared art or a name containing "rocket" cannot identify
+a normal guided attack. The table records configuration only. Elite,
+mission and transport behaviour need separate runtime checks.
+
+The installed test follows all registered firing slots across the 559
+types. Seventeen types have a spawned missile or a projectile with a
+line trail, including HORNET, ASW and WEEDGUY. With a fixed positive
+test hit, only V3Launcher, ParaDropWeapon and HornetBombE produce nearby
+motion in this group. The last two are a drop slot and an elite bomb.
+This check does not establish which orders can fire those slots.
+
+## Configured firing points
+
+The installed rules map MTNK to the GTNK art section. Its
+`PrimaryFireFLH` is `150,0,100`. GGI has a separate secondary point.
+FV specifies `64,48,180` on both `Weapon1FLH` and `Weapon17FLH`. These
+are field observations from RULESMD.INI and ARTMD.INI, not measurements
+of a rendered frame. The app resolves the firing slot before looking up
+its point. A primary with no point can use weapon one only when both
+slots name the same weapon. Missing or invalid triples, including an
+axis beyond 4096 leptons in magnitude, leave the pixels at ground level.
+Occupied building windows keep their own offsets.
+
+The renderer projects forward, lateral and vertical distances through
+the model rotation at the recorded facing, using 256 leptons per cell.
+A matching visible line begins at that flash. A frame-local copy joins
+successive segments by tick, weapon, launcher ID and endpoint (#1413).
+This keeps two shots on separate paths even if their centres coincide
+after both launchers have been destroyed. The displacement fades
+linearly with distance travelled, including the remaining distance to a
+visible target. The line tip and body share one offset and impact has
+none. The first visible segment records the slot and facing. When it
+fades, the next segment inherits those fields and the accumulated path
+length only if the join is unique. A gap in sight breaks the chain.
+
+Bodies without a line use the same displacement (#1417). For each
+visible step, match the shooter, weapon and start position. Carry the
+launch slot, facing and cumulative distance to the surviving body at
+the endpoint. Discard the record on a sight gap or ambiguous join.
+The current display sample adds only the distance travelled since the
+last tick. The current or last observed destination supplies the
+remaining distance. Without either, the offset is zero. Separate
+spawned missiles still use their lift and descent profile.
+
+The installed test resolves the primary weapons of MTNK, HTNK, APOC,
+TNKD, LTNK, ROBO, HTK, HYD, DEST, CDEST and HOWI. It checks projectile
+art, absence of a line and the first displacement in eight directions.
+In a controlled paired flight, the same shot with and without a line
+stays aligned through a turn, loss of the shooter and reload. The
+simulation still controls the hit on tick 42.
+
+At eight cells a 120-lepton step needs 18 ticks. The GGI secondary and
+the occupied FV still have eight leptons to travel at the end of step
+17, when the first segment has already faded. The installed tests check
+the remaining displacement on both weapons and hide the GGI shot when
+it leaves sight. The longer authored flight also turns after launch,
+loses the shooter and resumes from a save after the first fade.
+
+This estimate does not model the turret pivot, a ballistic arc or
+changes of stance. Lateral sign and original flight height remain open.
+
+## Aim after movement
+
+OpenYR chooses a target before movement and checks range again when
+firing. A fixed gun takes the bearing between the two positions used by
+that second check (#1565). If they coincide it keeps the last heading.
+An independent turret still turns separately. Matches using legacy
+movement kernels keep the earlier fixed heading.
+
+In the authored test a target moves from (20, 16) to (20, 17) on tick 3.
+The defender at (17, 17) fires due east. The old hull still pointed at
+heading 48 even though the first step went 72 leptons along positive x.
+Its trail kept that launch offset after the hull caught up. At heading
+64 the fixed gun matches the east-facing turret through the hit on tick
+13 and the target's reaction on tick 14. Both tests use the same target
+motion because the visible path also depends on its previous position.
+This checks internal consistency. The original game's tracking rate and
+firing point remain unmeasured.
+
+## Display frames between flight steps
+
+When a fixed gun changes aim and fires in the same tick, the first
+redraw uses the firing heading (#1563). Position still follows the
+movement clock. A separate turret takes the firing bearing without
+turning the hull. Tracking between shots still uses fractional headings.
+
+In the authored test a west-facing vehicle fires east on tick 3. Its
+frame and click map match an east-facing start at all five release
+samples. The line starts at the configured firing point. The round
+travels five cells at 72 leptons per tick, including its first step on
+release. Both weapon mounts hit on tick 20, deduct 80 health and rock
+the target by tick 21. A save on tick 3 preserves this sequence. This
+checks OpenYR's handling of its own firing events. Absolute muzzle
+positions and original firing timing remain unmeasured.
+
+A separate turret can point along the hull at the end of a turn
+(#1569). Ask the simulation which vehicles have independent aim.
+Only share the hull transform when the barrel and hull headings agree
+at both ends of the displayed interval.
+
+On tick 3 of the authored test the vehicle turns from heading 60 to 64
+and advances 32 leptons into range. At quarter intervals the moving
+hull displays 60, 61, 62, 63 and 64, with the turret at 64 throughout.
+The previous first redraw jumped to 64 and differed from a parked
+control by 916 pixels and 136 click targets. The test also checks the
+reverse approach and both directions into heading zero. A separate
+rocket travels four cells, hits on tick 17 and rocks the target by
+tick 18. The comparison checks OpenYR steering. The original game's
+turret speed remains unmeasured.
+
+The desktop compositor samples a visible shot on the same fractional
+clock as unit movement (#1397). It adds a fraction of the current homing
+step to the projectile's saved position, rounded to the nearest lepton.
+This step is already limited by the remaining distance. A moving target
+can change direction before the next tick, so the next authoritative
+position replaces the estimate. If the sample or step endpoint leaves
+sight, the body stays at its last visible simulation position for that
+interval. The renderer skips a shot whose current position is hidden.
+
+Ordinary projectiles already move once on the firing tick (#1463).
+A surviving shot starts at its observed firing point. Advancing twice
+in that first display interval caused a lurch. For example, a four-cell
+Aegis shot at a stationary target moved 125.8 native pixels and then 8.4.
+Spreading the travel over both intervals gives 67.1 pixels each (#1465).
+
+A vehicle can finish moving into range and fire on the same tick (#1567).
+In the authored test it drives east by a quarter of a cell on tick 3.
+At the first redraw the flash and shot used to appear 7.5 native pixels
+right and 3.75 down from the displayed mount. The east ramp cancels
+the vertical difference. The control fires from the parked endpoint.
+
+For the release tick, project the difference between the visible gun
+and its recorded firing position, including the terrain lift. Apply it
+to the first ordinary round and its whole visible line. The displacement
+reaches zero at the tick boundary. A line that already reached its
+target moves only at the firing end. A hidden gun or a restored session
+without a previous pose uses the recorded origin. This checks the
+renderer against its own vehicle pose. Original release timing and
+missile lift remain unmeasured.
+
+A blast can leave the barrel tilted when the vehicle fires back (#1579).
+Sample the map-axis lean at the start of the firing tick. Rotate the
+configured mount around the same ground anchor as the barrel, using
+the weapon heading even when the hull faces elsewhere. The flash,
+ordinary round and line share this point. A later swing cannot steer
+a released shot. Losing sight of the shot breaks the path.
+
+In the authored fixture a hit on tick 16 leaves the east-facing gun
+leaning east by 44/256 radians on tick 18. For a mount 150 leptons
+forward and 80 high, the rotated coordinates are
+`(150 cos(a) + 80 sin(a), 80 cos(a) - 150 sin(a))`, where `a = 44/256`.
+That projects to (18.923, 1.831) native pixels. The old level mount
+gave (17.578, -2.693). The stationary target takes 80 damage on
+tick 32 in both cases. This checks the internal rotation. Original
+blast strength and the firing phase remain unmeasured.
+
+Predict the remaining steps on a copy of the projectile, using the
+visible aim. Share the last partial step across the display intervals.
+For example, if the simulation travels 80, 80 and 20 leptons, the
+two display intervals each cover 90. If the shot needs more than 16
+intervals, catch up over the first eight and resume ordinary sampling.
+
+A change of course can put contact outside that window (#1467). Keep the
+last visible movements of the target. Estimate contact time
+by continuing the observed movement on a copy. When the forecast changes,
+draw from the last predicted endpoint to the new one, even if one of
+them is already at cruising speed. Interpolate the range used for muzzle
+displacement as well. A sight gap, teleport or reload clears the track.
+
+Only the current visible aim supplies the heading. If a closing target
+is one step from contact, finish at the pose where the impact will start.
+For moving targets with more than a step left, share at least half a
+step across the forecast to limit a surge if contact comes early. This
+cannot anticipate a sudden stop or a new order.
+
+Reaching the current aim can be a tick early when the target retreats
+(#1468). Check whether the same homing step would reach the target if
+its visible motion continued. Early in the launch, leave half the visible
+distance for the next interval if the shot would miss. Use the last two
+strides to distinguish a short move into a cell centre from slower travel.
+Retain one extra pose to repeat that estimate at the start of the next
+interval.
+
+In the three-cell test with weapon speed 70, the target starts moving
+at 48 leptons per tick after launch. The three display intervals went
+from 384, 429 and 47 leptons to 384, 302 and 173. Damage stays on step
+three. If the target stops on step two, the last flight sample can end
+short. The final trail covers the remaining distance on the damage
+tick. In five such cases the last body position fell within 0.054
+native pixels of that segment (#1471).
+
+On a long pursuit, a short stride into a cell centre can bring contact
+inside the 16-step forecast for one tick (#1473). After the first eight
+steps, check how far a retreating target would get if it continued its
+last full stride. If that puts it beyond the remaining flight budget,
+keep cruising towards the visible target. This changes only the distance
+drawn. It does not read the target's next order.
+
+In the eight-cell test at speed 40, intervals 9 to 11 covered 160, 50
+and 269 leptons before the change. Each now covers about 160. At speed
+20 from three cells the same intervals went from 78, 27 and 132 to 78,
+79 and 81. Damage still lands on steps 17 and 20 respectively.
+
+From the last endpoint of the launch forecast, share the distance to
+the projected target across two intervals (#1474). Keep the heading
+towards the visible aim and stop at least one lepton short of it if the
+target would escape this step. Using the same split for the last
+forecast endpoint and the start of the next interval avoids a jump when
+the firing cue expires.
+
+When the remaining leg is shorter than the target's last stride, the
+previous draw may already have held back. For a straight pursuit, the
+previous projection was one rocket step plus the current leg away.
+The distance held back is half the difference between the step and
+the leg. Subtract it before splitting again. This estimate uses only
+visible positions and can change when a unit turns.
+
+In a three-cell pursuit at speed 20, the last two intervals covered 26
+and 74 leptons. They now cover 50 each and the hit remains on step 20.
+At six cells the cap keeps the rocket short of the visible target,
+so the last two intervals cover 38 and 49 leptons.
+
+Clip the last line to the body until it passes the saved position,
+then extend the line for that draw only. A fading line carries the
+distance of expired steps. Estimate its age from that distance and
+the surviving step length. Without a matching mount, use the observed
+ground anchor of a line with a firing cue. A live untrailed shell keeps
+its most recent visible leg and age in memory. After loading, require a
+unique firing pose that reproduces the saved position and path length
+until a new leg arrives. Ambiguous paths use ordinary sampling. If a
+restored shell age reaches its integer limit, later steps keep that age
+and continue to use the cruising path (#1470).
+
+A shot that hits on the firing tick has no surviving body. Spawned
+missiles retain their separate lift and motor sequence. Only completed
+steps enter the trail history. Pause retains the last displayed
+fraction. Headless tick renders, damage, impacts, trailer emissions
+and the flight model are unchanged. Original timing remains unverified.
 
 ## Configured missile line trails
 
@@ -583,19 +1396,35 @@ trail. Settings require an explicit enabled flag, exactly three byte-valued
 RGB components and a nonzero byte-valued decrement. Missing or malformed
 optional settings disable only the trail.
 
-Presentation retains at most 512 segments, dropping the oldest first. At age
+Presentation retains at most 512 ordinary segments, dropping the oldest first.
+A segment carrying two missile offsets uses two slots (#1455). At age
 `t`, each RGB component is reduced by `t * decrement`, saturating at zero;
 all-black segments expire. Thus DRAGON expires at age 16 and MEDUSA at age
 18 under this provisional one-decrement-per-sim-tick policy. Checked ages
 reject future segments after clock replacement. Draws never advance the
-clock or consume RNG. Past history resets on load like muzzle/impact clips;
-new movement from a saved flight immediately creates fresh segments. Match
-snapshots drain tick events before saving, so no trail history enters their
-bytes. Raw simulation snapshots taken with pending events can include the
-new additive movement observation; those events round-trip like other events.
+clock or consume RNG. Loading restores each segment at its original
+age using the weapon key. The next flight step adds a new segment
+without replaying the previous movement (#1220).
+
+For a spawned missile with a configured line, record the missile's display
+offsets at both ends of each visible movement. Sample the same position
+as the body between ticks. At contact the last endpoint returns to ground
+level. Two shots from the same launcher at the same point with conflicting
+offsets have no unique continuation, so skip the ambiguous segment. A turn,
+a fading segment or loss of the launcher cannot reshape earlier steps.
+
+The optional third field of the saved emission holds both offsets in
+native pixels. The reader checks the bounds and the shared segment budget
+before restoring them. Ground lines keep their previous encoding. The
+authored test combines lift and a line. The installed V3ROCKET, DMISL
+and BSUBMISL art entries have no `UseLineTrail` setting.
 
 Each short segment joins world painter order at its midpoint, precedes its
 missile at an equal depth and projects both endpoints using terrain lift.
+The line uses the same precise camera origin as terrain and unit anchors
+(#1496). At tick 3 in the authored compositor fixture, a fractional pan
+clears the lower of two covered rows and keeps all 180 pixels in the upper
+row. The camera's rounded position and the match snapshot bytes stay equal.
 The raster is one native world pixel wide, follows camera zoom/scale, clips
 to the world viewport and adds faded RGB with saturation while preserving
 alpha. The native midpoint depth, raster width, additive blending and fade
@@ -710,12 +1539,13 @@ default of three. This is file evidence, not an original-game timing observation
 | Projectile image | Trailer | SpawnDelay | Clip size/frames | Rate | Alpha |
 | --- | --- | --- | --- | --- | --- |
 | DREDMISS | DURASMOKE | 2 | 22x20 / 20 | 450 | 127 |
-| MISLCHEM | SMOKEY2 | absent (3) | 22x22 / 20 | absent (200) | 127 |
+| MISLCHEM | SMOKEY2 | absent (3) | 22x22 / 20 | absent | 127 |
 | SUBT | BBBLELRG | absent (3) | 32x34 / 15 | 450 | 255 |
 
 Smoke declares `Translucent=yes`; bubbles do not. The existing effect decoder
 uses ANIM.PAL and centered canvases. All 55 source canvases and their alpha
-values are checked, including odd frames skipped at Rate=450. DRAGON and
+values are covered by the source comparison. `Rate=450` holds each frame
+for two ticks, and `SMOKEY2` advances once per tick. DRAGON and
 MEDUSA comment out their older Trailer entries; their line trails remain
 independent, without guessed smoke. An empty NKMSLDN Trailer also stays off.
 
@@ -728,11 +1558,12 @@ intervals must fit a positive u16. Missing or malformed optional art does not
 hide the projectile, units or terrain. The existing 256-effect scene limit,
 128-clip metadata limit and 64 decoded-frame cache also bound trailers.
 
-Clips wait `900 / Rate` logic ticks between frames and expire without drawing. Past clips reset on load; saved flights emit again on the
-same absolute tick phase. Two fresh-cache restores reproduce all 40 subsequent
-frames and complete save bytes for each controlled weapon. Actual target
-movement turns the longer flights. Particle-hidden comparisons isolate the
-new pixels at identical simulation hashes.
+Clips expire at ages 20 for SMOKEY2, 40 for DURASMOKE and 30 for BBBLELRG.
+Past clips reset on load. Saved flights emit again on the same absolute tick
+phase. Two fresh-cache restores reproduce each composed frame and the complete
+save bytes through the last particle's expiry. Actual target movement turns
+the longer flights. Particle-hidden comparisons isolate the new pixels at
+identical simulation hashes.
 
 DredCollision and ChemLauncher are legacy sections without installed techno
 references, so the normal typed registry omits them. The smoke proof adds
@@ -884,15 +1715,19 @@ or malformed particle art disable this optional presentation. A type's first
 supported smoke reference is used. Infantry, aircraft, structures and Spark
 systems are excluded. No unspecified particle-system default is inferred.
 
-The native clock provisionally samples a 60 Hz particle clock at 15 sim ticks/s.
-A system emits on absolute ticks divisible by `ceil(SpawnFrames / 4)`; a puff
-selects `StartFrame + floor(age * 4 / StateAIAdvance)` up to the exclusive
-EndStateAI. The installed definition therefore emits every three ticks and
-plays 20 source frames once, one per native tick. This conversion, inclusive
-health boundary and exclusive frame limit are native policies pending original
-observation. The system's 10-frame spawn interval is rounded up, so this does
-not claim exact original scheduling. StartFrame defaults to zero only in this
-bounded initial subset.
+Smoke behaviour at `0x62c344` steps the state when
+`(stamp + MaxEC - lifetime) % (StateAIAdvance + (stamp & 1))` is 0, then
+counts the remaining life down. An even stamp uses `StateAIAdvance` as
+the divisor. The renderer uses that even divisor with residue 0: age 0
+is the emission frame, and the first behaviour tick advances it. Odd
+stamps, which add one to the divisor, are not drawn. A system still
+emits on absolute ticks divisible by `ceil(SpawnFrames / 4)`. The
+installed definition therefore emits every three ticks. SmallGreySmoke
+(`StateAIAdvance=4`, `EndStateAI=20`) shows source frame 0 at age 0,
+frame 1 at age 1, and frame 19 from age 73 until the clip ends at age
+77. Spawn interval rounding, the inclusive health boundary and the
+exclusive frame limit remain presentation policy. StartFrame defaults
+to zero only in this bounded initial subset.
 
 Each puff retains the unit's authoritative subcell world position at emission,
 with terrain height and ordinary world painter order. Movement leaves emitted
@@ -901,8 +1736,8 @@ rise, independent of zoom and map downscaling. Original Velocity/Deacc,
 SpawnRadius, wind, MaxEC, spawn cutoffs, DamageSmokeOffset and per-facing emitter
 attachment are not implemented. These policies must not be treated as observed
 particle physics. Health recovery and death stop new emission; emitted puffs
-finish their own clips. Load resets past transient history and resumes future
-emission from saved health, positions and absolute ticks, like existing trails.
+finish their own clips. Loading restores their original positions and ages.
+Later emissions still use current health, position and absolute tick (#1219).
 
 Smoke shares the existing 128-entry clip and 64-frame FIFO caches, with a separate
 global 128-puff cap and each emitter's declared ParticleCap (1-64). System lists

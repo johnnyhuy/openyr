@@ -65,3 +65,29 @@ fn health_clips_world_edges_and_rejects_nonfinite_or_malformed_inputs() {
     draw_health(&mut invalid, size, (0.0, 0.0), 28.0, 1.0);
     assert_eq!(invalid, [0; 9]);
 }
+
+#[test]
+fn team_numbers_are_distinct_and_clip_to_the_world() {
+    let size = (SIDEBAR_W + 20, 20);
+    let paint = |anchor, number| {
+        let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
+        team_number(&mut frame, size, anchor, number);
+        assert!(frame
+            .chunks_exact(size.0 as usize * 4)
+            .all(|row| row[80..].iter().all(|p| *p == 0)));
+        frame
+    };
+    let glyphs: std::collections::BTreeSet<_> = (1..=9).map(|n| paint((12, 1), n)).collect();
+    assert_eq!(glyphs.len(), 9);
+    for anchor in [(6, -5), (26, 15)] {
+        assert_eq!(
+            paint(anchor, 1)
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|p| p[3] == 255)
+                .count(),
+            25
+        );
+    }
+}

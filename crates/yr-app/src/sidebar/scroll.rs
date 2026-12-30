@@ -156,13 +156,19 @@ impl View {
         self.press_inside = self.pressed.is_some_and(|(tab, _)| Some(tab) == hovered);
     }
 
-    pub(super) fn tab_frame(self, category: Category) -> usize {
+    pub(super) fn tab_frame(self, category: Category, flash: bool) -> usize {
         if let Some((tab, selected)) = self.pressed.filter(|_| self.press_inside) {
             if tab == category {
                 return 3 + usize::from(selected);
             }
         }
-        usize::from(category == self.category)
+        // A real press takes priority. Ready alternates the visible page
+        // between 1 and 0, and an off-page order between 0 and 3.
+        match (category == self.category, flash) {
+            (true, false) => 1,
+            (false, true) => 3,
+            _ => 0,
+        }
     }
 
     pub fn clear_wheel(&mut self) {
@@ -175,8 +181,12 @@ impl View {
         let next = first
             .saturating_add_signed(rows as isize)
             .min(self.max_row(session, height));
+        // A temporary viewport clamp does not replace the remembered row.
+        if first == next {
+            return false;
+        }
         self.rows[self.index()] = next;
-        first != next
+        true
     }
 
     /// Accumulate high-resolution wheel input in rows, positive downward.

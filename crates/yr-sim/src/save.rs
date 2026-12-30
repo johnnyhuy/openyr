@@ -14,7 +14,8 @@ const MAX_STAT: i64 = i32::MAX as i64;
 const MAX_COORD: i32 = 1 << 24;
 const MAX_VERSE_UNITS: i64 = 1_000_000_000;
 // Applied flight damage includes the largest supported armor multiplier.
-const MAX_PROJECTILE_DAMAGE: i64 = MAX_STAT * MAX_VERSE_UNITS / yr_rules::Decimal::ONE.units();
+pub(crate) const MAX_PROJECTILE_DAMAGE: i64 =
+    MAX_STAT * MAX_VERSE_UNITS / yr_rules::Decimal::ONE.units();
 
 #[derive(Debug)]
 pub struct SaveError(pub(crate) String);
@@ -73,14 +74,36 @@ impl Sim {
     /// This projection is only for compatibility keys, never normal snapshots.
     pub fn setup_fingerprint_bytes(&self) -> Result<Vec<u8>, SaveError> {
         let mut setup = self.clone();
+        if let Some(grid) = &mut setup.terrain {
+            grid.reset_movement();
+        }
         setup.exploration = None;
+        setup.vehicle_turn_rates = None;
+        setup.garrisons = Default::default();
+        setup.engineers = Default::default();
+        setup.transports = Default::default();
+        setup.launchers = Default::default();
+        setup.minimum_ranges = Default::default();
+        setup.bursts = Default::default();
+        setup.blasts = Default::default();
+        setup.target_rules = Default::default();
+        setup.defences = Default::default();
         for unit in &mut setup.units {
+            unit.rack = None;
+            unit.burst = None;
+            unit.landing = None;
+            unit.exit_from = None;
+            unit.rollout = None;
+            unit.drive_turn = None;
+            unit.drive_leg = None;
+            unit.turret_aim = None;
             if let Some(weapon) = &mut unit.weapon {
                 weapon.source = None;
             }
         }
         for projectile in &mut setup.projectiles {
             projectile.origin = None;
+            projectile.blast = None;
         }
         if let Some(ai) = &mut setup.ai {
             ai.project_legacy_setup();
@@ -179,6 +202,37 @@ impl Sim {
         }
     }
 
+    /// After checking the saved state hash, recover the player's queue
+    /// from the matched catalogue. Early saves used Building on both pages.
+    pub fn restore_yard_queues(
+        &mut self,
+        is_defence: impl Fn(u16) -> bool,
+    ) -> Result<(), SaveError> {
+        use crate::Factory;
+        let Some(economy) = self.economies.get_mut(&crate::OWNER_PLAYER) else {
+            return Ok(());
+        };
+        let mut defence = None;
+        for (index, order) in economy.production.iter().enumerate() {
+            if !order.factory.uses_yard() {
+                continue;
+            }
+            if is_defence(order.kind) {
+                require(defence.is_none(), "duplicate defence order")?;
+                defence = Some(index);
+            } else {
+                require(
+                    order.factory != Factory::Defence,
+                    "unexpected defence order",
+                )?;
+            }
+        }
+        if let Some(index) = defence {
+            economy.production[index].factory = Factory::Defence;
+        }
+        Ok(())
+    }
+
     fn validate_save(&self) -> Result<(), SaveError> {
         // Leave ample headroom for ordinary tick/id increments after loading.
         require(self.tick < u64::MAX / 2, "tick out of range")?;
@@ -193,6 +247,18 @@ impl Sim {
                 && self.low_power_speeds.1 <= crate::Fix::ONE,
             "invalid low-power speeds",
         )?;
+        if let Some(rates) = self.vehicle_turn_rates() {
+            require(
+                !self.uses_legacy_kernels() && rates.len() <= usize::from(u16::MAX) + 1,
+                "invalid vehicle turn rates",
+            )?;
+            require(
+                self.turret_kinds()
+                    .and_then(|kinds| kinds.last())
+                    .is_none_or(|&k| usize::from(k) < rates.len()),
+                "invalid turret kind",
+            )?;
+        }
         if let Some(g) = &self.terrain {
             g.validate_save()?;
         }
@@ -205,15 +271,168 @@ impl Sim {
             exploration.validate(grid)?;
         }
         let mut ids = std::collections::BTreeSet::new();
-        let mut previous = 0;
-        for u in &self.units {
+        let mut landings = std::collections::BTreeSet::new();
+        let mut departures = std::collections::BTreeSet::new();
+        require(
+            self.units.windows(2).all(|p| p[0].id < p[1].id),
+            "unit ids not ordered or next id stale",
+        )?;
+        for u in self.units.iter().chain(self.contained_units()) {
+            self.launchers.validate_rack(u, self.next_id)?;
+            self.validate_burst(u)?;
             require(
-                u.id > previous && u.id < self.next_id,
+                u.turret_aim
+                    .is_none_or(|aim| self.has_turret(u) && u.facing != aim),
+                "invalid turret heading",
+            )?;
+            require(
+                u.id > 0 && u.id < self.next_id && ids.insert(u.id),
                 "unit ids not ordered or next id stale",
             )?;
-            ids.insert(u.id);
-            previous = u.id;
+            if let Some(position) = &u.stance {
+                require(
+                    position.valid(u)
+                        && self
+                            .units
+                            .binary_search_by_key(&u.id, |unit| unit.id)
+                            .is_ok(),
+                    "invalid infantry stance",
+                )?;
+            }
             point((u.x, u.y))?;
+            if u.drive_turn.is_some() || u.drive_leg.is_some() {
+                require(
+                    self.uses_field_timing()
+                        && u.loco == crate::terrain::Loco::Track
+                        && self
+                            .vehicle_turn_rates()
+                            .and_then(|rates| rates.get(usize::from(u.kind)))
+                            .is_some_and(|&rate| rate > 0)
+                        && u.drive_turn != Some(u.facing)
+                        && !u.walking_out()
+                        && !u.deploying()
+                        && !self.transports.unloading.contains(&u.id)
+                        && !self.turning_to_unload(u.id)
+                        && self.ground_unit(u.id).is_some(),
+                    "invalid vehicle steering",
+                )?;
+            }
+            if let Some(waypoint) = u.drive_leg {
+                point(waypoint)?;
+                // An unreachable destination can resolve to the centre of
+                // the current tile, with no further cells in the path.
+                let cell = u
+                    .path
+                    .front()
+                    .copied()
+                    .unwrap_or_else(|| crate::garrison::cell(u));
+                require(
+                    !u.steering()
+                        && u.can_hold_course()
+                        && u.attack.is_none_or(|id| self.target_pos(id).is_some())
+                        && (u.x, u.y) != waypoint
+                        && u.course_drift(waypoint)
+                        && (u.target == Some(waypoint)
+                            || self.terrain.is_some() && crate::garrison::centre(cell) == waypoint),
+                    "invalid vehicle waypoint",
+                )?;
+            }
+            if let Some(order) = &u.pending_yard {
+                require(
+                    self.yard_turn_rate(u) > 0
+                        && u.kind == order.vehicle
+                        && order.vehicle != order.yard
+                        && order.building.role == crate::Role::ConstructionYard
+                        && u.loco == crate::terrain::Loco::Track
+                        && u.target.is_none()
+                        && u.guard.is_none()
+                        && u.attack.is_none()
+                        && u.path.is_empty()
+                        && u.facing != crate::deployment::YARD_FACING,
+                    "invalid pending yard deployment",
+                )?;
+                product(Product::Building(order.building))?;
+            }
+            if let Some(carrier) = u.exit_from {
+                require(
+                    carrier > 0
+                        && carrier < self.next_id
+                        && carrier != u.id
+                        && departures.insert(carrier)
+                        && u.landing.is_some()
+                        && self.passenger_size(u).is_some(),
+                    "invalid transport exit",
+                )?;
+            }
+            if let Some(ramp) = u.rollout {
+                let (dx, dy) = ramp.door;
+                let (x, y) = crate::garrison::centre(ramp.door);
+                let host = self
+                    .buildings
+                    .binary_search_by_key(&ramp.factory, |b| b.id)
+                    .ok()
+                    .map(|i| &self.buildings[i]);
+                require(
+                    ramp.factory > 0
+                        && ramp.factory < u.id
+                        && departures.insert(ramp.factory)
+                        && u.exit_from.is_none()
+                        && u.enslaver.is_none()
+                        && !u.deploying()
+                        && u.loco == crate::terrain::Loco::Track
+                        && u.speed > crate::Fix::ZERO
+                        && matches!(u.role, crate::Role::Combat | crate::Role::Harvester)
+                        && dx >= 4
+                        && dy >= 1
+                        && host.is_none_or(|b| {
+                            b.role == crate::Role::WarFactory
+                                && b.size == (5, 3)
+                                && b.cell == (dx - 4, dy - 1)
+                        })
+                        && u.landing.is_some_and(|cell| {
+                            let dest = crate::garrison::centre(cell);
+                            dx.checked_add(1) == Some(cell.0)
+                                && dy.abs_diff(cell.1) <= 1
+                                && (u.x, u.y) != dest
+                                && landings.insert(cell)
+                                && if u.x < x {
+                                    (x - u.x).raw() <= 512 && u.y == y
+                                } else {
+                                    u.x <= dest.0 && (y.min(dest.1)..=y.max(dest.1)).contains(&u.y)
+                                }
+                                && self.terrain.as_ref().is_some_and(|g| {
+                                    g.rolls_from_factory()
+                                        && g.cell(dx, dy).is_some()
+                                        && g.passable(u.loco, cell.0, cell.1)
+                                })
+                        }),
+                    "invalid factory rollout",
+                )?;
+            } else if let Some(cell) = u.landing {
+                let (x, y) = crate::garrison::centre(cell);
+                // A carrier can stop anywhere within its cell. Barracks
+                // start at the centre of the door and always head forwards.
+                let nearby = if u.disembarking() {
+                    u.x.to_int_floor().abs_diff(i32::from(cell.0)) <= 1
+                        && u.y.to_int_floor().abs_diff(i32::from(cell.1)) <= 1
+                } else {
+                    (x - u.x).raw().unsigned_abs() <= 256 && (0..=256).contains(&(y - u.y).raw())
+                };
+                require(
+                    u.loco == crate::terrain::Loco::Foot
+                        && u.speed > crate::Fix::ZERO
+                        && u.role == crate::Role::Combat
+                        && u.enslaver.is_none()
+                        && nearby
+                        && (x, y) != (u.x, u.y)
+                        && landings.insert(cell)
+                        && self.terrain.as_ref().is_some_and(|g| {
+                            (u.disembarking() || g.walks_from_door())
+                                && g.passable(u.loco, cell.0, cell.1)
+                        }),
+                    "invalid reserved exit",
+                )?;
+            }
             for p in [u.target, u.guard].into_iter().flatten() {
                 point(p)?;
             }
@@ -238,6 +457,21 @@ impl Sim {
             if u.capacity > 0 {
                 require(u.bails <= u.capacity, "too many carried bails")?;
             }
+            if let Some((x, y)) = u.resume_ore {
+                require(
+                    u.role == crate::Role::Harvester
+                        && u.bails > 0
+                        && matches!(
+                            u.harvest,
+                            crate::Harvest::ToRefinery(..) | crate::Harvest::Unloading(_)
+                        )
+                        && self
+                            .terrain
+                            .as_ref()
+                            .is_some_and(|g| g.cell(x, y).is_some()),
+                    "invalid deposit after delivery",
+                )?;
+            }
             require(u.gather_ticks <= 10_000, "gather interval out of range")?;
             for &(x, y) in &u.path {
                 require(
@@ -248,7 +482,7 @@ impl Sim {
                 )?;
             }
         }
-        previous = 0;
+        let mut previous = 0;
         for b in &self.buildings {
             require(
                 b.id > previous && b.id < self.next_id && ids.insert(b.id),
@@ -275,6 +509,27 @@ impl Sim {
                         .all(|cy| (x..=end_x.unwrap()).all(|cx| g.cell(cx, cy).is_some())),
                     "building outside terrain",
                 )?;
+            }
+            if let Some(cell) = b.rally {
+                require(self.can_rally_to(b, cell), "invalid rally point")?;
+            }
+            if let Some(order) = &b.packing {
+                require(
+                    b.role == crate::Role::ConstructionYard
+                        && b.owner == crate::OWNER_PLAYER
+                        && order.vehicle_kind != b.kind
+                        && order
+                            .last_tick
+                            .checked_sub(self.tick)
+                            .is_some_and(|age| age < u64::from(u32::MAX))
+                        && self.terrain.as_ref().is_some_and(|grid| {
+                            order
+                                .destination
+                                .is_none_or(|(x, y)| grid.cell(x, y).is_some())
+                        }),
+                    "invalid yard packing order",
+                )?;
+                unit(order.vehicle)?;
             }
             if let Some(slaves) = b.slaves {
                 require(slaves.spec.sane(), "invalid slave roster")?;
@@ -303,6 +558,15 @@ impl Sim {
                 )?;
             }
         }
+        self.validate_garrisons()?;
+        self.validate_engineers()?;
+        self.validate_transports()?;
+        self.launchers.validate()?;
+        self.minimum_ranges.validate()?;
+        self.bursts.validate()?;
+        self.blasts.validate()?;
+        self.target_rules.validate()?;
+        self.validate_defences()?;
         for (&id, job) in &self.repairs {
             let b = self.buildings.iter().find(|b| {
                 b.id == id && b.owner == crate::OWNER_PLAYER && b.hp > 0 && b.hp < b.max_hp
@@ -328,6 +592,8 @@ impl Sim {
                 require(origin.shooter == p.owner, "shot source owner mismatch")?;
             }
             point((p.x, p.y))?;
+            self.launchers.validate_flight(p, &self.blasts)?;
+            self.blasts.validate_flight(p)?;
             require(
                 (0..=crate::combat::MAX_PROJECTILE_SPEED).contains(&p.speed.raw()),
                 "projectile speed out of range",
@@ -337,10 +603,27 @@ impl Sim {
                 "projectile damage out of range",
             )?;
         }
-        for e in self.economies.values() {
+        for (&owner, e) in &self.economies {
+            for (&factory, &id) in &e.primary {
+                require(
+                    factory == factory.setup_host()
+                        && self.buildings.iter().any(|b| {
+                            b.owner == owner
+                                && b.role == factory.role()
+                                && id.is_none_or(|id| b.id == id)
+                        }),
+                    "invalid primary factory",
+                )?;
+            }
             require((0..=MAX_STAT).contains(&e.credits), "credits out of range")?;
+            let mut yard = [false; 2];
             for o in &e.production {
                 order(o)?;
+                if o.factory.uses_yard() {
+                    let occupied = &mut yard[usize::from(o.factory == crate::Factory::Defence)];
+                    require(!*occupied, "duplicate yard order")?;
+                    *occupied = true;
+                }
             }
         }
         if let Some(ai) = &self.ai {
@@ -350,7 +633,7 @@ impl Sim {
     }
 }
 
-fn point(p: (crate::Fix, crate::Fix)) -> Result<(), SaveError> {
+pub(crate) fn point(p: (crate::Fix, crate::Fix)) -> Result<(), SaveError> {
     require(
         (-MAX_COORD..=MAX_COORD).contains(&p.0.raw())
             && (-MAX_COORD..=MAX_COORD).contains(&p.1.raw()),
@@ -438,11 +721,13 @@ pub(crate) fn order(o: &BuildOrder) -> Result<(), SaveError> {
     require(
         matches!(
             (o.factory, o.product),
-            (crate::Factory::Building, Product::Building(_))
-                | (
-                    crate::Factory::Vehicle | crate::Factory::Infantry,
-                    Product::Unit(_)
-                )
+            (
+                crate::Factory::Building | crate::Factory::Defence,
+                Product::Building(_)
+            ) | (
+                crate::Factory::Vehicle | crate::Factory::Infantry,
+                Product::Unit(_)
+            )
         ),
         "product in wrong queue",
     )
@@ -471,18 +756,50 @@ mod tests {
     }
 
     #[test]
-    fn old_single_integer_rng_loads_as_the_retail_seed() {
-        let fresh = Sim::new(42);
-        let bytes = fresh.save_bytes().unwrap();
+    fn old_single_integer_rng_keeps_full_state_and_snapshot_bytes() {
+        let seed = 0x1234_5678_9abc_def0;
+        let bytes = Sim::new(seed).save_bytes().unwrap();
         let mut json: serde_json::Value = serde_json::from_slice(&bytes[12..]).unwrap();
-        json["rng"] = serde_json::json!({ "state": 42 });
+        json["rng"] = serde_json::json!({ "state": seed });
         let mut legacy = bytes[..12].to_vec();
         legacy.extend(serde_json::to_vec(&json).unwrap());
-        let loaded = Sim::from_save_bytes(&legacy).unwrap();
-        assert_eq!(loaded.state_hash(), fresh.state_hash());
-        let mut drawn = loaded;
-        let mut expected = fresh;
-        assert_eq!(drawn.next_random(), expected.next_random());
+        let mut loaded = Sim::from_save_bytes(&legacy).unwrap();
+        let mut expected = Sim::new_with_legacy_kernels(seed);
+        assert!(loaded.uses_legacy_kernels());
+        assert_eq!(loaded.state_hash(), expected.state_hash());
+        assert_eq!(loaded.save_bytes().unwrap(), expected.save_bytes().unwrap());
+        assert_eq!(loaded.next_random(), crate::Rng::new(seed).next_u64());
+        expected.next_random();
+        assert_eq!(loaded.save_bytes().unwrap(), expected.save_bytes().unwrap());
+
+        let spawn = crate::Command::Spawn {
+            kind: 0,
+            x: crate::Fix::ONE,
+            y: crate::Fix::ONE,
+            loco: crate::terrain::Loco::Track,
+            speed: crate::Fix::ONE,
+            hp: 100,
+            armor: 0,
+            weapon: None,
+        };
+        let motion = crate::Command::Move {
+            id: 1,
+            x: crate::Fix::from_int(5),
+            y: crate::Fix::from_int(5),
+        };
+        loaded.step(&[spawn, motion]);
+        assert_eq!(
+            (loaded.units()[0].x, loaded.units()[0].y),
+            (crate::Fix::from_int(2), crate::Fix::from_int(2))
+        );
+        let saved = loaded.save_bytes().unwrap();
+        let mut restored = Sim::from_save_bytes(&saved).unwrap();
+        restored.step(&[]);
+        loaded.step(&[]);
+        assert_eq!(loaded.save_bytes().unwrap(), restored.save_bytes().unwrap());
+        println!(
+            "A legacy seed kept its SplitMix draw, diagonal step and exact resumed save bytes."
+        );
     }
 
     #[test]
@@ -574,6 +891,8 @@ mod tests {
         u.bails = 10;
         u.role = Role::Harvester;
         sim.projectiles.push(crate::Projectile {
+            blast: None,
+            launch: None,
             origin: None,
             x: Fix::ONE,
             y: Fix::ONE,

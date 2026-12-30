@@ -261,7 +261,7 @@ mod retail_pointer_tests {
         app.service_mode = ServiceMode::Sell;
         assert_eq!(app.cursor_kind((WIN_W, WIN_H)), Kind::Sell);
         proof(&app, "sell");
-        app.service_click();
+        app.service_click(app.cursor);
         assert!(matches!(app.pending.as_slice(),[Command::Sell {id,..}] if *id==plant.id));
         centre(&mut app, (i32::from(enemy.cell.0), i32::from(enemy.cell.1)));
         assert_eq!(app.cursor_kind((WIN_W, WIN_H)), Kind::NoSell);

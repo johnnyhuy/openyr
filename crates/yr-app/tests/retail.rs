@@ -14,6 +14,140 @@ mod retail_support;
 use retail_support::retail_directory;
 
 #[test]
+fn eb1_vehicle_reverses_at_its_configured_rate_and_resumes_mid_turn() {
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let mut session = yr_app::session::load(dir.to_str().unwrap(), "EB1.MMX", 42).unwrap();
+    let rates = session.sim.vehicle_turn_rates().unwrap();
+    for (name, expected) in [("MTNK", 5), ("CMIN", 5), ("E1", 0)] {
+        let kind = session.kinds.iter().position(|id| id == name).unwrap();
+        assert_eq!(rates[kind], expected, "{name}");
+    }
+    let units = session.sim.units();
+    let grid = session.sim.terrain().unwrap();
+    let (unit, heading, x, y) = units
+        .iter()
+        .filter(|u| u.owner == yr_sim::OWNER_PLAYER && session.kinds[usize::from(u.kind)] == "MTNK")
+        .find_map(|u| {
+            [(0u8, 0, -1), (64, 1, 0), (128, 0, 1), (192, -1, 0)]
+                .into_iter()
+                .find_map(|(heading, dx, dy)| {
+                    let x = u.x + yr_sim::Fix::from_int(dx);
+                    let y = u.y + yr_sim::Fix::from_int(dy);
+                    let cell = (x.to_int_floor(), y.to_int_floor());
+                    (grid.passable(u.loco, cell.0 as u16, cell.1 as u16)
+                        && !units
+                            .iter()
+                            .any(|v| (v.x.to_int_floor(), v.y.to_int_floor()) == cell))
+                    .then_some((u, heading, x, y))
+                })
+        })
+        .expect("free adjacent cell for a starting vehicle");
+    let (id, start) = (unit.id, (unit.x, unit.y));
+    let facing = heading.wrapping_add(128);
+    let commands = [
+        Command::SetMapUnitFacing { id, facing },
+        Command::Move { id, x, y },
+    ];
+    let mut saved = Vec::new();
+    for tick in 1..=32 {
+        session.step(if tick == 1 { &commands } else { &[] });
+        let u = session.sim.units().iter().find(|u| u.id == id).unwrap();
+        if tick < 32 {
+            assert_eq!(u.facing, facing.wrapping_add(tick * 4));
+            assert_eq!((u.x, u.y), start);
+        } else {
+            assert_eq!(u.facing, heading);
+            assert_ne!((u.x, u.y), start);
+        }
+        if tick == 16 {
+            saved = yr_app::snapshot::encode(&session).unwrap();
+        }
+    }
+    let arrived = yr_app::snapshot::encode(&session).unwrap();
+    yr_app::snapshot::restore(&mut session, &saved).unwrap();
+    for _ in 17..=32 {
+        session.step(&[]);
+    }
+    assert_eq!(yr_app::snapshot::encode(&session).unwrap(), arrived);
+    println!("EB1.MMX MTNK turned from {facing} to {heading} at ROT 5. First travel on tick 32. Reload from tick 16 matched every save byte.");
+}
+
+#[test]
+fn eb1_building_idle_resumes_at_the_saved_phase() {
+    use yr_app::match_config::{Country, MatchConfig};
+    use yr_app::{animation::BuildingAnimations, session::Session, snapshot};
+    use yr_render::sprites::SpriteBank;
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let root = dir.to_str().unwrap();
+    let mut config = MatchConfig::default();
+    config.players[0].country = Country::Russia;
+    let mut session =
+        yr_app::session::load_with_config(root, "EB1.MMX", 42, Default::default(), config).unwrap();
+    session.sim.set_ai(None);
+    // Place two idle structures directly, without a queue or power demand.
+    let structures = [("NAINDP", 80, 82), ("NADEPT", 78, 75)];
+    let orders = structures.map(|(id, x, y)| {
+        let kind = session.kinds.iter().position(|k| k == id).unwrap() as u16;
+        let (w, h) = session.buildables[slot_of(&session, id)]
+            .footprint()
+            .unwrap();
+        Command::PlaceBuilding {
+            kind,
+            x,
+            y,
+            w,
+            h,
+            hp: 100,
+            armor: 0,
+            power: 0,
+            owner: yr_sim::OWNER_PLAYER,
+            role: yr_sim::Role::Combat,
+        }
+    });
+    session.sim.step(&orders);
+    let saved = snapshot::encode(&session).unwrap();
+    if let Some(path) = std::env::var_os("OPENYR_BUILDING_IDLE_PRIVATE") {
+        let dir = PathBuf::from(path);
+        std::fs::create_dir_all(&dir).unwrap();
+        snapshot::save(&session, &dir.join("idle.oyrsave")).unwrap();
+    }
+    let mut bank = SpriteBank::open(root, "EB1.MMX").unwrap();
+    let mut pixels = |s: &Session| {
+        let clocks = BuildingAnimations::new(&s.sim);
+        structures.map(|(id, x, y)| {
+            let b = s.sim.buildings().iter().find(|b| b.cell == (x, y)).unwrap();
+            assert_eq!(s.kinds[b.kind as usize], id);
+            let state = clocks.get(b);
+            assert!(state.production.is_none() && state.unloading.is_none());
+            let sprites = bank.get_building(id, [225, 200, 25], state).unwrap();
+            assert_eq!(sprites.layers.len(), 2);
+            sprites.layers[1].rgba.clone()
+        })
+    };
+    let start = pixels(&session);
+    for _ in 0..12 {
+        session.step(&[]);
+    }
+    let later = pixels(&session);
+    for (index, (id, _, _)) in structures.iter().enumerate() {
+        assert!(start[index] != later[index], "{id} did not animate");
+    }
+    // Both clocks repeat after 72 ticks (three plant and two depot loops).
+    for _ in 12..72 {
+        session.step(&[]);
+    }
+    assert!(pixels(&session) == start, "idle loops did not wrap");
+    snapshot::restore(&mut session, &saved).unwrap();
+    assert!(pixels(&session) == start, "loading changed the idle phase");
+    assert_eq!(snapshot::encode(&session).unwrap(), saved);
+}
+
+#[test]
 fn eb1_harvester_delivers_to_retail_refinery_with_working_animation() {
     let Some(dir) = retail_directory() else {
         eprintln!("skip: retail install not present");
@@ -46,7 +180,7 @@ fn eb1_harvester_delivers_to_retail_refinery_with_working_animation() {
     let mut delivered = 0;
     let mut bank = yr_render::sprites::SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
     let remap = bank.house_color("Americans");
-    for _ in 0..2000 {
+    for _ in 0..60 * 60 {
         session.step(&[]);
         let state = yr_app::animation::building_animation(&session.sim, &refinery);
         let shared = yr_app::animation::BuildingAnimations::new(&session.sim).get(&refinery);
@@ -75,7 +209,8 @@ fn eb1_harvester_delivers_to_retail_refinery_with_working_animation() {
                 }
             }
             let layers = bank.get_building("GAREFN", remap, state).unwrap();
-            assert_eq!(layers.layers.len(), 4 + usize::from(elapsed / 4 < 19));
+            // GAREFNOR plays 19 frames at Rate=200, four ticks per frame.
+            assert_eq!(layers.layers.len(), 4 + usize::from(elapsed < 19 * 4));
         }
         for event in session.sim.drain_events() {
             if let yr_sim::Event::Unloaded { id, value, total } = event {
@@ -643,7 +778,7 @@ fn eb1_sidebar_slots_produce_units() {
         .map(|b| (b.id.as_str(), b.cost))
         .collect();
     // Sandbox unit picks (the British-only sniper is not American), then
-    // every Allied structure from `[BuildingTypes]` in rules order.
+    // Allied structures in rules order, then the faction engineer.
     assert_eq!(
         slots,
         vec![
@@ -669,6 +804,7 @@ fn eb1_sidebar_slots_produce_units() {
             ("GAOREP", 2500),
             ("AMRADR", 1000),
             ("GAROBO", 600),
+            ("ENGINEER", 500),
         ]
     );
     for b in &session.buildables {
@@ -718,6 +854,16 @@ fn eb1_sidebar_slots_produce_units() {
     assert!(roles.contains(&yr_sim::Role::WarFactory), "{roles:?}");
     assert!(roles.contains(&yr_sim::Role::Barracks), "{roles:?}");
 
+    // Keep the previous scripted win as a regression for existing saves.
+    let mut legacy = setup(&mut fs, &map, &rules, &overlay_types, 5).unwrap();
+    legacy.match_config.speed = yr_app::match_config::GameSpeed::Normal;
+    let rates = legacy.sim.vehicle_turn_rates().unwrap().to_vec();
+    legacy.sim.set_calibrated_vehicle_timing(rates);
+    play_production(&mut legacy);
+    play_production(&mut session);
+}
+
+fn play_production(session: &mut yr_app::session::Session) {
     let cmds = vec![session.produce(0).unwrap(), session.produce(4).unwrap()];
     session.step(&cmds);
     let mut produced = Vec::new();
@@ -744,9 +890,7 @@ fn eb1_sidebar_slots_produce_units() {
         assert_eq!(u.map(|u| u.owner), Some(yr_sim::OWNER_PLAYER));
     }
 
-    // The full sandbox loop: build more, then send the army at the enemy
-    // base every 30 s; produced reinforcements turn it into a win.
-    let more: Vec<Command> = [0, 0, 4, 4, 1, 5]
+    let more: Vec<Command> = [4, 4, 4, 4, 4, 4, 0, 0, 1, 5]
         .iter()
         .filter_map(|&i| session.produce(i))
         .collect();
@@ -760,7 +904,7 @@ fn eb1_sidebar_slots_produce_units() {
             .iter()
             .find(|b| b.owner == yr_sim::OWNER_ENEMY)
             .map(|b| b.centre());
-        let orders: Vec<Command> = match target {
+        let mut orders: Vec<Command> = match target {
             Some((x, y)) if ticks.is_multiple_of(450) => session
                 .sim
                 .units()
@@ -774,11 +918,16 @@ fn eb1_sidebar_slots_produce_units() {
                 .collect(),
             _ => Vec::new(),
         };
+        // At 60 Hz a trip spans more production cycles. Continue
+        // funding both queues while the army crosses the map.
+        if session.sim.uses_field_timing() && ticks.is_multiple_of(450) {
+            orders.extend([0, 4].into_iter().filter_map(|i| session.produce(i)));
+        }
         session.step(&orders);
     }
     println!(
-        "EB1 produced-army playthrough: {:?} after {ticks} ticks",
-        session.outcome
+        "EB1 produced-army playthrough at {:?}. {:?} after {ticks} ticks",
+        session.match_config.speed, session.outcome
     );
     assert_eq!(session.outcome, Outcome::Won);
 }
@@ -808,7 +957,7 @@ fn slot_of(session: &yr_app::session::Session, id: &str) -> usize {
 }
 
 #[test]
-fn eb1_sidebar_dims_unaffordable_and_missing_factories_but_keeps_ready_structures() {
+fn eb1_sidebar_dims_unaffordable_and_missing_factories_but_keeps_paid_structures() {
     use yr_app::sidebar;
     let Some(mut session) = eb1_session(11) else {
         return;
@@ -870,7 +1019,14 @@ fn eb1_sidebar_dims_unaffordable_and_missing_factories_but_keeps_ready_structure
             }
             assert!(y + 48.0 < 800.0, "last row stays visible");
         }
-        for pos in [(22.0, 228.0), (83.0, 228.0), (24.0, 276.0), (10.0, 40.0)] {
+        for pos in [
+            (21.0, 228.0),
+            (82.0, 228.0),
+            (83.0, 228.0),
+            (84.0, 228.0),
+            (24.0, 276.0),
+            (10.0, 40.0),
+        ] {
             assert_eq!(
                 sidebar::slot_at(sidebar::WIDTH, 800, &session, category, pos),
                 None
@@ -890,7 +1046,7 @@ fn eb1_sidebar_dims_unaffordable_and_missing_factories_but_keeps_ready_structure
     // Verify the displayed cameo dims, independently of the changed credit header.
     let mut lit = 0;
     for y in 228..276 {
-        for x in 23..83 {
+        for x in 22..82 {
             let at = (y * sidebar::WIDTH as usize + x) * 4;
             for c in 0..3 {
                 assert_eq!(poor[at + c], bright[at + c] / 3);
@@ -919,6 +1075,11 @@ fn eb1_sidebar_dims_unaffordable_and_missing_factories_but_keeps_ready_structure
 
     build_ready(&mut session, plant);
     session.sim.set_credits(0);
+    assert!(
+        session.slot_available(plant),
+        "the plant is already paid for"
+    );
+    let paid = *session.slot_head(plant).unwrap();
     let yards: Vec<_> = session
         .sim
         .buildings()
@@ -927,12 +1088,11 @@ fn eb1_sidebar_dims_unaffordable_and_missing_factories_but_keeps_ready_structure
         .map(|b| Command::Destroy { id: b.id })
         .collect();
     session.step(&yards);
-    assert_eq!(session.ready_structure(), Some(plant));
-    assert!(
-        session.slot_available(plant),
-        "already paid; still placeable"
-    );
-    panel(&session, "ready-without-yard");
+    assert_eq!(session.slot_head(plant), Some(&paid));
+    assert_eq!(session.ready_structure(), None);
+    assert!(!session.slot_available(plant));
+    assert!(sidebar::slots(&session, sidebar::Category::Structures).any(|slot| slot == plant));
+    panel(&session, "paid-without-yard");
 }
 
 /// Filtering changes presentation, never the queued kind or paid structure.
@@ -959,21 +1119,19 @@ fn eb1_sidebar_tabs_preserve_orders_and_ready_placement() {
                 .unwrap();
                 println!("{}: tick {}", path.display(), session.sim.tick());
             }
-            // A paid structure's tab retains its ready marker while hidden.
-            if let Some(ready) = sidebar::ready_category(session) {
-                let (start_x, start_y) = sidebar::tab_origin(sidebar::WIDTH, ready);
-                let (start_x, start_y) = (start_x as usize, start_y as usize);
-                let green = frame
-                    .chunks(4)
-                    .enumerate()
-                    .filter(|(i, p)| {
-                        let (x, y) = (i % sidebar::WIDTH as usize, i / sidebar::WIDTH as usize);
-                        (start_x..start_x + 28).contains(&x)
-                            && (start_y..start_y + 27).contains(&y)
-                            && *p == [96, 255, 96, 255]
-                    })
-                    .count();
-                assert!(green > 20, "READY survives on every selected tab");
+            for ready in sidebar::ready_categories(session) {
+                let (x, y) = sidebar::tab_origin(sidebar::WIDTH, ready);
+                assert!(
+                    (y..y + 27).all(|row| {
+                        let start = ((row * sidebar::WIDTH as i32 + x) * 4) as usize;
+                        frame[start..start + 28 * 4]
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .all(|p| *p != [96, 255, 96, 255])
+                    }),
+                    "ready uses sheet frames without a synthetic underline"
+                );
             }
         }
         assert_eq!(
@@ -1029,7 +1187,7 @@ fn eb1_sidebar_tabs_preserve_orders_and_ready_placement() {
         assert!(session.sim.tick() < 5000);
     }
     assert_eq!(
-        sidebar::ready_category(&session),
+        sidebar::ready_categories(&session).next(),
         Some(Category::Structures)
     );
     paint(&session, "ready");
@@ -1039,11 +1197,14 @@ fn eb1_sidebar_tabs_preserve_orders_and_ready_placement() {
         .unwrap();
     session.step(&[place]);
     assert_eq!(session.sim.buildings().last().unwrap().kind as usize, plant);
-    assert_eq!(sidebar::ready_category(&session), None);
+    assert_eq!(sidebar::ready_categories(&session).next(), None);
 
-    // Both building tabs share the structure queue and retain their own ids.
+    // Orders on the Defences page retain their original slot ids.
     build_ready(&mut session, defence);
-    assert_eq!(sidebar::ready_category(&session), Some(Category::Defences));
+    assert_eq!(
+        sidebar::ready_categories(&session).next(),
+        Some(Category::Defences)
+    );
     paint(&session, "defence-ready");
     let before = session.sim.credits();
     session.step(&[session.cancel(click(&session, Category::Defences)).unwrap()]);
@@ -1271,7 +1432,7 @@ fn eb1_saved_match_resumes_to_the_same_win() {
     let tank = slot_of(&original, "MTNK");
     let infantry = slot_of(&original, "E1");
     let mut checkpoints = 0;
-    for t in 2..=3000 {
+    for t in 2..=12000 {
         let mut commands = Vec::new();
         if t == 2 {
             commands.extend(
@@ -1334,6 +1495,9 @@ fn eb1_saved_match_resumes_to_the_same_win() {
             "tick {t}"
         );
         assert_eq!(original.outcome, resumed.outcome, "tick {t}");
+        if t >= 3000 && original.outcome != Outcome::Ongoing {
+            break;
+        }
     }
     assert_eq!(checkpoints, 5);
     assert_eq!(
@@ -1354,7 +1518,10 @@ fn eb1_saved_match_resumes_to_the_same_win() {
             .filter(|b| b.owner == yr_sim::OWNER_ENEMY)
             .count()
     );
-    println!("EB1 save/resume: five checkpoints, identical hashes through tick 3000, Won");
+    println!(
+        "EB1 save/resume. Five checkpoints and identical hashes through tick {}. Won.",
+        resumed.sim.tick()
+    );
 
     let bytes = yr_app::snapshot::encode(&original).unwrap();
     let unchanged = resumed.sim.state_hash();
@@ -1378,4 +1545,87 @@ fn eb1_saved_match_resumes_to_the_same_win() {
         resumed.sim.state_hash(),
         "failed loads retain the match"
     );
+}
+
+#[test]
+fn retail_garrison_eligibility_is_separate_from_other_entry_actions() {
+    use yr_rules::TechnoKind::{Building, Infantry, Vehicle};
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let fs = AssetFs::open(&dir).unwrap();
+    let ini = IniFile::parse(&String::from_utf8_lossy(fs.read("RULESMD.INI").unwrap()));
+    let art = IniFile::parse(&String::from_utf8_lossy(fs.read("ARTMD.INI").unwrap()));
+    let rules = Rules::load(&ini, &art);
+    let mut people = Vec::new();
+    assert_eq!(
+        rules.globals.condition_red,
+        Some(yr_rules::Decimal::QUARTER)
+    );
+    let mut capacities = Vec::new();
+    for t in rules.technos() {
+        if t.kind == Infantry && t.occupier == Some(true) {
+            people.push(t.id.as_str());
+        }
+        if t.kind == Building && t.can_be_occupied == Some(true) {
+            capacities.push(t.max_number_occupants.unwrap());
+        }
+    }
+    people.sort_unstable();
+    assert_eq!(people, ["E1", "E2", "INIT"]);
+    assert_eq!(capacities.len(), 164);
+    let bunkers: Vec<_> = rules
+        .buildings
+        .iter()
+        .filter(|b| b.can_be_occupied == Some(true) && !b.civilian_garrison())
+        .map(|b| b.id.as_str())
+        .collect();
+    assert_eq!(bunkers, ["NABNKR"]);
+    assert_eq!(capacities.iter().min(), Some(&1));
+    assert_eq!(capacities.iter().max(), Some(&10));
+    for (kind, key) in [
+        (Infantry, "Engineer"),
+        (Infantry, "Infiltrate"),
+        (Infantry, "Deployer"),
+        (Building, "NeedsEngineer"),
+        (Building, "Capturable"),
+        (Building, "Spyable"),
+        (Building, "Grinding"),
+        (Building, "UnitRepair"),
+        (Building, "InfantryAbsorb"),
+        (Building, "Bunker"),
+        (Vehicle, "Passengers"),
+        (Vehicle, "DeploysInto"),
+        (Vehicle, "Deployer"),
+        (Vehicle, "ResourceGatherer"),
+    ] {
+        let ids: Vec<_> = rules
+            .technos()
+            .filter(|t| t.kind == kind)
+            .filter(|t| {
+                let Some(s) = ini.section(&t.id) else {
+                    return false;
+                };
+                match key {
+                    "Passengers" => s.get_i64(key).is_some_and(|n| n > 0),
+                    "DeploysInto" => s.get(key).is_some_and(|id| rules.techno(id).is_some()),
+                    _ => s.get_bool(key) == Some(true),
+                }
+            })
+            .map(|t| t.id.as_str())
+            .collect();
+        println!("{kind:?} {key} ({}): {}", ids.len(), ids.join(", "));
+        assert!(!ids.is_empty(), "missing {key} data");
+        if kind == Building {
+            assert!(ids
+                .iter()
+                .all(|id| rules.techno(id).unwrap().can_be_occupied != Some(true)));
+        } else if kind == Infantry && key == "Deployer" {
+            assert!(ids.contains(&"E1"));
+            assert!(ids.contains(&"GGI"));
+            assert!(!people.contains(&"GGI"));
+        } else {
+            assert!(ids.iter().all(|id| !people.contains(id)));
+        }
+    }
 }

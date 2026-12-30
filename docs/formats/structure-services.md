@@ -42,7 +42,10 @@ by `[AudioVisual] SellSound`. Retail rules select `SellBuilding`, which
 `SOUNDMD.INI` maps to the `uselbuil` sample. Sales on the same tick each
 submit the effect. The spoken `EVA_StructureSold` confirmation retains its
 15-tick cooldown. An accepted repair start routes `EVA_Repairing`. Both
-speech lines use the player's faction entry in `EVAMD.INI`.
+speech lines use the player's faction entry in `EVAMD.INI`. Starting or
+cancelling a paid job plays the [wrench click](audio.md#engineer-and-wrench-sounds-567-1249-1250-1252).
+The last paid step is quiet. An engineer finishing the job plays the
+building's repair effect instead.
 
 These are explicit native policies, not measured original-game parity.
 The [RefundPercent documentation](https://modenc.renegadeprojects.com/RefundPercent)

@@ -4,6 +4,7 @@ use std::sync::{
     mpsc, Arc,
 };
 use yr_app::menu::{LoadStage, LoadStatus};
+use yr_app::session::{MatchRules, SetupMode};
 
 pub(crate) enum LoadKind {
     Preview,
@@ -16,6 +17,8 @@ pub(super) struct LoadRequest {
     map: String,
     scale: u32,
     seed: u64,
+    setup: SetupMode,
+    prepare_audio: bool,
     options: yr_app::session::StartOptions,
     config: yr_app::match_config::MatchConfig,
     back: Page,
@@ -102,12 +105,30 @@ impl App {
             && self.menu.front
             && self.menu.page == Page::Skirmish
             && self.front_preview.is_some();
+        let setup = match self.session.as_ref() {
+            Some(session) if matches!(kind, LoadKind::Match(None)) && !self.menu.front => {
+                session.restart_mode()
+            }
+            _ => MatchRules::Current.into(),
+        };
+        // Choose once, before a request can wait behind a cancelled worker.
+        let seed = if self.menu.front
+            && self.menu.setup.config.mobile_start
+            && matches!(kind, LoadKind::Match(None))
+        {
+            use std::hash::{BuildHasher, RandomState};
+            RandomState::new().hash_one(())
+        } else {
+            self.session.as_ref().map_or(42, Session::seed)
+        };
         let request = LoadRequest {
             kind,
             directory: self.gamedir.clone(),
             map: self.map_name.clone(),
             scale: self.scale,
-            seed: self.session.as_ref().map_or(42, Session::seed),
+            seed,
+            setup,
+            prepare_audio: self.window.is_some(),
             options,
             config: if self.menu.front {
                 self.menu.setup.config.clone()
@@ -159,7 +180,12 @@ impl App {
         match spawned {
             Ok(_) => {
                 self.load_job = Some(job);
-                self.open_menu(Page::Loading);
+                if self.menu.page == Page::Loading {
+                    // A queued retry already owns the loading screen and its input.
+                    self.reset_menu_clock();
+                } else {
+                    self.open_menu(Page::Loading);
+                }
             }
             Err(error) => self.menu.message(error.to_string(), back),
         }
@@ -222,12 +248,13 @@ impl LoadRequest {
                         cancelled,
                     )?,
                     None => (
-                        yr_app::session::load_with_map_and_cancel(
+                        yr_app::session::load_with_map_and_rules(
                             &self.directory,
                             &self.map,
                             self.seed,
                             self.options,
                             self.config.clone(),
+                            self.setup,
                             cancelled,
                         )?,
                         self.map,
@@ -264,11 +291,33 @@ impl LoadRequest {
                     cancelled,
                 )?;
                 report(LoadStage::Artwork, &map_name, &session.match_config)?;
+                let boundary_masks = yr_render::prepare_boundary_masks(&assets, cancelled)?;
                 let bank = yr_render::sprites::SpriteBank::from_parsed_map_with_cancel(
                     assets,
                     &source_map,
                     cancelled,
                 );
+                if cancelled() {
+                    return Err("Loading cancelled".into());
+                }
+                let audio = if self.prepare_audio {
+                    report(LoadStage::Audio, &map_name, &session.match_config)?;
+                    match yr_app::audio::PreparedMatchAudio::prepare(
+                        &self.directory,
+                        &source_map.ini,
+                        session.match_config.players[0].country.side(),
+                        cancelled,
+                    ) {
+                        Err(error)
+                            if error == "Loading cancelled" || error_is_cancelled(&error) =>
+                        {
+                            return Err(error);
+                        }
+                        result => result.map(|audio| Some(Box::new(audio))),
+                    }
+                } else {
+                    Ok(None)
+                };
                 if cancelled() {
                     return Err("Loading cancelled".into());
                 }
@@ -278,7 +327,9 @@ impl LoadRequest {
                     map,
                     map_name,
                     save_path: path,
+                    boundary_masks,
                     sprites,
+                    audio,
                 })
             }
         }
@@ -388,6 +439,107 @@ mod tests {
                 assert!(app.session.is_none());
             }
         }
+    }
+
+    #[test]
+    fn queued_battle_retry_preserves_cancel_input() {
+        let size = (800, 600);
+        let key = |app: &mut App, code| {
+            for state in [ElementState::Pressed, ElementState::Released] {
+                app.keyboard_input(PhysicalKey::Code(code), state, None, false, false);
+            }
+        };
+        for front in [true, false] {
+            for keyboard in [false, true] {
+                let mut app = new_app("missing-install".into(), "EB1.MMX".into(), 1);
+                app.resize_window(size, 1.0).unwrap();
+                app.menu.front = front;
+                let back = if front { Page::Skirmish } else { Page::Load };
+                let (job, sender, _) = LoadJob::channel(back.clone());
+                app.load_job = Some(job);
+                app.open_menu(Page::Loading);
+                app.apply_menu_effect(Effect::CancelLoad);
+                assert_eq!(app.menu.page, back);
+                if !front {
+                    app.open_menu(Page::Confirm(Intent::Load("Checkpoint.oyrsave".into())));
+                }
+                key(&mut app, KeyCode::Enter);
+                assert_eq!(app.menu.page, Page::Loading);
+                assert_eq!(app.menu.loading.stage, LoadStage::Waiting);
+
+                let capture = |app: &App, stage| {
+                    if front {
+                        if let Some(out) = std::env::var_os("OPENYR_RETRY_CANCEL_PROOF") {
+                            let out = PathBuf::from(out);
+                            std::fs::create_dir_all(&out).unwrap();
+                            let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
+                            app.compose(&mut frame, size.0, size.1);
+                            let input = if keyboard { "keyboard" } else { "mouse" };
+                            std::fs::write(
+                                out.join(format!("retry-{input}-{stage}.png")),
+                                yr_render::png::encode_rgba(size.0, size.1, &frame),
+                            )
+                            .unwrap();
+                        }
+                    }
+                };
+                if keyboard {
+                    key(&mut app, KeyCode::Tab);
+                } else {
+                    app.pointer_moved((24.0, 579.0));
+                    app.pointer_button(ElementState::Pressed, MouseButton::Left);
+                }
+                let pressed = (!keyboard).then_some(yr_app::menu::Button::Back);
+                assert_eq!(app.menu.pressed, pressed);
+                assert_eq!(app.menu.keyboard_focus, keyboard);
+                capture(&app, "waiting");
+
+                app.view.dirty = false;
+                sender.send(Err("cancelled worker".into())).unwrap();
+                app.poll_menu_load();
+                capture(&app, "preparing");
+                assert_eq!(app.menu.page, Page::Loading);
+                assert_eq!(app.menu.loading.stage, LoadStage::Session);
+                assert!(app.view.dirty);
+                assert_eq!(app.menu.pressed, pressed);
+                assert_eq!(app.menu.keyboard_focus, keyboard);
+
+                if keyboard {
+                    key(&mut app, KeyCode::NumpadEnter);
+                } else {
+                    app.pointer_button(ElementState::Released, MouseButton::Left);
+                }
+                assert_eq!(app.menu.page, back);
+                assert!(app.load_job.as_ref().unwrap().cancelled);
+                let deadline = Instant::now() + Duration::from_secs(5);
+                while app.load_job.is_some() {
+                    app.poll_menu_load();
+                    assert!(Instant::now() < deadline, "cancelled retry did not finish");
+                    std::thread::yield_now();
+                }
+                assert_eq!(app.menu.page, back);
+                assert!(app.session.is_none() && app.pending.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn new_mobile_skirmishes_choose_their_seed_when_queued() {
+        let mut app = new_app("missing-install".into(), "EB1.MMX".into(), 1);
+        app.menu.front = true;
+        let (job, _sender, _) = LoadJob::channel(Page::SinglePlayer);
+        app.load_job = Some(job);
+        app.open_menu(Page::Loading);
+        app.apply_menu_effect(Effect::CancelLoad);
+        let mut queue = |kind, mobile| {
+            app.menu.setup.config.mobile_start = mobile;
+            app.start_load(kind);
+            app.load_job.as_ref().unwrap().next.as_ref().unwrap().seed
+        };
+        assert_eq!(queue(LoadKind::Preview, true), 42);
+        assert_eq!(queue(LoadKind::Match(None), false), 42);
+        let first = queue(LoadKind::Match(None), true);
+        assert_ne!(first, queue(LoadKind::Match(None), true));
     }
 
     #[test]

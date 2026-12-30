@@ -9,6 +9,7 @@ pub enum CsfError {
     BadMagic,
     Truncated,
     BadString,
+    Cancelled,
 }
 
 impl std::fmt::Display for CsfError {
@@ -17,6 +18,7 @@ impl std::fmt::Display for CsfError {
             CsfError::BadMagic => write!(f, "not a CSF file"),
             CsfError::Truncated => write!(f, "truncated CSF file"),
             CsfError::BadString => write!(f, "invalid CSF string entry"),
+            CsfError::Cancelled => write!(f, "CSF parsing cancelled"),
         }
     }
 }
@@ -42,6 +44,14 @@ pub struct CsfFile {
 
 impl CsfFile {
     pub fn parse(data: &[u8]) -> Result<CsfFile, CsfError> {
+        Self::parse_with_cancel(data, &|| false)
+    }
+
+    /// Check Cancel between batches of labels and values.
+    pub fn parse_with_cancel(data: &[u8], cancelled: &dyn Fn() -> bool) -> Result<Self, CsfError> {
+        if cancelled() {
+            return Err(CsfError::Cancelled);
+        }
         if data.len() < 16 || &data[0..4] != b" FSC" {
             return Err(CsfError::BadMagic);
         }
@@ -65,6 +75,14 @@ impl CsfFile {
             return Err(CsfError::BadString);
         }
         let mut entries = Vec::with_capacity(num_strings);
+        let mut records = 0usize;
+        let mut checkpoint = || {
+            records += 1;
+            if records.is_multiple_of(64) && cancelled() {
+                return Err(CsfError::Cancelled);
+            }
+            Ok(())
+        };
         for _ in 0..num_labels {
             r.expect(b" LBL")?;
             let count = r.u32()? as usize;
@@ -75,6 +93,7 @@ impl CsfFile {
             if count > (data.len() - r.pos) / 4 {
                 return Err(CsfError::Truncated);
             }
+            checkpoint()?;
             for _ in 0..count {
                 let (value, sound) = r.string_value()?;
                 entries.push(CsfEntry {
@@ -82,11 +101,15 @@ impl CsfFile {
                     value,
                     sound,
                 });
+                checkpoint()?;
             }
         }
         if entries.len() != num_strings {
             // Label-local value counts must agree with the table total.
             return Err(CsfError::BadString);
+        }
+        if cancelled() {
+            return Err(CsfError::Cancelled);
         }
         Ok(CsfFile { version, entries })
     }

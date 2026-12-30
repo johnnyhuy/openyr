@@ -1,47 +1,107 @@
-//! Local battlefield contact visibility for rendering and input.
+//! Local battlefield visibility for presentation and input.
 
-use yr_sim::{Building, CellKnowledge, Fix, Sim, Unit, OWNER_PLAYER};
+use crate::{animation::UnitAnimations, session::Session};
+use yr_sim::{Building, Fix, PlayerSight, Sim, Unit, OWNER_PLAYER};
 
-pub fn cell_in_sight(sim: &Sim, x: i32, y: i32) -> bool {
-    sim.exploration_sight().is_none()
-        || u16::try_from(x)
-            .ok()
-            .zip(u16::try_from(y).ok())
-            .and_then(|(x, y)| sim.cell_knowledge(OWNER_PLAYER, x, y))
-            == Some(CellKnowledge::Visible)
+/// A live contact that passed the player's visibility checks.
+#[derive(Clone, Copy)]
+pub enum Contact<'a> {
+    Unit(&'a Unit),
+    Building(&'a Building),
 }
 
-pub fn point_in_sight(sim: &Sim, x: Fix, y: Fix) -> bool {
-    cell_in_sight(sim, x.to_int_floor(), y.to_int_floor())
+impl Contact<'_> {
+    pub fn displayed_position(self, frame: &UnitAnimations) -> (f32, f32) {
+        match self {
+            Self::Unit(u) => frame.pose(u).0,
+            Self::Building(b) => {
+                let (x, y) = b.centre();
+                (x.raw() as f32 / 256., y.raw() as f32 / 256.)
+            }
+        }
+    }
 }
 
-pub fn unit_visible(sim: &Sim, unit: &Unit) -> bool {
-    unit.owner == OWNER_PLAYER || point_in_sight(sim, unit.x, unit.y)
+/// A session can show live contacts on scouted ground after the scout leaves.
+/// The simulation still distinguishes current sight from explored ground.
+#[derive(Clone, Copy)]
+pub struct Sight<'a> {
+    pub(crate) sim: &'a Sim,
+    pub(crate) policy: PlayerSight,
+    buildings: Option<&'a crate::selection::BuildingUi>,
 }
 
-pub fn building_visible(sim: &Sim, building: &Building) -> bool {
-    building.owner == OWNER_PLAYER
-        || sim.exploration_sight().is_none()
-        || (0..i32::from(building.size.1)).any(|dy| {
-            (0..i32::from(building.size.0)).any(|dx| {
-                cell_in_sight(
-                    sim,
-                    i32::from(building.cell.0) + dx,
-                    i32::from(building.cell.1) + dy,
-                )
-            })
+impl Session {
+    pub fn sight(&self) -> Sight<'_> {
+        Sight::new(&self.sim, self.explored_terrain_fog).with_buildings(&self.building_ui)
+    }
+}
+
+impl<'a> Sight<'a> {
+    pub(crate) fn new(sim: &'a Sim, fog: bool) -> Self {
+        Self {
+            sim,
+            policy: if fog {
+                PlayerSight::Current
+            } else {
+                PlayerSight::Explored
+            },
+            buildings: None,
+        }
+    }
+
+    pub(crate) fn with_buildings(mut self, ui: &'a crate::selection::BuildingUi) -> Self {
+        self.buildings = Some(ui);
+        self
+    }
+
+    pub fn routes(self) -> yr_sim::Routes<'a> {
+        self.sim.player_routes(self.policy)
+    }
+
+    pub fn cell(self, x: i32, y: i32) -> bool {
+        self.policy.cell(self.sim, x, y)
+    }
+
+    pub fn point(self, x: Fix, y: Fix) -> bool {
+        self.cell(x.to_int_floor(), y.to_int_floor())
+    }
+
+    pub fn unit(self, unit: &Unit) -> bool {
+        unit.owner == OWNER_PLAYER || self.point(unit.x, unit.y)
+    }
+
+    pub(crate) fn hidden_building(self, b: &Building) -> bool {
+        self.buildings.is_some_and(|ui| ui.hidden(b.kind))
+    }
+
+    pub fn building(self, building: &Building) -> bool {
+        !self.hidden_building(building) && self.policy.building(self.sim, building)
+    }
+
+    /// A neutral roof can project onto explored ground before the player
+    /// discovers its foundation. It grants no sight or targeting rights.
+    pub fn neutral_exterior(self, building: &Building) -> bool {
+        self.policy == PlayerSight::Explored
+            && building.owner == yr_sim::OWNER_NEUTRAL
+            && !self.hidden_building(building)
+    }
+
+    pub fn contact(self, id: u32) -> Option<Contact<'a>> {
+        let units = self.sim.units();
+        if let Ok(i) = units.binary_search_by_key(&id, |u| u.id) {
+            let u = &units[i];
+            return (u.hp > 0 && self.unit(u)).then_some(Contact::Unit(u));
+        }
+        let buildings = self.sim.buildings();
+        let b = &buildings[buildings.binary_search_by_key(&id, |b| b.id).ok()?];
+        (b.hp > 0 && self.building(b)).then_some(Contact::Building(b))
+    }
+
+    pub fn target_position(self, id: u32) -> Option<(Fix, Fix)> {
+        Some(match self.contact(id)? {
+            Contact::Unit(u) => (u.x, u.y),
+            Contact::Building(b) => b.centre(),
         })
-}
-
-pub fn target_position(sim: &Sim, id: u32) -> Option<(Fix, Fix)> {
-    sim.units()
-        .iter()
-        .find(|u| u.id == id && u.hp > 0 && unit_visible(sim, u))
-        .map(|u| (u.x, u.y))
-        .or_else(|| {
-            sim.buildings()
-                .iter()
-                .find(|b| b.id == id && b.hp > 0 && building_visible(sim, b))
-                .map(Building::centre)
-        })
+    }
 }

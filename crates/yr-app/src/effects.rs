@@ -1,4 +1,9 @@
-//! Transient combat art follows actual simulation events, outside saved state.
+//! Combat art follows simulation events. Saves retain recent visible cues.
+
+pub(crate) mod history;
+mod muzzle;
+pub(crate) mod particles;
+pub use particles::{Particles, TrailLaunch};
 
 use crate::session::Session;
 use std::collections::BTreeMap;
@@ -11,20 +16,61 @@ const MAX_SMOKE: usize = 128;
 
 pub struct DamageSmoke {
     pub emitter: u32,
+    kind: u16,
     pub particle: String,
     pub x: Fix,
     pub y: Fix,
     pub born: u64,
 }
 
+#[derive(Clone, Copy)]
 pub struct Trail {
+    /// Live contact for the final segment only. Saves retain the world endpoint.
+    pub impact_target: Option<u32>,
+    /// The firing unit may already be gone. Older saves only identify the weapon.
+    pub shooter: Option<u32>,
+    /// Only the first visible segment needs the launch and prior distance.
+    pub launch: Option<TrailLaunch>,
+    /// Display displacements in native pixels for the two endpoints.
+    pub offsets: [(f32, f32); 2],
+    pub source: u64,
     pub from: (Fix, Fix),
     pub to: (Fix, Fix),
     pub born: u64,
     pub style: yr_render::LineTrail,
 }
 
+/// The expected start of the next movement, including its launcher.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Joint(u64, u64, (Fix, Fix), Option<u32>);
+
+impl Joint {
+    fn predecessor<T>(self, ends: &BTreeMap<Self, T>) -> Self {
+        // A line loaded from an earlier save can meet a new movement.
+        // Only a record without a shooter can act as a fallback.
+        let legacy = Self(self.0, self.1, self.2, None);
+        if self.3.is_some() && ends.contains_key(&legacy) && !ends.contains_key(&self) {
+            legacy
+        } else {
+            self
+        }
+    }
+}
+
 impl Trail {
+    fn start(&self) -> Joint {
+        Joint(self.born, self.source, self.from, self.shooter)
+    }
+
+    fn next(&self) -> Joint {
+        Joint(
+            self.born.saturating_add(1),
+            self.source,
+            self.to,
+            self.shooter,
+        )
+    }
+
     pub fn color(&self, tick: u64) -> Option<[u8; 3]> {
         self.style.color_at(tick.checked_sub(self.born)?)
     }
@@ -32,6 +78,7 @@ impl Trail {
 
 #[derive(Clone)]
 struct Entity {
+    kind_id: u16,
     kind: String,
     x: Fix,
     y: Fix,
@@ -42,19 +89,112 @@ struct Entity {
 
 /// Retained structure bounds keep its combat art above its own body while
 /// still allowing foreground neighbours to occlude it after destruction.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Foundation {
     pub cell: (u16, u16),
     pub size: (u16, u16),
 }
 
+impl Foundation {
+    fn centre(self) -> (Fix, Fix) {
+        let axis = |c: u16, w: u16| Fix::from_raw(i32::from(c) * 256 + i32::from(w) * 128);
+        (
+            axis(self.cell.0, self.size.0),
+            axis(self.cell.1, self.size.1),
+        )
+    }
+
+    fn area(self) -> u64 {
+        u64::from(self.size.0) * u64::from(self.size.1)
+    }
+
+    // The jitter stays inside its cell. Record only samples the player
+    // could see, even if the centre of the foundation is behind shroud.
+    fn samples(self) -> impl Iterator<Item = (u64, u64, u64)> {
+        let area = self.area();
+        let count = area.min(64);
+        let width = u64::from(self.size.0);
+        (0..count).map(move |i| {
+            let cell = i * area / count;
+            (1u64 << i, cell % width, cell / width)
+        })
+    }
+
+    fn visible_samples(self, sight: crate::visibility::Sight<'_>) -> u64 {
+        self.samples()
+            .filter(|&(_, dx, dy)| {
+                sight.cell(
+                    i32::from(self.cell.0) + dx as i32,
+                    i32::from(self.cell.1) + dy as i32,
+                )
+            })
+            .fold(0, |mask, (bit, _, _)| mask | bit)
+    }
+}
+
 #[derive(Clone)]
 pub struct Effect {
+    /// Live muzzle flashes follow the firing unit for the release tick.
+    pub shooter: Option<u32>,
+    /// Only a direct hit can follow a unit during the contact tick.
+    pub impact_target: Option<u32>,
+    /// Flash offset in native pixels, independent of window lighting.
+    pub offset: (f32, f32),
+    /// Native pixels from the building canvas centre for an occupied window.
+    pub window: Option<(i16, i16)>,
     pub name: String,
     pub x: Fix,
     pub y: Fix,
     pub born: u64,
     pub foundation: Option<Foundation>,
+}
+
+impl Effect {
+    pub fn display_position(&self, session: Option<&Session>) -> (f32, f32) {
+        unit_position(
+            session,
+            self.born,
+            self.impact_target.or(self.shooter),
+            (self.x, self.y),
+        )
+    }
+}
+
+impl Trail {
+    pub fn display_end(&self, session: Option<&Session>) -> (f32, f32) {
+        unit_position(session, self.born, self.impact_target, self.to)
+    }
+}
+
+/// Keep the exact pose through depth sorting. Rounding down by even a
+/// fraction of a lepton can put a hit behind its own vehicle.
+fn unit_position(
+    session: Option<&Session>,
+    born: u64,
+    target: Option<u32>,
+    site: (Fix, Fix),
+) -> (f32, f32) {
+    let world = (site.0.raw() as f32 / 256., site.1.raw() as f32 / 256.);
+    let Some((s, id)) = session.zip(target) else {
+        return world;
+    };
+    if born != s.sim.tick() {
+        return world;
+    }
+    let sight = s.sight();
+    let Some(crate::visibility::Contact::Unit(u)) = sight.contact(id) else {
+        return world;
+    };
+    if (u.x, u.y) != site || !sight.point(site.0, site.1) {
+        return world;
+    }
+    let ((x, y), _) = s.animations.pose(u);
+    if sight.cell(x.floor() as i32, y.floor() as i32) {
+        (x, y)
+    } else {
+        world
+    }
 }
 
 pub struct InfantryDeath {
@@ -72,9 +212,6 @@ pub struct EffectScene {
     entities: BTreeMap<u32, Entity>,
     pub active: Vec<Effect>,
     pub deaths: Vec<InfantryDeath>,
-    pub trails: Vec<Trail>,
-    pub smoke: Vec<DamageSmoke>,
-    smoke_tick: Option<u64>,
 }
 
 impl EffectScene {
@@ -83,7 +220,7 @@ impl EffectScene {
             .sim
             .units()
             .iter()
-            .map(|u| (u.id, u.kind, u.x, u.y, u.facing, u.owner, None))
+            .map(|u| (u.id, u.kind, u.x, u.y, u.weapon_facing(), u.owner, None))
             .chain(session.sim.buildings().iter().map(|b| {
                 let (x, y) = b.centre();
                 (
@@ -91,7 +228,7 @@ impl EffectScene {
                     b.kind,
                     x,
                     y,
-                    0,
+                    session.sim.defence_facing(b.id).unwrap_or(0),
                     b.owner,
                     Some(Foundation {
                         cell: b.cell,
@@ -103,6 +240,7 @@ impl EffectScene {
                 Some((
                     id,
                     Entity {
+                        kind_id: kind,
                         kind: session.kinds.get(usize::from(kind))?.clone(),
                         x,
                         y,
@@ -117,13 +255,11 @@ impl EffectScene {
 
     pub fn update(&mut self, session: &Session, events: &[Event], bank: &mut SpriteBank) {
         let tick = session.sim.tick();
-        self.trails.retain(|t| t.color(tick).is_some());
         self.active
-            .retain(|e| tick >= e.born && bank.effect_alive(&e.name, tick - e.born));
+            .retain(|e| tick < e.born || bank.effect_alive(&e.name, tick - e.born));
         self.deaths.retain(|d| {
             tick >= d.born && bank.infantry_death_alive(&d.kind, d.sequence, tick - d.born)
         });
-        self.update_smoke(session, bank);
         // Current poses win for survivors; previous poses preserve entities
         // which fire and die in the same tick. Refresh the table afterwards.
         let mut entities = self.entities.clone();
@@ -131,22 +267,45 @@ impl EffectScene {
         entities.extend(self.entities.iter().map(|(&id, e)| (id, e.clone())));
         let mut fatal_hits = BTreeMap::new();
         for event in events {
+            if let Event::GarrisonFired {
+                building,
+                kind,
+                slot,
+                ..
+            } = *event
+            {
+                let Some(host) = entities.get(&building) else {
+                    continue;
+                };
+                let Some(foundation) = host.foundation else {
+                    continue;
+                };
+                let Some(infantry) = session.kinds.get(usize::from(kind)) else {
+                    continue;
+                };
+                if !session.sight().point(host.x, host.y) {
+                    continue;
+                }
+                if let Some((name, offset)) = bank.occupant_effect(&host.kind, infantry, slot) {
+                    self.push(
+                        bank,
+                        Effect {
+                            shooter: None,
+                            impact_target: None,
+                            offset: (0., 0.),
+                            name,
+                            window: Some(offset),
+                            x: host.x,
+                            y: host.y,
+                            born: tick,
+                            foundation: Some(foundation),
+                        },
+                    );
+                }
+                continue;
+            }
             if let Event::ProjectileMoved { from, to, origin } = *event {
                 if from != to {
-                    if let Some(style) = origin
-                        .and_then(|o| o.weapon)
-                        .and_then(|source| bank.projectile_line_trail(source))
-                    {
-                        if self.trails.len() == MAX_TRAILS {
-                            self.trails.remove(0);
-                        }
-                        self.trails.push(Trail {
-                            from,
-                            to,
-                            born: tick,
-                            style,
-                        });
-                    }
                     if let Some(trailer) = origin
                         .and_then(|o| o.weapon)
                         .and_then(|source| bank.projectile_trailer(source))
@@ -158,6 +317,10 @@ impl EffectScene {
                         self.push(
                             bank,
                             Effect {
+                                shooter: None,
+                                impact_target: None,
+                                offset: (0., 0.),
+                                window: None,
                                 name: trailer.name,
                                 x: from.0,
                                 y: from.1,
@@ -179,10 +342,14 @@ impl EffectScene {
                 origin,
             } = *event
             {
-                if let Some(kind) = session.kinds.get(usize::from(kind)) {
+                if owner != yr_sim::OWNER_PLAYER && !session.sight().point(x, y) {
+                    continue;
+                }
+                if let Some(name) = session.kinds.get(usize::from(kind)) {
                     fatal_hits.entry(target).or_insert((
                         Entity {
-                            kind: kind.clone(),
+                            kind_id: kind,
+                            kind: name.clone(),
                             x,
                             y,
                             facing,
@@ -209,6 +376,10 @@ impl EffectScene {
                     self.push(
                         bank,
                         Effect {
+                            shooter: None,
+                            impact_target: Some(target),
+                            offset: (0., 0.),
+                            window: None,
                             name,
                             x,
                             y,
@@ -219,9 +390,15 @@ impl EffectScene {
                 }
                 continue;
             }
-            let (id, firing) = match *event {
-                Event::Fired { shooter, .. } => (shooter, true),
-                Event::Died { id } => (id, false),
+            let (id, firing, mode, secondary, follow_up) = match *event {
+                Event::Fired {
+                    shooter,
+                    mode,
+                    secondary,
+                    follow_up,
+                    ..
+                } => (shooter, true, mode, secondary, follow_up),
+                Event::Died { id } => (id, false, None, false, false),
                 _ => continue,
             };
             if !firing {
@@ -250,8 +427,18 @@ impl EffectScene {
             let Some(entity) = entities.get(&id) else {
                 continue;
             };
+            if let (false, Some(foundation)) = (firing, entity.foundation) {
+                let site = history::Site {
+                    id,
+                    kind: entity.kind.as_str(),
+                    foundation,
+                };
+                let seen = foundation.visible_samples(session.sight());
+                self.building_blasts(site, tick, tick, seen, bank);
+                continue;
+            }
             let name = if firing {
-                bank.muzzle_effect(&entity.kind, entity.facing)
+                bank.muzzle_effect_for_mode(&entity.kind, entity.facing, mode, secondary)
             } else {
                 bank.destruction_effect(&entity.kind)
             };
@@ -259,6 +446,25 @@ impl EffectScene {
                 self.push(
                     bank,
                     Effect {
+                        shooter: (firing && entity.foundation.is_none()).then_some(id),
+                        impact_target: None,
+                        offset: if firing {
+                            session
+                                .particle_sources
+                                .muzzles
+                                .point(
+                                    entity.kind_id,
+                                    entity.facing,
+                                    mode,
+                                    secondary,
+                                    follow_up,
+                                    session.particles.vehicle_tilt(id, tick, 0.),
+                                )
+                                .map_or((0., 0.), |(_, p)| p)
+                        } else {
+                            (0., 0.)
+                        },
+                        window: None,
                         name,
                         x: entity.x,
                         y: entity.y,
@@ -270,37 +476,53 @@ impl EffectScene {
         }
     }
 
-    fn update_smoke(&mut self, session: &Session, bank: &mut SpriteBank) {
-        let tick = session.sim.tick();
-        self.smoke
-            .retain(|p| tick >= p.born && bank.damage_smoke_alive(&p.particle, tick - p.born));
-        if self.smoke_tick == Some(tick) {
+    /// Stagger the blasts over the lost footprint. A private stream keeps
+    /// presentation choices independent of simulation draws and frame rate.
+    fn building_blasts(
+        &mut self,
+        site: history::Site<&str>,
+        tick: u64,
+        now: u64,
+        seen: u64,
+        bank: &mut SpriteBank,
+    ) {
+        if seen == 0 {
             return;
         }
-        self.smoke_tick = Some(tick);
-        for unit in session.sim.units() {
-            let Some(spec) = session
-                .kinds
-                .get(usize::from(unit.kind))
-                .and_then(|kind| bank.damage_smoke(kind, unit.hp, unit.max_hp))
-            else {
-                continue;
+        let clips = bank.building_explosions(site.kind);
+        if clips.is_empty() {
+            return;
+        }
+        let foundation = site.foundation;
+        let mut rng = yr_sim::Rng::new(tick ^ (u64::from(site.id) << 32));
+        for (bit, dx, dy) in foundation.samples() {
+            let mut coordinate = |origin: u16, offset: u64| {
+                let centre = (i32::from(origin) + offset as i32) * 256 + 128;
+                Fix::from_raw(centre + rng.below(129) as i32 - 64)
             };
-            if !tick.is_multiple_of(spec.interval)
-                || self.smoke.iter().filter(|p| p.emitter == unit.id).count() >= spec.cap
-            {
+            let x = coordinate(foundation.cell.0, dx);
+            let y = coordinate(foundation.cell.1, dy);
+            let clip = &clips[rng.below(clips.len() as u64) as usize];
+            let born = tick.saturating_add(rng.below(4));
+            // Consume all draws, including hidden and expired samples, so
+            // later cells get the same clip and delay on either path.
+            if seen & bit == 0 || (born < now && !bank.effect_alive(clip, now - born)) {
                 continue;
             }
-            if self.smoke.len() == MAX_SMOKE {
-                self.smoke.remove(0);
-            }
-            self.smoke.push(DamageSmoke {
-                emitter: unit.id,
-                particle: spec.particle,
-                x: unit.x,
-                y: unit.y,
-                born: tick,
-            });
+            self.push(
+                bank,
+                Effect {
+                    shooter: None,
+                    impact_target: None,
+                    offset: (0., 0.),
+                    window: None,
+                    name: clip.clone(),
+                    x,
+                    y,
+                    born,
+                    foundation: Some(foundation),
+                },
+            );
         }
     }
 

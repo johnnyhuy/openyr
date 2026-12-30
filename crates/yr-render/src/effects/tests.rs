@@ -1,15 +1,6 @@
 use super::*;
 use crate::retail_support::install_dir;
 
-fn shown_phase(art: &IniFile, name: &str, tick: u64) -> u64 {
-    let rate = art
-        .value(name, "Rate")
-        .and_then(|text| text.parse::<u64>().ok())
-        .unwrap_or(900);
-    tick.checked_div(900_u64.checked_div(rate).unwrap_or(0))
-        .unwrap_or(tick)
-}
-
 fn smoke_fixture(count: u16) -> Vec<u8> {
     let mut bytes = Vec::new();
     for n in [0u16, 2, 2, count] {
@@ -27,6 +18,14 @@ fn smoke_fixture(count: u16) -> Vec<u8> {
         bytes.extend([0, 1, 2, 3 + frame as u8]);
     }
     bytes
+}
+
+fn smoke_age(frame: u64, advance: u64) -> u64 {
+    if frame == 0 {
+        0
+    } else {
+        advance * (frame - 1) + 1
+    }
 }
 
 fn smoke_rules(extra: &str) -> IniFile {
@@ -47,7 +46,7 @@ fn clip_cache_churn_does_not_permanently_disable_later_effects_or_smoke() {
         ("ANIM.PAL".into(), palette.clone()),
     ]);
     let rules = smoke_rules("");
-    let art = IniFile::parse("[PUFF]\nImage=SMOKE\nRate=900\nTranslucency=0");
+    let art = IniFile::parse("[PUFF]\nImage=SMOKE\nRate=225\nTranslucency=0");
     let pal = Palette::parse(&palette).unwrap();
     let mut bank = Effects::default();
     for round in 0..3 {
@@ -63,10 +62,15 @@ fn clip_cache_churn_does_not_permanently_disable_later_effects_or_smoke() {
         assert!(bank.smoke_alive(&fs, &rules, "PUFF", 0));
         for frame in 0..20 {
             for smoke in [false, true] {
-                let sprite = if smoke {
-                    bank.smoke(&fs, &rules, "PUFF", frame)
+                let age = if smoke {
+                    smoke_age(frame, 4)
                 } else {
-                    bank.get(&fs, &art, "PUFF", frame)
+                    frame * 4
+                };
+                let sprite = if smoke {
+                    bank.smoke(&fs, &rules, "PUFF", age)
+                } else {
+                    bank.get(&fs, &art, "PUFF", age)
                 }
                 .expect("new or evicted valid definitions must remain available");
                 assert_eq!((sprite.w, sprite.h, sprite.ax, sprite.ay), (2, 2, 1, 1));
@@ -84,8 +88,9 @@ fn clip_cache_churn_does_not_permanently_disable_later_effects_or_smoke() {
                 assert_eq!(sprite.rgba, expected);
             }
         }
-        assert!(!bank.alive(&fs, &art, "PUFF", 20));
-        assert!(!bank.smoke_alive(&fs, &rules, "PUFF", 20));
+        assert!(!bank.alive(&fs, &art, "PUFF", 80));
+        assert!(bank.smoke_alive(&fs, &rules, "PUFF", 20));
+        assert!(!bank.smoke_alive(&fs, &rules, "PUFF", smoke_age(20, 4)));
         assert!(bank.clips.len() <= 128);
         assert!(bank.frames.len() <= MAX_CACHED_FRAMES);
         assert_eq!(bank.clip_order.len(), bank.clips.len());
@@ -103,7 +108,7 @@ fn positive_clip_churn_rebuilds_evicted_definitions_and_decoded_frames() {
     let mut definitions = String::new();
     for n in 0..150 {
         definitions.push_str(&format!(
-            "[CLIP{n}]\nImage=SMOKE\nRate=900\nTranslucency={}\n\
+            "[CLIP{n}]\nImage=SMOKE\nRate=225\nTranslucency={}\n\
              BehavesLike=Smoke\nDeleteOnStateLimit=yes\nEndStateAI=20\nStateAIAdvance=4\n",
             n % 101
         ));
@@ -117,7 +122,7 @@ fn positive_clip_churn_rebuilds_evicted_definitions_and_decoded_frames() {
             let sprite = if smoke {
                 bank.smoke(&fs, &ini, &name, 3)
             } else {
-                bank.get(&fs, &ini, &name, 3)
+                bank.get(&fs, &ini, &name, 12)
             }
             .expect("valid definitions remain available beyond the metadata limit");
             if n == 0 && !smoke {
@@ -133,7 +138,7 @@ fn positive_clip_churn_rebuilds_evicted_definitions_and_decoded_frames() {
     assert_eq!(bank.frames.len(), MAX_CACHED_FRAMES);
     assert!(!bank.clips.contains_key("CLIP0"));
     assert!(!bank.frames.contains_key(&("CLIP0".into(), 3)));
-    assert_eq!(bank.get(&fs, &ini, "CLIP0", 3).unwrap().rgba, first);
+    assert_eq!(bank.get(&fs, &ini, "CLIP0", 12).unwrap().rgba, first);
     let order = bank.clip_order.clone();
     for _ in 0..200 {
         assert!(bank.alive(&fs, &ini, "CLIP0", 3));
@@ -211,7 +216,9 @@ fn smoke_particle_pixels_clocks_and_animation_cache_names_stay_independent() {
     let pal = Palette::parse(&palette).unwrap();
     let mut bank = Effects::default();
     for frame in 0..20 {
-        let sprite = bank.smoke(&fs, &rules, "PUFF", frame).unwrap();
+        let age = smoke_age(frame, 4);
+        let sprite = bank.smoke(&fs, &rules, "PUFF", age).unwrap();
+        assert_eq!(smoke_phase(age, 4), frame);
         assert_eq!((sprite.w, sprite.h, sprite.ax, sprite.ay), (2, 2, 1, 1));
         let expected: Vec<_> = [0, 1, 2, 3 + frame as u8]
             .into_iter()
@@ -226,21 +233,36 @@ fn smoke_particle_pixels_clocks_and_animation_cache_names_stay_independent() {
             .collect();
         assert_eq!(sprite.rgba, expected);
     }
-    assert!(bank.smoke(&fs, &rules, "PUFF", 20).is_none());
+    assert!(bank.smoke(&fs, &rules, "PUFF", 20).is_some());
+    assert!(bank.smoke(&fs, &rules, "PUFF", smoke_age(20, 4)).is_none());
     assert!(bank.smoke(&fs, &rules, "PUFF", u64::MAX).is_none());
-    let art = IniFile::parse("[PUFF]\nImage=SMOKE\nRate=900\nTranslucency=0");
+    let art = IniFile::parse("[PUFF]\nImage=SMOKE\nRate=225\nTranslucency=0");
     assert_eq!(bank.get(&fs, &art, "PUFF", 0).unwrap().rgba[7], 255);
     assert_eq!(bank.smoke(&fs, &rules, "PUFF", 0).unwrap().rgba[7], 127);
     let slow = smoke_rules("[PUFF]\nStartFrame=2\nEndStateAI=5\nStateAIAdvance=8");
     let clip = Clip::load_smoke(&fs, &slow, "PUFF").unwrap();
     for (age, expected) in [
         (0, Some(2)),
-        (1, Some(2)),
-        (2, Some(3)),
-        (4, Some(4)),
-        (6, None),
+        (1, Some(3)),
+        (8, Some(3)),
+        (9, Some(4)),
+        (16, Some(4)),
+        (17, None),
     ] {
-        assert_eq!(clip.frame(age), expected);
+        assert_eq!(clip.frame(age), expected, "age {age}");
+    }
+    // Even stamp, MaxEC 0, life starting at 0: residue 0, then life
+    // counts down so the residue climbs by one each behaviour tick.
+    let mut state = 0u64;
+    let mut life = 0i64;
+    assert_eq!(smoke_phase(0, 8), 0);
+    for age in 1..=40 {
+        let adjusted = -life;
+        if adjusted.rem_euclid(8) == 0 {
+            state += 1;
+        }
+        life -= 1;
+        assert_eq!(smoke_phase(age, 8), state, "age {age}");
     }
     for extra in [
         "[PUFF]\nImage=../unsafe",
@@ -298,7 +320,9 @@ fn retail_damage_smoke_matches_all_twenty_particle_source_canvases() {
         assert!(bank.get_effect(&format!("MISSING{n}"), 0).is_none());
     }
     for frame in 0..20 {
-        let sprite = bank.get_damage_smoke(&spec.particle, frame).unwrap();
+        let sprite = bank
+            .get_damage_smoke(&spec.particle, smoke_age(frame, 4))
+            .unwrap();
         let expected: Vec<_> = shp
             .decode_frame_canvas(frame as usize)
             .unwrap()
@@ -314,7 +338,8 @@ fn retail_damage_smoke_matches_all_twenty_particle_source_canvases() {
             .collect();
         assert_eq!(sprite.rgba, expected, "particle frame {frame}");
     }
-    assert!(!bank.damage_smoke_alive(&spec.particle, 20));
+    assert!(bank.damage_smoke_alive(&spec.particle, 20));
+    assert!(!bank.damage_smoke_alive(&spec.particle, smoke_age(20, 4)));
 }
 
 #[test]
@@ -396,7 +421,8 @@ fn hostile_optional_effects_are_rejected_before_canvas_decoding() {
         loop_start: 3,
         loop_end: 7,
         loop_count: 1,
-        pace: Pace::Anim(900),
+        delay: NonZeroU64::MIN,
+        particle: false,
         alpha: 255,
     };
     assert_eq!(clip.frame(0), Some(3));
@@ -414,7 +440,8 @@ fn finite_effect_loops_preserve_prefix_tail_and_total_traversals() {
         loop_start: 4,
         loop_end: 7,
         loop_count: 3,
-        pace: Pace::Anim(900),
+        delay: NonZeroU64::MIN,
+        particle: false,
         alpha: 255,
     };
     let expected = [2, 3, 4, 5, 6, 4, 5, 6, 4, 5, 6, 7, 8, 9];
@@ -429,8 +456,42 @@ fn finite_effect_loops_preserve_prefix_tail_and_total_traversals() {
     }
     assert_eq!(clip.frame(8), None);
     clip.loop_count = 1024;
-    clip.pace = Pace::Anim(u64::MAX);
     assert_eq!(clip.frame(u64::MAX), None);
+}
+
+#[test]
+fn art_effect_frame_delays_hold_source_pixels_and_expire() {
+    let palette: Vec<_> = (0..768).map(|n| (n % 64) as u8).collect();
+    let fs = AssetFs::from_files(vec![
+        ("SMOKE.SHP".into(), smoke_fixture(3)),
+        ("ANIM.PAL".into(), palette),
+    ]);
+    for (rate, delay) in [("", 1), ("Rate=200", 4), ("Rate=450", 2), ("Rate=9000", 1)] {
+        let ini = IniFile::parse(&format!("[PUFF]\nImage=SMOKE\n{rate}"));
+        let clip = Clip::load(&fs, &ini, "PUFF").unwrap();
+        let mut bank = Effects::default();
+        let first = bank.get(&fs, &ini, "PUFF", 0).unwrap().rgba.clone();
+        assert_eq!(clip.frame(delay - 1), Some(0));
+        assert_eq!(bank.get(&fs, &ini, "PUFF", delay - 1).unwrap().rgba, first);
+        assert_eq!(clip.frame(delay), Some(1));
+        assert_ne!(bank.get(&fs, &ini, "PUFF", delay).unwrap().rgba, first);
+        assert_eq!(clip.frame(delay * 3 - 1), Some(2));
+        assert!(!bank.alive(&fs, &ini, "PUFF", delay * 3));
+        println!(
+            "{} held each frame for {delay} ticks and expired at {}.",
+            if rate.is_empty() {
+                "Missing Rate"
+            } else {
+                rate
+            },
+            delay * 3
+        );
+    }
+}
+
+fn installed_delay(art: &IniFile, name: &str) -> u64 {
+    art.value(name, "Rate")
+        .map_or(1, |rate| (900 / rate.parse::<u64>().unwrap()).max(1))
 }
 
 #[test]
@@ -445,8 +506,9 @@ fn retail_electro_loop_frames_match_source_and_expire_after_the_tail() {
     assert_eq!((shp.width, shp.height, shp.frames.len()), (60, 56, 15));
     let mut effects = Effects::default();
     let mut phases = Vec::new();
-    for tick in 0..=31 {
-        let phase = shown_phase(&art, "ELECTRO", tick);
+    let delay = installed_delay(&art, "ELECTRO");
+    for tick in 0..=27 * delay {
+        let phase = tick / delay;
         let sprite = effects.get(&fs, &art, "ELECTRO", tick);
         if phase >= 27 {
             assert!(sprite.is_none());
@@ -499,8 +561,9 @@ fn retail_virus_death_frames_match_source_and_expire() {
     assert_eq!((shp.width, shp.height, shp.frames.len()), (186, 190, 35));
     let mut effects = Effects::default();
     let mut frames = std::collections::BTreeSet::new();
-    for tick in 0..=40 {
-        let frame = shown_phase(&art, "VIRUSD", tick);
+    let delay = installed_delay(&art, "VIRUSD");
+    for tick in 0..=35 * delay {
+        let frame = tick / delay;
         let sprite = effects.get(&fs, &art, "VIRUSD", tick);
         if frame >= 35 {
             assert!(sprite.is_none());
@@ -543,8 +606,9 @@ fn retail_mutate_death_frames_match_source_and_expire() {
     assert_eq!((shp.width, shp.height, shp.frames.len()), (260, 304, 60));
     let mut effects = Effects::default();
     let mut frames = std::collections::BTreeSet::new();
-    for tick in 0..=68 {
-        let frame = shown_phase(&art, "GENDEATH", tick);
+    let delay = installed_delay(&art, "GENDEATH");
+    for tick in 0..=60 * delay {
+        let frame = tick / delay;
         let sprite = effects.get(&fs, &art, "GENDEATH", tick);
         if frame >= 60 {
             assert!(sprite.is_none());
@@ -590,8 +654,9 @@ fn retail_head_pop_frames_match_source_and_expire() {
     assert_eq!((shp.width, shp.height, shp.frames.len()), (230, 150, 30));
     let mut effects = Effects::default();
     let mut frames = std::collections::BTreeSet::new();
-    for tick in 0..=34 {
-        let frame = shown_phase(&art, "YURIDIE", tick);
+    let delay = installed_delay(&art, "YURIDIE");
+    for tick in 0..=30 * delay {
+        let frame = tick / delay;
         let sprite = effects.get(&fs, &art, "YURIDIE", tick);
         if frame >= 30 {
             assert!(sprite.is_none());
@@ -637,8 +702,9 @@ fn retail_nuke_melt_frames_match_source_and_expire() {
     assert_eq!((shp.width, shp.height, shp.frames.len()), (60, 60, 60));
     let mut effects = Effects::default();
     let mut frames = std::collections::BTreeSet::new();
-    for tick in 0..=68 {
-        let frame = shown_phase(&art, "NUKEDIE", tick);
+    let delay = installed_delay(&art, "NUKEDIE");
+    for tick in 0..=60 * delay {
+        let frame = tick / delay;
         let sprite = effects.get(&fs, &art, "NUKEDIE", tick);
         if frame >= 60 {
             assert!(sprite.is_none());
@@ -721,7 +787,7 @@ fn retail_flaming_collapse_matches_every_source_frame_and_excludes_running_group
         return;
     };
     let fs = AssetFs::open(&dir).unwrap();
-    let mut art = IniFile::parse(&String::from_utf8_lossy(fs.read("ARTMD.INI").unwrap()));
+    let art = IniFile::parse(&String::from_utf8_lossy(fs.read("ARTMD.INI").unwrap()));
     let palette = Palette::parse(fs.read("ANIM.PAL").unwrap()).unwrap();
     let shp = ShpFile::parse(fs.read("FLAMEGUY.SHP").unwrap()).unwrap();
     assert_eq!((shp.width, shp.height, shp.frames.len()), (52, 102, 216));
@@ -735,10 +801,6 @@ fn retail_flaming_collapse_matches_every_source_frame_and_excludes_running_group
         assert_eq!(effects.alive(&fs, &art, "FLAMEGUY", age), age < 60);
     }
     assert!(!effects.alive(&fs, &art, "FLAMEGUY", u64::MAX));
-    // Rate=500 is one logic tick per collapse frame. Reaffirm that clock
-    // and compare every source canvas.
-    art.merge_from(&IniFile::parse("[FLAMEGUY]\nRate=900"));
-    let mut effects = Effects::default();
     for frame in 48..108 {
         let sprite = effects
             .get(&fs, &art, "FLAMEGUY", (frame - 48) as u64)
@@ -776,8 +838,9 @@ fn retail_infantry_explosion_frames_match_source_alpha_and_expire() {
     assert_eq!((shp.width, shp.height, shp.frames.len()), (148, 158, 13));
     let mut effects = Effects::default();
     let mut frames = std::collections::BTreeSet::new();
-    for tick in 0..=15 {
-        let frame = shown_phase(&art, "S_BANG34", tick);
+    let delay = installed_delay(&art, "S_BANG34");
+    for tick in 0..=13 * delay {
+        let frame = tick / delay;
         let sprite = effects.get(&fs, &art, "S_BANG34", tick);
         if frame >= 13 {
             assert!(sprite.is_none());
@@ -832,8 +895,9 @@ fn retail_brute_smash_frames_match_source_and_expire() {
     assert_eq!((shp.width, shp.height, shp.frames.len()), (102, 118, 60));
     let mut effects = Effects::default();
     let mut frames = std::collections::BTreeSet::new();
-    for tick in 0..=68 {
-        let frame = shown_phase(&art, "BRUTDIE", tick);
+    let delay = installed_delay(&art, "BRUTDIE");
+    for tick in 0..=60 * delay {
+        let frame = tick / delay;
         let sprite = effects.get(&fs, &art, "BRUTDIE", tick);
         if frame >= 60 {
             assert!(sprite.is_none());
@@ -904,8 +968,9 @@ fn retail_effect_frames_match_anim_palette_and_cache_stays_bounded() {
             127
         };
         let mut seen = std::collections::BTreeSet::new();
-        for tick in 0..1000 {
-            let phase = shown_phase(&art, name, tick);
+        let delay = installed_delay(&art, name);
+        for tick in 0..=shp.frames.len() as u64 * delay {
+            let phase = tick / delay;
             let sprite = bank.get(&fs, &art, name, tick);
             if phase >= shp.frames.len() as u64 {
                 assert!(sprite.is_none());
@@ -953,9 +1018,9 @@ fn retail_smoke_trailer_all_canvases_match_with_translucency() {
     };
     let fs = AssetFs::open(&dir).unwrap();
     let pal = Palette::parse(fs.read("ANIM.PAL").unwrap()).unwrap();
-    // Unit-rate overrides let the existing decoder expose every canvas,
-    // including odd DURASMOKE frames skipped at its retail Rate=450.
-    let art = IniFile::parse("[DURASMOKE]\nTranslucent=yes\nRate=900\n[SMOKEY2]\nTranslucent=yes\nRate=900\n[BBBLELRG]\nRate=900\n");
+    // These stand-alone definitions isolate the one-tick constructor default.
+    let art =
+        IniFile::parse("[DURASMOKE]\nTranslucent=yes\n[SMOKEY2]\nTranslucent=yes\n[BBBLELRG]\n");
     let mut cache = Effects::default();
     for name in ["DURASMOKE", "SMOKEY2", "BBBLELRG"] {
         let shp = ShpFile::parse(fs.read(&format!("{name}.SHP")).unwrap()).unwrap();

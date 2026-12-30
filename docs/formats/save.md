@@ -12,7 +12,7 @@ All header integers are little-endian. A match file has this layout:
 | Offset | Bytes | Value |
 | --- | --- | --- |
 | 0 | 8 | ASCII `OYRMATCH` |
-| 8 | 4 | Match format version, 1 through 5 |
+| 8 | 4 | Match format version, 1 through 14 |
 | 12 | 8 | Original setup seed |
 | 20 | 8 | Setup compatibility fingerprint |
 | 28 | 8 | Saved sim state hash |
@@ -22,7 +22,7 @@ All header integers are little-endian. A match file has this layout:
 | 39 | N | Version 2: installed map filename |
 | 39+N | remainder | Version 2: simulation snapshot |
 
-New sessions write version 3. It records the shared starting-force profile
+Version 3 records the shared starting-force profile
 (#166), a bounded optional map filename, and explicit credits/unit overrides.
 After the common 37-byte header:
 
@@ -46,7 +46,19 @@ little-endian u16 JSON byte length, followed by that many UTF-8 bytes, then the
 unchanged simulation snapshot. The length must be 1 through 4096 and fit the
 actual input before decoding. The object contains exactly two participants
 (name, country enum, color index, team and optional authored waypoint index),
-Short Game and the native speed enum. Unknown fields/enums, malformed JSON,
+Short Game, the native speed enum and optional `mobile_start` and
+`mcv_repacks` flags. Only a disabled repacking rule writes `mcv_repacks`
+(#1020). Its absence preserves the Deploy key in older matches. A moving
+yard uses the vehicle's existing target and route fields. Selection and
+pending mouse clicks stay local to the window.
+
+New mobile skirmishes set the flag (#935). An omitted flag selects the
+prebuilt setup and remains omitted when written again. A computer waiting
+to deploy saves its vehicle kind, yard kind and building specification in
+`opening`. The simulation validates and hashes this order until it runs.
+The field is absent after deployment and on older controllers.
+
+Unknown fields/enums, malformed JSON,
 out-of-range values and conflicting choices fail before reconstruction.
 Names are bounded by 32 characters and 96 bytes, with no controls or blank-only
 values. See [front-menu.md](front-menu.md) for supported choices and limitations.
@@ -56,12 +68,13 @@ and a simulation that has both computer controllers. The second computer uses
 owner 3. The app checks these owners before restoring. Both computers and the
 human must use independent teams, colours and starting cells.
 
-Non-default two-player configuration uses version 4. Default and legacy
-profiles retain their prior envelope versions and setup fingerprints. Menu
+Two-player matches at the Very Fast default use profile 4 (#951).
+Versions 1 through 3 imply Normal (15 Hz) and the original participants.
+Their setup fingerprints and starting options are unchanged. Menu
 loads report validated map/configuration before expensive reconstruction, so
 the loading screen uses the saved country's artwork and player labels.
-Save/load and restart retain all settings. No additional simulation fields,
-floating-point state or presentation clocks enter the snapshot.
+Save/load and restart retain all settings. Infantry activity can extend
+the match envelope. The simulation payload and state hash stay unchanged.
 
 The map reference is a bounded ASCII filename with letters, digits, spaces,
 underscores, hyphens and dots. Leading dots, path separators, drive prefixes,
@@ -78,8 +91,16 @@ Native front and pause menus rebuild the referenced map with the saved profile,
 seed and overrides, then commit its name, terrain, sprites and session together
 after the complete load succeeds. Failed or cancelled jobs retain the old match.
 Explicit CLI loads continue to check their supplied map against the saved setup.
-Restart retains the loaded profile and overrides. A new match from the front
-menu uses the shared-force profile and the displayed controls.
+Restart retains the loaded profile, seed, overrides and simulation rules
+(#844). Restarting a pre-Random2 save uses SplitMix and its original
+movement. A new match from the front menu uses Random2, the shared-force
+profile and the displayed controls.
+
+An older snapshot can use the same automatic start cell for both participants
+(#873). The loader tries that layout only for a two-player Auto map whose
+first two numbered starts share a cell, and accepts it only when the setup
+fingerprint matches. Restart uses the current distinct-cell assignment
+with the saved seed, profile and controls.
 
 Versions 1 and 2 remain readable. They reconstruct the prior Allied sandbox
 with three computer guards, retaining its starting fingerprint. Version 1 uses
@@ -95,10 +116,8 @@ loaded at EB1 tick 1, seed 42, hash `57dac47c915b074a`. That historical EB1 setu
 is intentionally incompatible after the initial map health/heading corrections
 below. The optional `OPENYR_LEGACY_SETUP_PROOF` fixture now verifies both old
 files reject with a setup mismatch and that the source files are left
-untouched (#370). Loading one of those snapshots and saving it again expands
-the single integer `rng` into the two retail tables. The other snapshot
-fields stay. Fresh legacy-profile EB1 saves round-trip
-complete bytes at hash `33c1b175b491f88e` with exploration enabled (#705).
+untouched (#370). A fresh three-guard EB1 save now round-trips
+at hash `8b8f2f7caffd94b3` with calibrated vehicle timing (#933).
 The historical-state comparison is described in [skirmish-setup.md](skirmish-setup.md).
 Save files remain outside Git and are not distributed proof assets.
 
@@ -107,7 +126,136 @@ little-endian u32 version (4 without exploration, 5 for two viewpoints or 6
 for three), then UTF-8 JSON of `Sim`.
 Fixed-point values are raw i32 integers with 256 units per cell; rule
 decimals are raw i64 millionths. No floating point enters the payload.
-JSON integer text preserves every bit of the tick. The `rng` object stores both retail Random2 tables. An older object that only has `state` still loads: that integer's low 32 bits become the shared seed, and both tables are rebuilt. The old integer was not a retail seed, so a match saved before this change does not continue the previous SplitMix sequence.
+JSON integer text preserves every bit of the tick. New matches store both
+retail Random2 tables. Pre-Random2 snapshots store the full 64-bit SplitMix
+state in `rng.state`. The app can reconstruct the earlier setup key and
+verifies the saved state hash using that RNG format (#842). A resumed match
+keeps the previous movement and projectile steps, SplitMix state and save
+encoding. Current Random2 matches keep their existing encoding. Mismatched
+setup keys, incompatible RNG formats and corrupted state hashes still fail.
+
+New skirmishes store `vehicle_turn_rates` as an object whose `field_rates`
+array follows unit-kind order (#951). Older snapshots with a `rates` array
+(#933) or a bare array (#885) keep their original turn and travel budgets
+through load and restart. Each profile has its own hash tag. The
+simulation accepts at most 65,536 byte entries, one per possible kind tag.
+The rates enter the state hash and stay out of the initial setup key.
+The loader checks the table length against the session and compares the
+rates when the reconstructed simulation has them.
+
+A field vehicle partway through a drive turn stores the waypoint heading
+in the optional byte `drive_turn` (#1261). Stop can clear the route and
+a new order can replace it before that heading is reached. The byte
+participates in the state hash while present. Previous saves omit it
+and reconstruct the next step from the existing facing and route.
+The loader rejects a completed heading, an absent turn rate, a unit
+off the field or a conflicting exit, unloading or deployment state.
+
+If a rounded step would change the bearing to the same waypoint, a
+tracked vehicle stores that point in `drive_leg` (#1571). It contributes
+to the hash only while present. The next movement step consumes it.
+A new waypoint requires fresh alignment. The loader checks the route,
+turn rate and remaining direction, and rejects simultaneous steering.
+An attack-move can carry the same point while its destination matches
+the guard order and it has no combat target (#1577).
+A pursuit can carry the point while the attack target still exists
+(#1581). The loader checks the target ID and the waypoint separately.
+The target may have moved since the route was chosen. Firing or losing
+the target drops the point. The record layout stays the same, though
+older readers can reject a saved pursuit with a pending waypoint.
+A miner can also carry a pending waypoint while travelling (#1587).
+The route must end at the current target. An outbound route ends at
+the chosen deposit. A returning miner carries cargo and heads to a
+perimeter cell. A destroyed host can disappear after the movement phase,
+so the next gathering phase checks for a live refinery. Loading and
+unloading cannot carry this waypoint. Older readers can reject saves
+with a pending miner waypoint.
+
+Earlier saves omit the point and calculate the next heading from the
+remaining distance.
+
+For matches with yard turns, Restart checks the original setup key when
+choosing the [starting positions](skirmish-setup.md#which-starting-points-fill-first).
+The terrain keeps separate exit rules for barracks (`land.walk_out`) and
+war factories (`land.roll_out`). Each affects the state hash and sits
+outside the setup key. A missing flag keeps the previous instant exit.
+On The Alamo, restarting from tick 14 reproduced the tick 1 bytes for
+three sides across three earlier opening layouts. The oldest set omitted
+the flag and placed recruits outside immediately (#1073).
+
+A player barracks or war factory may store a `rally` cell (#1228).
+A missing field leaves the old save bytes and hash unchanged. The
+loader checks ownership, building role, footprint and terrain. It
+ignores other buildings on the destination because one can arrive
+after the order. Production takes the current host's destination on
+release. The new unit keeps that move in `target`, so changing the
+factory's orders later leaves units already walking alone.
+
+During a [factory exit](shp.md#driving-through-the-arch), `rollout` holds
+the host ID and door cell. The existing `landing` field reserves the first
+outdoor cell. Validation checks the approach, the lane, unique reservations
+and the host footprint if the building still exists. Destruction leaves
+the unit free to finish the drive. Arrival clears both fields (#1212).
+
+Field matches with `yard_turns` enabled (#1006) use a distinct state hash
+tag. The switch and the initial facing of the opening vehicles are applied
+after the setup fingerprint. Field saves without the switch still place
+yards immediately, including after restart. A turning vehicle stores
+`pending_yard` with the vehicle kind, yard kind and building specification.
+The heading supplies the remaining distance. Saving validates the vehicle
+and product and rejects conflicting orders. The order leaves the unit on
+cancellation or placement. No pending field is written for other units.
+
+While [packing](skirmish-setup.md#packing-before-driving-1265), the building
+stores `packing` with the last visible tick, vehicle kind and specification,
+and an optional destination. All four values enter the simulation hash.
+The countdown selects the reversed frame, including after a reload.
+The simulation validates the deadline, owner, role, product and map bounds.
+Match restore checks the repacking rule, vehicle recipe and clip range.
+Only a live packing order writes this field. A saved order has already
+received its voice response. The route is checked again at handover.
+
+The absence of the table preserves the earlier instant turns and grid
+steps on both resume and restart, including Random2 matches from before
+this change. Earlier worker refinery layouts retain their original setup
+fingerprint on load and restart (#890). SplitMix saves cannot carry the table. Older readers reject
+the new field. Loading a save leaves the file untouched.
+
+Matches with separate missile payloads (#1400) save a launcher table by
+unit kind. Its delay, secondary selection and effective weapon contribute
+to the state hash. A flight stores the remaining launch ticks and the
+initial point, kind and heading. The countdown affects future motion.
+Loading rejects a countdown beyond its profile, a missile that moved before
+release, or an inconsistent weapon, speed or raw payload damage. The
+setup fingerprint retains the original trigger. Older matches without
+the table keep their previous firing behaviour. Older builds cannot read
+snapshots containing the new fields.
+
+A launcher with positive acceleration (#1403) also saves its capped
+rate in millionths of a lepton per tick squared. Each such flight saves
+speed and two signed travel remainders at the same precision. The rate,
+launch kind, speed and remainders contribute to the state hash. The loader
+checks that the flight matches its profile, speed stays at zero through
+lift and then follows the rate up to the cap, and each remainder is
+smaller than a lepton. Older constant-speed flights omit these fields
+and keep their previous timing and hashes.
+
+For launchers with slot timing (#1404), the profile includes the
+regeneration interval and an optional gap before a second shot. A unit
+with spent slots saves their two countdowns and any pending target and
+wait. These fields affect future simulation and enter the state hash.
+The loader checks the slot limits and that the pending wait agrees with
+the weapon and first slot timers. The flight and muzzle cue also record
+the second firing point for presentation. Old profiles without these
+fields keep firing on the weapon timer alone.
+
+Current shared-force matches with positive weapon minimums save a sparse
+table by unit kind (#1406). Primary, secondary, occupant and numbered weapon limits
+are in leptons. Numbered slots use the same zero-based indices as
+passenger modes. A non-empty table enters the state hash and stays
+outside the legacy setup fingerprint. Loading an older match leaves
+the table empty and keeps its previous range checks. Empty entries,
+unsupported slot numbers and out-of-bounds distances fail validation.
 
 Applied projectile damage has a different bound from raw weapon damage (#424).
 The accepted raw damage limit is +/-2,147,483,647 and the accepted verse limit
@@ -164,6 +312,16 @@ historical hash. On load into a sight-enabled session, they start tracking
 from the loaded positions. Earlier scouting history is unavailable in those
 files. The setup fingerprint excludes exploration, and sessions without
 configured sight retain the version 4 payload.
+
+New matches record `exploration.geometry` as `BuildingOrigin` (#1041,
+#1042, #1043). The building's first cell determines its sight. The rule
+also governs the final approach, occupation and neutral bunker discovery.
+Saves with `Octagonal` keep single origins for mobile units and yards
+only (#1033, #1037). A missing field selects circular sight and stays
+absent on write. Both earlier rules retain the occupants' sight from
+the whole footprint. Each rule keeps its own state hash even when the
+visible cells coincide. Replacing terrain preserves the rule and the
+setup fingerprint is unchanged. Older readers reject unknown rules.
 
 Version 6 adds the optional `exploration.free_for_all` record for the third
 viewpoint (#695). It stores the two computer owner IDs in ascending order
@@ -248,6 +406,12 @@ queued-product, AI-build-profile and FreeUnit weapon metadata. This preserves
 existing setup fingerprints while normal snapshots retain all new provenance. Visual metadata
 does not enter the gameplay state hash.
 
+An undrained projectile `Impact` event can also carry `flight_from`, the
+raw fixed-point coordinates at the start of the final step (#1415).
+The field is absent on instant hits and defaults to absent on older
+events. This keeps the approach on the matching hit even when movements
+for several shots precede the damage events.
+
 Restored version-1 games use current corrected combat behavior: an already-fired
 shell now survives shooter death (#119). A continuation involving that bug can
 therefore differ from the older engine. The version-2 save marks the updated
@@ -268,7 +432,9 @@ that reads version 3.
 ## Loading and writing
 
 Readers reject unsupported versions before parsing the payload. The app
-reads at most 64 MiB plus 4403 bytes of bounded match metadata and one sentinel byte. JSON
+rejects regular files larger than 64 MiB plus 4403 bytes of match metadata
+using the opened handle's size before buffering (#859). The chunked reader
+still stops at that limit plus one sentinel byte if a file grows. JSON
 vectors grow from actual elements, never header counts. After decoding,
 checked terrain dimensions must equal the actual cell count and fit the
 u16 coordinate domain. Entity ids must be ordered and unique with a valid
@@ -312,14 +478,17 @@ filesystem limitation, not a bypass of the ASCII/Unicode replacement checks.
 An encoding/write failure leaves the old save intact.
 Failed loads leave the running match intact. A successful live load
 discards pending UI orders and rebuilds animation/audio state. Music
-restarts; camera, selection and effect playback positions are not saved.
+restarts. The camera and selection reset. Version 9 can resume recent
+visual effects at their saved age.
 
 `--ticks` and `--frames` use absolute sim ticks, including after loading.
 The headless demo queues units and power at tick 2 and a refinery at tick
 1200, sends attacks every 450 ticks, and derives its placement ghost
 phases from the absolute tick. Future commands therefore agree across a
 split run. `--passive` disables demo orders. A capture may include the
-loaded tick itself without stepping. Setup finishes at tick 1.
+loaded tick itself without stepping. The army highlight remains visible.
+Only a new recording without `--load` plays an initial selection response
+(#1208). Setup finishes at tick 1.
 Headless exports reject ticks earlier than the session start before creating
 the output directory or opening capture files.
 
@@ -335,6 +504,207 @@ hostile terrain dimensions and truncated headers.
 
 Saves and proof captures contain derived retail data. Do not commit them.
 
+## Gathering after delivery
+
+A miner carrying a load to the refinery or unloading it can store a
+`resume_ore` cell (#1584). The saved cell must be on the map. The deposit
+can run out before unloading finishes, so the gathering loop checks it
+again after delivery. Stop or a replacement movement order clears the
+choice and keeps the cargo (#1585).
+
+The cell contributes to the state hash only when present. Saves without a
+queued deposit omit the field. Older readers can reject a save containing
+the new field.
+
+## Building occupants
+
+New skirmishes with eligible structures store a per-kind garrison table,
+pending unit-to-building orders and the units inside each building. A unit
+appears once, either on the ground or inside a host. The state hash includes
+the table, approaches and occupants in deterministic order. Loading checks
+the kind table against the match setup and rejects duplicate IDs, missing
+hosts and occupants beyond capacity. Several people can approach the
+last open place at a civilian office (#1124). When the office fills,
+the remaining walkers keep their ground paths and lose the entry order.
+Bunkers and matches without field timing or infantry routes count
+approaches against capacity. Evacuation restores
+survivors with their original IDs in ground-unit order. A blocked exit
+can leave no survivors. Loading a save taken before the order reproduces
+the same losses, positions and state hash. In matches with field timing,
+voluntary exits and exits from damaged offices use each person's existing
+route and destination. Saving on the damage tick preserves everyone
+waiting in the opening. Saving during the walk preserves the turn past
+a wall and the wait for a shared tile. Earlier saves without the table
+retain their old rules and hashes. Start a new skirmish to use building
+entry.
+
+The normal red health threshold is implicit. A different `condition_red`
+is stored in millionths and included in the state hash. Restore checks
+that it agrees with the current rules. Earlier tables used `Building`
+for bunkers too. Match restore upgrades those tags only if the saved table
+has no bunker tags and every kind and capacity otherwise agrees. An
+upgraded table changes the state hash.
+
+Where firing is available, the garrison table records eligible host
+kinds, each infantry kind's resolved attack and the firing rate in
+millionths (`rof_multiplier`). Each active host keeps its next slot,
+remaining reload time and optional target. The state hash covers
+these in host and kind order. Emptying a building removes its clock.
+
+Match restore checks the saved hash before installing current rules
+for a save with entry but no firing table. Older tables without a rate
+stored a delay multiplied by the rate and truncated to whole ticks.
+Restore reconstructs that table from the current setup and requires an
+exact match before upgrading it (#1205). Any running countdown finishes
+as saved. The next shot starts a [new interval](rules.md#occupied-building-reload-1205).
+Both upgrades change the next state hash.
+
+One-shot sounds resume on the next shot. A window flash already in
+progress can survive a version 9 reload.
+
+## Infantry history
+
+A soldier that stops on tick 5 reaches the first idle gesture on tick 95.
+Starting the wait again on reload shifts the gesture. The session samples
+positions and shot counts at simulation ticks. It retains only the last
+change between moving and standing, the current movement flag and the
+last observed shot. It rebuilds visibility and interpolation from the
+loaded positions, so the first redraw does not blend from an old match.
+
+When these facts cannot be recovered from the starting roster, the match
+writer uses version 6. The common 37 bytes are followed by these fields.
+All integers are little endian.
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 37 | 1 | Profile 1 through 5 for the original map, options and participant layout |
+| 38 | 4 | Nonzero byte length N of the infantry records |
+| 42 | N | Records ordered by increasing unit ID |
+| 42+N | Remainder | Profile-specific fields normally at offset 37, then the unchanged simulation |
+
+Each record is 21 bytes. The unit ID is a u32, movement is one byte
+(0 or 1), and the last transition and last shot are u64 match ticks.
+Shot zero means no observed shot. Length must be a multiple of 21 and
+fit inside the input. Restore rejects invalid flags, unknown or duplicate
+IDs, non-foot units, impossible timestamps and shots from units with no
+shots recorded. It checks the history before replacing the current match.
+
+When neither history has records the writer keeps the older layout. Older
+readers cannot load version 6. For saves without history the initial
+infantry use setup tick 1. Later arrivals start at the load tick.
+An old save cannot recover a prior stop or shot that it never recorded.
+The simulation never reads these records. Interpolation fractions,
+previous positions and visibility are absent from the file.
+
+## Construction history
+
+While a building is going up, the match writer uses version 7. It keeps
+the version 6 profile byte and infantry block, allowing an empty infantry
+block. At offset `42 + N` a little-endian `u32` gives the byte length of
+the construction block. A nonzero multiple of 12 follows, with one
+`(building ID: u32, placement tick: u64)` pair per active building in
+ascending ID order. The original profile fields follow the last pair.
+
+The reader checks each ID against live buildings placed after setup and
+each age against the current art and rules before replacing the match.
+Packing, removal and completion drop the record. Versions 1 through 6
+load with all existing buildings complete. The simulation payload and
+state hash are unchanged.
+
+## Engineer orders
+
+A match with engineers stores eligible type tags, building capabilities,
+the intended action and original owner for each pending order, and the
+remaining ticks for periodic income. The state hash includes these tables.
+Loading checks the saved rules against the reconstructed match and rejects
+missing targets, conflicting entry orders and invalid countdowns.
+
+A match with support sites also stores each recovery interval and
+amount, the granting building types and the eligible unit types.
+The simulation hashes these in sorted order. The saved tick determines
+the next recovery step. A save predating recovery can acquire the
+table after hash verification if its other engineer rules agree.
+A populated table must match the current rules exactly.
+
+The additional sidebar slot can shift later numeric type tags. When loading
+an earlier match from disk, setup can rebuild the earlier catalogue without
+that slot. It must reproduce the saved setup key before restoring entities.
+An old save with the same tags can take the new rules after its state hash
+has been verified. The wrapper version is unchanged.
+
+## Ground transports
+
+A match with ground carriers and eligible infantry saves their size and
+capacity tables. A boarding order records the carrier ID and its last
+cell. Each carrier stores the units aboard in arrival order. Their IDs
+share the same namespace as active units and building occupants.
+The state hash includes the rules, orders and passengers. Unloading
+takes the last unit in the stored arrival list first (#1151).
+When an earlier save is opened, passengers already on the field
+finish their saved walks. Those still aboard exit in reverse arrival order.
+
+Transport appearance tests compare complete frames at a shared presentation
+timestamp before and after each reload (#1167). The live order notice expires
+on its own clock and is independent of saved passenger state.
+
+During an unload, `unloading` holds the IDs of carriers waiting to release
+another passenger. A walker records the carrier ID in `exit_from` and
+reserves a cell in `landing`. Only one passenger can be stepping out of
+each carrier. The ID records where the walk began. The walker can finish
+that step after a stop order or the loss of its carrier. The new fields
+contribute to the hash only when present and are omitted when idle.
+
+[Destruction](rules.md#passenger-survival) clears the carrier's passenger
+list, pending entries and release timers in one tick (#1233). Survivors
+use their existing unit records on the field. No new save fields are
+needed. Tests reload a shot in flight and the field after impact.
+
+A carrier can still be turning when its last passenger steps outside.
+The optional `exit_turns` set keeps the original rear active through
+the tick that finishes the turn (#1203). The next release uses the
+[new heading](rules.md#passenger-order-and-direction). Each turn
+requires a stationary carrier with a heading above 0 and at most 32.
+A turn before the release point needs an active unload.
+
+Earlier saves kept a completed turn at heading 32 until the last
+release. Loading accepts that marker only during an active unload.
+The next tick clears it without moving a walker or resetting the wait.
+The passenger's movement target holds its exact second step, including
+the place within a shared tile.
+
+The transport table holds the [interval between exits](rules.md#passenger-exit-timing)
+in `release_ticks`. This positive tick count contributes to the state
+hash and must match the reconstructed rules. A table without an interval
+can acquire one after hash verification if the sizes and capacities agree.
+
+The optional `release_wait` map records the remaining ticks for each
+unloading carrier with field timing. A positive wait may run up to the
+configured interval or 19 ticks, whichever is longer. This lets a wait
+from an earlier save finish before the next interval uses the map rate.
+A movement order or carrier loss cancels that wait. Stop leaves an active
+unload, its turn and countdown intact (#1152). The set and map
+contribute to the state hash only when present. An earlier save with
+neither field has no pending turn or wait. A walker without a target
+still finishes on its reserved tile. Future releases use the new
+[landing search](rules.md#landing-groups).
+
+A boarding order may carry `waiting: true` when the remaining space is
+promised to someone else (#1137). Only waiting orders add the extra
+hash tag. Older orders omit the flag and keep their reservation. Earlier
+movement profiles reject waiting orders.
+
+When the vehicle changes cells but remains within boarding range,
+the waiting walker stays in place. Its order records the new carrier
+cell on that tick so a reload preserves both the seat and the queue
+(#1600).
+
+Loading counts passengers and reserved walkers against capacity. Each
+waiting walker must fit the carrier's size limit and the space still
+empty on board. Loading also checks the live carrier and rejects
+duplicate IDs, competing entry orders and stale destinations. The session compares the table with the active rules.
+Saves without the table acquire it after the saved hash matches. The
+setup fingerprint and wrapper version stay unchanged.
+
 ## Held production
 
 Simulation version 4 adds optional `held: true` on a suspended build order.
@@ -348,3 +718,232 @@ cannot resume it; explicit resume or cancellation is required. Hashing adds
 a tagged owner/queue-index suffix only when a held order exists, preserving
 historical hashes for matches that never hold production. Simulation tests
 compare uninterrupted and reloaded ticks, events, refunds and rollout.
+
+## Construction yard orders (#1016)
+
+`Defence` follows `Vehicle`, `Infantry` and `Building` in the simulation's
+factory list. Existing hash values keep their queue numbers. A yard can
+have one `Building` order and one `Defence` order. Both require a building
+product. The reader rejects two orders in the same yard queue.
+
+The setup fingerprint records the physical yard as `Building` for either
+queue. After verifying the original state hash, the app uses the matched
+player catalogue to move a legacy `Building` order for a Defences slot to
+`Defence`. It retains the slot, payment, progress and hold flag. A subsequent
+save records the new queue and hash. Older builds cannot read a payload
+containing the `Defence` variant.
+
+## Credit counter (#1013)
+
+The writer keeps the earlier envelope whenever the balance and match tick
+reproduce the displayed digits. This includes an ordinary mobile opening
+and a settled balance after the opening. Older saves reconstruct the
+opening count from the saved balance and tick for mobile skirmishes and
+start with the full balance in prebuilt sessions.
+
+Version 8 stores an in-progress counter when those fields are insufficient.
+It keeps the version 7 layout, permits an empty construction block and adds
+one nonnegative little-endian `i64` after that block, before the profile
+fields. The reader rejects a truncated or negative count. The simulation
+payload and hash still use the actual balance. Earlier builds cannot open
+a version 8 save.
+
+## Visible effects (#1091)
+
+Version 9 keeps the version 8 layout and inserts a little-endian u16 byte
+length and that many UTF-8 JSON bytes after the displayed credits. In version 9 the
+profile follows the JSON. The overall file limit is unchanged. With no
+recent cues or active shell offsets the writer selects the earliest
+applicable format.
+Versions 1 through 8 load with an empty effect history. Older builds
+cannot read version 9.
+
+With no shell offsets the payload remains an array of 1 to 256 cues.
+While untrailed rounds retain firing points (#1417), the payload is
+an object with a `cues` array (possibly empty) and a `shells` array of
+1 to 128 pairs. Each pair stores a zero-based index into the simulation's
+ordered projectile list and a launch tuple (kind, facing, weapon mode,
+secondary flag, follow-up flag, distance travelled in leptons and
+optional launch elevation). A tilted mount uses the compact form below.
+The indices must increase and resolve to distinct ordinary rounds.
+The reader checks the slot combination and distance, then drops entries
+that are out of sight or no longer match the installed firing point.
+Only active offsets use this layout. Older readers cannot load it.
+The effect block still fits its u16 limit with both arrays full.
+
+Cues appear in tick order. Each has an emission
+tick (`born`), fixed-point position (`x`, `y`) and one `source` variant.
+
+| Variant | Fields |
+| --- | --- |
+| `Window` | Host ID, occupant kind and window slot |
+| `Unit` | Unit kind, facing, optional carrier weapon mode, site, secondary and follow-up flags and optional tilt at emission |
+| `VehicleDestroyed` | Last visible vehicle kind (version 13, #1223) |
+| `Impact` | Target ID, weapon key and positive damage |
+| `BuildingDestroyed` | Building ID, kind, foundation cell and size, visible sample mask (version 14, #1225) |
+| `InfantryDeath` | Victim kind, owner, facing and lethal weapon key (version 14, #1226) |
+
+Records must be less than 120 ticks old. The reader checks the byte range
+before decoding, then checks the order, ages, coordinates, type indices,
+IDs and surviving host centres and slots before replacing the session.
+The simulation payload and state hash are unchanged. See
+[effects.md](effects.md#resuming-visible-effects) for playback limits.
+
+## Powered building clocks (#1095)
+
+Version 10 follows version 9 through the effects block, which may now
+have zero length. Before the profile, a little-endian u32 byte length
+introduces a nonempty list of 12-byte records in increasing building ID
+order. Each contains the ID (u32) and elapsed powered ticks (u64), both
+little-endian. The reader checks the block fits the remaining input,
+the record count fits the live building count and each ID has a powered
+loop in the current setup. Elapsed ticks must be positive and below the
+match tick. A bad record leaves the running match unchanged.
+
+Only clocks that cannot be reconstructed need a record. Buildings with
+uninterrupted power use the match tick. A building still waiting for its
+first powered step starts at zero. Versions 1 through 9 use these same
+defaults. They cannot recover an earlier outage. Removing the last
+delayed building lets the writer choose the earlier layout again. Older
+builds cannot open version 10. The simulation payload and hash are
+unchanged.
+
+## Sound choices (#1206)
+
+Version 11 follows version 10 through the powered clock block, which
+may now be empty. A little-endian u16 gives the number of sound history
+bytes before the profile. The first 16 bytes hold the current pitch and
+sample generator states in that order, each a little-endian u64. Neither
+generator affects the simulation or its hash.
+
+The remaining bytes hold ordered sound cursors. Each record starts with
+a little-endian u16 key length and a little-endian u32 position, followed
+by the key in UTF-8. The key is the event name with ASCII letters in
+uppercase. Attack and decay groups have their own keys. Keys must be
+nonempty and strictly increasing. The position is one past the last
+playable index and must be positive. The bank takes it modulo the current
+list length before searching for the next playable sample.
+
+The writer keeps the earlier format until a sound changes this state.
+Versions 1 through 10 start with fresh generators and empty cursors.
+Saving without an audio device keeps the loaded choices. The mixer and
+in-flight audio are not saved. Music restarts. Rebuilding a moving
+unit's loop can select a new sustained clip but leaves the next sound
+choice and pitch intact.
+
+## Yard placement clocks (#1210)
+
+Version 12 follows version 11 through the sound block. A zero sound
+length selects the initial sound state in version 12. A little-endian
+u32 then gives the nonzero byte length of the placement records before
+the profile. Each record holds the yard ID (u32) and the tick when it
+placed a structure (u64), both little-endian.
+
+IDs must increase strictly and resolve to live yards with a playing
+clip at the saved health and tick. Starts before tick 2, future ticks,
+expired clips, partial records and counts above the building count
+are rejected. A yard can predate the first player order.
+
+An accepted queue placement records the production host in the
+optional `yard_id` field of the placement event. The session consumes
+that event once. Reloading restores the clock directly without issuing
+another order. Versions 1 to 11 start without a placement clock. When
+the last crane stops, the writer returns to the earliest format that
+can store the remaining state.
+
+## Particle history (#1219, #1220)
+
+Version 13 follows version 12 through the yard clocks. That block may
+now have zero length. Before the profile, a little-endian u16 byte
+length introduces the UTF-8 JSON pair `[puffs, segments]`. A zero length
+is valid only when a vehicle destruction cue needs version 13 on its
+own. Versions 1 through 12 load with empty particle lists.
+
+| List | Record | Limit |
+| --- | --- | --- |
+| Puffs | `[born, emitter_id, unit_kind, [x, y]]` | 128 |
+| Segments | `[born, weapon_key, [from_x, from_y], [to_x, to_y]]` | 512 |
+
+When the firing unit is known, the first segment field is a pair
+`[tick_delta, shooter_id]` (#1413). The first delta starts from tick zero.
+Each later delta counts from the preceding record's birth tick, including
+records the reader skips. A single number still gives an absolute tick
+for an older segment with no shooter ID. The ID must have been allocated
+but the launcher can be gone. A line fades within 255 ticks, so after
+the first record each delta fits in one byte. Older readers that expect
+a single number cannot read the pair.
+
+A segment at the start of a visible line can have a fifth field
+`[kind, facing, mode, secondary, follow_up, travelled]` (#1411). The
+distance is the length in leptons of the path already removed. At most
+128 segments carry this field. This keeps all three particle lists
+within the u16 byte limit even at their caps. The reader checks the
+kind, slot combination and distance, then resolves the firing point
+from the current art. Earlier four-field segments can still use a
+matching firing cue. Earlier readers may reject the longer record.
+
+For both shells and line segments a level launch can append a seventh
+field for a nonzero elevation in leptons. Missing elevation means zero.
+A tilted launch (#1579) uses
+`[kind, facing, mode, flags, travelled, elevation, [x, y]]`.
+Bit 0 selects the secondary weapon and bit 1 marks a follow-up shot.
+Combining the flags leaves room for both signed angles within the
+existing byte limit. The reader rejects other bits, elevations above
+65536 and angles outside -64 to 64 per axis. The pair gives map-axis
+lean in 1/256 radians at release. A unit cue omits `tilt` when level.
+Older readers can reject saves containing a tilted launch or cue.
+
+Coordinates are raw fixed-point values. Birth ticks must be positive,
+in order and no later than the saved tick. Puff IDs increase within a
+tick. A destroyed emitter can still have smoke, so its ID must have
+been allocated but need not be live. The reader rejects invalid indices,
+coordinates, stationary segments and excessive counts before replacing
+the session. It resolves styles from the current rules and art, dropping
+missing, expired or hidden effects. No sprite data enters the save.
+
+Vehicle impacts (#1393, #1409) add an optional third list to the
+particle block. Each of up to 64 records holds the tick, vehicle ID,
+weapon key and two swing components. A non-zero starting angle adds
+a `lean` pair. A missing pair means the vehicle started level.
+Components are in 1/256 radians and each is bounded by 64 in magnitude.
+A record with no lean and no swing is invalid. Vehicle IDs must increase.
+The smallest contributing weapon key identifies a same-tick combination.
+The reader drops expired motion, hidden or ineligible vehicles and
+unknown sources. Saves with no active impacts retain the two-list
+representation. Readers predating #1393 cannot read the third list.
+
+## Destroyed buildings and infantry (#1225, #1226)
+
+Version 14 keeps the version 13 layout and extends the visible cue list.
+A match uses this version only while at least one building destruction
+or infantry death cue is retained. Its particle block can have zero
+length. The loader rejects a newer cue in an older envelope. Older files
+still load without the missing history.
+
+One building record covers the whole lost foundation. Its `site` contains
+`id`, `kind` and `foundation` with `cell` and `size` pairs. Its centre must
+match the saved position. The building ID must have been allocated, gone
+from the map and recorded at most once. Width and height must be positive
+and the last cell must fit the coordinate range and terrain. The u64
+`seen` mask uses one bit per sample in row order, starting at the low bit.
+A footprint with more than 64 cells uses 64 evenly spaced samples. An
+empty mask or a bit beyond the last sample is invalid.
+
+An infantry record keeps `kind`, `owner`, `facing` and `weapon` at the
+fatal hit. The renderer resolves the sequence and its lifetime from the
+installed data. No victim, building, animation frames or audio are added
+to the simulation. See [playback](effects.md#resuming-visible-effects).
+
+## Primary production buildings (#1004)
+
+Each economy can store a `primary` map. A missing key uses the oldest
+live building with that role. An ID names the chosen building. A null
+value keeps the label vacant after losing that building while another
+one remains. Losing the last building removes the key. The structure
+and defence queues share the `Building` key.
+
+Loading checks that the owner still has a matching building and that any
+stored ID belongs to that owner and role. The state hash includes entries
+in factory order. An empty map contributes no bytes to the save or hash,
+so earlier saves keep the existing default. Selection stays local to the
+current view. Selecting a building again after loading reveals its status.

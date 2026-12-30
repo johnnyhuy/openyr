@@ -75,9 +75,11 @@ not scale menu art. Rendering and hit testing share the same transform.
 The right controls begin at local (world width + 23,228), with 25-pixel rows.
 Resume and Back occupy the row 65 pixels above the canvas bottom. The native
 keyboard focus underline, save-slot list, deletion page, confirmations,
-controls, loading and result screens are provisional. Control frames currently
-use 0 for normal, 1 for pressed and 2 for hover. Exact frame semantics, tracking,
-widescreen layout, non-Allied skins and timing still need an original oracle.
+controls, loading and result screens are provisional. Control frames use 0
+for idle, 1 while held under the pointer and 2 for hover. Dragging off a held
+control restores idle art. Re-entering before release restores pressed art
+(#1171). Original frame semantics, widescreen layout, non-Allied skins and
+timing still need calibration.
 
 The noncombat shell and `ra2ts_l.bik` main-menu movie now have their own
 [front-menu flow](front-menu.md). The pause eagle is not used as a substitute.
@@ -129,14 +131,47 @@ When the complete name fits the measured field width, its display is unchanged.
 Otherwise a two-dot prefix marks hidden leading characters and the visible suffix
 ends with the existing caret. The display window moves at Unicode character
 boundaries and does not alter the stored name, input limit or output filename.
-Read-only save-slot labels retain their existing prefix fitting. This is native
-editing behavior; original caret styling/timing and physical Mac/Retina input
-remain uncalibrated. Fallback/retail compositor checks at three sizes and actual
-append/backspace/save handlers verify visibility and unchanged complete save bytes.
+Fallback and retail compositor checks at three sizes and actual
+append/backspace/save handlers verify visibility and exact save bytes.
+Original caret styling and physical Mac/Retina input still need calibration.
+
+Read-only Save, Load and Delete slot labels use the listed filename stem
+(#1364). They preserve the final characters when the name exceeds the measured
+row width or 48 characters. Two leading dots mark an omitted prefix. The Save
+editor keeps its bounded text and uses the exact listed path for confirmation
+when that text is unedited.
+
+Both menu skins share the 24-pixel saved-match rows and use the fallback face
+when a bitmap glyph canvas exceeds the 22 pixels available inside the row
+(#1366). A fitting bitmap font still draws the labels. The same row geometry
+determines which file a pointer selects when the list is scrolled.
+
+The empty list uses the same label width for "No saved matches" (#1698).
+When the complete notice exceeds that width, the built-in face fits the
+message inside the list. Authored 64-pixel glyphs exercise front Load and
+Delete and in-match Save, Load and Delete at 640x480 and 800x600.
+
+Front Load and Delete measure the heading and shortcut hint separately
+(#1700, #1701). The heading has 151 pixels inside its padding and the hint
+has 610 pixels. Each keeps the installed face if it fits. A wider label
+uses the built-in face only if it can show every character within the field.
+Otherwise the installed face keeps the existing prefix. Authored 7, 8 and
+64-column fonts exercise both fields at 640x480 and 800x600, including the
+heading's last glyph before and after refresh. These checks cover OpenYR's
+layout. Original dialog measurements remain open.
+
+In-match controls reserve 19 bitmap rows above the keyboard underline,
+and the footer and Save editor each reserve 24 rows for text (#1680).
+The Controls summary and current track share a 28-row limit when both
+are visible. Oversized glyphs use the fallback face in those fields.
+The authored 32-row fixture matches fallback text at 640x480, 800x600
+and 1280x800. The installed face still draws when it fits.
 
 Save and Skirmish player-name fields support Ctrl+A and Command+A to select the
 whole name (#248). Unmodified typing replaces that selection; Backspace clears
-it. The Save field uses the same blue selection fill as a selected Skirmish
+it. Releasing Ctrl or Command before A keeps the name selected in either
+editor (#1319). A repeat from the shortcut cannot replace the selected name.
+The Save field uses the same blue selection fill as a selected Skirmish
 name. Other Control/Command text shortcuts cannot insert their shortcut letters
 or erase the selection. Clipboard copy/cut/paste are not implemented here.
 Ordinary Unicode text, filename filtering and existing length limits remain.
@@ -193,9 +228,11 @@ physical Mac/Retina and original-game comparisons remain unverified.
 
 A committed saved-match load from the front or pause flow briefly shows
 `Match loaded (tick N): <save name>` in the existing world feedback strip (#97).
-Only the filename stem is shown: controls are removed, outer whitespace is
-trimmed and the name is capped at 48 characters. The restored tick precedes the
-name so compact layouts retain it when measured fitting clips a long label.
+The label uses the filename stem after removing control characters and
+trimming outer whitespace. It keeps up to 48 characters. When the name
+exceeds that cap or the measured space after the restored tick, two dots
+mark the omission and the suffix remains visible (#1678). If the strip can
+only fit the heading, it shows the load and restored tick.
 The notice begins after the prepared match and presentation are committed;
 loading progress, failures, cancelled workers, restart and fresh setup do not
 report a saved load. Explicit CLI startup still bypasses menu feedback.
@@ -273,6 +310,15 @@ Input and drawing use the same active pause-canvas dimensions and font metrics;
 resize clamps the visible offset. The footer reports the visible line range.
 Both menu skins discard fractional wheel motion outside the wrapped-text
 range in recovery messages and confirmations (#535).
+An enabled button press in either dialog stops held-key repeats (#1376).
+Back and No clicks finish normally even when a scroll or focus key was held
+before mouse-down. A fresh navigation key can still interrupt the click.
+Standalone Shift, Control, Alt and Super events also keep a held menu
+button active (#1653). The front and pause regressions release Back and
+No with the modifier still down and preserve the saved file bytes.
+Keys with no dialog action, including Space and letters, leave a held
+Back or No click active (#1657). The front and pause checks also cover
+repeats. A fresh scroll shortcut can still interrupt the click.
 Back/Escape keep the existing recovery destination and menus keep the match
 paused. Named-save targets, simulation snapshots and save formats are unchanged.
 `OPENYR_RECOVERY_PROOF=<directory>` exports first/last pages at three sizes from
@@ -357,9 +403,11 @@ Before requesting an overwrite, the app rechecks that selected identity still
 matches the current listed slot, the active save folder, the `.oyrsave` extension
 and no-follow regular-file metadata. A different regular file at the same
 path is still that selected path; this is not inode/content identity tracking.
-Missing, unlisted, outside or directory/symlink-replaced selected targets report recovery and clear the editor instead of falling back
-to a label-derived path. Typed names for existing regular files require
-confirmation. Yes rechecks the confirmed path's regular-file metadata without
+Missing, unlisted, outside or directory/symlink-replaced selected targets
+report recovery. Refresh the visible catalog before returning to the editor
+with an empty name and selection (#1159). A failed read clears stale rows
+and adds the catalog error to the diagnostic. Typed names for existing
+regular files require confirmation. Yes rechecks the confirmed path's regular-file metadata without
 following links before writing (#596). A missing or nonregular target opens an
 error and refreshes the Save editor with no selected slot or pending name.
 A regular target can be selected and confirmed again. This menu check covers
@@ -397,6 +445,11 @@ Files added, renamed or removed while the menu was visible appear under their
 current names, and the list starts at the top without a selection. If the
 directory becomes readable again, opening the list retries the read. Declining
 a confirmation returns to its existing list with the selected file retained.
+If a late menu movie error interrupts the front Load or Delete list, Return
+restores the same list, selected save and scroll position (#1665).
+If the error arrives during confirmation, Return restores the selected list
+and a fresh request is required (#1667). Releasing an interrupted Confirm
+press leaves the diagnostic open.
 Main and Pause open even when that directory cannot be read (#578). The
 Save, Load and Delete controls still report catalog errors and allow a retry
 from the recovered menu.
@@ -420,6 +473,16 @@ Native footer hints name the page/endpoint keys. Tab still navigates action
 buttons; Enter uses the selected file's exact path
 through the existing confirmation flow. Save name editing is unchanged.
 
+Clicking a Load or Delete row interrupts held navigation (#1279).
+The clicked file stays selected through queued repeats, including when
+the click selects the same row. Enter confirms that path, and a fresh
+navigation press can select another file.
+
+Pressing an enabled Load or Delete list button also stops held navigation
+(#1299). The selection stays in place through mouse release, so Load and
+Delete confirm the original path. A fresh navigation key still interrupts
+the button press and moves the selection.
+
 The endpoint/page arithmetic saturates before clamping to the slot count.
 Native keyboard dispatch tests cover empty/short/long lists, focus/synthetic-key
 guards, front/pause flows at three sizes and exact temporary-file confirmation
@@ -436,6 +499,11 @@ from keys already held. The same cleanup applies on focus loss, native folder
 selection and prepared-load completion. A release or fresh non-repeat press
 restores that key. Ordinary repeats within the same input surface remain
 available for name editing, list navigation, camera movement and zoom.
+Pointer invalidation that closes a Skirmish dropdown also suppresses held-key
+repeats (#1374, `docs/window-input.md`).
+Enter and keypad Enter activate a menu control on the initial press. Repeats
+leave a held Back click active (#1317). Mouse-up returns from Controls to
+Options or Pause and preserves the saved zoom.
 
 Clearing the world-key set alone was insufficient: the next OS repeat could
 insert a held letter into a new Save name, revive camera movement after Resume,

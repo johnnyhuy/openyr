@@ -10,11 +10,13 @@ const FRAME_HEADER_LEN: usize = 24;
 /// Zero-run RLE can expand 2 bytes into 255 pixels; no frame may claim more
 /// pixels than its remaining data could produce.
 const MAX_EXPANSION: usize = 128;
-/// Canvas cap for `decode_frame_canvas` (retail maximum is 632x568).
+/// Source canvas cap (retail maximum is 632x568).
 const MAX_CANVAS_PIXELS: usize = 4096 * 4096;
+const CANCEL_ROWS: usize = 16;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ShpError {
+    Cancelled,
     BadHeader,
     Truncated,
     BadFrame(usize),
@@ -24,6 +26,7 @@ pub enum ShpError {
 impl std::fmt::Display for ShpError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            ShpError::Cancelled => write!(f, "SHP decoding cancelled"),
             ShpError::BadHeader => write!(f, "not a TS/RA2 SHP file"),
             ShpError::Truncated => write!(f, "truncated SHP file"),
             ShpError::BadFrame(i) => write!(f, "SHP frame {i} is out of bounds"),
@@ -124,54 +127,124 @@ impl<'a> ShpFile<'a> {
             return Ok(Vec::new());
         }
         let (w, h) = (f.width as usize, f.height as usize);
-        let remaining = self.data.len() - f.offset as usize;
-        if w * h > remaining.saturating_mul(MAX_EXPANSION) {
+        let input = self.frame_input(f)?;
+        let mut out = vec![0u8; w * h];
+        decode_rows(i, f, input, out.chunks_exact_mut(w), || false)?;
+        Ok(out)
+    }
+
+    fn frame_input(&self, f: ShpFrame) -> Result<Cursor<'a>, ShpError> {
+        let data = self
+            .data
+            .get(f.offset as usize..)
+            .ok_or(ShpError::Truncated)?;
+        if usize::from(f.width) * usize::from(f.height) > data.len().saturating_mul(MAX_EXPANSION) {
             return Err(ShpError::Truncated);
         }
-        let mut out = vec![0u8; w * h];
-        let mut c = Cursor::at(self.data, f.offset as usize);
-        match f.compression {
-            0 | 1 => {
-                let px = c.take(w * h).ok_or(ShpError::Truncated)?;
-                out.copy_from_slice(px);
-            }
-            2 => {
-                // Retail: every row prefix equals width + 2 (checked corpus-wide).
-                for row in out.chunks_exact_mut(w) {
-                    if row_len(&mut c)? != w {
-                        return Err(ShpError::BadFrame(i));
-                    }
-                    row.copy_from_slice(c.take(w).ok_or(ShpError::Truncated)?);
-                }
-            }
-            3 => {
-                for row in out.chunks_exact_mut(w) {
-                    let len = row_len(&mut c)?;
-                    let src = c.take(len).ok_or(ShpError::Truncated)?;
-                    unrle_zero(src, row).ok_or(ShpError::BadFrame(i))?;
-                }
-            }
-            kind => return Err(ShpError::UnknownCompression { frame: i, kind }),
-        }
-        Ok(out)
+        Ok(Cursor::new(data))
     }
 
     /// Decode frame `i` onto a transparent canvas of the file's full size.
     pub fn decode_frame_canvas(&self, i: usize) -> Result<Vec<u8>, ShpError> {
+        self.decode_frame_canvas_cropped(i, self.width, self.height)
+    }
+
+    /// Decode the top-left part of a transparent frame canvas. Each output
+    /// dimension is the smaller of the file dimension and the supplied limit.
+    /// Only the output canvas is allocated. The entire source is validated.
+    pub fn decode_frame_canvas_cropped(
+        &self,
+        i: usize,
+        max_width: u16,
+        max_height: u16,
+    ) -> Result<Vec<u8>, ShpError> {
+        self.decode_frame_canvas_cropped_with_cancel(i, max_width, max_height, &|| false)
+    }
+
+    /// Decode a cropped canvas and check for cancellation between row batches.
+    pub fn decode_frame_canvas_cropped_with_cancel(
+        &self,
+        i: usize,
+        max_width: u16,
+        max_height: u16,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Vec<u8>, ShpError> {
+        if cancelled() {
+            return Err(ShpError::Cancelled);
+        }
         let f = *self.frames.get(i).ok_or(ShpError::BadFrame(i))?;
-        let (cw, ch) = (self.width as usize, self.height as usize);
-        if cw * ch > MAX_CANVAS_PIXELS {
+        if usize::from(self.width) * usize::from(self.height) > MAX_CANVAS_PIXELS {
             return Err(ShpError::BadHeader);
         }
-        let mut canvas = vec![0u8; cw * ch];
-        let px = self.decode_frame(i)?;
-        let (w, x, y) = (f.width as usize, f.x as usize, f.y as usize);
-        for (r, row) in px.chunks_exact(w.max(1)).enumerate() {
-            let dst = (y + r) * cw + x;
-            canvas[dst..dst + w].copy_from_slice(row);
+        let cw = usize::from(self.width.min(max_width));
+        let ch = usize::from(self.height.min(max_height));
+        if f.is_empty() {
+            return Ok(vec![0; cw * ch]);
         }
+        let input = self.frame_input(f)?;
+        let mut canvas = vec![0u8; cw * ch];
+        let x = usize::from(f.x);
+        let y = usize::from(f.y);
+        let range = x.min(cw)..(x + usize::from(f.width)).min(cw);
+        let rows = canvas
+            .chunks_exact_mut(cw.max(1))
+            .skip(y)
+            .take(usize::from(f.height))
+            .map(|row| &mut row[range.clone()]);
+        decode_rows(i, f, input, rows, cancelled)?;
         Ok(canvas)
     }
+}
+
+/// Each destination row is the visible prefix of a frame row. Missing
+/// destinations still require valid source rows.
+fn decode_rows<'a>(
+    frame: usize,
+    f: ShpFrame,
+    mut input: Cursor<'_>,
+    mut rows: impl Iterator<Item = &'a mut [u8]>,
+    cancelled: impl Fn() -> bool,
+) -> Result<(), ShpError> {
+    let (width, height) = (usize::from(f.width), usize::from(f.height));
+    let check = |row: usize| {
+        if row != 0 && row.is_multiple_of(CANCEL_ROWS) && cancelled() {
+            return Err(ShpError::Cancelled);
+        }
+        Ok(())
+    };
+    match f.compression {
+        0 | 1 => {
+            let pixels = input.take(width * height).ok_or(ShpError::Truncated)?;
+            for (y, (src, dst)) in pixels.chunks_exact(width).zip(rows).enumerate() {
+                check(y)?;
+                dst.copy_from_slice(&src[..dst.len()]);
+            }
+        }
+        2 => {
+            // Every retail row prefix equals width + 2.
+            for y in 0..height {
+                check(y)?;
+                if row_len(&mut input)? != width {
+                    return Err(ShpError::BadFrame(frame));
+                }
+                let src = input.take(width).ok_or(ShpError::Truncated)?;
+                if let Some(dst) = rows.next() {
+                    dst.copy_from_slice(&src[..dst.len()]);
+                }
+            }
+        }
+        3 => {
+            for y in 0..height {
+                check(y)?;
+                let len = row_len(&mut input)?;
+                let src = input.take(len).ok_or(ShpError::Truncated)?;
+                let dst = rows.next().unwrap_or(&mut []);
+                unrle_zero(src, width, dst).ok_or(ShpError::BadFrame(frame))?;
+            }
+        }
+        kind => return Err(ShpError::UnknownCompression { frame, kind }),
+    }
+    Ok(())
 }
 
 /// Row length prefix counts itself (2 bytes).
@@ -183,7 +256,7 @@ fn row_len(c: &mut Cursor) -> Result<usize, ShpError> {
 /// Zero-run RLE: `0x00 n` = n transparent pixels, any other byte = literal.
 /// Retail encoders may include one extra transparent pixel at the row end.
 /// Validate every pair, including bytes after the visible width is filled.
-fn unrle_zero(src: &[u8], row: &mut [u8]) -> Option<()> {
+fn unrle_zero(src: &[u8], width: usize, row: &mut [u8]) -> Option<()> {
     let mut x = 0usize;
     let mut i = 0;
     while i < src.len() {
@@ -193,15 +266,20 @@ fn unrle_zero(src: &[u8], row: &mut [u8]) -> Option<()> {
             let n = usize::from(*src.get(i)?);
             i += 1;
             x = x.checked_add(n)?;
-            if x > row.len().checked_add(1)? {
+            if x > width + 1 {
                 return None;
             }
         } else {
-            *row.get_mut(x)? = b;
+            if x >= width {
+                return None;
+            }
+            if let Some(pixel) = row.get_mut(x) {
+                *pixel = b;
+            }
             x += 1;
         }
     }
-    (x >= row.len()).then_some(())
+    (x >= width).then_some(())
 }
 
 #[cfg(test)]
@@ -236,6 +314,71 @@ mod tests {
             shp.decode_frame_canvas(0).unwrap(),
             vec![0, 0, 0, 0, 0, 1, 2, 0, 0, 3, 4, 0]
         );
+        assert_eq!(
+            shp.decode_frame_canvas_cropped(0, 2, 2).unwrap(),
+            [0, 0, 0, 1]
+        );
+        assert!(shp.decode_frame_canvas_cropped(0, 0, 3).unwrap().is_empty());
+    }
+
+    #[test]
+    fn cropped_canvas_keeps_raw_pixels_and_checks_offscreen_row_lengths() {
+        let expected = [0, 0, 0, 0, 7, 0];
+        for kind in [0, 1, 2] {
+            let mut data = header(6, 5, 1);
+            data.extend(frame(1, 1, 4, 3, kind, 32));
+            for row in [[7, 0, 8, 0], [9, 0, 0, 6], [0, 0, 4, 5]] {
+                if kind == 2 {
+                    data.extend([6, 0]);
+                }
+                data.extend(row);
+            }
+            let shp = ShpFile::parse(&data).unwrap();
+            assert_eq!(shp.decode_frame_canvas_cropped(0, 3, 2).unwrap(), expected);
+            assert_eq!(shp.decode_frame_canvas_cropped(0, 1, 2).unwrap(), [0, 0]);
+            let error = if kind == 2 {
+                data[44] = 5;
+                ShpError::BadFrame(0)
+            } else {
+                data.pop();
+                ShpError::Truncated
+            };
+            let shp = ShpFile::parse(&data).unwrap();
+            assert_eq!(shp.decode_frame_canvas_cropped(0, 3, 2), Err(error));
+        }
+    }
+
+    #[test]
+    fn cropped_canvas_decodes_large_rle_and_validates_the_whole_frame() {
+        let mut data = header(4096, 4096, 1);
+        data.extend(frame(0, 0, 4096, 4096, 3, 32));
+        let mut row = vec![37, 0, 7];
+        row.extend([0, 255].repeat(16));
+        row.extend([0, 16]); // One extra transparent pixel.
+        data.extend(row.repeat(4096));
+        let shp = ShpFile::parse(&data).unwrap();
+        let checks = std::cell::Cell::new(0);
+        let cancel_after_crop = || {
+            checks.set(checks.get() + 1);
+            checks.get() == 5 // Initial check, then rows 16, 32, 48 and 64.
+        };
+        assert_eq!(
+            shp.decode_frame_canvas_cropped_with_cancel(0, 60, 48, &cancel_after_crop),
+            Err(ShpError::Cancelled)
+        );
+        let crop = shp.decode_frame_canvas_cropped(0, 60, 48).unwrap();
+        assert_eq!(crop.len(), 2880);
+        for row in crop.as_chunks::<60>().0 {
+            assert_eq!(row[0], 7);
+            assert_eq!(row[1..], [0; 59]);
+        }
+        *data.last_mut().unwrap() = 14;
+        let shp = ShpFile::parse(&data).unwrap();
+        assert_eq!(
+            shp.decode_frame_canvas_cropped(0, 60, 48),
+            Err(ShpError::BadFrame(0))
+        );
+        println!("4096x4096 RLE frame produced 2880 exact cropped indices. Decoder rejected the short final row outside the crop.");
     }
 
     #[test]
@@ -272,6 +415,11 @@ mod tests {
             assert_eq!(shp.decode_frame(0), Err(ShpError::BadFrame(0)), "{row:?}");
             assert_eq!(
                 shp.decode_frame_canvas(0),
+                Err(ShpError::BadFrame(0)),
+                "{row:?}"
+            );
+            assert_eq!(
+                shp.decode_frame_canvas_cropped(0, 5, 0),
                 Err(ShpError::BadFrame(0)),
                 "{row:?}"
             );
@@ -352,6 +500,10 @@ mod tests {
         let shp = ShpFile::parse(&d).unwrap();
         assert_eq!(shp.decode_frame(0).unwrap_err(), ShpError::Truncated);
         assert_eq!(shp.decode_frame_canvas(0).unwrap_err(), ShpError::BadHeader);
+        assert_eq!(
+            shp.decode_frame_canvas_cropped(0, 60, 48).unwrap_err(),
+            ShpError::BadHeader
+        );
     }
 
     #[test]

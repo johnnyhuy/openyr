@@ -4,21 +4,26 @@ Native Rust rewrite of Red Alert 2: Yuri's Revenge (macOS first). Not a Wine wra
 
 ## Commands
 
-- `mise trust && mise install` installs project tools; `mise run check` runs the
-  local Rust and proof checks. `mise tasks` lists launch/proof/package tasks.
-  Rust versions/components live in `rust-toolchain.toml`; Python/tasks in `mise.toml`.
-
+- `mise trust && mise install` installs the project tools. Keep Rust components
+  in `rust-toolchain.toml` and shared checks in `mise.toml`.
+- `mise run lint` checks Rust formatting, Clippy, simulation boundaries,
+  gameplay references, Python, shell and Actions workflows.
+- `mise run check` adds the tooling tests and one workspace run.
+  `mise run ci` includes those checks plus the Win32 helper build and macOS ZIP
+  verification. For troubleshooting use `.agents/skills/openyr-ci/SKILL.md`.
 - `cargo build --workspace` / `cargo test --workspace` (use `~/.cargo/bin` if cargo is not on PATH)
 - `cargo run -p mix-dump -- list <archive.mix>` to inspect game data
 - Real-data tests read `~/Games/RA2YR/prefix/drive_c/Westwood/RA2`; they skip when it is absent. Never commit game assets.
-- CI (`.github/workflows/ci.yml`, job `test`: fmt + clippy `-D warnings` + test) is a required check: never merge a PR while `test` is failing or pending. Server-side branch protection needs GitHub Pro or a public repo (private/Free returns 403, attempted 2026-10-17), so until the owner enables one of those, this rule is enforced by convention: check `gh pr checks <n>` before every merge.
+- The macOS `test` job in `.github/workflows/ci.yml` is required. Confirm it
+  passed on the current PR head before merging. A missing, pending or failed
+  result blocks the merge.
 
 ## Sweep and merge
 
 Run this before starting new work, every time. Stale PRs and branches are the biggest source of wasted context here.
 
 - `gh pr list --repo johnnyhuy/openyr --state open --limit 50 --json number,title,headRefName,mergeable,mergeStateStatus,isDraft`
-- Merge every conflict-free PR with green checks: `gh pr merge <n> --squash --delete-branch`.
+- Merge every conflict-free PR with green checks after confirming its `verification-report` PR artifact matches the current head commit and uses `gh` `--attach` assets (`mise run proof:audit -- <n>`): `gh pr merge <n> --squash --delete-branch`.
 - Merge complete drafts. Leave genuinely incomplete ones and say so.
 - Resolve merge conflicts on the branch rather than closing and reopening. Formatting-only conflicts are usually rustfmt colliding with hand-written code, take the rustfmt side, then confirm `cargo fmt --check`.
 - Close duplicates and superseded PRs with a comment explaining why. Never close a PR carrying work that exists nowhere else without saying so.
@@ -48,16 +53,49 @@ A PR with no screenshot, GIF, video, or terminal recording is an incomplete slic
 - Capture in this order, falling through on failure without retrying a known-blocked path: live `screencapture -x` → `screencapture -V` recording → headless `--frames` (always available, same draw code as the window) → `script`/`asciinema` for non-visual slices.
 - Build runtime proof with `python3 scripts/proof_build.py build --output .tmp/proof-build-<unique-name>` from a clean committed tree. Run via `python3 scripts/proof_build.py run --receipt <output>/receipt.json -- <arguments>`. This isolates Cargo targets and rejects changed source/executables (#238); see `docs/runtime-proof.md`. A successful shared-target build alone does not establish executable provenance.
 - Headless capture through the verified copy: `python3 scripts/proof_build.py run --receipt <output>/receipt.json -- <gamedir> EB1.MMX --frames <dir> 300 900 1500 2400`. Choose ticks that actually show the change.
-- Keep retail frames and recordings containing EA artwork private. Never commit them or upload them to public PRs. Use an authored fixture or a redacted terminal recording for public proof.
-- Attach shareable images and videos directly with `gh pr edit <n> --attach './proof.png#What the capture shows'`. For issues use `gh issue comment <n> --body-file .tmp/comment.md --attach ./proof.mp4`. Check for `--attach` in the command help and upgrade gh if needed. Never create releases or commit files to host evidence.
-- Read back the post and verify each attachment. Retry only missing files after a partial upload. Include redacted terminal output as fenced text.
-- PR body order: what changed → exact verification commands and their pass/fail results → proof images with tick numbers or timestamps → reviewer notes. Write it to a file under `.tmp/` and use `gh pr edit <n> --body-file`.
+- Keep retail assets, captures, saves, local paths and credentials private.
+  Use authored fixtures or a redacted terminal recording for public evidence.
+  Never host proof in commits (even temporary proof commits dropped before
+  squash merge), `raw.githubusercontent.com` or `/blob/<sha>/proof/` links,
+  releases, external hosts, or inline `data:image/` base64 HTML artifacts.
+- Write the PR body and Markdown report under `.tmp/`. Summarise the change,
+  commands, results and reviewer notes in the body. Publish the full Markdown
+  report in the PR's Artifacts tab with `gh pr-artifact publish`, `--name
+  verification-report`, the full tested `--commit` and one `--attach` per
+  referenced image or video so every asset resolves to
+  `https://github.com/user-attachments/assets/...`. See [the commands](docs/runtime-proof.md#pull-request-artifacts).
+- Read the artifact back and verify the commit, contents and every upload,
+  even after an error, then run `mise run proof:audit -- <n>` to confirm the
+  report matches the PR head and contains no disallowed media links. Retry
+  only missing files. Link the verified report from the PR description.
+  Refresh the report after a new push. CI publishes its own separate
+  `ci-verification` report.
+- If `gh` `--attach` is blocked in a worker environment, do not fall back to
+  proof commits or base64 HTML images. Keep the evidence local and report the
+  upload error so a worker with `gh` attachment access can publish it.
+- For evidence requested on an issue, use `gh issue comment --attach` or
+  `gh issue artifact create --attach` and verify the uploaded asset URLs.
+  Reuse verified GitHub attachment URLs in PR reports.
 - Run output must carry the PR URL and the proof link, and must state which capture paths were permission-blocked so the next run skips them.
+
+## Gameplay verification
+
+For movement, timing, combat, sound, saves and rendering changes, follow
+`.agents/skills/gameplay-verification/SKILL.md`. Cite where expectations came
+from. Separate independent observations from assumptions. Show the failing
+tick and field before a fix and the passing run after it. Compare matched
+before and after frames and pick targets for visual changes. Record gaps in
+`docs/gameplay.toml`. Repeatability alone cannot establish retail fidelity.
+
+Stream comparisons. Keep one mismatch pair by default and require explicit
+opt-in for large captures. Never truncate a check to meet a budget. Clean
+run-owned scratch on either outcome, preserving evidence and receipts.
+Reuse caches, limit parallelism on shared hosts and run the workspace once.
 
 ## Architecture rules
 
 - `crates/yr-formats` is pure parsing only, no filesystem writes, no platform code.
-- Future `sim` crate must be deterministic: fixed-point maths only, no `f32`/`f64`, no `HashMap` iteration in sim paths, fixed tick order. See `docs/architecture.md`.
+- `yr-sim` uses fixed-point maths and fixed tick order. Keep unordered collections out of simulation paths. Only the reviewed kernels in `docs/formats/native-kernels.md` use floating point. See `docs/architecture.md`.
 - Keep renderer/app code out of the simulation crates.
 - Parsers treat every header field as hostile: check counts and sizes against the input length (with checked arithmetic) before allocating, and add a hostile-header unit test for each new format.
 - `mix-dump scan <all retail .mix>` must stay at zero errors; it decodes every asset in the install.

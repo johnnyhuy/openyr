@@ -76,6 +76,18 @@ class ProofBuildTests(unittest.TestCase):
                 self.assertEqual(json.loads(receipt.read_text())["source"]["tree"],
                                  proof.git(repo, "rev-parse", "HEAD^{tree}"))
 
+    def test_isolated_proof_overrides_shared_intermediate_directory(self):
+        shared = self.root / "shared-build"
+        with patch.dict(os.environ, {"CARGO_BUILD_BUILD_DIR": str(shared)}):
+            for repo, expected in [(self.a, "PROOF_A"), (self.b, "PROOF_B")]:
+                receipt = self.build(repo, f"build-{repo.name}")
+                program = proof.verify(repo, receipt)
+                actual = subprocess.check_output([str(program)], text=True).strip()
+                print(f"Proof for worktree {repo.name}: expected {expected}, ran {actual}", flush=True)
+                self.assertEqual(actual, expected)
+                self.assertFalse(list(receipt.parent.glob("target-*")))
+        self.assertFalse(shared.exists())
+
     def test_stale_source_binary_dirty_source_and_reused_output_are_rejected(self):
         receipt_a = self.build(self.a, "proof-a")
         receipt_b = self.build(self.b, "proof-b")
@@ -89,7 +101,7 @@ class ProofBuildTests(unittest.TestCase):
             proof.verify(self.a, receipt_a)
         cli = subprocess.run(
             [sys.executable, str(Path(proof.__file__)), "--repo", str(self.a), "run",
-             "--receipt", str(receipt_a), "--"], text=True, capture_output=True,
+             "--receipt", str(receipt_a), "--"], text=True, capture_output=True, check=False,
         )
         self.assertEqual(cli.returncode, 1)
         self.assertNotIn("PROOF_B\n", cli.stdout)
@@ -117,6 +129,48 @@ class ProofBuildTests(unittest.TestCase):
             path.write_text(value)
             with self.assertRaisesRegex(proof.ProofError, "invalid proof receipt"):
                 proof.verify(self.a, path)
+
+    @unittest.skipUnless(os.name == "posix", "requires POSIX execute permissions")
+    def test_non_executable_cargo_artifact_issues_no_receipt(self):
+        cargo = self.root / "fixture-cargo"
+        cargo.write_text("""#!/usr/bin/env python3
+import json
+from pathlib import Path
+import sys
+
+if sys.argv[1:] == ["--version"]:
+    print("cargo fixture")
+    sys.exit(0)
+artifact = Path(sys.argv[sys.argv.index("--target-dir") + 1]) / "program"
+artifact.write_bytes(b"incomplete executable")
+artifact.chmod(0o644)
+print(json.dumps({
+    "reason": "compiler-artifact",
+    "target": {"name": "proof-fixture", "kind": ["bin"]},
+    "executable": str(artifact),
+}))
+""")
+        cargo.chmod(0o755)
+        with patch.object(proof, "cargo_binary", return_value=str(cargo)):
+            with self.assertRaisesRegex(proof.ProofError, "not an executable file"):
+                self.build(self.a, "non-executable")
+        output = self.root / "non-executable"
+        self.assertTrue((output / "cargo.jsonl").is_file())
+        self.assertFalse((output / "program").exists())
+        self.assertFalse((output / "receipt.json").exists())
+        self.assertFalse(list(output.glob("target-*")))
+
+    @unittest.skipUnless(os.name == "posix", "requires POSIX execute permissions")
+    def test_verify_rejects_non_executable_copy_with_unchanged_bytes(self):
+        receipt = self.build(self.a, "proof")
+        program = proof.verify(self.a, receipt)
+        original = program.read_bytes()
+        program.chmod(0o644)
+        self.assertEqual(program.read_bytes(), original)
+        with self.assertRaisesRegex(proof.ProofError, "not an executable file"):
+            proof.verify(self.a, receipt)
+        program.chmod(0o755)
+        self.assertEqual(proof.verify(self.a, receipt), program)
 
 
 if __name__ == "__main__":

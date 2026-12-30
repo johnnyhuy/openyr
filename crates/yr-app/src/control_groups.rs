@@ -8,8 +8,26 @@ const NOTICE_TIME: Duration = Duration::from_secs(3);
 #[derive(Default)]
 pub(super) struct ControlGroups {
     members: [BTreeSet<u32>; 9],
+    // Most recent Shift+number additions board first. Other orders keep ID order.
+    additions: std::collections::BTreeMap<u32, usize>,
     recalled: Option<(usize, Instant)>,
     notice: Option<(String, Instant)>,
+}
+
+#[derive(Default)]
+struct Roster {
+    field: BTreeSet<u32>,
+    inside: BTreeSet<u32>,
+}
+
+impl Roster {
+    fn new(sim: &yr_sim::Sim) -> Self {
+        let owned = |u: &yr_sim::Unit| (u.owner == OWNER_PLAYER && u.hp > 0).then_some(u.id);
+        Self {
+            field: sim.units().iter().filter_map(owned).collect(),
+            inside: sim.contained_units().filter_map(owned).collect(),
+        }
+    }
 }
 
 struct Activation {
@@ -18,21 +36,45 @@ struct Activation {
 }
 
 impl ControlGroups {
+    pub(super) fn number(&self, id: u32) -> Option<u8> {
+        self.members
+            .iter()
+            .position(|group| group.contains(&id))
+            .map(|i| i as u8 + 1)
+    }
+
     fn activate(
         &mut self,
         index: usize,
         selected: &mut BTreeSet<u32>,
-        owned: &BTreeSet<u32>,
+        owned: &Roster,
         control: bool,
         shift: bool,
         now: Instant,
     ) -> Activation {
+        selected.retain(|id| owned.field.contains(id));
         for group in &mut self.members {
-            group.retain(|id| owned.contains(id));
+            group.retain(|id| {
+                owned.inside.contains(id)
+                    || (owned.field.contains(id) && !(control && selected.contains(id)))
+            });
         }
-        selected.retain(|id| owned.contains(id));
+        // Members inside a host keep their number but cannot receive orders.
+        let members = &self.members[index];
+        let available: BTreeSet<_> = members.intersection(&owned.field).copied().collect();
+        if !control {
+            if shift {
+                self.additions.retain(|id, _| selected.contains(id));
+                let next = self.additions.values().copied().max().unwrap_or(0) + 1;
+                for &id in available.difference(selected) {
+                    self.additions.insert(id, next);
+                }
+            } else {
+                self.additions.clear();
+            }
+        }
         let mut center = false;
-        let recalled = !control && !self.members[index].is_empty();
+        let recalled = !control && !available.is_empty();
         let text = if control {
             self.members[index] = selected.clone();
             self.recalled = None;
@@ -46,20 +88,26 @@ impl ControlGroups {
                     if selected.len() == 1 { "unit" } else { "units" }
                 )
             }
-        } else if self.members[index].is_empty() {
+        } else if available.is_empty() {
             self.recalled = None;
-            format!("Team {} is empty", index + 1)
+            if !shift {
+                selected.clear();
+            }
+            if members.is_empty() {
+                format!("Team {} is empty", index + 1)
+            } else {
+                format!("Team {} has no units on the field", index + 1)
+            }
         } else {
-            let group = &self.members[index];
             center = !shift
-                && *selected == *group
+                && *selected == available
                 && self.recalled.is_some_and(|(last, at)| {
                     last == index && now >= at && now.duration_since(at) <= DOUBLE_PRESS
                 });
             if !shift {
                 selected.clear();
             }
-            selected.extend(group);
+            selected.extend(available);
             self.recalled = (!shift).then_some((index, now));
             format!(
                 "{} team {} ({} {} selected)",
@@ -71,6 +119,22 @@ impl ControlGroups {
         };
         self.notice = Some((text, now));
         Activation { center, recalled }
+    }
+
+    pub(super) fn reset_selection_order(&mut self) {
+        self.additions.clear();
+    }
+
+    pub(super) fn order_boarders(&self, commands: &mut [Command]) {
+        if self.additions.is_empty() || !matches!(commands.first(), Some(Command::Board { .. })) {
+            return;
+        }
+        commands.sort_by_key(|cmd| {
+            std::cmp::Reverse(match cmd {
+                Command::Board { id, .. } => self.additions.get(id).copied().unwrap_or_default(),
+                _ => 0,
+            })
+        });
     }
 
     pub(super) fn interrupt(&mut self) {
@@ -127,13 +191,7 @@ impl App {
             self.view.dirty = true;
             return true;
         }
-        let owned: BTreeSet<_> = session
-            .sim
-            .units()
-            .iter()
-            .filter(|u| u.owner == yr_sim::OWNER_PLAYER && u.hp > 0)
-            .map(|u| u.id)
-            .collect();
+        let owned = Roster::new(&session.sim);
         let activation = self.groups.activate(
             index,
             &mut self.selected,
@@ -173,7 +231,7 @@ impl App {
                 yr_app::interaction::ground_point(
                     map,
                     session.sim.terrain(),
-                    (u.x.raw() as f32 / 256.0, u.y.raw() as f32 / 256.0),
+                    session.animations.pose(u).0,
                 )
             });
         let bounds = points.fold(None, |bounds, (x, y)| {
@@ -188,6 +246,7 @@ impl App {
             self.view.cam_x =
                 (x0 + x1) * 0.5 - width.saturating_sub(SIDEBAR_W) as f32 / (2.0 * self.view.zoom);
             self.view.cam_y = (y0 + y1) * 0.5 - height as f32 / (2.0 * self.view.zoom);
+            self.camera.reset_pan_position(&self.view);
         }
     }
 }

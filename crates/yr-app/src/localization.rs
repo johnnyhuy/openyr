@@ -1,16 +1,20 @@
 //! Presentation names from the install's CSF table. Never used by the sim.
 
 use yr_assets::AssetFs;
-use yr_formats::CsfFile;
+use yr_formats::{CsfError, CsfFile};
 use yr_rules::TechnoType;
 
 pub(crate) struct SidebarNames(Option<CsfFile>);
 
 impl SidebarNames {
-    pub(crate) fn load(fs: &AssetFs) -> Self {
+    pub(crate) fn load_with_cancel(
+        fs: &AssetFs,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self, &'static str> {
         let table = match fs.read("RA2MD.CSF") {
-            Some(bytes) => match CsfFile::parse(bytes) {
+            Some(bytes) => match CsfFile::parse_with_cancel(bytes, cancelled) {
                 Ok(table) => Some(table),
+                Err(CsfError::Cancelled) => return Err("Loading cancelled"),
                 Err(e) => {
                     eprintln!("OpenYR: cannot read sidebar names from RA2MD.CSF ({e})");
                     None
@@ -21,10 +25,31 @@ impl SidebarNames {
                 None
             }
         };
-        Self(table)
+        Ok(Self(table))
     }
 
     pub(crate) fn name(&self, techno: &TechnoType) -> String {
+        self.resolve(techno, true)
+    }
+
+    pub(crate) fn primary_label(&self) -> String {
+        self.0
+            .as_ref()
+            .and_then(|table| table.get("TXT_PRIMARY"))
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Primary")
+            .chars()
+            .take(80)
+            .collect()
+    }
+
+    pub(crate) fn building_label(&self, techno: &TechnoType) -> String {
+        // Scenery may have no UIName. Avoid a diagnostic per map object type.
+        self.resolve(techno, false)
+    }
+
+    fn resolve(&self, techno: &TechnoType, report_missing: bool) -> String {
         if let Some(name) = techno
             .ui_name
             .as_deref()
@@ -38,11 +63,13 @@ impl SidebarNames {
             .as_deref()
             .filter(|name| !name.trim().is_empty())
             .unwrap_or(&techno.id);
-        eprintln!(
-            "OpenYR: sidebar {} has no usable CSF value for {}; using {fallback}",
-            techno.id,
-            techno.ui_name.as_deref().unwrap_or("<no UIName>")
-        );
+        if report_missing {
+            eprintln!(
+                "OpenYR: sidebar {} has no usable CSF value for {}; using {fallback}",
+                techno.id,
+                techno.ui_name.as_deref().unwrap_or("<no UIName>")
+            );
+        }
         fallback.to_string()
     }
 }
@@ -52,6 +79,25 @@ mod tests {
     use super::*;
     use yr_formats::{CsfEntry, IniFile};
     use yr_rules::Rules;
+
+    #[test]
+    fn primary_label_uses_bounded_localised_text_with_a_fallback() {
+        let label = |value: &str| {
+            SidebarNames(Some(CsfFile {
+                version: 3,
+                entries: vec![CsfEntry {
+                    label: "txt_primary".into(),
+                    value: Some(value.into()),
+                    sound: None,
+                }],
+            }))
+            .primary_label()
+        };
+        assert_eq!(SidebarNames(None).primary_label(), "Primary");
+        assert_eq!(label("  "), "Primary");
+        assert_eq!(label(" Principal "), "Principal");
+        assert_eq!(label(&"x".repeat(100)), "x".repeat(80));
+    }
 
     #[test]
     fn csf_loaded_multi_values_keep_the_first_localized_name_and_reject_bad_counts() {
@@ -77,8 +123,13 @@ mod tests {
                 table.extend((!unit).to_le_bytes());
             }
         }
-        let load =
-            |bytes| SidebarNames::load(&AssetFs::from_files(vec![("RA2MD.CSF".into(), bytes)]));
+        let load = |bytes| {
+            SidebarNames::load_with_cancel(
+                &AssetFs::from_files(vec![("RA2MD.CSF".into(), bytes)]),
+                &|| false,
+            )
+            .unwrap()
+        };
         let names = load(table.clone());
         assert_eq!(names.name(techno), "First name");
         let entries = &names.0.as_ref().unwrap().entries;
@@ -117,7 +168,8 @@ mod tests {
         techno.ui_name = Some("Name:Missing".into());
         assert_eq!(table(Some("GI")).name(&techno), "Internal infantry");
         for files in [vec![], vec![("RA2MD.CSF".into(), b"broken".to_vec())]] {
-            let strings = SidebarNames::load(&AssetFs::from_files(files));
+            let strings =
+                SidebarNames::load_with_cancel(&AssetFs::from_files(files), &|| false).unwrap();
             assert_eq!(strings.name(&techno), "Internal infantry");
             techno.name = Some(" ".into());
             assert_eq!(strings.name(&techno), "E1");

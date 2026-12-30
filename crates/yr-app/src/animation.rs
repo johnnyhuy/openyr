@@ -3,34 +3,54 @@
 
 use std::collections::BTreeMap;
 use yr_render::sprites::InfantryAnimation;
-use yr_sim::{Fix, Sim};
+use yr_sim::{Fix, Projectile, Sim};
 
-/// The sim's first owned factory of a role hosts its production queue.
-/// Reading progress directly also freezes the clip when credits stall
-/// and stops it when a finished structure waits for placement.
+pub(crate) mod construction;
+pub(crate) mod history;
+pub(crate) mod power;
+
+/// The occupied body can still use the neutral colour on the map and radar.
+pub fn garrison_owner(sim: &Sim, building: &yr_sim::Building) -> Option<u8> {
+    (!sim.occupants(building.id).is_empty()).then(|| sim.building_controller(building))
+}
+
+fn production_clock(sim: &Sim, building: &yr_sim::Building) -> Option<u64> {
+    // A yard moves only when a placement succeeds. Queue progress
+    // remains a sidebar concern even if both pages have work.
+    if building.role == yr_sim::Role::ConstructionYard {
+        return None;
+    }
+    let order = sim
+        .production_of(building.owner)
+        .iter()
+        .find(|o| o.factory.role() == building.role)
+        .filter(|o| !o.done())?;
+    Some(order.progress.max(0) as u64 / 256)
+}
+
+/// Use the same host as the production queue, including player choices.
+/// Use BuildingAnimations::for_session for placement and buildup clocks.
 pub fn building_animation(
     sim: &Sim,
     building: &yr_sim::Building,
 ) -> yr_render::sprites::BuildingAnimation {
     let production = (|| {
-        let host = sim
-            .buildings()
-            .iter()
-            .find(|b| b.owner == building.owner && b.role == building.role)?;
+        let host = sim.production_host(building.owner, building.role)?;
         if host.id != building.id {
             return None;
         }
-        let order = sim
-            .production_of(building.owner)
-            .iter()
-            .find(|o| o.factory.role() == building.role)?;
-        (!order.done()).then_some(order.progress.max(0) as u64 / 256)
+        production_clock(sim, building)
     })();
     let (produced, drained) = sim.power_of(building.owner);
     yr_render::sprites::BuildingAnimation {
+        cell: Some(building.cell),
         elapsed: sim.tick(),
+        powered_elapsed: None,
+        construction: None,
+        garrison_owner: garrison_owner(sim, building),
         production,
         unloading: sim.refinery_unloading(building.id).map(u64::from),
+        red_health: sim.red_health(building),
         damaged: i128::from(building.hp) * 2 <= i128::from(building.max_hp),
         powered: produced >= drained,
     }
@@ -38,8 +58,9 @@ pub fn building_animation(
 
 /// Shared presentation inputs sampled once for one redraw. Rebuild even when
 /// the tick is unchanged so editor/test mutations cannot leave stale state.
-pub struct BuildingAnimations {
-    tick: u64,
+pub struct BuildingAnimations<'a> {
+    sim: &'a Sim,
+    session: Option<&'a crate::session::Session>,
     owners: BTreeMap<u8, BuildingOwner>,
 }
 
@@ -50,8 +71,8 @@ struct BuildingOwner {
     unloading: Option<u64>,
 }
 
-impl BuildingAnimations {
-    pub fn new(sim: &Sim) -> Self {
+impl<'a> BuildingAnimations<'a> {
+    pub fn new(sim: &'a Sim) -> Self {
         let mut owners: BTreeMap<u8, BuildingOwner> = BTreeMap::new();
         for b in sim.buildings() {
             let owner = owners.entry(b.owner).or_default();
@@ -63,13 +84,13 @@ impl BuildingAnimations {
             }
             // Role has six variants, so this search stays bounded as bases grow.
             if !owner.hosts.iter().any(|h| h.0 == b.role) {
-                let production = sim
-                    .production_of(b.owner)
-                    .iter()
-                    .find(|o| o.factory.role() == b.role)
-                    .filter(|o| !o.done())
-                    .map(|o| o.progress.max(0) as u64 / 256);
-                owner.hosts.push((b.role, b.id, production));
+                let host = if b.factory().is_some() {
+                    sim.production_host(b.owner, b.role).unwrap_or(b)
+                } else {
+                    b
+                };
+                let production = production_clock(sim, host);
+                owner.hosts.push((host.role, host.id, production));
             }
         }
         for owner in owners.values_mut() {
@@ -80,8 +101,16 @@ impl BuildingAnimations {
             }
         }
         Self {
-            tick: sim.tick(),
+            sim,
             owners,
+            session: None,
+        }
+    }
+
+    pub fn for_session(session: &'a crate::session::Session) -> Self {
+        Self {
+            session: Some(session),
+            ..Self::new(&session.sim)
         }
     }
 
@@ -89,18 +118,49 @@ impl BuildingAnimations {
         let owner = self.owners.get(&b.owner);
         let host = owner.and_then(|o| o.hosts.iter().find(|h| h.0 == b.role && h.1 == b.id));
         yr_render::sprites::BuildingAnimation {
-            elapsed: self.tick,
-            production: host.and_then(|h| h.2),
+            cell: Some(b.cell),
+            elapsed: self.sim.tick(),
+            powered_elapsed: self.session.and_then(|s| s.powered_loops.get(b.id)),
+            construction: self.session.and_then(|s| s.construction_frame(b)),
+            garrison_owner: garrison_owner(self.sim, b),
+            production: if b.role == yr_sim::Role::ConstructionYard {
+                self.session
+                    .and_then(|s| s.construction.placement_age(b, self.sim.tick()))
+            } else {
+                host.and_then(|h| h.2)
+            },
             unloading: host
                 .filter(|h| h.0 == yr_sim::Role::Refinery)
                 .and_then(|_| owner?.unloading),
+            red_health: self.sim.red_health(b),
             damaged: i128::from(b.hp) * 2 <= i128::from(b.max_hp),
             powered: owner.is_none_or(|o| o.power.0 >= o.power.1),
         }
     }
 }
 
+fn blend_heading(from: u8, to: u8, phase: f32) -> u8 {
+    // Match Unit::turn_towards. A clockwise half turn needs positive 128.
+    let clockwise = i16::from(to.wrapping_sub(from));
+    let arc = if clockwise > 128 {
+        clockwise - 256
+    } else {
+        clockwise
+    };
+    let step = (f32::from(arc) * phase).round() as i16;
+    (i16::from(from) + step) as u8
+}
+
 struct Observation {
+    stance: Option<yr_sim::InfantryPhase>,
+    vehicle: Option<u16>,
+    on_foot: bool,
+    prior: [(Fix, Fix); 2],
+    from: ((Fix, Fix), u8),
+    weapon_from: u8,
+    weapon_facing: u8,
+    facing: u8,
+    visible: bool,
     position: (Fix, Fix),
     shots: u32,
     moving: bool,
@@ -112,35 +172,195 @@ struct Observation {
 #[derive(Default)]
 pub struct UnitAnimations {
     units: BTreeMap<u32, Observation>,
+    phase: Option<f32>,
+    interval_start: f32,
+    has_motion: bool,
     tick: Option<u64>,
+}
+
+/// A display sample. The short line up to the body never enters saved history.
+pub struct ProjectileFrame {
+    /// Degrees above the horizontal. Only voxel missiles use this.
+    pub pitch: i8,
+    /// Move the anchor from the launch origin to the model nose.
+    pub nose_fraction: f32,
+    pub offset: (f32, f32),
+    pub source: u64,
+    pub position: (Fix, Fix),
+    pub motion: Option<(i32, i32)>,
+    pub tip: Option<crate::effects::Trail>,
+    pub(crate) course: Option<crate::effects::history::Course>,
+}
+
+impl crate::session::Session {
+    /// Both an incoming shot and its impact can move on an otherwise still map.
+    pub fn present_motion(&mut self, fraction: f32) -> bool {
+        if !self.animations.has_motion {
+            let sight = self.sight();
+            self.animations.has_motion =
+                self.particles.is_rocking()
+                    || self.sim.projectiles().iter().any(|p| {
+                        p.origin.is_some_and(|o| o.weapon.is_some()) && sight.point(p.x, p.y)
+                    });
+        }
+        self.animations.present(fraction)
+    }
+
+    /// Use the same clamped homing step as the heading. A turn on the next
+    /// tick replaces this estimate. Only the simulation can deliver a hit.
+    pub fn projectile_frame(&self, p: &Projectile) -> Option<ProjectileFrame> {
+        let mut shot = self.projectile_sample(p, self.animations.phase)?;
+        if p.launch.is_some() {
+            if let Some(tip) = &mut shot.tip {
+                tip.offsets = [self.projectile_sample(p, None)?.offset, shot.offset];
+            }
+        }
+        Some(shot)
+    }
+
+    pub(crate) fn projectile_sample(
+        &self,
+        p: &Projectile,
+        phase: Option<f32>,
+    ) -> Option<ProjectileFrame> {
+        let origin = p.origin?;
+        let source = origin.weapon?;
+        let sight = self.sight();
+        if !sight.point(p.x, p.y) {
+            return None;
+        }
+        // A passed aim still gives a range estimate for the height and
+        // firing offset. Only the observed leg may supply its direction.
+        let course = self.flight_course(p);
+        let motion = course.map(|c| {
+            c.observed_step
+                .unwrap_or_else(|| self.sim.projectile_motion_towards(p, c.endpoint))
+        });
+        let from = (p.x, p.y);
+        let mut position = from;
+        if let (Some(phase), Some((dx, dy))) = (phase, motion) {
+            let travel =
+                |d: Fix| Fix::from_raw((f64::from(d.raw()) * f64::from(phase)).round() as i32);
+            let to = (p.x + travel(dx), p.y + travel(dy));
+            if sight.point(to.0, to.1) && sight.point(p.x + dx, p.y + dy) {
+                position = to;
+            }
+        }
+        let tip = self.particle_sources.trail(
+            source,
+            Some(origin.shooter),
+            from,
+            position,
+            self.sim.tick(),
+        );
+        let mut shot = ProjectileFrame {
+            course,
+            pitch: 0,
+            nose_fraction: 0.,
+            offset: (0., 0.),
+            source,
+            position,
+            motion: motion.map(|(x, y)| (x.raw(), y.raw())),
+            tip,
+        };
+        if let Some(launch) = p.launch {
+            self.place_missile(launch, phase.unwrap_or(0.), &mut shot)?;
+        } else {
+            self.place_shell(p, &mut shot);
+        }
+        Some(shot)
+    }
+
+    pub fn vehicle_tilt(&self, id: u32) -> [i8; 2] {
+        self.particles
+            .vehicle_tilt(id, self.sim.tick(), self.animations.phase.unwrap_or(0.))
+    }
 }
 
 impl UnitAnimations {
     /// Sample once per tick, including once before the first step to
     /// establish starting positions. Dead units release their clocks.
     pub fn update(&mut self, sim: &Sim) {
+        self.update_with_sight(crate::visibility::Sight::new(sim, true));
+    }
+
+    pub fn update_with_sight(&mut self, sight: crate::visibility::Sight<'_>) {
+        let sim = sight.sim;
         let tick = sim.tick();
         if self.tick == Some(tick) {
             return;
         }
+        let consecutive = self.tick.is_some_and(|t| t.checked_add(1) == Some(tick));
         self.tick = Some(tick);
+        self.phase = None;
+        self.interval_start = 0.;
+        self.has_motion = false;
         for u in sim.units() {
             let position = (u.x, u.y);
+            let visible = sight.unit(u);
             let previous = self.units.entry(u.id).or_insert(Observation {
+                on_foot: u.loco == yr_sim::terrain::Loco::Foot,
+                vehicle: (u.loco == yr_sim::terrain::Loco::Track).then_some(u.kind),
+                prior: [position; 2],
+                from: (position, u.facing),
+                weapon_from: u.weapon_facing(),
+                weapon_facing: u.weapon_facing(),
+                facing: u.facing,
+                visible,
                 position,
                 shots: u.shots,
+                stance: u.infantry_phase(),
                 moving: false,
                 changed_at: tick,
                 fired_at: None,
                 seen_at: tick,
             });
+            // Never draw a trail from a hidden cell or across a discontinuity.
+            let continuous = consecutive
+                && visible
+                && previous.visible
+                && previous.position.0.raw().abs_diff(u.x.raw()) <= 512
+                && previous.position.1.raw().abs_diff(u.y.raw()) <= 512;
+            previous.prior = if continuous {
+                [previous.prior[1], previous.from.0]
+            } else {
+                [position; 2]
+            };
+            previous.from = if continuous {
+                (previous.position, previous.facing)
+            } else {
+                (position, u.facing)
+            };
+            // A fixed gun uses the body heading. On release it must already
+            // face the shot, even when the position is still interpolating.
+            let fired = previous.shots != u.shots;
+            if fired && !sim.has_turret(u) {
+                previous.from.1 = u.facing;
+            }
+            self.has_motion |= previous.from != (position, u.facing);
+            // At release the barrel must already meet the flash. During
+            // tracking and recentering it can turn between displayed ticks.
+            previous.weapon_from = if continuous && !fired {
+                previous.weapon_facing
+            } else {
+                u.weapon_facing()
+            };
+            previous.weapon_facing = u.weapon_facing();
+            self.has_motion |= previous.weapon_from != previous.weapon_facing;
+            previous.facing = u.facing;
+            previous.visible = visible;
             previous.seen_at = tick;
             let moving = position != previous.position;
             if moving != previous.moving {
                 previous.moving = moving;
                 previous.changed_at = tick;
             }
-            if u.shots != previous.shots {
+            if previous.stance != u.infantry_phase() {
+                previous.stance = u.infantry_phase();
+                previous.fired_at = None;
+                previous.changed_at = tick;
+            }
+            if fired {
                 previous.fired_at = Some(tick);
             }
             previous.position = position;
@@ -151,12 +371,79 @@ impl UnitAnimations {
         self.units.retain(|_, state| state.seen_at == tick);
     }
 
+    /// When the clock restarts mid-tick, interpolate only the remaining
+    /// distance and turn. The next simulation step resets this fraction.
+    pub fn restart_interval(&mut self) {
+        self.interval_start = self.phase.unwrap_or(0.);
+    }
+
+    /// Live redraws share the same fractional tick for art, picking and follow.
+    /// Headless snapshots use the exact simulation pose until this is called.
+    pub fn present(&mut self, fraction: f32) -> bool {
+        let phase = self.interval_start + (1. - self.interval_start) * fraction.clamp(0., 1.);
+        self.has_motion && self.phase.replace(phase) != Some(phase)
+    }
+
+    /// Two strides per forecast, including the one from the previous tick.
+    /// Sight gaps clear the whole track.
+    pub(crate) fn target_track(&self, id: u32) -> Option<[(Fix, Fix); 3]> {
+        let unit = self.units.get(&id)?;
+        (unit.visible && (unit.prior[1] != unit.from.0 || unit.from.0 != unit.position))
+            .then_some([unit.prior[0], unit.prior[1], unit.from.0])
+    }
+
+    pub(crate) fn display_phase(&self) -> Option<f32> {
+        self.phase
+    }
+
+    pub fn pose(&self, u: &yr_sim::Unit) -> ((f32, f32), u8) {
+        let current = (u.x.raw() as f32 / 256.0, u.y.raw() as f32 / 256.0);
+        let Some((phase, state)) = self.phase.zip(self.units.get(&u.id)) else {
+            return (current, u.facing);
+        };
+        let ((x, y), facing) = state.from;
+        let blend = |before: Fix, after: f32| {
+            let start = before.raw() as f32 / 256.0;
+            start + (after - start) * phase
+        };
+        let heading = blend_heading(facing, u.facing, phase);
+        ((blend(x, current.0), blend(y, current.1)), heading)
+    }
+
+    pub fn turret_pose(&self, u: &yr_sim::Unit) -> Option<u8> {
+        let aim = u.weapon_facing();
+        let Some((phase, state)) = self.phase.zip(self.units.get(&u.id)) else {
+            return (aim != u.facing).then_some(aim);
+        };
+        // Share the hull transform only if both ends of the turn agree.
+        if aim == u.facing && state.weapon_from == state.from.1 {
+            return None;
+        }
+        Some(blend_heading(state.weapon_from, aim, phase))
+    }
+
+    pub fn cell(&self, u: &yr_sim::Unit) -> (i32, i32) {
+        let ((x, y), _) = self.pose(u);
+        (x.floor() as i32, y.floor() as i32)
+    }
+
+    pub(crate) fn was_on_foot(&self, id: u32) -> bool {
+        self.units.get(&id).is_some_and(|u| u.on_foot)
+    }
+
+    /// Read the visible vehicle pose before a destruction event releases it.
+    pub(crate) fn last_vehicle(&self, id: u32) -> Option<(u16, Fix, Fix)> {
+        let state = self.units.get(&id).filter(|u| u.visible)?;
+        Some((state.vehicle?, state.position.0, state.position.1))
+    }
+
     pub fn get(&self, id: u32) -> InfantryAnimation {
         let Some(state) = self.units.get(&id) else {
             return InfantryAnimation::default();
         };
         let tick = self.tick.unwrap_or(0);
         InfantryAnimation {
+            stance: state.stance,
             moving: state.moving,
             elapsed: tick.saturating_sub(state.changed_at),
             since_shot: state.fired_at.map(|t| tick.saturating_sub(t)),
@@ -170,7 +457,7 @@ mod tests {
     use yr_sim::{Command, WeaponSpec};
 
     #[test]
-    fn building_production_uses_host_progress_stalls_and_stops_when_ready() {
+    fn neither_yard_queue_moves_the_crane_during_payment_stalls_or_ready() {
         use yr_sim::{BuildingSpec, Factory, Product, Role, OWNER_ENEMY, OWNER_PLAYER};
         let mut sim = Sim::new(4);
         let yard = |x, owner| Command::PlaceBuilding {
@@ -211,7 +498,7 @@ mod tests {
         ]);
         assert_eq!(
             building_animation(&sim, &sim.buildings()[0]).production,
-            Some(0)
+            None
         );
         assert_eq!(
             building_animation(&sim, &sim.buildings()[1]).production,
@@ -226,12 +513,12 @@ mod tests {
         sim.step(&[]);
         assert_eq!(
             building_animation(&sim, &sim.buildings()[0]).production,
-            Some(2)
+            None
         );
         sim.step(&[]);
         assert_eq!(
             building_animation(&sim, &sim.buildings()[0]).production,
-            Some(2)
+            None
         );
         let hash = sim.state_hash();
         for _ in 0..10 {
@@ -246,6 +533,18 @@ mod tests {
             building_animation(&sim, &sim.buildings()[0]).production,
             None
         );
+        // A finished order stays at the front as the other page starts.
+        sim.set_credits(100);
+        sim.step(&[Command::Produce {
+            factory: Factory::Defence,
+            kind: 2,
+            product: Product::Building(spec),
+            cost: 100,
+            ticks: 4,
+        }]);
+        let first = &sim.buildings()[0];
+        assert_eq!(building_animation(&sim, first).production, None);
+        assert_eq!(BuildingAnimations::new(&sim).get(first).production, None);
         let mut damaged = sim.buildings()[0].clone();
         damaged.hp = 500;
         assert!(building_animation(&sim, &damaged).damaged);
@@ -264,6 +563,79 @@ mod tests {
             armor: 0,
             weapon,
         }
+    }
+
+    #[test]
+    fn displayed_half_turn_matches_eight_steering_steps() {
+        let mut sim = Sim::new(42);
+        sim.set_vehicle_turn_rates(Some(vec![16]));
+        let mut vehicle = spawn(0, None);
+        let Command::Spawn { loco, .. } = &mut vehicle else {
+            unreachable!()
+        };
+        *loco = yr_sim::terrain::Loco::Track;
+        sim.step(&[vehicle, Command::SetMapUnitFacing { id: 1, facing: 192 }]);
+        let order = Command::Move {
+            id: 1,
+            x: Fix::from_int(5),
+            y: Fix::ZERO,
+        };
+        for step in 1..=8 {
+            sim.step(if step == 1 {
+                std::slice::from_ref(&order)
+            } else {
+                &[]
+            });
+            assert_eq!(
+                blend_heading(192, 64, step as f32 / 8.),
+                sim.units()[0].facing
+            );
+        }
+    }
+
+    #[test]
+    fn display_turns_follow_the_short_arc_with_clockwise_ties() {
+        for from in 0..=u8::MAX {
+            for to in 0..=u8::MAX {
+                let clockwise = to.wrapping_sub(from);
+                let counter = from.wrapping_sub(to);
+                let distance = clockwise.min(counter);
+                for step in 0u8..=8 {
+                    let phase = f32::from(step) / 8.;
+                    let drawn = blend_heading(from, to, phase);
+                    let travelled = if clockwise <= counter {
+                        drawn.wrapping_sub(from)
+                    } else {
+                        from.wrapping_sub(drawn)
+                    };
+                    let expected = (u16::from(distance) * u16::from(step) + 4) / 8;
+                    assert_eq!(u16::from(travelled), expected, "{from} to {to} at {phase}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn live_turn_crosses_zero_on_the_short_arc_and_skipped_ticks_snap() {
+        let mut sim = Sim::new(1);
+        let mut animation = UnitAnimations::default();
+        sim.step(&[
+            spawn(0, None),
+            Command::SetMapUnitFacing { id: 1, facing: 248 },
+        ]);
+        animation.update(&sim);
+        sim.step(&[Command::SetMapUnitFacing { id: 1, facing: 8 }]);
+        animation.update(&sim);
+        assert_eq!(animation.pose(&sim.units()[0]).1, 8);
+        for (fraction, facing) in [(0.25, 252), (0.5, 0), (0.75, 4)] {
+            assert!(animation.present(fraction));
+            assert_eq!(animation.pose(&sim.units()[0]).1, facing);
+        }
+        sim.step(&[]);
+        sim.step(&[Command::SetMapUnitFacing { id: 1, facing: 64 }]);
+        animation.update(&sim);
+        assert!(!animation.present(0.25));
+        assert_eq!(animation.pose(&sim.units()[0]).1, 64);
     }
 
     #[test]

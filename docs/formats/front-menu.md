@@ -40,6 +40,14 @@ occupy y=535. Blank row backgrounds extend through that row. The bottom cap
 starts at y=577 and clips at the canvas edge. Status starts
 at y=568, overlapping the movie's lower two border pixels. The same transform
 handles drawing, pointer hits and saved-slot clicks. World zoom has no effect.
+The status and version baselines are y=578 and y=581. A bitmap that exceeds
+the remaining 22 or 19 rows uses the fallback face for that label (#1506).
+The version also switches to the built-in face if the text exceeds the
+144 pixels inside its padding (#1710). At 640x480 and 800x600, the authored
+64-column font needs 649 pixels for "OpenYR 0.1". The 80-pixel fallback
+stays centred at x=716. The 7- and 8-column fonts fit without a switch.
+Dialog status messages still count rows using the body face. An authored
+phase-0 check covers 19-, 22- and 32-row fonts at 800x600 and 640x480.
 
 The observed normal control uses frame 2. Native hover/pressed phases still use
 frames 3/4 pending controlled comparison. Empty rows use SDBTNBKGD alone.
@@ -88,6 +96,21 @@ The initial front page no longer paints a keyboard underline or idle help
 text. Explicit native keyboard navigation retains its provisional focus cue;
 pointer press and page changes hide it. A captured original Tab input did not
 establish a focus change, so it does not calibrate that cue.
+Scaled-down front menus use a second row for focus underlines that are one
+row tall at the original size (#1163). This keeps them visible when the
+compositor skips a row at compact sizes.
+Standard shell button captions leave room for the compact underline at
+row 35 of the 42-pixel button (#1532). The existing centering and width
+apply to a fitting bitmap. A bitmap that reaches the underline uses the
+fallback face whether or not the button has focus. The authored Main Menu
+test exercises 29- and 32-row faces at 800x600 and 640x480.
+
+A standard shell button also uses the fallback face when a wide bitmap
+would cut off an ASCII caption that fits in full with the fallback (#1684).
+The authored 32-column face clips Confirm and Keep current with the old
+layout. Both captions now match the full fallback rendering at 800x600
+and 640x480. The shorter Exit caption still uses the supplied bitmap.
+The same underline and hit rectangles apply to both faces.
 
 The heading correction in #142/#143 matches Main Menu, Single Player and
 Skirmish Game, including the observed final glyph color. The native regression
@@ -124,8 +147,14 @@ retail map's authored preview and two participants. Names, nine Allied/Soviet
 countries in retail registry order, eight colors, authored start indices, opposing teams, Short Game,
 three native speeds, credits and unit count feed actual setup and saved metadata.
 Battle opens with two participants. Free For All opens a third slot on
-maps with three distinct passable starts. Explicit starts reserve their cells,
-including waypoint aliases in Battle. Country menus include Yuri after the
+maps with three distinct passable starts. When Free For All clears the team
+fields, the form keeps the Battle teams for a return through the mode control
+or through a map with only two usable starts (#1329). The second computer's
+setup also survives periods when its slot is closed (#1332). Reopening the slot
+gives it an unused color if its previous one was taken, and returns a conflicting
+or unavailable start to Auto. Loading a save uses its own roster and clears
+earlier form choices. Explicit starts reserve their cells, including waypoint
+aliases in Battle. Country menus include Yuri after the
 nine Allied and Soviet countries. Yuri uses YACNST,
 YAPOWR, YAREFN, YAWEAP and YABRCK, with PCV, SMIN, four LTNKs and four INITs
 in the ten-unit force. SMIN deploys into YAREFN, and that refinery packs
@@ -134,6 +163,13 @@ miner is not itself a dock harvester. Mind control remains a later faction
 mechanic.
 Team Alliance, difficulty and random maps remain unavailable.
 Its form layout is provisional. A valid authored thumbnail takes priority.
+The map title beneath that thumbnail preserves the distinguishing suffix
+within its centered 136-pixel caption (#1384). Fitting titles display in
+full. The authored Skirmish flow verifies both title endings and map
+references at 800x600 and 640x480.
+The mode and map title use separate 22-pixel rows at y=167 and y=189 (#1505).
+The same fallback face fits both rows when the loaded bitmap is taller.
+The compositor verifies the 22- and 32-row faces at both framebuffer sizes.
 Skirmish and the Battle chooser use the shared terrain renderer when the
 thumbnail is absent or invalid (#628). The chooser reports both errors when
 the thumbnail and terrain fail.
@@ -144,6 +180,35 @@ old worker leaves its slot. Returning to the same row requires a fresh
 preview if the old worker was cancelled. Its late result or error cannot
 enable Use Map or replace the current preview. An ongoing asset read or
 decode may finish before the renderer notices cancellation.
+
+Game Type and Game Map start at y=98 and use the fallback face when the
+installed font exceeds the 28 pixels above the list borders at y=126
+(#1529). The headings retain their column widths. Select Engagement keeps
+the installed face. Authored 28- and 32-row fonts cover both headings at
+800x600 and 640x480.
+
+The Game Type highlight follows the current Skirmish mode while the
+preview loads (#1538). When the preview is ready, it shows the mode that
+Use Map will retain. A Free For All setup shows Battle for a map with
+fewer than three distinct passable starts. Accepting the map applies the
+existing fallback. Previewing or cancelling keeps the current roster.
+The highlight reports the mode. Set the mode through Skirmish setup.
+
+The Battle chooser measures mode labels and map titles against their list
+columns (#1362). Both lists use the fallback face when the bitmap glyphs
+exceed the 19-pixel row height. The 18 map rows retain their existing
+selection and pointer geometry. Authored 19- and 24-pixel fonts and long
+translations exercise the shared compositor at 800x600 and 640x480.
+Long Battle map titles keep their distinguishing suffix in the 171-pixel
+text column (#1382). The catalog retains at most 128 characters, including
+two dots when it drops a prefix. The row fits the stored suffix to its font
+width. Authored catalog checks cover both caps, full short labels, and
+selecting the original map through its row.
+
+If a wide font cannot fit the omission marker and any title suffix, the
+chooser row and Skirmish setup caption use the built-in face (#1686). The
+authored 64-column font keeps North and South visible at 800x600 and
+640x480. A short title such as HQ still uses the loaded bitmap.
 
 The Battle map list uses a 41-pixel scrollbar thumb on a 299-pixel track.
 When the stock scrollbar images are unavailable, the chooser draws a dark
@@ -157,13 +222,41 @@ selected map once its preview is ready.
 A press on Use Map or Cancel preserves the current keyboard target until
 the click activates a button (#634). This lets Enter use the selected map
 after an abandoned click when the list has focus.
+Pressing an enabled chooser button stops held list navigation (#1299).
+The ready map stays selected until release. A fresh arrow can still interrupt
+the press and select another map.
+Held navigation stops when focus moves between the list and buttons (#1193).
+Fresh arrows work on either side. Held arrows still repeat within the list.
+Clicking a map row stops held navigation (#1281). The clicked row keeps its
+ready preview or finishes loading it. A fresh arrow can select another map.
+Grabbing the scrollbar thumb stops held list navigation (#1277).
+The drag preserves the ready preview, and a fresh arrow press can select
+another map after the mouse releases the thumb.
+Standalone Shift, Control, Alt and Super presses keep the scrollbar thumb
+grabbed (#1655). Pointer motion still scrolls the list with the modifier
+held. Mouse-up and deliberate keyboard navigation still end the drag.
+The scroll arrows and track clicks also stop held navigation (#1285).
+They preserve the new scroll position and the selected preview through repeats.
+The footer describes Cancel when that button has keyboard focus (#1195).
+Enter or Escape returns and keeps the current map.
+Scrollbar clicks clear the underline and keep the Cancel hint (#1234).
+The footer follows the same list or button target as Enter.
+The list explains when Enter becomes available (#1218). The ready hint
+appears after the worker publishes the selected preview.
 
-Each country uses its side's base, production catalog, starting force, AI
-choices and SIDEC archive. Allied bases use GACNST, GAPOWR, GAREFN, GAWEAP,
-GAPILE, and their ten-unit force uses AMCV, CMIN, four MTNKs and four E1s.
-Soviet equivalents are NACNST, NAPOWR, NAREFN, NAWEAP, NAHAND and SMCV,
-HARV, four HTNKs and four E2s. Yuri equivalents are YACNST, YAPOWR, YAREFN,
-YAWEAP, YABRCK and PCV, SMIN, four LTNKs and four INITs. The Yuri production
+The Skirmish screen uses mobile starts when the rules list a base unit
+and enable bases (#935). Each side starts with one construction vehicle.
+The unit slider selects its escorts. Production stays empty until the player
+deploys. A second click on the selected vehicle or D creates a yard on a
+clear footprint and unlocks the first power plant. See the
+[opening observations](skirmish-setup.md#mobile-skirmish-openings).
+
+Direct demonstration matches and older saves use prebuilt bases.
+The Allied demo has GACNST, GAPOWR, GAREFN, GAWEAP and GAPILE. Its ten-unit
+force has AMCV, CMIN, four MTNKs and four E1s. Soviet equivalents are NACNST,
+NAPOWR, NAREFN, NAWEAP, NAHAND and SMCV, HARV, four HTNKs and four E2s.
+Yuri equivalents are YACNST, YAPOWR, YAREFN, YAWEAP, YABRCK and PCV,
+SMIN, four LTNKs and four INITs. The Yuri production
 list is LTNK, TELE, CAOS, SMIN, INIT, BRUTE and YURIPR, plus structures whose
 prerequisite names YACNST. `SIDEC02MD.MIX` supplies the Yuri pause plates.
 It does not contain the production button sheets, so the match panel uses
@@ -180,39 +273,117 @@ when they are sparse. Auto chooses a different point from an explicit opponent.
 Changing maps clears positions absent from the accepted map. Narrow Start and
 Team fields use a compact arrow when the label needs more room (#677). This
 keeps Auto and the no-team value readable with fallback font metrics.
+The participant headings fit their translated text within each column (#1334).
+Short labels keep their existing positions. The compositor checks all five
+columns at the nominal and compact sizes.
+The closed participant fields use fallback glyphs when a bitmap exceeds
+17 rows (#1347). This leaves room for the selector arrows and focus cue
+at compact scale. The headings begin at y=34 and use the configured font
+when it fits in the 25 rows above the fields. A taller bitmap uses the
+fallback face before the same column-width fit (#1526).
 Drop-downs support mouse and arrow/Enter selection, Escape dismissal and Tab
 navigation. With a closed selector focused, Home and End choose the first and last available
 value (#612). They skip missing waypoint indices and values reserved by the
 other player. Both closed country fields use the same list as the dropdown.
 End selects Yuri, and arrow keys step between Russia and Yuri (#735).
+The dropdown and closed country field use the same localized country name
+from the string table (#1336). Each falls back to its English name when the
+entry is missing.
+Dropdown labels use fallback glyphs when the installed bitmap is taller
+than the 18 pixels available inside a row (#1345). A fitting bitmap keeps
+its existing placement. The row bounds remain shared by drawing and
+pointer selection.
 In an open dropdown, Home and End move the highlight to the
 first or last available item (#614). Enter accepts the highlighted value and
 Escape dismisses it. Arrow keys keep their existing wrapping in the popup.
-Clicking outside dismisses the popup and consumes the click, including over Start.
+Clicking a disabled row keeps the popup open at its current highlight (#1177).
+A left click outside dismisses the popup and consumes the click, including
+over Start. Right-click also dismisses it. Middle and side mouse buttons
+leave the popup and its highlight in place (#1659).
 Name editing supports selection replacement, Ctrl+A and Unicode backspace;
 Enter moves focus without starting a match. Invalid names disable Start.
+Enter and keypad Enter stay on a focused Credits or Unit Count slider
+(#1165). The arrows still adjust the slider. Tab can move focus to Start
+for a deliberate keyboard launch.
 When a name is too wide, its focused editor shows a two-dot marker and the
 end of the name so typing and backspace remain visible (#636). Unfocused
 fields and whole-name selection still display the beginning.
 
 Selected colors come from retail [Colors] HSV values evaluated with bounded
 integer ratios, avoiding float cancellation at exact component boundaries. They reach sprite remaps,
-radar, fallback markers and loading bars. Short Game counts surviving structures
-for victory; otherwise surviving units also count. Slow/Normal/Fast pace the
-window at 10/15/30 steps per second without changing simulation tick arithmetic.
-These are native speed presets, not measured original speed-slider timings.
-Unsupported MCV Repacks, Crates, Superweapons and Build Off Ally remain disabled.
+radar, fallback markers and loading bars. Short Game counts surviving
+structures and mobile construction vehicles (#1000). Other units and
+garrisoned infantry also count in ordinary matches. Slow, Normal, Fast and Very Fast
+run at 10, 15, 30 and 60 steps per second. New matches default to Very Fast
+based on the [recorded skirmish countdown](rules.md#vehicle-movement-885-to-888).
+Localized Skirmish settings captions fit the measured width of their own
+columns (#1486). The Speed, Credits and Unit Count labels end before their
+controls. Checkbox captions stay within the form, including when Free For All
+is available. Authored compositor checks cover both 800x600 and 640x480.
+Skirmish settings captions, checkmarks and the speed field use the fallback
+face when the bitmap exceeds 17 rows (#1503). This leaves room for the
+checkmark's one-pixel inset. Numeric slider values keep their own text
+height and width limits. The phase-0 compositor check uses 17- and 32-row
+fonts at both framebuffer sizes.
+Game Speed shows a yellow underline when keyboard focus reaches it (#1157).
+The cue spans two menu pixels so it stays visible in compact layouts. Closing
+the speed picker returns to the focused field. Original focus styling remains
+open in #96.
+The redraw clock carries fractional ticks and processes at most 250 ms of
+elapsed time per redraw (#877). Excess time from a stall is discarded. Menus
+and match results clear the clock, so the next live tick starts from a fresh
+interval. A paused move or turn keeps its last displayed pose on resume.
+The renderer finishes the remaining part of that move or turn during
+the fresh interval. The next tick restores normal interpolation (#1392).
+Captured WAV duration and sidebar estimates use the selected rate.
+Menus schedule updates at 60 Hz. A live match uses the monitor rate up
+to 240 Hz, falling back to 60 Hz for an absent rate or one below 48 Hz.
+Window creation, movement, scale changes and focus recovery sample the
+monitor. The camera, hull angle and unit position share the last due
+deadline. Missed redraws do not shift the next deadline (#952, #1305).
+
+In the [five-cell reversal](rules.md#vehicle-movement-885-to-888), a
+Very Fast match starts travelling at step 32 and arrives at step 95 (#1594).
+With uneven wakes the 60, 120 and 144 Hz tests yield 64, 128 and 155
+changes in displayed position. All reach the same state after two seconds.
+These are scheduled samples. Actual frame delivery depends on the host.
+
+Only changed frames request a redraw. Panning and zooming can reuse terrain
+and shroud when the map, viewport size, shading and edges match. On each
+axis, use the old and new camera positions and zoom levels to find screen
+pixels that sample the same map pixel. Copy matching runs and redraw
+missing rows and columns. Repeated samples also carry their shroud and
+faded terrain colours (#1304, #1339, #1386).
+
+At fractional scroll positions, project a terrain edge and a sprite anchor
+to the same nearest screen pixel. Round the anchor before applying the
+sprite canvas offset. A fixed object then stays on its ground mark when
+the camera moves in either direction (#1341).
+
+At the left and top edges of the viewport, a sprite can remain visible
+after its anchor or canvas origin moves off screen. Round half pixels
+right or down on both sides of zero. This keeps a one-pixel pan from
+moving a sprite two pixels. The authored shuttle and van tests compare
+colour and click targets with a crop taken 64 pixels inside the view
+(#1716). This is a consistency check within OpenYR.
+
+The window title updates after the frame is submitted. Selection count,
+placement, attack mode and match results update on the next redraw. During
+play the tick, credit and AI group counters refresh at most every 250 ms
+unless another title change is due (#1338).
+
+[MCV Repacks](skirmish-setup.md#moving-a-yard-1020) starts checked.
+Click it or use Space on the focused checkbox to change it.
+Crates, Superweapons and Build Off Ally remain disabled.
 Soviet source controls differ from Allied dimensions: repair/sell are 52x32,
 power pips 16x2 and tabs 32x28. Decode bounds and pointer hits use those sizes;
 exact side-specific placement still needs original observation.
 
-Smaller unit counts take a prefix of that force; larger counts retain one
-MCV and miner, then repeat groups of four tanks and four infantry. Negative
-counts, counts larger than the map rectangle, or insufficient nearby space
-return a setup error instead of silently reducing the force. This is the
-native sandbox composition, pending original starting-force observations.
-Press D in a match to deploy a selected Allied, Soviet or Yuri MCV on a clear
-footprint (#693, #741). The generated starting bases remain part of the sandbox.
+In the demonstration setup smaller counts take a prefix of the force.
+Larger counts retain one MCV and miner, then repeat groups of four vehicles
+and four infantry. Negative counts, counts larger than the map rectangle
+or insufficient nearby space return a setup error.
+
 Chrono Miner teleportation, GI deployment and country special abilities
 remain unimplemented. CMIN uses the shared harvesting and unloading loop.
 
@@ -220,12 +391,23 @@ One loader handles preview and replacement-match jobs. It keeps the current
 page's return route, shows loading, retains the old match until successful
 replacement, and ignores cancelled results. Its worker prepares the session,
 terrain and sprite bank before committing the replacement. Preview loading
-shows the selected map and current stage. Match loading uses the retail
+shows the selected map and current stage. Long preview titles keep their
+identifying suffix inside the 568-pixel caption (#1378). The shell shares the
+bounded name fitting used by the battle loader. Two authored catalog titles
+with the same prefix stay distinct at 800x600 and 640x480 and still resolve
+through their original map references. The stage, cancel hint and footer
+use the built-in face when a wide bitmap cannot show the complete message
+(#1688). The Battle chooser uses the same width check for the pending
+preview caption below its list. Authored 64-column and 8-column fonts
+verify the fallback and the fitting bitmap at both shell sizes.
+Match loading uses the retail
 selected country screen, the selected map thumbnail and preparation bars;
 see [loading-screen.md](loading-screen.md) for asset evidence and calibration
 limits. The bars represent completed stages, not elapsed time or network peers.
-Back/Escape requests cancellation; the
-worker checks that request before each stage. An immediate retry captures its
+The front preview button uses the same Cancel label as the Battle chooser.
+Its hint names Escape and Enter (#1690). Clicking Cancel, pressing Escape,
+or using Enter or keypad Enter returns to Single Player. The worker checks
+for cancellation before each stage. An immediate retry captures its
 map and setup and waits for that worker to stop. Cancelling again removes the
 queued retry. Stale progress and results cannot replace the active screen.
 Starting a match drops the movie, preview and front art, clears Shift/Control
@@ -240,6 +422,19 @@ has been accepted. An empty catalog or a deliberate preview cancellation
 retains the Single Player route. An authored test exercises the actual workers
 with a missing map and a small alternate map, then captures the diagnostic,
 chooser and accepted setup with `OPENYR_FRONT_PROOF`.
+If a chooser preview fails, Enter or keypad Enter with the list focused
+retries the same row (#1185). The footer shows the shortcut. A held repeat
+leaves the active map alone when the preview becomes ready. A fresh press
+accepts it.
+Navigation that stays on the same row keeps the diagnostic (#1201).
+Clicking the failed row or pressing Enter can retry it.
+When the thumbnail and terrain fallback both fail, the chooser wraps the
+diagnostic within the body below the list (#1247). The text uses measured
+glyph widths and fits as many lines as the body allows before the footer.
+The authored unknown-theater and invalid-thumbnail case shows both reasons.
+If the installed font would clip the diagnostic, the chooser uses the
+fallback face when it can display the complete message. Shorter errors
+that fit keep the installed face (#1528).
 Front reload clears the previous installation's catalog, art, and previews
 before opening the selected directory (#640). If opening fails, the menu uses
 fallback visuals and a failed Skirmish preview returns to Single Player. Once
@@ -248,6 +443,20 @@ authored directory test takes the install offline, restores it with a different
 map, and verifies that the restored map's preview can be accepted.
 
 A movie failure can be dismissed while the other controls remain usable.
+Front startup keeps the preferences and presentation diagnostics together (#1197).
+A later movie decode error also appears in the existing Main Menu recovery
+dialog. If it interrupts Single Player, Return resumes that page and the
+player makes a fresh Load or Skirmish selection (#1672).
+If the player is already in Skirmish setup, dismissing the diagnostic returns
+there with the edited settings and prepared preview (#1661).
+If the player was choosing a Battle map, Return keeps the selected row,
+scroll position and ready preview (#1663). Use Map still requires a fresh action.
+A late movie failure preserves the saved-match diagnostic and return route (#1199).
+The combined dialog returns to the selected saved match at its previous scroll
+position.
+A movie error added to an open diagnostic preserves Return input (#1289).
+The keyboard underline and held click stay active. Enter or release on Return
+dismisses the combined message to its original destination.
 
 The first Tab on Main Menu selects Single Player, and the first Shift+Tab
 selects Exit. Further navigation skips disabled actions. Single Player uses
@@ -289,11 +498,85 @@ y=470. The scroll control starts at (357,330). Fifteen original crop hashes
 cover both headings, the backdrop, labels, buttons, the lit Tooltips control
 and the three complete volume controls at original values 0, 7 and 7.
 
+Tooltips, Target Lines and See Hidden Objects fit their captions into
+the column from x=166 to x=336 (#1544). A bitmap taller than 16 rows
+uses the fallback face for those captions and the text checkmark. The
+last two rows remain available for the compact keyboard underline.
+Authored frames check a long Tooltips caption and both font heights
+at 800x600 and 640x480.
+
+The Scroll Rate caption fits the space before the right-aligned speed
+value, with at least four pixels between their text bounds (#1534).
+The pair uses the fallback face if the installed bitmap exceeds the
+22 rows above the top bevel or the speed value leaves no caption space.
+Fitting text keeps its position. The authored Options frames check a long
+translation and 22- and 32-row fonts at 800x600 and 640x480.
+
+The three localized volume captions fit the 129-pixel span above each track
+and value well before centering (#1488). Authored long captions match fitting
+references at 800x600 and 640x480. The captions begin at y=445 and have
+23 rows before the top bevel at y=468. A taller bitmap uses the fallback
+face for the caption, while slider values use their own limits (#1512).
 Music, sound effects and voices have independent levels from 0 to 10.
 Existing installations start at 10 on each control to preserve their mix.
+After clicking an Options slider, Tab and Shift+Tab continue from that slider
+(#1155). The keyboard cue appears on the next focused control. The first Tab
+on a fresh Options page still selects Keyboard, or Back with Shift. Authored
+input checks cover three framebuffer sizes and the compositor cue at 800x600.
+The Options footer shows the keyboard-focused control's hint when the
+pointer is off the controls (#1181). Hovering over another enabled control
+shows that control's hint.
+Left, Right, Home and End adjust a focused slider. With Alt/Option,
+Command/Super or Control held, those keys are suppressed until key-up or a
+fresh deliberate press, so releasing the modifier cannot change or save the
+setting through key repeat (#1173).
+A later modifier also stops an already-held key (#1187), even when pressed
+and released between two repeats.
+Moving focus stops a held adjustment (#1189). Tab and mouse focus changes
+require a fresh adjustment press on the next Options control.
+Grabbing the same slider also stops repeats from the prior adjustment (#1273).
+The thumb follows the pointer, and a fresh arrow press can adjust it again.
+An active slider drag continues through rejected modifier chords (#1295).
+Standalone Alt, Super, Control and Shift key presses also keep a held
+Options thumb active (#1352).
+Mouse motion still adjusts and saves the setting after the rejected key.
+Enter and keypad Enter keep focus on the slider and leave its value and click
+cue unchanged (#1179). These keys also leave a held thumb active, so the
+player can keep dragging and saving the value (#1297). Space and its repeats
+also leave the held Options thumb active without changing its value (#1522).
+Arrow adjustments still change the setting.
 The scroll rate applies to edge and keyboard panning. Tooltips controls
 the battlefield sidebar. Keyboard can assign Attack Move to an available
 letter and restore A. The native preferences file stores these choices.
+A captured key's repeats stay out of menu navigation until release (#1269).
+The current control retains focus when the Reserved diagnostic appears. A fresh
+arrow still navigates.
+After saving an assignment, focus returns to the new-hotkey field (#1271).
+A fresh Enter starts another capture.
+The capture stays active if the pointer leaves the framebuffer or a resize
+clears pointer tracking. Window focus loss and Escape cancel it (#1311).
+Right-click also dismisses the active prompt and keeps the Keyboard page and
+its focus. A later right-click returns to Options (#1518).
+If the front movie fails on Options, Keyboard or Controls, Return restores
+the page and preserves its applied settings (#1669). A fresh New Hotkey
+action is needed to restart an interrupted capture.
+Clicking the new-hotkey field gives it keyboard activation. After dismissal,
+Enter reopens capture there and preserves the saved binding (#1520).
+The new-hotkey prompt starts at y=400 and reserves the compact focus
+underline starting at y=420 (#1536). Text uses the fallback face if the
+bitmap exceeds 20 rows. The idle hint, capture prompt and proposed key
+keep their position and fit above the cue at 800x600 and 640x480.
+Standalone modifier presses leave the capture prompt active (#1356).
+Repeats from a rejected chord stay out of menu navigation after a plain
+key reaches Assign. A deliberate assignment still saves the binding.
+Activating Reset All with the keyboard keeps its underline and focus
+(#1313). The reset saves the default binding and clears the pending key.
+Assign and Reset All reserve the last two button rows for the compact focus
+underline. Their captions start three rows below the top and use the fallback
+face if the bitmap exceeds the remaining 20 rows (#1514). Translated action
+captions fit the 122 pixels inside each button's bevel before centering
+(#1524). Authored frames cover the fallback and bitmap faces at 800x600 and
+640x480.
 The display, campaign difficulty, target lines, hidden objects and network
 controls remain unavailable. OpenYR controls opens mute, zoom, edge
 scrolling and game data selection.
@@ -307,6 +590,14 @@ selections retain a recovery route.
 The chooser's script and acceptance helper are tested separately; physical
 desktop/Retina/resizing exercise remains open in #97 because the live binding
 was unavailable.
+
+Front artwork, the Battle catalog, and menu music use the same mounted asset
+catalog (#852). A readable catalog can still supply the intro when the movie
+is missing. A worker builds the sound bank and decodes the intro after the
+front menu mounts the assets (#867). The window starts playback with the
+current mute and volume settings when it receives the result. A directory
+change discards the old result and retains only the latest pending request.
+An accepted match clears that request and discards any old menu audio.
 
 The music router selects THEMEMD.INI's INTRO sound, even though Normal=no
 excludes it from the match playlist. The existing CoreAudio worker owns its
@@ -352,8 +643,10 @@ string and never truncates the diagnostic to a character limit.
 The text viewport ends at y=544. Line spacing is at least 24 pixels and grows
 to cover taller optional fonts. Overflow scrolls with Up/Down, Page Up/Down,
 Home/End or the wheel. The footer shows the visible line range. Opening another
-page or message resets its scroll position. Back, Enter on Back and Escape
-retain their recovery routes; scrolling never reaches match input.
+page or message resets its scroll position. A diagnostic with an appended movie
+error retains its current first visible line (#1267). End can reach the added
+error. Back, Enter on Back and Escape retain their recovery routes.
+Scrolling stays within the recovery dialog.
 
 `retail_recovery_messages_use_font_width_and_stay_inside_the_panel` checks
 proportional widths, Unicode token reconstruction, all reachable lines,
@@ -369,11 +662,21 @@ under #96. In-match message layout is unchanged by this slice.
 ## Native click feedback (#344)
 
 An enabled button uses SDBTNANM frame 2 at rest, 3 on hover and 4 while
-held. A persistent action flashes frames 4 and 3 on release. The other
+held under the pointer. Dragging out of a held button restores the idle art
+(#1169). Re-entering its hit box restores the pressed frame. A persistent
+action flashes frames 4 and 3 on release. The other
 frames show mechanical parts. Frames 5 through 10 withdraw the switch
 tray and frames 16 through 11 close the metal cover. Changing pages now
 retracts, reveals or replaces the affected sidebar rows. Unchanged rows
 stay visible. Navigation takes effect immediately, including during motion.
+Hovering an enabled incoming button shows its normal hover frame and
+caption during the drawer animation (#1540). Moving away lets that
+row show its current animation frame again. Disabled and outgoing rows
+keep their transitions. Authored frames check phases 0, 6 and 11 at
+800x600 and 640x480.
+When hover, press or keyboard focus reveals an incoming button, its
+transparent pixels show the shell backing (#1542). The authored
+comparison matches the steady button row at 800x600 and 640x480.
 The twelve presentation steps use the existing 15 Hz shell clock. Original
 wall-clock transition timing remains open in #96.
 

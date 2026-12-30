@@ -1,4 +1,4 @@
-//! Bounded logical framebuffer sizes that fit compact physical windows.
+//! Window visibility and bounded logical framebuffer sizes.
 use super::*;
 
 pub(super) fn frame_for_surface(physical: (u32, u32), scale: f64) -> Option<(u32, u32)> {
@@ -12,7 +12,33 @@ pub(super) fn frame_for_surface(physical: (u32, u32), scale: f64) -> Option<(u32
 }
 
 impl App {
+    pub(super) fn can_redraw(&self) -> bool {
+        self.surface_ready && !self.occluded
+    }
+
+    pub(super) fn request_redraw(&self) {
+        if self.can_redraw() {
+            if let Some(window) = &self.window {
+                window.request_redraw();
+            }
+        }
+    }
+
+    pub(super) fn set_occluded(&mut self, occluded: bool) {
+        if self.occluded == occluded {
+            return;
+        }
+        self.occluded = occluded;
+        if !occluded {
+            // The match and menu clocks keep running while covered.
+            self.view.dirty = true;
+            self.request_redraw();
+        }
+    }
+
     pub(super) fn resize_window(&mut self, physical: (u32, u32), scale: f64) -> Result<(), String> {
+        self.surface_ready = false;
+        self.object_hits = Default::default();
         self.order_feedback.clear();
         self.invalidate_pointer();
         let Some(frame) = frame_for_surface(physical, scale) else {
@@ -29,6 +55,7 @@ impl App {
             }
         }
         self.frame_size = frame;
+        self.surface_ready = true;
         self.view.dirty = true;
         Ok(())
     }

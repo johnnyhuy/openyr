@@ -138,6 +138,35 @@ fn retail_main_menu_cancel_and_immediate_retry_enters_the_requested_match() {
 }
 
 #[test]
+fn retail_skirmish_restart_replays_previous_mobile_layouts() {
+    // Each folder has the original opening and a later save from the same build.
+    let Some(folders) = std::env::var_os("OPENYR_PREVIOUS_OPENINGS") else {
+        return;
+    };
+    let root = retail_directory();
+    for folder in std::env::split_paths(&folders) {
+        for mcv in ["AMCV", "SMCV", "PCV"] {
+            let path = folder.join(mcv);
+            let mut app = new_app(root.to_string_lossy().into(), "XMP29U2.MAP".into(), 1);
+            app.open_menu(Page::Pause);
+            app.start_menu_load(Some(path.join("turn-13.oyrsave")));
+            wait(&mut app);
+            assert_eq!(app.session.as_ref().unwrap().sim.tick(), 14);
+            app.open_menu(Page::Abort);
+            click(&mut app, Button::Restart);
+            wait(&mut app);
+            let game = app.session.as_ref().unwrap();
+            assert_eq!(game.sim.tick(), 1);
+            assert!(
+                yr_app::snapshot::encode(game).unwrap()
+                    == std::fs::read(path.join("start.oyrsave")).unwrap()
+            );
+            eprintln!("{mcv} restart restored the original tick 1 save");
+        }
+    }
+}
+
+#[test]
 fn retail_skirmish_settings_start_save_restore_and_restart_both_participants() {
     use yr_app::{menu::setup::Field, session::StartOptions};
     let directory = retail_directory();
@@ -202,11 +231,14 @@ fn retail_skirmish_settings_start_save_restore_and_restart_both_participants() {
         assert_eq!(s.sim.credits(), 5000);
         assert_eq!(s.sim.credits_of(yr_sim::OWNER_ENEMY), 5000);
         for owner in [yr_sim::OWNER_PLAYER, yr_sim::OWNER_ENEMY] {
-            assert_eq!(s.sim.units().iter().filter(|u| u.owner == owner).count(), 6);
+            assert!(s.match_config.mobile_start);
+            assert_eq!(s.sim.units().iter().filter(|u| u.owner == owner).count(), 7);
+            assert!(s.sim.buildings().iter().all(|b| b.owner != owner));
         }
     };
     assert_setup(&app);
     let initial_hash = app.session.as_ref().unwrap().sim.state_hash();
+    let seed = app.session.as_ref().unwrap().seed();
     proof(&app, "setup-configured-match-tick1");
     app.escape_command_or_pause();
     click(&mut app, Button::Save);
@@ -214,7 +246,7 @@ fn retail_skirmish_settings_start_save_restore_and_restart_both_participants() {
     click(&mut app, Button::Save);
     let path = app.save_path.clone();
     let bytes = std::fs::read(&path).unwrap();
-    assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()), 3);
+    assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()), 4);
     app.menu_key_code(KeyCode::Escape, None, false);
     click(&mut app, Button::Abort);
     click(&mut app, Button::MainMenu);
@@ -258,6 +290,7 @@ fn retail_skirmish_settings_start_save_restore_and_restart_both_participants() {
     wait(&mut app);
     assert_setup(&app);
     assert_eq!(app.session.as_ref().unwrap().sim.state_hash(), initial_hash);
+    assert_eq!(app.session.as_ref().unwrap().seed(), seed);
     proof(&app, "setup-restarted-match-tick1");
     app.enter_front();
     click(&mut app, Button::SinglePlayer);
@@ -265,6 +298,11 @@ fn retail_skirmish_settings_start_save_restore_and_restart_both_participants() {
     wait(&mut app);
     assert_eq!(app.menu.setup.options, options);
     proof(&app, "setup-returned-controls");
+    click(&mut app, Button::Start);
+    wait(&mut app);
+    assert_setup(&app);
+    assert_ne!(app.session.as_ref().unwrap().seed(), seed);
+    app.enter_front();
     let legacy_options = StartOptions {
         shared_forces: false,
         ..Default::default()
@@ -277,9 +315,17 @@ fn retail_skirmish_settings_start_save_restore_and_restart_both_participants() {
     )
     .unwrap();
     let legacy_hash = old.sim.state_hash();
+    let mut circular = old.sim.clone();
+    circular.enable_exploration(old.sim.exploration_sight().unwrap().to_vec());
+    let mut before_turns = circular.clone();
+    before_turns.set_vehicle_turn_rates(old.sim.vehicle_turn_rates().map(<[u8]>::to_vec));
+    assert_eq!(before_turns.state_hash(), 0xb4b2fe2ce34ce347);
+    before_turns.set_vehicle_turn_rates(None);
+    assert_eq!(before_turns.state_hash(), 0xad0139528708af48);
     assert_eq!(
-        legacy_hash, 0xad0139528708af48,
-        "fresh legacy-profile EB1 includes corrected map state, exploration, Allied Bombard and its prism-tank build offers"
+        circular.state_hash(),
+        0x8b8f2f7caffd94b3,
+        "a three-guard match with circular sight retains its historical hash"
     );
     let path = temp.join("Legacy.oyrsave");
     yr_app::snapshot::save(&old, &path).unwrap();
@@ -480,6 +526,72 @@ fn skirmish_name_edits_show_the_visible_suffix() {
 }
 
 #[test]
+fn skirmish_game_speed_shows_keyboard_focus() {
+    use yr_app::menu::setup::Field;
+
+    for size in [(640, 480), (643, 481), (800, 600), (WIN_W, WIN_H)] {
+        let mut app = new_app(String::new(), "TEST.MAP".into(), 1);
+        app.resize_window(size, 1.0).unwrap();
+        app.menu.front = true;
+        app.open_menu(Page::Skirmish);
+        let layout = Layout::for_state(&app.menu, size.0, size.1);
+        let press = |app: &mut App, code| {
+            for state in [ElementState::Pressed, ElementState::Released] {
+                app.keyboard_input(PhysicalKey::Code(code), state, None, false, false);
+            }
+        };
+        let has_cue = |app: &App| {
+            let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
+            app.compose(&mut frame, size.0, size.1);
+            let x = (layout.origin.0 + 470.0 * layout.scale).ceil() as usize;
+            // Check the interior bottom of the speed control at the native menu scale.
+            (0..size.1).any(|y| {
+                let at = (y as usize * size.0 as usize + x) * 4;
+                layout
+                    .local((x as f64, f64::from(y)))
+                    .is_some_and(|(_, y)| (304..306).contains(&y))
+                    && frame[at..at + 4] == [248, 252, 0, 255]
+            })
+        };
+        let fields = app.menu.setup.active_fields();
+        let speed_index = fields
+            .iter()
+            .position(|&field| field == Field::Speed)
+            .unwrap();
+        for _ in 0..speed_index {
+            press(&mut app, KeyCode::Tab);
+        }
+        assert_eq!(app.menu.setup.focus, Some(Field::McvRepacks));
+        assert!(!has_cue(&app));
+        if size == (WIN_W, WIN_H) {
+            proof(&app, "speed-focus-01-mcv-repacks");
+        }
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.menu.setup.focus, Some(Field::Speed));
+        assert!(
+            has_cue(&app),
+            "Game Speed has no visible focus cue at {size:?}"
+        );
+        if size == (WIN_W, WIN_H) {
+            proof(&app, "speed-focus-02-game-speed");
+        }
+        let speed = app.menu.setup.config.speed;
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.menu.setup.popup.unwrap().field, Field::Speed);
+        press(&mut app, KeyCode::Escape);
+        assert!(app.menu.setup.popup.is_none());
+        assert!(has_cue(&app));
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.menu.setup.focus, None);
+        assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::Start);
+        assert!(!has_cue(&app));
+        assert_eq!(app.menu.setup.config.speed, speed);
+        assert!(app.session.is_none() && app.load_job.is_none());
+    }
+    println!("Game Speed focus draws at four framebuffer sizes and clears when Tab reaches Start.");
+}
+
+#[test]
 fn skirmish_credit_slider_reaches_unaligned_map_endpoints() {
     use yr_app::menu::setup::{Field, Profile};
     for size in [(640, 480), (800, 600), (1280, 800)] {
@@ -542,6 +654,83 @@ fn skirmish_credit_slider_reaches_unaligned_map_endpoints() {
             assert!(app.session.is_none() && app.load_job.is_none());
         }
     }
+}
+
+#[test]
+fn skirmish_disabled_dropdown_rows_keep_the_popup_open() {
+    use yr_app::menu::setup::Field;
+
+    for size in [(640, 480), (800, 600), (WIN_W, WIN_H)] {
+        let mut app = new_app(String::new(), "TEST.MAP".into(), 1);
+        app.resize_window(size, 1.0).unwrap();
+        app.menu.front = true;
+        app.open_menu(Page::Skirmish);
+        let mut starts = [None; 8];
+        starts[1] = Some((2, 3));
+        starts[4] = Some((6, 7));
+        app.menu.setup.set_starts(&starts, [false; 8]);
+        app.menu.setup.set(Field::Start(1), 5);
+        app.menu.setup.set(Field::Color(1), 1);
+        let layout = Layout::for_state(&app.menu, size.0, size.1);
+        let click_local = |app: &mut App, x: i32, y: i32| {
+            app.pointer_moved((
+                layout.origin.0 + (f64::from(x) + 0.5) * layout.scale,
+                layout.origin.1 + (f64::from(y) + 0.5) * layout.scale,
+            ));
+            app.pointer_button(ElementState::Pressed, MouseButton::Left);
+            app.pointer_button(ElementState::Released, MouseButton::Left);
+        };
+        let render = |app: &App| {
+            let (w, h) = size;
+            let mut frame = vec![0; (w * h * 4) as usize];
+            app.compose(&mut frame, w, h);
+            frame
+        };
+
+        for (field, disabled, enabled) in [
+            (Field::Color(0), &[1][..], 2),
+            (Field::Start(0), &[1, 5][..], 2),
+        ] {
+            let before = app.menu.setup.config.clone();
+            let (x, y, _, _) = field.rect();
+            click_local(&mut app, x + 4, y + 4);
+            let original = app.menu.setup.popup.unwrap();
+            let open = render(&app);
+            let (x, y, _, _) = app.menu.setup.popup_rect().unwrap();
+            for &index in disabled {
+                assert!(!app.menu.setup.available(field, index));
+                click_local(&mut app, x + 8, y + index as i32 * 22 + 8);
+                let popup = app
+                    .menu
+                    .setup
+                    .popup
+                    .expect("a disabled row must leave the popup open");
+                assert_eq!((popup.field, popup.selected), (field, original.selected));
+                assert_eq!(app.menu.setup.config, before);
+                assert!(render(&app) == open, "{size:?} {field:?} row {index}");
+            }
+            if size == (WIN_W, WIN_H) && field == Field::Start(0) {
+                proof(&app, "disabled-dropdown-open");
+            }
+            click_local(&mut app, x + 8, y + enabled * 22 + 8);
+            assert!(app.menu.setup.popup.is_none());
+            assert_eq!(app.menu.setup.value(field), i64::from(enabled));
+            assert_eq!(app.menu.setup.config.players[1], before.players[1]);
+            assert!(render(&app) != open);
+            if size == (WIN_W, WIN_H) && field == Field::Start(0) {
+                proof(&app, "enabled-dropdown-chosen");
+            }
+
+            let (x, y, _, _) = field.rect();
+            click_local(&mut app, x + 4, y + 4);
+            assert!(app.menu.setup.popup.is_some());
+            click_local(&mut app, 660, 253);
+            assert!(app.menu.setup.popup.is_none());
+            assert_eq!(app.menu.page, Page::Skirmish);
+            assert!(app.load_job.is_none());
+        }
+    }
+    println!("Disabled color and start rows preserve the popup, highlight and match setup at three sizes. Available rows select normally, and dismissal over Start is consumed.");
 }
 
 #[test]
@@ -613,7 +802,8 @@ fn skirmish_popup_home_and_end_move_highlight_before_commit() {
     press(&mut app, KeyCode::End);
     assert_eq!(app.menu.setup.popup.unwrap().selected, 6);
     press(&mut app, KeyCode::Enter);
-    assert_eq!(app.menu.setup.config.players[1].color, 6);
+    // Purple is the last free row and keeps its saved ID.
+    assert_eq!(app.menu.setup.config.players[1].color, 5);
     assert_eq!(app.menu.setup.config.players[0].color, 7);
     assert_eq!(app.menu.page, Page::Skirmish);
     assert!(app.session.is_none() && app.load_job.is_none() && app.pending.is_empty());
@@ -1013,6 +1203,30 @@ fn short_game_checkbox_shows_mouse_toggles_without_art() {
         assert!(render(&app, &format!("{case}-off-again")) == off);
         println!("{case} checkbox edge {edge:?}, checked mark changes {count} pixels");
         observations.push((edge, count));
+
+        let (x, y, _, _) = Field::McvRepacks.rect();
+        let x = x + layout.origin.0 as i32;
+        let y = y + layout.origin.1 as i32;
+        app.pointer_moved((f64::from(x + 8), f64::from(y + 9)));
+        assert!(app.menu.setup.config.mcv_repacks);
+        let checked = render(&app, &format!("{case}-repacks"));
+        click_checkbox(&mut app);
+        assert!(!app.menu.setup.config.mcv_repacks);
+        assert!(!app.menu.setup.config.short_game);
+        let unchecked = render(&app, &format!("{case}-no-repacks"));
+        let changed = checked
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(unchecked.as_chunks::<4>().0)
+            .enumerate()
+            .filter(|(_, (a, b))| a != b)
+            .inspect(|(i, _)| {
+                assert!((x..x + 18).contains(&(*i as i32 % WIN_W as i32)));
+                assert!((y..y + 18).contains(&(*i as i32 / WIN_W as i32)));
+            })
+            .count();
+        assert_eq!(changed, count);
     }
     assert_eq!(observations[0].0, [160, 188, 192, 255]);
     assert_eq!(observations[1].0, [64, 144, 216, 255]);
@@ -1028,8 +1242,9 @@ fn skirmish_keeps_custom_slider_values_when_a_map_default_matches() {
     let scratch = Scratch::new();
     let directory = scratch.0.to_str().unwrap();
     std::fs::write(scratch.0.join("HIGH.MAP"), BATTLE_PREVIEW_MAP).unwrap();
-    let low =
-        format!("{BATTLE_PREVIEW_MAP}\n[MultiplayerDialogSettings]\nMoney=7000\nUnitCount=4\n");
+    let low = format!(
+        "{BATTLE_PREVIEW_MAP}\n[MultiplayerDialogSettings]\nMoney=7000\nMaxMoney=7000\nUnitCount=4\nMaxUnitCount=4\n"
+    );
     std::fs::write(scratch.0.join("LOW.MAP"), low).unwrap();
     std::fs::write(
         scratch.0.join("MISSIONSMD.PKT"),
@@ -1091,10 +1306,39 @@ fn skirmish_keeps_custom_slider_values_when_a_map_default_matches() {
     assert_eq!(values(&app), (7000, 4));
     proof(&app, "slider-02-matching-defaults");
 
+    let press_key = |app: &mut App, key| {
+        for state in [ElementState::Pressed, ElementState::Released] {
+            app.keyboard_input(PhysicalKey::Code(key), state, None, false, false);
+        }
+    };
+    press_key(&mut app, KeyCode::Tab);
+    assert_eq!(app.menu.setup.focus, Some(Field::Credits));
+    press_key(&mut app, KeyCode::ArrowRight);
+
+    let layout = Layout::for_state(&app.menu, WIN_W, WIN_H);
+    let thumb_x = app.menu.setup.thumb_x(Field::Units);
+    let (_, thumb_y, _, _) = Field::Units.rect();
+    let point = (
+        layout.origin.0 + f64::from(thumb_x + 5) * layout.scale,
+        layout.origin.1 + f64::from(thumb_y + 8) * layout.scale,
+    );
+    app.pointer_moved(point);
+    app.pointer_button(ElementState::Pressed, MouseButton::Left);
+    assert!(app.menu.setup.drag.is_some());
+    app.pointer_moved((point.0, point.1 + layout.scale));
+    app.pointer_button(ElementState::Released, MouseButton::Left);
+    assert_eq!(values(&app), (7000, 4));
+    assert_eq!(
+        (app.menu.setup.options.credits, app.menu.setup.options.units),
+        (Some(7000), Some(4)),
+        "an endpoint key and a thumb motion within the same value preserve overrides",
+    );
+    proof(&app, "slider-03-no-value-change");
+
     choose(&mut app, KeyCode::Home, "HIGH.MAP");
-    proof(&app, "slider-03-back-to-high");
+    proof(&app, "slider-04-back-to-high");
     println!(
-        "After switching through matching defaults: {:?}",
+        "After unchanged endpoint and thumb input on the matching map, the original map still shows {:?}.",
         values(&app)
     );
     assert_eq!(values(&app), (7000, 4));
@@ -1168,6 +1412,189 @@ fn skirmish_and_loading_name_the_map_without_changing_lookup() {
 }
 
 #[test]
+fn preview_loading_keeps_distinguishing_map_title_suffixes() {
+    let scratch = crate::menu_flow::Scratch::new();
+    let prefix = "Community Skirmish ".repeat(5);
+    let north = format!("{prefix}North Pass");
+    let south = format!("{prefix}South Pass");
+    let catalog = format!(
+        "[MultiMaps]\n0=NORTH\n1=SOUTH\n[NORTH]\nGameMode=standard\nDescription={north}\n[SOUTH]\nGameMode=standard\nDescription={south}\n"
+    );
+    std::fs::write(scratch.0.join("MISSIONSMD.PKT"), catalog).unwrap();
+    for asset in ["NORTH.MAP", "SOUTH.MAP"] {
+        std::fs::write(scratch.0.join(asset), BATTLE_PREVIEW_MAP).unwrap();
+    }
+    let output = std::env::var_os("OPENYR_PREVIEW_NAME_PROOF").map(PathBuf::from);
+    let sizes = [(800, 600), (640, 480)];
+    let mut captions = Vec::new();
+    let mut matches_expected = true;
+    let mut setup_matches = Vec::new();
+    for (asset, title) in [("NORTH.MAP", north), ("SOUTH.MAP", south)] {
+        let mut app = new_app(scratch.0.to_string_lossy().into(), asset.into(), 1);
+        app.enter_front();
+        click(&mut app, Button::Back);
+        click(&mut app, Button::SinglePlayer);
+        click(&mut app, Button::Skirmish);
+        assert_eq!(app.menu.page, Page::Loading);
+        assert!(!app.menu.loading.battle);
+        assert_eq!(app.menu.loading.name, title);
+        assert_eq!(app.menu.loading.map_name, asset);
+        let mut frames = Vec::new();
+        for (width, height) in sizes {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            app.compose(&mut frame, width, height);
+            if let Some(out) = output.as_ref() {
+                std::fs::create_dir_all(out).unwrap();
+                std::fs::write(
+                    out.join(format!("{width}x{height}-{asset}.png")),
+                    yr_render::png::encode_rgba(width, height, &frame),
+                )
+                .unwrap();
+            }
+            // The 568-pixel field fits 71 fallback glyphs, including two dots.
+            app.menu.loading.name = format!("..{}", &title[title.len() - 69..]);
+            let mut expected = vec![0; frame.len()];
+            app.compose(&mut expected, width, height);
+            app.menu.loading.name.clone_from(&title);
+            matches_expected &= frame == expected;
+            frames.push(frame);
+        }
+        captions.push(frames);
+        wait(&mut app);
+        assert_eq!(app.menu.page, Page::Skirmish);
+        assert!(app.front_preview.as_ref().unwrap().authored);
+        assert_eq!(app.map_name, asset);
+        let index = app
+            .menu
+            .maps
+            .entries
+            .iter()
+            .position(|entry| entry.asset == asset)
+            .unwrap();
+        for (width, height) in sizes {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            app.compose(&mut frame, width, height);
+            if let Some(out) = output.as_ref() {
+                std::fs::write(
+                    out.join(format!("{width}x{height}-setup-{asset}.png")),
+                    yr_render::png::encode_rgba(width, height, &frame),
+                )
+                .unwrap();
+            }
+            // The 136-pixel well fits 17 fallback glyphs, including two dots.
+            app.menu.maps.entries[index].title = format!("..{}", &title[title.len() - 15..]);
+            let mut expected = vec![0; frame.len()];
+            app.compose(&mut expected, width, height);
+            app.menu.maps.entries[index].title.clone_from(&title);
+            setup_matches.push((asset, width, height, frame == expected));
+        }
+    }
+    for (index, (width, height)) in sizes.into_iter().enumerate() {
+        assert!(
+            captions[0][index] != captions[1][index],
+            "preview captions must distinguish the two maps at {width}x{height}"
+        );
+    }
+    assert!(
+        matches_expected,
+        "preview captions must show the measured suffix"
+    );
+    assert!(
+        setup_matches.iter().all(|&(_, _, _, matches)| matches),
+        "Skirmish captions must show the measured suffix: {setup_matches:?}"
+    );
+}
+
+#[test]
+fn battle_chooser_keeps_distinguishing_map_title_suffixes() {
+    let scratch = crate::menu_flow::Scratch::new();
+    let prefix = "Tournament ".repeat(8);
+    let long_prefix = "Tournament ".repeat(16);
+    let maps = [
+        ("NORTH", format!("{prefix}North Pass")),
+        ("SOUTH", format!("{prefix}South Pass")),
+        ("EAST", format!("{long_prefix}East Pass")),
+        ("WEST", format!("{long_prefix}West Pass")),
+        ("SHORT", "Short Route".into()),
+    ];
+    let mut packet = String::from("[MultiMaps]\n0=NORTH\n1=SOUTH\n2=EAST\n3=WEST\n4=SHORT\n");
+    for (asset, title) in &maps {
+        packet.push_str(&format!(
+            "[{asset}]\nGameMode=standard\nDescription={title}\n"
+        ));
+        std::fs::write(scratch.0.join(format!("{asset}.MAP")), BATTLE_PREVIEW_MAP).unwrap();
+    }
+    std::fs::write(scratch.0.join("MISSIONSMD.PKT"), packet).unwrap();
+    let mut app = new_app(scratch.0.to_string_lossy().into(), "NORTH.MAP".into(), 1);
+    app.enter_front();
+    click(&mut app, Button::Back);
+    click(&mut app, Button::SinglePlayer);
+    click(&mut app, Button::Skirmish);
+    wait(&mut app);
+    click(&mut app, Button::ChooseMap);
+    assert_eq!(app.menu.page, Page::ChooseMap);
+    assert_eq!(app.menu.maps.entries.len(), maps.len());
+
+    let entries = app.menu.maps.entries.clone();
+    let output = std::env::var_os("OPENYR_CHOOSER_TITLE_PROOF").map(PathBuf::from);
+    let mut matching_frames = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let mut visible = vec![0; (width * height * 4) as usize];
+        app.compose(&mut visible, width, height);
+        if let Some(out) = output.as_ref() {
+            std::fs::create_dir_all(out).unwrap();
+            std::fs::write(
+                out.join(format!("{width}x{height}-chooser.png")),
+                yr_render::png::encode_rgba(width, height, &visible),
+            )
+            .unwrap();
+        }
+        // The 171-pixel row fits 21 fallback glyphs, including two dots.
+        for (entry, (_, title)) in app.menu.maps.entries.iter_mut().zip(&maps) {
+            entry.title = if title.len() > 21 {
+                format!("..{}", &title[title.len() - 19..])
+            } else {
+                title.clone()
+            };
+        }
+        let mut expected = vec![0; visible.len()];
+        app.compose(&mut expected, width, height);
+        matching_frames.push(visible == expected);
+        app.menu.maps.entries.clone_from(&entries);
+    }
+    let layout = Layout::for_state(&app.menu, WIN_W, WIN_H);
+    app.pointer_moved((
+        layout.origin.0 + 350.0 * layout.scale,
+        layout.origin.1 + 193.0 * layout.scale,
+    ));
+    app.pointer_button(ElementState::Pressed, MouseButton::Left);
+    app.pointer_button(ElementState::Released, MouseButton::Left);
+    assert_eq!(app.menu.maps.selected, 3);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while app.menu.maps.ready != Some(3) {
+        app.poll_front_presentation();
+        assert!(app.menu.maps.error.is_none(), "{:?}", app.menu.maps.error);
+        assert!(Instant::now() < deadline, "map preview did not settle");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    click(&mut app, Button::UseMap);
+    assert_eq!(app.menu.page, Page::Skirmish);
+    assert_eq!(app.map_name, "WEST.MAP");
+    assert!(app.front_preview.as_ref().unwrap().authored);
+
+    assert_eq!(
+        matching_frames,
+        [true, true],
+        "each row should show its measured suffix"
+    );
+    assert_eq!(entries[0].title, maps[0].1);
+    assert_eq!(entries[4].title, maps[4].1);
+    for (entry, (_, title)) in entries[2..4].iter().zip(&maps[2..4]) {
+        assert_eq!(entry.title, format!("..{}", &title[title.len() - 126..]));
+    }
+}
+
+#[test]
 fn skirmish_previews_the_external_map_after_returning_to_main() {
     use crate::menu_flow::Scratch;
     use yr_app::menu::setup::Field;
@@ -1223,6 +1650,50 @@ fn skirmish_previews_the_external_map_after_returning_to_main() {
 }
 
 #[test]
+fn skirmish_recovers_after_rejecting_oversized_map_sources() {
+    use crate::menu_flow::Scratch;
+
+    let scratch = Scratch::new();
+    let install = scratch.0.join("install");
+    std::fs::create_dir(&install).unwrap();
+    let installed = install.join("Large.MAP");
+    let external = scratch.0.join("External.MAP");
+    for (kind, path, reference) in [
+        ("installed", &installed, "Large.MAP"),
+        ("external", &external, external.to_str().unwrap()),
+    ] {
+        std::fs::File::create(path)
+            .unwrap()
+            .set_len(64 * 1024 * 1024 + 1)
+            .unwrap();
+        let mut app = new_app(install.to_str().unwrap().into(), reference.into(), 1);
+        app.enter_front();
+        click(&mut app, Button::Back);
+        click(&mut app, Button::SinglePlayer);
+        click(&mut app, Button::Skirmish);
+        wait(&mut app);
+        assert!(matches!(&app.menu.page, Page::Message { text, back }
+            if text == &format!("{reference}: map source exceeds 64 MiB")
+                && **back == Page::SinglePlayer));
+        assert!(app.front_preview.is_none() && app.session.is_none());
+        proof(&app, &format!("oversized-{kind}-map-error"));
+        click(&mut app, Button::Back);
+
+        let replacement = scratch.0.join("replacement");
+        std::fs::write(&replacement, BATTLE_PREVIEW_MAP).unwrap();
+        std::fs::rename(replacement, path).unwrap();
+        click(&mut app, Button::Skirmish);
+        wait(&mut app);
+        assert_eq!(app.menu.page, Page::Skirmish);
+        assert_eq!(app.map_name, reference);
+        let preview = app.front_preview.as_ref().unwrap();
+        assert!(preview.authored);
+        assert_eq!(preview.rgba, [10, 20, 30, 255].repeat(4));
+        println!("The {kind} map exceeded 64 MiB. Skirmish reported the limit and accepted the replacement's exact preview.");
+    }
+}
+
+#[test]
 fn skirmish_rejects_a_nonregular_external_map_and_accepts_its_replacement() {
     use crate::menu_flow::Scratch;
 
@@ -1266,6 +1737,58 @@ fn skirmish_rejects_a_nonregular_external_map_and_accepts_its_replacement() {
     assert_eq!(preview.rgba, [10, 20, 30, 255].repeat(4));
     proof(&app, "nonregular-map-02-recovered");
     println!("The replacement reaches Skirmish with its authored preview.");
+}
+
+#[test]
+fn front_art_and_intro_use_the_same_mounted_catalog() {
+    use yr_app::match_config::Side;
+    use yr_formats::audio::{encode_wav, Pcm};
+
+    let scratch = crate::menu_flow::Scratch::new();
+    let install = scratch.0.join("install");
+    let moved = scratch.0.join("moved");
+    let mut app = new_app(install.to_str().unwrap().into(), "FIRST.MAP".into(), 1);
+    for (map, track, sample) in [("FIRST", "one", 120), ("SECOND", "two", 240)] {
+        std::fs::create_dir(&install).unwrap();
+        let packet =
+            format!("[MultiMaps]\n0={map}\n[{map}]\nGameMode=standard\nDescription={map} Battle\n");
+        let theme = format!("[Intro]\nNormal=no\nSound={track}\n");
+        let pcm = encode_wav(&Pcm {
+            sample_rate: 22050,
+            channels: 1,
+            samples: vec![sample; 16],
+        })
+        .unwrap();
+        for (name, data) in [
+            ("MISSIONSMD.PKT", packet.as_bytes()),
+            ("THEMEMD.INI", theme.as_bytes()),
+        ] {
+            std::fs::write(install.join(name), data).unwrap();
+        }
+        std::fs::write(install.join(format!("{map}.MAP")), b"[Map]\n").unwrap();
+        std::fs::write(install.join(format!("{track}.WAV")), pcm).unwrap();
+        let assets = yr_assets::AssetFs::open(&install).unwrap();
+        std::fs::rename(&install, &moved).unwrap();
+        assert_eq!(
+            yr_assets::AssetFs::open(&install).err().unwrap().kind(),
+            std::io::ErrorKind::NotFound
+        );
+        assert_eq!(
+            app.load_front_art(&assets),
+            Err("Menu movie RA2TS_L.BIK is missing".into())
+        );
+        assert_eq!(app.menu.maps.entries.len(), 1);
+        assert_eq!(app.menu.maps.entries[0].asset, format!("{map}.MAP"));
+
+        let mut bank = yr_app::audio::SoundBank::new(assets, "", Side::Allied);
+        let intro = bank.menu_theme().unwrap();
+        assert_eq!(intro.sample, track);
+        assert_eq!(intro.playback.pcm.samples, [sample; 16]);
+        assert!(bank.theme().is_none());
+        println!("{map}.MAP and the {track} intro matched after the install moved. The missing movie still reported its diagnostic.");
+        drop(bank);
+        std::fs::remove_dir_all(&moved).unwrap();
+    }
 }
 
 #[test]
@@ -1359,6 +1882,70 @@ fn unavailable_game_directory_discards_the_old_battle_catalog() {
 }
 
 #[test]
+fn oversized_battle_packet_keeps_skirmish_usable_and_reloads() {
+    let scratch = crate::menu_flow::Scratch::new();
+    let install = &scratch.0;
+    let filename = "FIXTURE.MAP";
+    std::fs::write(install.join(filename), BATTLE_PREVIEW_MAP).unwrap();
+    let packet = install.join("MISSIONSMD.PKT");
+    std::fs::write(
+        &packet,
+        b"[MultiMaps]\n0=FIXTURE\n[FIXTURE]\nGameMode=standard\nDescription=Authored Battle\n;",
+    )
+    .unwrap();
+    let resize_packet = |bytes| {
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&packet)
+            .unwrap();
+        file.set_len(bytes).unwrap();
+    };
+    resize_packet(4 * 1024 * 1024 + 1);
+    let mut app = new_app(install.to_str().unwrap().into(), filename.into(), 1);
+    app.enter_front();
+    assert!(
+        app.menu.maps.entries.is_empty(),
+        "the oversized packet populated the Battle list"
+    );
+    assert!(matches!(&app.menu.page, Page::Message { text, back }
+        if text.contains("MISSIONSMD.PKT exceeds 4 MiB") && **back == Page::Main));
+    proof(&app, "oversized-battle-packet-01-diagnostic");
+    click(&mut app, Button::Back);
+    click(&mut app, Button::SinglePlayer);
+    click(&mut app, Button::Skirmish);
+    wait(&mut app);
+    assert_eq!(app.menu.page, Page::Skirmish);
+    assert!(app.front_preview.is_some());
+
+    resize_packet(4 * 1024 * 1024);
+    app.enter_front();
+    assert!(matches!(&app.menu.page, Page::Message { text, .. }
+        if text == "Menu movie RA2TS_L.BIK is missing"));
+    click(&mut app, Button::Back);
+    click(&mut app, Button::SinglePlayer);
+    click(&mut app, Button::Skirmish);
+    wait(&mut app);
+    click(&mut app, Button::ChooseMap);
+    assert_eq!(app.menu.page, Page::ChooseMap);
+    assert_eq!(app.menu.maps.entries.len(), 1);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while app.menu.maps.ready != Some(0) {
+        app.poll_map_chooser();
+        assert!(app.menu.maps.error.is_none(), "{:?}", app.menu.maps.error);
+        assert!(
+            Instant::now() < deadline,
+            "replacement chooser preview stalled"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    proof(&app, "oversized-battle-packet-02-recovered");
+    click(&mut app, Button::UseMap);
+    assert_eq!(app.menu.page, Page::Skirmish);
+    assert_eq!(app.map_name, filename);
+    println!("The oversized Battle packet produced a diagnostic and left Skirmish usable. A packet at the exact 4 MiB limit restored the chooser and accepted its authored preview.");
+}
+
+#[test]
 fn skirmish_preview_failure_recovers_through_the_battle_map_chooser() {
     use crate::menu_flow::Scratch;
     let scratch = Scratch::new();
@@ -1381,7 +1968,7 @@ fn skirmish_preview_failure_recovers_through_the_battle_map_chooser() {
     click(&mut app, Button::Back);
     assert_eq!(app.menu.page, Page::SinglePlayer);
     app.menu.maps.entries =
-        yr_app::menu::maps::catalog(&yr_assets::AssetFs::open(&scratch.0).unwrap());
+        yr_app::menu::maps::catalog(&yr_assets::AssetFs::open(&scratch.0).unwrap()).unwrap();
     assert_eq!(app.menu.maps.entries.len(), 1);
 
     click(&mut app, Button::Skirmish);
@@ -1914,7 +2501,7 @@ fn retail_front_art_reload_replaces_cached_pause_menu_art() {
     let fs = yr_assets::AssetFs::open(&dir).unwrap();
     let expected = render(&yr_app::menu::Art::load(&fs));
     assert_ne!(render(&app.menu_art), expected);
-    app.load_front_art().unwrap();
+    app.reload_front_presentation().unwrap();
     let mut actual = vec![0; (WIN_W * WIN_H * 4) as usize];
     yr_app::menu::draw(
         &mut actual,
@@ -1980,7 +2567,7 @@ fn retail_front_menu_preview_start_save_return_load_cancel_options_and_exit() {
     assert!(app.keys.is_empty() && !app.shift && !app.control);
     assert!(!app.menu.front && !app.menu.visible() && app.movie.is_none());
     let hash = app.session.as_ref().unwrap().sim.state_hash();
-    assert_eq!(app.session.as_ref().unwrap().seed(), 42);
+    let seed = app.session.as_ref().unwrap().seed();
     proof(&app, "06-match-tick1");
     app.save_menu_path(app.save_path.clone());
     let e = app.menu.escape();
@@ -1998,7 +2585,10 @@ fn retail_front_menu_preview_start_save_return_load_cancel_options_and_exit() {
     click(&mut app, Button::ZoomIn);
     assert!(app.menu.muted && app.menu.zoom == 125);
     proof(&app, "09-front-options");
-    assert!(app.menu.buttons().contains(&(Button::Folder, true)));
+    assert!(app
+        .menu
+        .buttons()
+        .contains(&(Button::Folder, cfg!(target_os = "macos"))));
     click(&mut app, Button::Back);
     click(&mut app, Button::Back);
     click(&mut app, Button::SinglePlayer);
@@ -2012,13 +2602,15 @@ fn retail_front_menu_preview_start_save_return_load_cancel_options_and_exit() {
     wait(&mut app);
     assert!(!app.menu.front && app.session.as_ref().unwrap().sim.state_hash() == hash);
     let session = app.session.as_ref().unwrap();
-    let yard = session
+    assert_eq!(session.seed(), seed);
+    let mcv = session
         .sim
-        .buildings()
+        .units()
         .iter()
-        .find(|b| b.owner == yr_sim::OWNER_PLAYER && b.role == yr_sim::Role::ConstructionYard)
-        .unwrap();
-    let (x, y) = yard.centre();
+        .find(|u| u.owner == yr_sim::OWNER_PLAYER && session.kinds[usize::from(u.kind)] == "AMCV")
+        .expect("the saved opening starts with the construction vehicle");
+    assert!(session.deploy(mcv.id).is_some());
+    let (x, y) = (mcv.x, mcv.y);
     let point = yr_app::interaction::ground_point(
         app.map.as_ref().unwrap(),
         session.sim.terrain(),
@@ -2096,6 +2688,7 @@ fn initial_camera_center_excludes_the_sidebar_and_accounts_for_zoom() {
         height: 2115,
         rgba: Vec::new(),
         terrain_coverage: None,
+        lighting: None,
         summary: String::new(),
         origin_x: 0,
         origin_y: 0,
@@ -2275,8 +2868,9 @@ fn retail_participant_controls_reach_loading_match_and_restart() {
     app.menu_key_code(KeyCode::ArrowDown, None, false);
     app.menu_key_code(KeyCode::Enter, None, false);
     field_click(&mut app, Field::ShortGame);
+    assert_eq!(app.menu.setup.config.speed, GameSpeed::VeryFast);
     field_click(&mut app, Field::Speed);
-    app.menu_key_code(KeyCode::ArrowDown, None, false);
+    app.menu_key_code(KeyCode::ArrowUp, None, false);
     app.menu_key_code(KeyCode::Enter, None, false);
     assert_eq!(app.menu.setup.config.speed, GameSpeed::Fast);
     field_click(&mut app, Field::Country(1));

@@ -29,7 +29,7 @@ fn bank() -> SpriteBank {
     let rules_ini = IniFile::parse("[BuildingTypes]\n0=BASE\n[BASE]\nStrength=100\n");
     let art_ini = IniFile::parse(
         "[BASE]\nFoundation=1x1\nActiveAnim=WORK\nBibShape=BIB\n\
-         [WORK]\nRate=900\nLoopEnd=600\nShadow=yes\n",
+         [WORK]\nRate=225\nLoopEnd=600\nShadow=yes\n",
     );
     let palette: Vec<_> = (0..768).map(|n| (n % 64) as u8).collect();
     SpriteBank {
@@ -42,13 +42,16 @@ fn bank() -> SpriteBank {
         rules_ini,
         art_ini,
         theater: Theater::Temperate,
+        lights: Default::default(),
+        houses: Default::default(),
         unit_pal: Palette::parse(&palette).unwrap(),
         infantry: Default::default(),
+        passenger_art: Default::default(),
         cache: Default::default(),
         voxels: Default::default(),
         buildings: Default::default(),
         building_order: Default::default(),
-        map_structure_colors: Default::default(),
+        map_structures: Default::default(),
         map_unit_kinds: Default::default(),
         layers: Default::default(),
         effects: Default::default(),
@@ -63,6 +66,246 @@ fn signature(sprites: BuildingSprites<'_>) -> Vec<(u32, u32, i32, i32, Vec<u8>)>
         .chain(sprites.layers)
         .map(|s| (s.w, s.h, s.ax, s.ay, s.rgba.clone()))
         .collect()
+}
+
+#[test]
+fn building_light_cache_keeps_layers_separate_by_brightness() {
+    let mut bank = bank();
+    let map = MapFile::parse(
+        "[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n\
+        [IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n[Structures]\n0=Neutral,LAMP,256,1,1,0\n\
+        [LAMP]\nInvisibleInGame=yes\nLightVisibility=1024\nLightIntensity=0.5\n",
+    )
+    .unwrap();
+    bank.lights = crate::lighting::ObjectLights::for_map(&map, &map.ini, &|| false).unwrap();
+    let draw = |bank: &mut SpriteBank, cell| {
+        let state = BuildingAnimation {
+            cell: Some(cell),
+            ..Default::default()
+        };
+        signature(bank.get_building("BASE", [60, 90, 230], state).unwrap())
+    };
+    let bright = draw(&mut bank, (1, 1));
+    let dim = draw(&mut bank, (5, 1));
+    assert_eq!(bright.len(), 3);
+    for (a, b) in bright.iter().zip(&dim) {
+        assert_ne!(&a.4[8..], &b.4[8..]);
+        assert_eq!(&a.4[..4], &[0, 0, 0, SHADOW_ALPHA]);
+        assert_eq!(&a.4[..4], &b.4[..4]);
+    }
+    assert_eq!(draw(&mut bank, (1, 1)), bright);
+    let entries = bank.layers.len();
+    assert_eq!(draw(&mut bank, (20, 4)), dim);
+    assert_eq!(bank.layers.len(), entries);
+}
+
+#[test]
+fn building_idle_layers_share_the_clock_but_yield_to_work() {
+    let mut bank = bank();
+    bank.art_ini = IniFile::parse(
+        "[BASE]\nFoundation=1x1\nActiveAnim=RUN\nIdleAnim=REST\nIdleAnimDamaged=HURT\n\
+         IdleAnimPowered=yes\nIdleAnimTwo=SIGN\nIdleAnimTwoDamaged=MISSING\n\
+         ProductionAnim=WORK\nSpecialAnim=WORK\n\
+         [RUN]\nImage=WORK\nLoopEnd=3\nRate=900\n\
+         [REST]\nImage=WORK\nLoopStart=3\nLoopEnd=5\nRate=225\n\
+         [HURT]\nImage=WORK\nLoopStart=5\nLoopEnd=7\nRate=450\n\
+         [SIGN]\nImage=WORK\nLoopStart=7\nLoopEnd=10\nRate=450\n\
+         [WORK]\nLoopStart=10\nLoopEnd=12\nRate=900\n",
+    );
+    bank.rules = Rules::load(&bank.rules_ini, &bank.art_ini);
+    let mut draw = |state| {
+        let sprites = bank.get_building("BASE", [80, 160, 240], state).unwrap();
+        // Each authored frame has a distinct final pixel.
+        sprites.layers[1..]
+            .iter()
+            .map(|layer| layer.rgba.as_chunks::<4>().0[3])
+            .collect::<Vec<_>>()
+    };
+    let idle = BuildingAnimation {
+        powered: true,
+        ..Default::default()
+    };
+    let start = draw(idle);
+    assert_eq!(start.len(), 3, "active and both idle attachments");
+    let later = BuildingAnimation { elapsed: 4, ..idle };
+    let moved = draw(later);
+    assert!(start.iter().zip(&moved).all(|(a, b)| a != b));
+    let dark = draw(BuildingAnimation {
+        powered: false,
+        ..later
+    });
+    assert_eq!(dark, [moved[0], start[1], moved[2]]);
+    let paused = draw(BuildingAnimation {
+        elapsed: 8,
+        powered_elapsed: Some(4),
+        powered: false,
+        ..idle
+    });
+    let clock = draw(BuildingAnimation { elapsed: 8, ..idle });
+    assert_eq!(paused, [clock[0], moved[1], clock[2]]);
+    let restored = draw(BuildingAnimation {
+        elapsed: 9,
+        powered_elapsed: Some(5),
+        ..idle
+    });
+    assert_eq!(restored[1], moved[1]);
+    let hurt = draw(BuildingAnimation {
+        damaged: true,
+        ..later
+    });
+    assert_ne!(moved[1], hurt[1]);
+    assert_eq!(
+        moved[2], hurt[2],
+        "missing damaged sign uses the normal clip"
+    );
+    let busy = draw(BuildingAnimation {
+        production: Some(1),
+        ..later
+    });
+    assert_eq!(busy.len(), 2);
+    assert_eq!(busy[0], moved[0]);
+    assert_ne!(busy[1], moved[1]);
+    assert_eq!(
+        draw(BuildingAnimation {
+            unloading: Some(1),
+            ..later
+        }),
+        busy
+    );
+    assert_eq!(
+        draw(BuildingAnimation {
+            unloading: Some(2),
+            ..later
+        }),
+        [moved[0]]
+    );
+    assert_eq!(
+        draw(later),
+        moved,
+        "redrawing after work resumes the idle phase"
+    );
+    assert_eq!(
+        draw(BuildingAnimation {
+            elapsed: 24,
+            ..idle
+        }),
+        start
+    );
+}
+
+#[test]
+fn garrison_body_tracks_occupancy_health_and_rubble_without_changing_the_bib() {
+    let mut bank = bank();
+    bank.rules_ini = IniFile::parse(
+        "[BuildingTypes]\n0=CIV\n1=BUNKER\n2=SHORT\n3=BROKEN\n\
+         [CIV]\nLeaveRubble=yes\n[BUNKER]\nTechLevel=1\nLeaveRubble=no\n[SHORT]\nStrength=20\n[BROKEN]\nStrength=20\n",
+    );
+    bank.art_ini = IniFile::parse(
+        "[CIV]\nFoundation=1x1\nBibShape=BIB\nActiveAnim=LIGHT\nActiveAnimGarrisoned=FLAG\n\
+         [BUNKER]\nFoundation=1x1\n[SHORT]\nFoundation=1x1\n[BROKEN]\nFoundation=1x1\n\
+         [LIGHT]\nImage=BIB\nLoopEnd=1\n[FLAG]\nImage=BIB\nLoopStart=1\nLoopEnd=2\n",
+    );
+    bank.rules = Rules::load(&bank.rules_ini, &bank.art_ini);
+    let mut broken = sheet(3);
+    broken[8 + 2 * 24 + 8] = 4;
+    bank.vfs = AssetFs::from_files(vec![
+        ("CIV.SHP".into(), sheet(4)),
+        ("BUNKER.SHP".into(), sheet(4)),
+        ("BIB.SHP".into(), sheet(2)),
+        ("SHORT.SHP".into(), sheet(2)),
+        ("BROKEN.SHP".into(), broken),
+    ]);
+    let mut draw = |id, occupied: bool, damaged| {
+        let sprites = bank
+            .get_building(
+                id,
+                [50, 160, 230],
+                BuildingAnimation {
+                    garrison_owner: occupied.then_some(0),
+                    damaged,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        sprites
+            .bib
+            .into_iter()
+            .chain(sprites.layers)
+            .map(|layer| layer.rgba.as_chunks::<4>().0[3])
+            .collect::<Vec<_>>()
+    };
+    // Frame i has palette entry 33+i as its last pixel.
+    let palette = Palette::parse(&(0..768).map(|n| (n % 64) as u8).collect::<Vec<_>>()).unwrap();
+    let [empty, hurt, full, fourth] = [33, 34, 35, 36].map(|i| palette.rgba(i));
+    assert_eq!(draw("CIV", false, false), [empty, empty, empty]);
+    assert_eq!(draw("CIV", true, false), [empty, full, hurt]);
+    assert_eq!(draw("CIV", true, true), [hurt, full, hurt]);
+    assert_eq!(draw("CIV", false, true), [hurt, hurt, empty]);
+    assert_eq!(draw("CIV", false, false), [empty, empty, empty]);
+    assert_eq!(draw("BUNKER", true, true), [fourth]);
+    assert_eq!(draw("BUNKER", true, false), [full]);
+    for id in ["SHORT", "BROKEN"] {
+        assert_eq!(draw(id, true, true), [hurt]);
+        assert_eq!(draw(id, true, false), [empty]);
+    }
+}
+
+#[test]
+fn rubble_requires_a_configured_map_site_and_decodable_fourth_body() {
+    let mut bank = bank();
+    bank.rules_ini = IniFile::parse(
+        "[BuildingTypes]\n0=CIV\n1=BUNKER\n2=SHORT\n3=BROKEN\n4=OTHER\n\
+         [CIV]\nCanBeOccupied=yes\nLeaveRubble=yes\n\
+         [BUNKER]\nTechLevel=1\nCanBeOccupied=yes\nLeaveRubble=yes\n\
+         [SHORT]\nCanBeOccupied=yes\nLeaveRubble=yes\n\
+         [BROKEN]\nCanBeOccupied=yes\nLeaveRubble=yes\n\
+         [OTHER]\nCanBeOccupied=yes\nLeaveRubble=no\n",
+    );
+    bank.art_ini = IniFile::parse(
+        "[CIV]\nFoundation=1x1\nBibShape=BIB\n[BUNKER]\nFoundation=1x1\n\
+         [SHORT]\nFoundation=1x1\n[BROKEN]\nFoundation=1x1\n[OTHER]\nFoundation=1x1\n",
+    );
+    bank.rules = Rules::load(&bank.rules_ini, &bank.art_ini);
+    let mut broken = sheet(4);
+    broken[8 + 3 * 24 + 8] = 4;
+    bank.vfs = AssetFs::from_files(vec![
+        ("CIV.SHP".into(), sheet(4)),
+        ("BIB.SHP".into(), sheet(2)),
+        ("BUNKER.SHP".into(), sheet(4)),
+        ("SHORT.SHP".into(), sheet(3)),
+        ("BROKEN.SHP".into(), broken),
+        ("OTHER.SHP".into(), sheet(4)),
+    ]);
+    let color = [50, 160, 230];
+    for id in ["CIV", "BUNKER", "SHORT", "BROKEN", "OTHER"] {
+        bank.map_structures.insert(
+            (id.into(), 2, 3),
+            MapStructure {
+                color,
+                idle_extent: (1, 1),
+            },
+        );
+    }
+    let fourth = bank
+        .decode_shp(
+            "CIV.SHP",
+            3,
+            true,
+            color,
+            crate::buildings::CANVAS_OFFSET,
+            None,
+        )
+        .unwrap();
+    assert!(bank.map_rubble("CIV", (2, 4)).is_none());
+    for _ in 0..2 {
+        assert_eq!(bank.map_rubble("civ", (2, 3)).unwrap().rgba, fourth.rgba);
+        for id in ["BUNKER", "SHORT", "BROKEN", "OTHER"] {
+            assert!(bank
+                .get_building(id, color, BuildingAnimation::default())
+                .is_some());
+            assert!(bank.map_rubble(id, (2, 3)).is_none(), "{id}");
+        }
+    }
 }
 
 #[test]
@@ -150,8 +393,8 @@ fn damaged_building_overlays_fall_back_only_when_the_selected_frame_cannot_decod
          ActiveAnim=WORK\nActiveAnimDamaged=BROKEN\n\
          ProductionAnim=WORK\nProductionAnimDamaged=BROKEN\n\
          SpecialAnim=WORK\nSpecialAnimDamaged=BROKEN\n\
-         [WORK]\nLoopStart=2\nLoopEnd=5\nRate=900\nShadow=yes\n\
-         [BROKEN]\nLoopEnd=2\nRate=900\nShadow=yes\n",
+         [WORK]\nLoopStart=2\nLoopEnd=5\nRate=225\nShadow=yes\n\
+         [BROKEN]\nLoopEnd=2\nRate=225\nShadow=yes\n",
     );
     bank.rules = Rules::load(&bank.rules_ini, &bank.art_ini);
     let remap = [80, 160, 240];
@@ -161,10 +404,15 @@ fn damaged_building_overlays_fall_back_only_when_the_selected_frame_cannot_decod
                 "BASE",
                 remap,
                 BuildingAnimation {
+                    construction: None,
+                    cell: None,
+                    garrison_owner: None,
                     elapsed: ticks,
+                    powered_elapsed: None,
                     production: Some(ticks),
                     unloading: Some(ticks),
                     damaged,
+                    red_health: damaged,
                     powered: true,
                 },
             )
@@ -181,9 +429,9 @@ fn damaged_building_overlays_fall_back_only_when_the_selected_frame_cannot_decod
     );
     assert!(working[2..].iter().all(|layer| *layer == working[2]));
 
-    let normal_fallback = draw(&mut bank, 1, false);
+    let normal_fallback = draw(&mut bank, 4, false);
     for _ in 0..2 {
-        let fallback = draw(&mut bank, 1, true);
+        let fallback = draw(&mut bank, 4, true);
         assert_eq!(fallback.len(), 5, "all three attachments remain visible");
         assert_eq!(
             fallback[..2],
@@ -193,7 +441,7 @@ fn damaged_building_overlays_fall_back_only_when_the_selected_frame_cannot_decod
         assert_eq!(fallback[2..], normal_fallback[2..]);
     }
 
-    let finished = draw(&mut bank, 2, true);
+    let finished = draw(&mut bank, 8, true);
     assert_eq!(finished.len(), 4, "ended special clip stays hidden");
     assert_eq!(
         finished[2..],
@@ -217,7 +465,7 @@ fn building_definition_history_bounds_valid_and_missing_names_and_rebuilds_layer
     bank.art_ini = IniFile::parse(
         "[BASE]\nFoundation=2x1\nActiveAnim=WORK\nActiveAnimPowered=yes\n\
          BibShape=BIB\nProductionAnim=WORK\nSpecialAnim=WORK\nUnderDoorAnim=BIB\n\
-         [WORK]\nRate=900\nLoopEnd=600\nShadow=yes\n",
+         [WORK]\nRate=225\nLoopEnd=600\nShadow=yes\n",
     );
     bank.rules = Rules::load(&bank.rules_ini, &bank.art_ini);
     let states = [
@@ -527,16 +775,19 @@ fn unit_cache_pressure_preserves_frames_shadows_remaps_and_missing_art_bounds() 
     let actions = [
         InfantryAnimation::default(),
         InfantryAnimation {
+            stance: None,
             moving: true,
             elapsed: 7,
             since_shot: None,
         },
         InfantryAnimation {
+            stance: None,
             moving: false,
             elapsed: 9,
             since_shot: Some(5),
         },
         InfantryAnimation {
+            stance: None,
             moving: false,
             elapsed: IDLE_WAIT_TICKS + 5,
             since_shot: None,
@@ -587,11 +838,13 @@ fn retail_unit_byte_pressure_rebuilds_infantry_and_voxel_poses_exactly() {
     let actions = [
         InfantryAnimation::default(),
         InfantryAnimation {
+            stance: None,
             moving: true,
             elapsed: 7,
             since_shot: None,
         },
         InfantryAnimation {
+            stance: None,
             moving: false,
             elapsed: 9,
             since_shot: Some(5),
@@ -742,10 +995,14 @@ fn unit_model_history_bounds_valid_missing_and_malformed_sources() {
         assert_eq!(entries, order);
         assert!(bytes <= 128 * 1024 * 1024);
     }
-    assert!(!bank.voxels.contains_key("TYPE0"));
+    assert!(!bank
+        .voxels
+        .contains_key(&("TYPE0".into(), Default::default())));
     assert!(bank.get("type172", 0, remap).is_some());
     assert!(bank.get("TYPE172", 0, remap).is_some());
-    assert!(!bank.voxels.contains_key("TYPE0"));
+    assert!(!bank
+        .voxels
+        .contains_key(&("TYPE0".into(), Default::default())));
     for i in 0..300 {
         assert!(bank.get(&format!("BAD{i}"), 0, remap).is_none());
         assert_eq!(bank.voxels.len(), 128);
@@ -777,7 +1034,9 @@ fn unit_model_byte_pressure_and_oversized_requests_preserve_exact_poses() {
         assert_eq!(entries, order);
         assert!(entries <= 2 && retained <= bytes * 2);
     }
-    assert!(!bank.voxels.contains_key("TYPE0"));
+    assert!(!bank
+        .voxels
+        .contains_key(&("TYPE0".into(), Default::default())));
     for oversized in [false, true] {
         if oversized {
             bank.voxels = Default::default();
@@ -805,4 +1064,424 @@ fn unit_model_byte_pressure_and_oversized_requests_preserve_exact_poses() {
         }
     }
     println!("128 facing/pose/remap comparisons preserve complete RGBA and anchors under byte eviction and transient oversized-model requests.");
+}
+
+#[test]
+fn vehicle_light_cache_uses_brightness_instead_of_position() {
+    let mut bank = bank();
+    let map = MapFile::parse(
+        "[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n\
+         [IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n[Structures]\n0=Neutral,LAMP,256,8,8,0\n\
+         [LAMP]\nInvisibleInGame=yes\nLightVisibility=1024\nLightIntensity=.5\n\
+         [AudioVisual]\nExtraUnitLight=.2\n",
+    )
+    .unwrap();
+    bank.rules_ini =
+        IniFile::parse("[VehicleTypes]\n0=CAR\n1=BUS\n[CAR]\nStrength=100\n[BUS]\nStrength=100\n");
+    bank.art_ini = IniFile::parse("[CAR]\nVoxel=yes\n[BUS]\n");
+    bank.rules = Rules::load(&bank.rules_ini, &bank.art_ini);
+    bank.vfs = AssetFs::from_files(vec![
+        ("CAR.VXL".into(), voxel()),
+        ("BUS.SHP".into(), sheet(8)),
+    ]);
+    bank.unit_pal.entries[42] = (30, 23, 17);
+    bank.lights = crate::lighting::ObjectLights::for_map(&map, &map.ini, &|| false).unwrap();
+    for id in ["CAR", "BUS"] {
+        let draw = |bank: &mut SpriteBank, cell| {
+            unit_signature(
+                bank.get_animated_in_cell(id, 0, [145, 30, 40], Default::default(), 0, Some(cell))
+                    .unwrap(),
+            )
+        };
+        let count = bank.cache.len();
+        let bright = draw(&mut bank, (8, 7));
+        let dim = draw(&mut bank, (8, 12));
+        assert_ne!(bright, dim);
+        assert_eq!(bright, draw(&mut bank, (8, 9)));
+        assert_eq!(dim, draw(&mut bank, (24, 21)));
+        assert_eq!(bright, draw(&mut bank, (8, 7)));
+        assert_eq!(bank.cache.len(), count + 2);
+    }
+}
+
+#[test]
+fn engineer_flag_uses_a_full_colour_loop_only_for_an_explicit_unshadowed_clip() {
+    let mut b = bank();
+    let mut flag = sheet(2);
+    // Replace both shadow masks with unique, opaque frames.
+    let n = flag.len();
+    flag[n - 8..].copy_from_slice(&[16, 0, 0, 0, 0, 0, 16, 0]);
+    b.vfs = AssetFs::from_files(vec![
+        ("BASE.SHP".into(), sheet(2)),
+        ("FLAG.SHP".into(), flag),
+    ]);
+    b.art_ini=IniFile::parse("[BASE]\nFoundation=1x1\nActiveAnim=FLAG\nActiveAnimTwo=PAIRED\nActiveAnimThree=INVALID\nActiveAnimFour=SHORT\n\
+        [FLAG]\nLoopEnd=4\n[PAIRED]\nImage=FLAG\nLoopEnd=4\nShadow=yes\n[INVALID]\nImage=FLAG\nLoopEnd=5\n[SHORT]\nImage=FLAG\nLoopEnd=3\n");
+    let draw = |b: &mut SpriteBank, elapsed| {
+        let frame = b
+            .get_building(
+                "BASE",
+                [230, 46, 78],
+                BuildingAnimation {
+                    elapsed,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(frame.layers.len(), 2);
+        frame.layers[1]
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| c[3])
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(draw(&mut b, 2), [255, 0, 0, 0]);
+    assert_eq!(draw(&mut b, 3), [0, 0, 255, 0]);
+    assert_eq!(draw(&mut b, 4), draw(&mut b, 0));
+}
+
+#[test]
+fn retail_engineer_oil_flag_loops_while_the_shed_changes_colour() {
+    let Some(dir) = install_dir() else {
+        return;
+    };
+    let mut bank = SpriteBank::open(dir.to_str().unwrap(), "XMP29U2.MAP").unwrap();
+    let gray = [150; 3];
+    let team = [240, 200, 55];
+    let delay = crate::anim_clock::frame_delay(Some("300")).unwrap().get();
+    let draw = |bank: &mut SpriteBank, phase, color| {
+        let drawn = bank
+            .get_building(
+                "CAOILD",
+                color,
+                BuildingAnimation {
+                    elapsed: phase * delay,
+                    powered: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(drawn.layers.len(), 3, "base, pump and flag");
+        (drawn.layers[0].rgba.clone(), drawn.layers[2].rgba.clone())
+    };
+    let mut counts = Vec::new();
+    for phase in 0..16 {
+        let (shed, flag) = draw(&mut bank, phase, team);
+        let (neutral_shed, neutral_flag) = draw(&mut bank, phase, gray);
+        assert!(shed != neutral_shed);
+        assert!(flag == neutral_flag);
+        counts.push(flag.as_chunks::<4>().0.iter().filter(|c| c[3] != 0).count());
+    }
+    assert_eq!(
+        counts,
+        [526, 538, 534, 532, 533, 543, 538, 538, 522, 509, 514, 523, 537, 533, 523, 520]
+    );
+    assert!(draw(&mut bank, 16, team) == draw(&mut bank, 0, team));
+}
+
+#[test]
+fn construction_replaces_all_layers_and_broken_frames_fall_back() {
+    let mut b = bank();
+    b.art_ini.merge_from(&IniFile::parse(
+        "[BASE]\nBuildup=UNFOLD\n[UNFOLD]\nImage=RISING\n",
+    ));
+    b.rules_ini = IniFile::parse(
+        "[General]\nBuildupTime=.02\n[BuildingTypes]\n0=BASE\n[BASE]\nStrength=100\n",
+    );
+    b.rules = Rules::load(&b.rules_ini, &b.art_ini);
+    let mut stages = sheet(3);
+    stages[8 + 24 + 8] = 4;
+    b.vfs = AssetFs::from_files(vec![
+        ("BASE.SHP".into(), sheet(2)),
+        ("BIB.SHP".into(), sheet(2)),
+        ("WORK.SHP".into(), sheet(600)),
+        ("RTSING.SHP".into(), stages),
+    ]);
+    b.vfs.set_theater(Theater::Temperate);
+    let clip = ConstructionClip::load(&b.vfs, &b.rules, &b.art_ini, "BASE").unwrap();
+    let remap = [90, 123, 222];
+    let mut draw = |frame| {
+        signature(
+            b.get_building(
+                "BASE",
+                remap,
+                BuildingAnimation {
+                    construction: frame,
+                    damaged: true,
+                    production: Some(8),
+                    ..Default::default()
+                },
+            )
+            .unwrap(),
+        )
+    };
+    let complete = draw(None);
+    assert_eq!(complete.len(), 3);
+    let first = draw(clip.frame(0));
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].4[3], SHADOW_ALPHA);
+    assert_eq!(first, draw(clip.frame(2)));
+    assert_eq!(complete, draw(clip.frame(3)));
+    let last = draw(clip.frame(8));
+    assert_eq!(last.len(), 1);
+    assert_ne!(first, last);
+    assert_eq!(complete, draw(clip.frame(9)));
+    assert_eq!(complete, draw(Some(usize::MAX)));
+    assert_eq!(first, draw(clip.frame(0)));
+}
+
+#[test]
+fn building_anchor_is_shared_by_construction_body_bib_overlays_and_shadows() {
+    for size in ["1x1", "4x4", "5x3", "2x3"] {
+        let mut b = bank();
+        b.art_ini.merge_from(&IniFile::parse(&format!(
+            "[BASE]\nFoundation={size}\nBuildup=WORK\nActiveAnimX=7\nActiveAnimY=-11\n"
+        )));
+        b.rules = Rules::load(&b.rules_ini, &b.art_ini);
+        let remap = [80, 160, 240];
+        let anchor = |s: &Sprite| (s.w as i32 / 2 - s.ax, s.h as i32 / 2 - s.ay);
+        assert_eq!(anchor(b.get("BASE", 0, remap).unwrap()), (0, -15));
+        for stage in [Some(0), Some(599), None] {
+            let frame = b
+                .get_building(
+                    "BASE",
+                    remap,
+                    BuildingAnimation {
+                        construction: stage,
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            assert_eq!(anchor(frame.layers[0]), (0, -15));
+            assert_eq!(frame.layers[0].rgba[3], SHADOW_ALPHA);
+            if stage.is_some() {
+                assert!(frame.bib.is_none());
+                assert_eq!(frame.layers.len(), 1);
+            } else {
+                assert_eq!(anchor(frame.bib.unwrap()), (0, -15));
+                assert_eq!(anchor(frame.layers[1]), (7, -26));
+            }
+        }
+    }
+}
+
+#[test]
+fn passenger_appearance_uses_final_pairs_and_rejects_unknown_art() {
+    let mut bank = bank();
+    let mut ini = IniFile::parse(
+        "[VehicleTypes]\n0=VAN\n[InfantryTypes]\n0=TECH\n1=VISITOR\n2=BAD\n\
+        [VAN]\nImage=COACH\nGunner=yes\nTurretCount=3\nNormalTurretIndex=0\n\
+        ServiceTurretWeapon=6\nServiceTurretIndex=2\nBadTurretWeapon=8\nBadTurretIndex=3\n\
+        [TECH]\nIFVMode=6\n[VISITOR]\nIFVMode=4\n[BAD]\nIFVMode=8\n",
+    );
+    ini.merge_from(&IniFile::parse(
+        "[VAN]\nserviceturretindex=1\nServiceTurretWeapon=4\n",
+    ));
+    bank.art_ini = IniFile::parse("[COACH]\nVoxel=yes\n");
+    bank.rules = Rules::load(&ini, &bank.art_ini);
+    bank.passenger_art = passenger::PassengerArt::load(&bank.rules, &ini, &|| false).unwrap();
+    bank.rules_ini = ini;
+    for id in ["TECH", "BAD", "MISSING"] {
+        assert_eq!(bank.passenger_art.variant("VAN", Some(id)), 0);
+    }
+    assert_eq!(bank.passenger_art.variant("VAN", Some("visitor")), 1);
+    let mut invisible = voxel();
+    let scale = invisible.len() - 80;
+    invisible[scale..scale + 4].copy_from_slice(&0f32.to_le_bytes());
+    assert!(yr_formats::VxlFile::parse(&invisible).is_ok());
+    for broken in [None, Some(vec![0; 23]), Some(invisible)] {
+        let mut files = vec![
+            ("COACH.VXL".to_string(), voxel()),
+            ("COACHTUR.VXL".into(), voxel()),
+            ("COACHTUR.HVA".into(), hva()),
+        ];
+        if let Some(data) = broken {
+            files.push(("COACHTUR1.VXL".into(), data));
+        }
+        bank.vfs = AssetFs::from_files(files);
+        bank.voxels = Default::default();
+        bank.cache = Default::default();
+        let normal = unit_signature(
+            bank.get_animated_at("VAN", 64, [30, 90, 160], Default::default(), 2)
+                .unwrap(),
+        );
+        let art = UnitAppearance {
+            kind: "van",
+            passenger: Some("visitor"),
+            empty_rack: false,
+            tilt: [0; 2],
+            turret: None,
+        };
+        assert_eq!(
+            normal,
+            unit_signature(
+                bank.get_unit_in_cell(art, 64, [30, 90, 160], Default::default(), 2, None)
+                    .unwrap()
+            )
+        );
+    }
+}
+
+#[test]
+fn retail_passenger_appearance_keeps_body_shadow_and_cache_separate() {
+    let Some(dir) = install_dir() else {
+        return;
+    };
+    let mut bank = SpriteBank::open(dir.to_str().unwrap(), "XMP29U2.MAP").unwrap();
+    for (name, variant) in [("E1", 1), ("ENGINEER", 2), ("E2", 1), ("GGI", 3)] {
+        assert_eq!(bank.passenger_art.variant("FV", Some(name)), variant);
+        assert_eq!(bank.passenger_art.variant("HTK", Some(name)), 0);
+    }
+    let render = |b: &mut SpriteBank, kind: &str, passenger: Option<&str>, facing: u8| {
+        let s = b
+            .get_unit_in_cell(
+                UnitAppearance {
+                    kind,
+                    passenger,
+                    empty_rack: false,
+                    tilt: [0; 2],
+                    turret: None,
+                },
+                facing,
+                [70, 130, 240],
+                Default::default(),
+                7,
+                Some((60, 61)),
+            )
+            .unwrap();
+        unit_signature(s)
+    };
+    let shadow = |sprite: &(u32, u32, i32, i32, Vec<u8>)| {
+        sprite
+            .4
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p[3] == SHADOW_ALPHA)
+            .map(|(i, _)| {
+                (
+                    (i as i32 % sprite.0 as i32) - sprite.2,
+                    (i as i32 / sprite.0 as i32) - sprite.3,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut expected = Vec::new();
+    for facing in (0..=224).step_by(32) {
+        let empty = render(&mut bank, "FV", None, facing);
+        let mut poses = vec![empty.clone()];
+        for id in ["E1", "ENGINEER", "GGI"] {
+            let full = render(&mut bank, "FV", Some(id), facing);
+            assert!(!poses.contains(&full), "{id} facing {facing}");
+            assert!(!shadow(&full).is_empty());
+            assert_eq!(shadow(&full), shadow(&empty), "{id} facing {facing}");
+            poses.push(full);
+        }
+        assert_eq!(poses[1], render(&mut bank, "FV", Some("E2"), facing));
+        assert_eq!(empty, render(&mut bank, "FV", None, facing));
+        assert_eq!(
+            render(&mut bank, "HTK", None, facing),
+            render(&mut bank, "HTK", Some("E2"), facing)
+        );
+        expected.push((facing, poses));
+    }
+    assert_eq!(bank.voxels.len(), 5);
+    bank.voxels = Default::default();
+    bank.voxels.limits(1, usize::MAX);
+    bank.cache = DecodedCache::with_limits(1, usize::MAX);
+    for (heading, poses) in expected {
+        for (passenger, pose) in [None, Some("E1"), Some("ENGINEER"), Some("GGI")]
+            .into_iter()
+            .zip(poses)
+        {
+            assert_eq!(render(&mut bank, "FV", passenger, heading), pose);
+            assert_eq!(bank.voxels.len(), 1);
+        }
+    }
+    println!("Rebuilt 32 carrier poses over eight headings with a one-model cache");
+}
+
+fn rack_sprite(
+    bank: &mut SpriteBank,
+    kind: &str,
+    heading: u8,
+    empty_rack: bool,
+) -> (u32, u32, i32, i32, Vec<u8>) {
+    unit_signature(
+        bank.get_unit_in_cell(
+            UnitAppearance {
+                kind,
+                passenger: None,
+                empty_rack,
+                tilt: [0; 2],
+                turret: None,
+            },
+            heading,
+            [70, 130, 240],
+            Default::default(),
+            7,
+            Some((60, 61)),
+        )
+        .unwrap(),
+    )
+}
+
+#[test]
+fn empty_rack_falls_back_to_the_regular_body_when_optional_art_is_unusable() {
+    let mut invisible = voxel();
+    let scale = invisible.len() - 80;
+    invisible[scale..scale + 4].copy_from_slice(&0f32.to_le_bytes());
+    for broken in [None, Some(vec![0; 23]), Some(invisible)] {
+        let mut b = bank();
+        b.rules_ini = IniFile::parse("[VehicleTypes]\n0=VAN\n[VAN]\nImage=COACH\nNoSpawnAlt=yes\n");
+        b.art_ini = IniFile::parse("[COACH]\nVoxel=yes\n");
+        b.rules = Rules::load(&b.rules_ini, &b.art_ini);
+        let mut files = vec![("COACH.VXL".into(), voxel())];
+        if let Some(data) = broken {
+            files.push(("COACHWO.VXL".into(), data));
+        }
+        b.vfs = AssetFs::from_files(files);
+        assert!(rack_sprite(&mut b, "VAN", 64, true) == rack_sprite(&mut b, "VAN", 64, false));
+    }
+}
+
+#[test]
+fn retail_empty_rack_uses_separate_models_for_opted_in_missile_launchers() {
+    let Some(dir) = install_dir() else {
+        return;
+    };
+    let mut b = SpriteBank::open(dir.to_str().unwrap(), "XMP29U2.MAP").unwrap();
+    let mut launchers: Vec<_> = b
+        .rules
+        .technos()
+        .filter(|t| {
+            t.all_weapons()
+                .iter()
+                .any(|w| b.rules.weapons.get(w).is_some_and(|w| w.missile.is_some()))
+        })
+        .map(|t| (t.id.clone(), t.no_spawn_alt))
+        .collect();
+    launchers.sort();
+    assert_eq!(
+        launchers,
+        [
+            ("BSUB".into(), false),
+            ("DRED".into(), true),
+            ("V3".into(), true),
+            ("VLAD".into(), true)
+        ]
+    );
+    b.voxels.limits(1, usize::MAX);
+    for (id, alternate) in launchers {
+        for heading in (0..=255).step_by(16) {
+            let loaded = rack_sprite(&mut b, &id, heading, false);
+            let empty = rack_sprite(&mut b, &id, heading, true);
+            assert_eq!(loaded != empty, alternate, "{id} at {heading}");
+            assert!(loaded == rack_sprite(&mut b, &id, heading, false));
+            assert_eq!(b.voxels.len(), 1);
+        }
+    }
 }

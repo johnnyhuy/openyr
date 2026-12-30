@@ -153,3 +153,667 @@ fn retail_rules_distinguish_cannon_flight_from_invisible_infantry_hits() {
         );
     }
 }
+
+#[test]
+fn retail_garrison_damage_and_reload_follow_each_occupant() {
+    use yr_sim::{
+        terrain::Loco, GarrisonType, Role, TerrainGrid, OWNER_ENEMY, OWNER_NEUTRAL, OWNER_PLAYER,
+    };
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let ini = |n| yr_formats::IniFile::parse(&String::from_utf8_lossy(fs.read(n).unwrap()));
+    let rules = Rules::load(&ini("RULESMD.INI"), &ini("ARTMD.INI"));
+    for (kind, damage, interval) in [("E1", 36, 13), ("E2", 24, 17), ("INIT", 75, 13)] {
+        let mut sim = Sim::new(42);
+        sim.set_terrain(TerrainGrid::new(0, 0, 20, 20));
+        sim.configure_garrisons(vec![
+            GarrisonType::Building(1),
+            GarrisonType::Infantry,
+            GarrisonType::Ineligible,
+        ]);
+        sim.configure_garrison_fire(&["CATEXS07".into(), kind.into(), "Other".into()], &rules);
+        let spawn = |kind, x| Command::Spawn {
+            kind,
+            x: Fix::from_int(x),
+            y: Fix::from_int(8),
+            loco: Loco::Foot,
+            speed: Fix::ONE,
+            hp: 500,
+            armor: 0,
+            weapon: None,
+        };
+        sim.step(&[
+            Command::PlaceBuilding {
+                kind: 0,
+                x: 8,
+                y: 8,
+                w: 3,
+                h: 3,
+                hp: 100,
+                armor: 0,
+                power: 0,
+                owner: OWNER_NEUTRAL,
+                role: Role::Combat,
+            },
+            spawn(1, 7),
+            Command::AssignOwner {
+                id: 2,
+                owner: OWNER_PLAYER,
+            },
+            spawn(2, 16),
+            Command::AssignOwner {
+                id: 3,
+                owner: OWNER_ENEMY,
+            },
+            Command::EnterBuilding { id: 2, building: 1 },
+        ]);
+        let remaining = |sim: &Sim| sim.units().iter().find(|u| u.id == 3).unwrap().hp;
+        assert_eq!(remaining(&sim), 500 - damage, "{kind}");
+        for _ in 1..interval {
+            sim.step(&[]);
+        }
+        assert_eq!(remaining(&sim), 500 - damage);
+        sim.step(&[]);
+        assert_eq!(remaining(&sim), 500 - 2 * damage);
+        assert_eq!(sim.occupants(1)[0].shots, 2);
+    }
+}
+
+#[test]
+fn retail_projectile_bursts_include_the_passenger_selected_missile() {
+    use yr_sim::{terrain::Loco, TerrainGrid, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    let kinds: Vec<_> = rules.technos().map(|t| t.id.clone()).collect();
+    let kind = |name: &str| kinds.iter().position(|s| s == name).unwrap() as u16;
+    let mut base = Sim::new(99);
+    base.set_terrain(TerrainGrid::new(0, 0, 24, 24));
+    base.configure_transports(&kinds, &rules);
+    base.configure_minimum_ranges(&kinds, &rules);
+    base.configure_launchers(&kinds, &rules);
+    base.configure_bursts(&kinds, &rules);
+    let mut active = Vec::new();
+    for t in rules.technos() {
+        let k = kind(&t.id);
+        for (mode, secondary) in [(None, false), (None, true)]
+            .into_iter()
+            .chain(t.weapons.keys().map(|&m| (Some(m), false)))
+        {
+            if base.has_projectile_burst(k, mode, secondary) {
+                active.push((t.id.as_str(), mode, secondary));
+            }
+        }
+    }
+    active.sort();
+    assert_eq!(
+        active,
+        [
+            ("APOC", None, false),
+            ("APOC", None, true),
+            ("BPLN", None, false),
+            ("BSUB", None, false),
+            ("CAOUTP", None, false),
+            ("FV", None, false),
+            ("FV", Some(0), false),
+            ("FV", Some(16), false),
+        ]
+    );
+    let spawn = |k, x, loco, weapon| Command::Spawn {
+        kind: kind(k),
+        x: Fix::from_int(x),
+        y: Fix::from_int(10),
+        loco,
+        speed: Fix::ONE,
+        hp: 4000,
+        armor: 3,
+        weapon,
+    };
+    for (name, crew, slot, weapon) in [
+        ("FV", false, None, "HoverMissile"),
+        ("FV", true, Some(16), "CRMissileLauncher"),
+        ("APOC", false, None, "120mmx"),
+        ("BPLN", false, None, "Maverick3"),
+    ] {
+        let mut sim = base.clone();
+        let primary = rules.techno(name).unwrap().primary.as_deref().unwrap();
+        sim.step(&[
+            spawn(name, 10, Loco::Track, WeaponSpec::trigger(&rules, primary)),
+            Command::AssignOwner {
+                id: 1,
+                owner: OWNER_PLAYER,
+            },
+            spawn("MTNK", 14, Loco::Track, None),
+            Command::AssignOwner {
+                id: 2,
+                owner: OWNER_PLAYER,
+            },
+        ]);
+        if crew {
+            sim.step(&[
+                spawn("GGI", 9, Loco::Foot, None),
+                Command::AssignOwner {
+                    id: 3,
+                    owner: OWNER_PLAYER,
+                },
+                Command::Board { id: 3, carrier: 1 },
+            ]);
+            assert_eq!(sim.passengers(1).len(), 1);
+        }
+        let spec = WeaponSpec::from_rules(&rules, weapon).unwrap();
+        assert_eq!(sim.unit_weapon(&sim.units()[0]), Some(spec));
+        sim.step(&[Command::Attack { id: 1, target: 2 }]);
+        assert_eq!(sim.projectiles().len(), 1);
+        let mut sim = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+        sim.step(&[]);
+        assert!(sim
+            .drain_events()
+            .iter()
+            .any(|e| matches!(e,Event::Fired{shooter:1,follow_up:true,mode,..} if *mode==slot)));
+        assert_eq!(sim.projectiles().len(), 2);
+        assert!(sim
+            .projectiles()
+            .iter()
+            .all(|p| p.origin.unwrap().weapon == spec.source));
+        for _ in 1..spec.rof_ticks {
+            sim.step(&[]);
+        }
+        assert_eq!(sim.units()[0].shots, 2);
+        assert_eq!(sim.units()[1].hp, 4000 - 2 * spec.damage_against(3));
+        sim.step(&[]);
+        assert_eq!(sim.units()[0].shots, 3);
+    }
+}
+
+#[test]
+fn retail_blast_edges_follow_the_fired_payload_after_shooter_loss() {
+    use yr_sim::{terrain::Loco, TerrainGrid, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    // Distances are whole leptons. BPLN has no spread, so probe one lepton away.
+    for (id, crew, range, edge, direct, nearby) in [
+        ("V3", false, 9, 256, 140, 35),
+        ("DRED", false, 9, 384, 240, 60),
+        ("VLAD", false, 9, 384, 240, 60),
+        ("BSUB", false, 9, 384, 160, 40),
+        ("FV", false, 4, 128, 17, 8),
+        ("FV", true, 4, 128, 15, 7),
+        ("APOC", false, 4, 76, 100, 50),
+        ("ORCA", false, 4, 102, 150, 150),
+        ("BEAG", false, 4, 102, 200, 200),
+        ("BPLN", false, 4, 1, 750, 0),
+    ] {
+        let kinds = [id.into(), "MTNK".into(), "GGI".into()];
+        let mut sim = Sim::new(17);
+        sim.set_terrain(TerrainGrid::new(0, 0, 18, 8));
+        sim.configure_transports(&kinds, &rules);
+        sim.configure_minimum_ranges(&kinds, &rules);
+        sim.configure_launchers(&kinds, &rules);
+        sim.configure_bursts(&kinds, &rules);
+        sim.configure_blasts(&kinds, &rules);
+        let spawn = |kind, x, loco, weapon| Command::Spawn {
+            kind,
+            x,
+            y: Fix::from_int(2),
+            loco,
+            speed: Fix::ONE,
+            hp: 1000,
+            armor: 4,
+            weapon,
+        };
+        let trigger =
+            WeaponSpec::trigger(&rules, rules.techno(id).unwrap().primary.as_ref().unwrap())
+                .unwrap();
+        let to = Fix::from_int(2 + range);
+        sim.step(&[
+            spawn(0, Fix::from_int(2), Loco::Track, Some(trigger)),
+            Command::AssignOwner {
+                id: 1,
+                owner: OWNER_PLAYER,
+            },
+            spawn(1, to, Loco::Track, None),
+            spawn(1, to + Fix::from_raw(edge), Loco::Track, None),
+            spawn(1, to + Fix::from_raw(edge + 1), Loco::Track, None),
+        ]);
+        if crew {
+            sim.step(&[
+                spawn(2, Fix::ONE, Loco::Foot, None),
+                Command::AssignOwner {
+                    id: 5,
+                    owner: OWNER_PLAYER,
+                },
+                Command::Board { id: 5, carrier: 1 },
+            ]);
+            assert_eq!(sim.passengers(1).len(), 1);
+        }
+        sim.step(&[Command::Attack { id: 1, target: 2 }]);
+        assert_eq!(sim.projectiles().len(), 1, "{id}");
+        sim.step(&[Command::Destroy { id: 1 }]);
+        let mut copy = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+        for _ in 0..200 {
+            if copy.projectiles().is_empty() {
+                break;
+            }
+            copy.step(&[]);
+            sim.step(&[]);
+        }
+        assert_eq!(sim.state_hash(), copy.state_hash());
+        assert!(copy.projectiles().is_empty());
+        let losses = [2, 3, 4].map(|n| 1000 - copy.units().iter().find(|u| u.id == n).unwrap().hp);
+        println!("BLAST {id} crew={crew} edge={edge} losses={losses:?}");
+        assert_eq!(losses, [direct, nearby, 0], "{id} crew={crew}");
+    }
+}
+
+#[test]
+fn retail_air_selection_uses_only_dedicated_secondary_weapons() {
+    use yr_sim::terrain::Loco;
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    let kinds: Vec<_> = rules.technos().map(|t| t.id.clone()).collect();
+    assert_eq!(kinds.len(), 559);
+    let mut base = Sim::new(1);
+    base.configure_target_rules(&kinds, &rules);
+    base.configure_bursts(&kinds, &rules);
+    base.configure_launchers(&kinds, &rules);
+    let mut switched = Vec::new();
+    let mut tested = 0;
+    for (i, id) in kinds.iter().enumerate() {
+        let tech = rules.techno(id).unwrap();
+        let Some(primary) = tech
+            .primary
+            .as_deref()
+            .and_then(|name| WeaponSpec::trigger(&rules, name))
+            .filter(|p| p.damage > 0)
+        else {
+            continue;
+        };
+        let mut sim = base.clone();
+        let spawn = |x, loco, weapon| Command::Spawn {
+            kind: i as u16,
+            x: Fix::from_int(x),
+            y: Fix::ONE,
+            loco,
+            speed: Fix::ZERO,
+            hp: 2000,
+            armor: 4,
+            weapon,
+        };
+        sim.step(&[
+            spawn(1, Loco::Track, Some(primary)),
+            spawn(4, Loco::Fly, None),
+            spawn(4, Loco::Track, None),
+        ]);
+        let shooter = &sim.units()[0];
+        let air = sim.can_attack_target(shooter, 2);
+        let ground = sim.can_attack_target(shooter, 3);
+        tested += 1;
+        match id.as_str() {
+            "GGI" | "MTNK" | "HTNK" | "V3" | "DRED" | "VLAD" | "BSUB" | "BEAG" | "ORCA"
+            | "BPLN" => assert_eq!((air, ground), (false, true), "{id}"),
+            "NASAM" | "NAFLAK" | "AEGIS" => assert_eq!((air, ground), (true, false), "{id}"),
+            "FV" | "JUMPJET" | "CAOUTP" => assert!(air && ground, "{id}"),
+            _ => {}
+        }
+        sim.step(&[Command::Attack { id: 1, target: 2 }]);
+        let secondary = sim.drain_events().iter().any(|e| {
+            matches!(
+                e,
+                Event::Fired {
+                    shooter: 1,
+                    secondary: true,
+                    ..
+                }
+            )
+        });
+        if !air {
+            assert_eq!(sim.units()[0].attack, None, "{id}");
+            assert_eq!(sim.units()[0].shots, 0, "{id}");
+        }
+        if secondary {
+            let name = tech.secondary.as_deref().unwrap();
+            let spec = WeaponSpec::from_rules(&rules, name).unwrap();
+            assert_eq!(sim.units()[0].cooldown, spec.rof_ticks);
+            if spec.projectile_speed > Fix::ZERO {
+                assert_eq!(sim.projectiles()[0].origin.unwrap().weapon, spec.source);
+            }
+            switched.push((id.as_str(), name));
+        }
+    }
+    switched.sort();
+    println!(
+        "TARGET types={} armed={tested} secondary={switched:?}",
+        kinds.len()
+    );
+    assert_eq!(
+        switched,
+        [
+            ("APOC", "MammothTusk"),
+            ("FLAKT", "FlakGuyAAGun"),
+            ("HTK", "FlakTrackAAGun"),
+            ("HYD", "FlakWeapon"),
+            ("YTNK", "AAGattling")
+        ]
+    );
+}
+
+#[test]
+fn retail_travelling_defences_fire_from_real_buildings() {
+    use yr_sim::{terrain::Loco, Role, TerrainGrid, OWNER_ENEMY, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    let kinds: Vec<_> = rules.technos().map(|t| t.id.clone()).collect();
+    let mut base = Sim::new(42);
+    base.set_terrain(TerrainGrid::new(0, 0, 32, 32));
+    base.configure_target_rules(&kinds, &rules);
+    base.configure_minimum_ranges(&kinds, &rules);
+    base.configure_bursts(&kinds, &rules);
+    base.configure_defences(&kinds, &rules);
+    let index = |id: &str| kinds.iter().position(|s| s == id).unwrap() as u16;
+    let site = |kind, x, power| Command::PlaceBuilding {
+        kind,
+        x,
+        y: 8,
+        w: 2,
+        h: 2,
+        hp: 500,
+        armor: 0,
+        power,
+        owner: OWNER_PLAYER,
+        role: Role::Combat,
+    };
+    for (name, weapon, air, land, shots) in [
+        ("NASAM", "RedEye2", true, false, 1),
+        ("CAOUTP", "HoverMissile", true, true, 2),
+        ("GTGCAN", "GrandCannonWeapon", false, true, 1),
+    ] {
+        let power = rules.techno(name).unwrap().power.unwrap_or(0);
+        let w = WeaponSpec::from_rules(&rules, weapon).unwrap();
+        for (loco, allowed) in [(Loco::Fly, air), (Loco::Track, land)] {
+            let mut sim = base.clone();
+            sim.step(&[site(index(name), 8, power), site(index("GAPOWR"), 2, 200)]);
+            sim.step(&[
+                Command::Spawn {
+                    kind: index("MTNK"),
+                    x: Fix::from_int(14),
+                    y: Fix::from_int(9),
+                    loco,
+                    speed: Fix::ZERO,
+                    hp: 1000,
+                    armor: 4,
+                    weapon: None,
+                },
+                Command::AssignOwner {
+                    id: 3,
+                    owner: OWNER_ENEMY,
+                },
+            ]);
+            let n = sim.projectiles().len();
+            assert_eq!(n, usize::from(allowed), "{name} {loco:?}");
+            if !allowed {
+                continue;
+            }
+            assert_eq!(sim.projectiles()[0].origin.unwrap().weapon, w.source);
+            let mut copy = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+            for s in [&mut sim, &mut copy] {
+                s.step(&[]);
+            }
+            assert_eq!(sim.projectiles().len(), shots);
+            assert_eq!(sim.save_bytes().unwrap(), copy.save_bytes().unwrap());
+            println!(
+                "DEFENCE {name} {weapon} {loco:?} rounds={shots} reload={}",
+                w.rof_ticks
+            );
+        }
+    }
+}
+
+#[test]
+fn retail_instant_defences_distinguish_conventional_fire_from_special_abilities() {
+    use yr_sim::{terrain::Loco, Role, TerrainGrid, OWNER_ENEMY, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    let kinds: Vec<_> = rules.technos().map(|t| t.id.clone()).collect();
+    let mut base = Sim::new(42);
+    base.set_terrain(TerrainGrid::new(0, 0, 32, 32));
+    base.configure_target_rules(&kinds, &rules);
+    base.configure_minimum_ranges(&kinds, &rules);
+    base.configure_bursts(&kinds, &rules);
+    base.configure_defences(&kinds, &rules);
+    base.configure_blasts(&kinds, &rules);
+    let index = |id: &str| kinds.iter().position(|s| s == id).unwrap() as u16;
+    let site = |kind, x, power| Command::PlaceBuilding {
+        kind,
+        x,
+        y: 8,
+        w: 2,
+        h: 2,
+        hp: 500,
+        armor: 0,
+        power,
+        owner: OWNER_PLAYER,
+        role: Role::Combat,
+    };
+    let mut tested = 0;
+    for t in rules
+        .technos()
+        .filter(|t| t.kind == yr_rules::TechnoKind::Building)
+    {
+        let Some(name) = t.primary.as_deref() else {
+            continue;
+        };
+        let Some(weapon) = rules.weapons.get(name) else {
+            continue;
+        };
+        if !weapon
+            .projectile
+            .as_ref()
+            .and_then(|id| rules.projectiles.get(id))
+            .is_some_and(|p| p.inviso == Some(true))
+        {
+            continue;
+        }
+        let expected = match t.id.as_str() {
+            "GAPILL" | "NALASR" => Some((Loco::Track, 50, 26)),
+            "YAREFN" => Some((Loco::Track, 30, 20)),
+            "NAFLAK" => Some((Loco::Fly, 40, 20)),
+            _ => None,
+        };
+        tested += 1;
+        for loco in [Loco::Fly, Loco::Track] {
+            let allowed = expected.is_some_and(|(class, _, _)| class == loco);
+            let mut sim = base.clone();
+            sim.step(&[
+                site(index(&t.id), 8, t.power.unwrap_or(0)),
+                site(index("GAPOWR"), 2, 200),
+            ]);
+            let spawn = |x, loco| Command::Spawn {
+                kind: index("MTNK"),
+                x: Fix::from_raw(x),
+                y: Fix::from_int(9),
+                loco,
+                speed: Fix::ZERO,
+                hp: 1000,
+                armor: if loco == Loco::Fly { 4 } else { 0 },
+                weapon: None,
+            };
+            sim.step(&[
+                spawn(14 * 256, loco),
+                Command::AssignOwner {
+                    id: 3,
+                    owner: OWNER_ENEMY,
+                },
+                spawn(15 * 256, Loco::Fly),
+                spawn(15 * 256 + 1, Loco::Fly),
+                spawn(14 * 256, Loco::Track),
+            ]);
+            let events = sim.drain_events();
+            assert_eq!(
+                events.iter().any(|e| matches!(
+                    e,
+                    Event::Fired {
+                        shooter: 1,
+                        target: 3,
+                        ..
+                    }
+                )),
+                allowed,
+                "{} {loco:?}",
+                t.id
+            );
+            assert!(sim.projectiles().is_empty());
+            assert!(!events
+                .iter()
+                .any(|e| matches!(e, Event::ProjectileMoved { .. })));
+            assert_eq!(
+                events
+                    .iter()
+                    .filter(|e| matches!(e, Event::Impact { .. }))
+                    .count(),
+                usize::from(allowed)
+            );
+            let health = |s: &Sim| s.units().iter().map(|u| u.hp).collect::<Vec<_>>();
+            if !allowed {
+                assert_eq!(health(&sim), [1000; 4]);
+                continue;
+            }
+            let (_, damage, interval) = expected.unwrap();
+            let edge = if loco == Loco::Fly { 4 } else { 0 };
+            assert_eq!(health(&sim), [1000 - damage, 1000 - edge, 1000, 1000]);
+            let mut restored = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+            for step in 1..=interval {
+                sim.step(&[]);
+                restored.step(&[]);
+                assert_eq!(sim.state_hash(), restored.state_hash());
+                let events = sim.drain_events();
+                assert_eq!(events, restored.drain_events());
+                assert_eq!(
+                    events
+                        .iter()
+                        .any(|e| matches!(e, Event::Fired { shooter: 1, .. })),
+                    step == interval
+                );
+            }
+            assert_eq!(
+                health(&sim),
+                [1000 - 2 * damage, 1000 - 2 * edge, 1000, 1000]
+            );
+            println!(
+                "INSTANT {} {name} {loco:?} damage={damage} reload={interval} edge={edge}",
+                t.id
+            );
+        }
+    }
+    assert_eq!(tested, 12);
+}
+
+#[test]
+fn retail_mobile_flak_bursts_only_hit_nearby_aircraft() {
+    use yr_sim::{terrain::Loco, Role, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    let kinds: Vec<_> = rules.technos().map(|t| t.id.clone()).collect();
+    let mut base = Sim::new(1);
+    base.configure_target_rules(&kinds, &rules);
+    base.configure_blasts(&kinds, &rules);
+    for (kind, name, damage, edge) in [
+        ("FLAKT", "FlakGuyAAGun", 16, 3),
+        ("HTK", "FlakTrackAAGun", 35, 3),
+        ("HYD", "FlakWeapon", 40, 4),
+    ] {
+        let mut sim = base.clone();
+        let index = |id: &str| kinds.iter().position(|s| s == id).unwrap() as u16;
+        let primary = WeaponSpec::trigger(
+            &rules,
+            rules.techno(kind).unwrap().primary.as_deref().unwrap(),
+        );
+        let spawn = |x, loco, weapon: Option<WeaponSpec>| Command::Spawn {
+            kind: index(if weapon.is_some() { kind } else { "MTNK" }),
+            x: Fix::from_int(x),
+            y: Fix::ONE,
+            loco,
+            speed: Fix::ZERO,
+            hp: 200,
+            armor: 4,
+            weapon,
+        };
+        sim.step(&[
+            spawn(1, Loco::Track, primary),
+            spawn(4, Loco::Fly, None),
+            spawn(5, Loco::Fly, None),
+            spawn(4, Loco::Track, None),
+            Command::PlaceBuilding {
+                kind: index("GAPOWR"),
+                x: 4,
+                y: 1,
+                w: 1,
+                h: 1,
+                hp: 500,
+                armor: 4,
+                power: 100,
+                owner: OWNER_PLAYER,
+                role: Role::Combat,
+            },
+        ]);
+        sim.step(&[Command::Attack { id: 1, target: 2 }]);
+        let events = sim.drain_events();
+        let source = rules.weapons.get(name).unwrap().source_id();
+        assert!(
+            events.iter().any(|e| matches!(
+                e,
+                Event::Impact { target: 2, origin: Some(o), flight_from: None, .. }
+                    if o.weapon == Some(source)
+            )),
+            "{kind} {events:?}"
+        );
+        assert!(sim.projectiles().is_empty());
+        assert_eq!(
+            sim.units().iter().map(|u| u.hp).collect::<Vec<_>>(),
+            [200, 200 - damage, 200 - edge, 200],
+            "{kind}"
+        );
+        assert_eq!(sim.buildings()[0].hp, 500);
+    }
+}

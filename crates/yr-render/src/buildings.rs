@@ -1,18 +1,33 @@
 //! Building layers resolved from retail art data. Playback is presentation
 //! state only; no animation clock changes the simulation.
 
+use std::num::NonZeroU64;
 use yr_assets::{AssetFs, Theater};
 use yr_formats::{IniFile, IniSection, ShpFile};
+
+/// Building canvases are centred on the top vertex of the first tile.
+/// The live blitter takes the tile centre, half a tile below that vertex.
+pub(crate) const CANVAS_OFFSET: (i32, i32) = (0, -crate::HALF_H);
 
 /// State sampled from the simulation when a building is drawn.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct BuildingAnimation {
+    /// Foundation origin for light sampling. Detached art has no map cell.
+    pub cell: Option<(u16, u16)>,
     pub elapsed: u64,
-    /// Build progress in whole ticks. Absent when this factory is idle.
-    /// Stalled production keeps the same progress and therefore frame.
+    /// Local clock for loops that pause when the owner loses power.
+    pub powered_elapsed: Option<u64>,
+    /// Body frame within the one-shot construction sheet, before normal layers.
+    pub construction: Option<usize>,
+    /// Elapsed ticks since the yard placed a structure, or whole ticks
+    /// of queue progress for other factories. Absent when idle.
     pub production: Option<u64>,
     /// Elapsed ticks of the current harvester unloading operation.
     pub unloading: Option<u64>,
+    /// Team colour comes from infantry already inside the building.
+    pub garrison_owner: Option<u8>,
+    /// Civilian garrison exteriors switch in the red health band.
+    pub red_health: bool,
     pub damaged: bool,
     pub powered: bool,
 }
@@ -20,6 +35,7 @@ pub struct BuildingAnimation {
 #[derive(Clone)]
 pub(crate) struct Layer {
     pub file: String,
+    size: (u16, u16),
     pub offset: (i32, i32),
     pub shadow: bool,
     pub frames: usize,
@@ -31,7 +47,7 @@ pub(crate) struct Layer {
 pub(crate) struct Clip {
     start: usize,
     end: usize,
-    rate: u64,
+    delay: NonZeroU64,
 }
 
 impl Clip {
@@ -42,22 +58,17 @@ impl Clip {
         };
         let start = number("LoopStart", number("Start", 0)?)?;
         let end = number("LoopEnd", frames)?;
-        let rate = number("Rate", 900)?;
-        (start < end && end <= frames && rate > 0).then_some(Self {
-            start,
-            end,
-            rate: rate as u64,
-        })
+        let delay = crate::anim_clock::frame_delay(section.get("Rate"))?;
+        (start < end && end <= frames).then_some(Self { start, end, delay })
     }
 
     pub fn frame(self, ticks: u64) -> usize {
-        let span = (self.end - self.start) as u64;
-        let phase = crate::anim_clock::frame_phase(ticks, self.rate) % span;
+        let phase = (ticks / self.delay) % (self.end - self.start) as u64;
         self.start + phase as usize
     }
 
     pub fn frame_once(self, ticks: u64) -> Option<usize> {
-        let phase = crate::anim_clock::frame_phase(ticks, self.rate);
+        let phase = ticks / self.delay;
         (phase < (self.end - self.start) as u64).then(|| self.start + phase as usize)
     }
 }
@@ -65,97 +76,240 @@ impl Clip {
 pub(crate) struct Overlay {
     normal: Option<Layer>,
     damaged: Option<Layer>,
+    garrisoned: Option<Box<Layer>>,
 }
 
 impl Overlay {
-    pub fn layers(&self, damaged: bool) -> impl Iterator<Item = &Layer> {
-        self.damaged
-            .iter()
-            .filter(move |_| damaged)
-            .chain(self.normal.iter())
+    pub fn layers(&self, animation: BuildingAnimation) -> impl Iterator<Item = &Layer> {
+        let occupied = self
+            .garrisoned
+            .as_deref()
+            .filter(|_| animation.garrison_owner.is_some());
+        let damaged = self.damaged.as_ref().filter(|_| animation.damaged);
+        occupied.or(damaged).into_iter().chain(self.normal.iter())
     }
 }
 
 pub(crate) struct BuildingArt {
     pub base: Layer,
+    pub construction: Option<Layer>,
     pub bib: Option<Layer>,
     pub active: Vec<Overlay>,
+    pub idle: [Overlay; 2],
     pub production: Overlay,
     pub special: Overlay,
-    pub shell: Vec<Overlay>,
+    pub shell: [Overlay; 3],
+    pub roof: Overlay,
 }
 
 #[derive(Clone, Copy)]
 enum Playback {
     State,
+    Construction,
     Animated,
 }
 
+const ACTIVE: [&str; 4] = [
+    "ActiveAnim",
+    "ActiveAnimTwo",
+    "ActiveAnimThree",
+    "ActiveAnimFour",
+];
+const IDLE: [&str; 2] = ["IdleAnim", "IdleAnimTwo"];
+
+/// Sessions can advance building clocks without a renderer or decoded sprites.
+pub fn has_powered_loop(section: &IniSection) -> bool {
+    ACTIVE.into_iter().chain(IDLE).any(|key| {
+        section.get_bool(&format!("{key}Powered")) == Some(true)
+            && ["", "Damaged", "Garrisoned"]
+                .iter()
+                .any(|suffix| section.get(&format!("{key}{suffix}")).is_some())
+    })
+}
+
 impl BuildingArt {
+    /// Maximum reach either side of the ground anchor, in native pixels.
+    /// Include normal attachments without decoding their frames.
+    pub fn idle_extent(&self) -> (u32, u32) {
+        let layers = self
+            .shell
+            .iter()
+            .chain([&self.roof])
+            .chain(&self.active)
+            .chain(&self.idle);
+        let reach =
+            |offset: i32, length: u16| offset.unsigned_abs() + u32::from(length).div_ceil(2);
+        std::iter::once(&self.base)
+            .chain(&self.bib)
+            .chain(layers.filter_map(|layer| layer.normal.as_ref()))
+            .fold((0, 0), |(x, y), layer| {
+                (
+                    x.max(reach(layer.offset.0, layer.size.0)),
+                    y.max(reach(layer.offset.1, layer.size.1)),
+                )
+            })
+    }
+
     pub fn load(
         vfs: &AssetFs,
         ini: &IniFile,
         image: &str,
         section: &str,
         theater: Theater,
-        foundation: (u8, u8),
     ) -> Option<Self> {
         let section = ini.section(section)?;
-        let (fx, fy) = (i32::from(foundation.0), i32::from(foundation.1));
-        let offset = ((fx - fy) * 15, (fx + fy - 2) * 15 / 2);
+        let offset = CANVAS_OFFSET;
         let base = load_layer(vfs, ini, image, theater, offset, true, Playback::State)?;
         let bib = section
             .get("BibShape")
             .and_then(|name| load_layer(vfs, ini, name, theater, offset, true, Playback::State));
-        let overlay = |key: &str, playback| {
-            let load = |name: &str| {
-                let coord = |axis| match section.get(&format!("{key}{axis}")) {
-                    Some(v) => v.parse::<i32>().ok(),
-                    None => Some(0),
-                };
-                let offset = (
-                    offset.0.checked_add(coord("X")?)?,
-                    offset.1.checked_add(coord("Y")?)?,
-                );
-                let shadow = ini
-                    .section(name)
-                    .and_then(|s| s.get_bool("Shadow"))
-                    .unwrap_or(false);
-                let mut layer = load_layer(vfs, ini, name, theater, offset, shadow, playback)?;
-                layer.powered = section.get_bool(&format!("{key}Powered")).unwrap_or(false);
-                Some(layer)
-            };
-            Overlay {
-                normal: section.get(key).and_then(load),
-                damaged: section.get(&format!("{key}Damaged")).and_then(load),
-            }
-        };
+        let overlay = |key: &str, playback| load_overlay(vfs, ini, section, theater, key, playback);
         Some(Self {
             base,
+            construction: construction_layer(vfs, ini, section, theater, offset),
             bib,
-            active: [
-                "ActiveAnim",
-                "ActiveAnimTwo",
-                "ActiveAnimThree",
-                "ActiveAnimFour",
-            ]
-            .iter()
-            .map(|key| overlay(key, Playback::Animated))
-            .collect(),
+            active: ACTIVE
+                .iter()
+                .map(|key| overlay(key, Playback::Animated))
+                .collect(),
+            idle: IDLE.map(|key| overlay(key, Playback::Animated)),
             production: overlay("ProductionAnim", Playback::Animated),
             special: overlay("SpecialAnim", Playback::Animated),
-            // Back-to-front closed factory: interior, raised side, roof.
-            // Movement of these panels during rollout remains separate.
-            shell: [
-                "UnderDoorAnim",
-                "UnderRoofDoorAnim",
-                "RoofDeployingAnim",
-                "DeployingAnim",
-            ]
-            .iter()
-            .map(|key| overlay(key, Playback::State))
-            .collect(),
+            // The hull covers the interior but passes under the arch.
+            shell: ["UnderDoorAnim", "UnderRoofDoorAnim", "RoofDeployingAnim"]
+                .map(|key| overlay(key, Playback::State)),
+            roof: overlay("DeployingAnim", Playback::State),
         })
+    }
+}
+
+fn load_overlay(
+    vfs: &AssetFs,
+    ini: &IniFile,
+    section: &IniSection,
+    theater: Theater,
+    key: &str,
+    playback: Playback,
+) -> Overlay {
+    let offset = CANVAS_OFFSET;
+    let load = |name: &str| {
+        let coord = |axis| match section.get(&format!("{key}{axis}")) {
+            Some(v) => v.parse::<i32>().ok(),
+            None => Some(0),
+        };
+        let offset = (
+            offset.0.checked_add(coord("X")?)?,
+            offset.1.checked_add(coord("Y")?)?,
+        );
+        let shadow = ini
+            .section(name)
+            .and_then(|s| s.get_bool("Shadow"))
+            .unwrap_or(false);
+        let mut layer = load_layer(vfs, ini, name, theater, offset, shadow, playback)?;
+        layer.powered = section.get_bool(&format!("{key}Powered")).unwrap_or(false);
+        Some(layer)
+    };
+    Overlay {
+        normal: section.get(key).and_then(load),
+        damaged: section.get(&format!("{key}Damaged")).and_then(load),
+        garrisoned: section
+            .get(&format!("{key}Garrisoned"))
+            .and_then(load)
+            .map(Box::new),
+    }
+}
+
+/// The placement clock uses the same validated ranges as the sprite bank.
+/// No decoded frames are needed when a session runs without a renderer.
+pub struct PlacementClip {
+    normal: Option<Clip>,
+    damaged: Option<Clip>,
+}
+
+impl PlacementClip {
+    pub fn load(vfs: &AssetFs, rules: &yr_rules::Rules, ini: &IniFile, id: &str) -> Option<Self> {
+        let building = rules.buildings.get(id)?;
+        if building.construction_yard != Some(true) {
+            return None;
+        }
+        let section = ini.section(&building.art.as_ref()?.section)?;
+        let overlay = load_overlay(
+            vfs,
+            ini,
+            section,
+            vfs.theater()?,
+            "ProductionAnim",
+            Playback::Animated,
+        );
+        let normal = overlay.normal.map(|layer| layer.clip);
+        let damaged = overlay.damaged.map(|layer| layer.clip);
+        normal.or(damaged)?;
+        Some(Self { normal, damaged })
+    }
+
+    pub fn playing(&self, age: u64, damaged: bool) -> bool {
+        self.damaged
+            .filter(|_| damaged)
+            .or(self.normal)
+            .and_then(|clip| clip.frame_once(age))
+            .is_some()
+    }
+}
+
+fn construction_layer(
+    vfs: &AssetFs,
+    ini: &IniFile,
+    section: &IniSection,
+    theater: Theater,
+    offset: (i32, i32),
+) -> Option<Layer> {
+    let name = section.get("Buildup")?.trim();
+    if name.is_empty() {
+        return None;
+    }
+    load_layer(
+        vfs,
+        ini,
+        name,
+        theater,
+        offset,
+        true,
+        Playback::Construction,
+    )
+}
+
+/// Construction sheets pair each body frame with a shadow in the second half.
+/// Keep just the playback range and delay in the session, never the pixels.
+#[derive(Clone, Copy)]
+pub struct ConstructionClip(Clip);
+
+impl ConstructionClip {
+    pub fn load(vfs: &AssetFs, rules: &yr_rules::Rules, ini: &IniFile, id: &str) -> Option<Self> {
+        let minutes = rules.globals.buildup_time?.units();
+        if minutes <= 0 {
+            return None;
+        }
+        let building = rules.buildings.get(id)?;
+        let section = ini.section(&building.art.as_ref()?.section)?;
+        let layer = construction_layer(vfs, ini, section, vfs.theater()?, (0, 0))?;
+        // Estimate delay from the full SHP count, including shadow entries.
+        // Using just the bodies doubles the observed Yuri yard duration.
+        let ticks = u64::try_from(i128::from(minutes) * 900 / 1_000_000).ok()?;
+        let entries = 2 * layer.frames as u64;
+        let delay = NonZeroU64::new(ticks / entries).unwrap_or(NonZeroU64::MIN);
+        Some(Self(Clip {
+            delay,
+            ..layer.clip
+        }))
+    }
+
+    pub fn frame(self, age: u64) -> Option<usize> {
+        self.0.frame_once(age)
+    }
+
+    pub fn duration_ticks(self) -> Option<u32> {
+        let count = (self.0.end - self.0.start) as u64;
+        u32::try_from(count.checked_mul(self.0.delay.get())?).ok()
     }
 }
 
@@ -174,9 +328,22 @@ fn load_layer(
         .into_iter()
         .find(|file| vfs.read(file).is_some())?;
     let shp = ShpFile::parse(vfs.read(&file)?).ok()?;
-    // All probed building layers store an equal shadow half, including
-    // overlays that do not request shadow drawing in artmd.ini.
-    let frames = shp.frames.len() / 2;
+    if matches!(playback, Playback::Construction) && !shp.frames.len().is_multiple_of(2) {
+        return None;
+    }
+    // Some flag clips use every frame for colour. Other attachments keep
+    // their shadow half even when the game does not draw it.
+    let full_clip = !shadow
+        && matches!(playback, Playback::Animated)
+        && section
+            .and_then(|s| s.get("LoopEnd"))
+            .and_then(|v| v.parse::<usize>().ok())
+            == Some(shp.frames.len());
+    let frames = if full_clip {
+        shp.frames.len()
+    } else {
+        shp.frames.len() / 2
+    };
     if frames == 0 {
         return None;
     }
@@ -187,11 +354,12 @@ fn load_layer(
         None => Clip {
             start: 0,
             end: frames,
-            rate: 200,
+            delay: NonZeroU64::MIN,
         },
     };
     Some(Layer {
         file,
+        size: (shp.width, shp.height),
         offset,
         shadow,
         frames,
@@ -209,13 +377,18 @@ mod tests {
         let ini = IniFile::parse("[A]\nStart=3\nLoopStart=3\nLoopEnd=6\nRate=200\n");
         let clip = Clip::parse(ini.section("A").unwrap(), 6).unwrap();
         assert_eq!(
-            (0..5).map(|t| clip.frame(t)).collect::<Vec<_>>(),
-            [3, 3, 3, 3, 4]
+            [0, 3, 4, 7, 8, 11, 12].map(|t| clip.frame(t)),
+            [3, 3, 4, 4, 5, 5, 3]
         );
         assert!((3..6).contains(&clip.frame(u64::MAX)));
         let ini = IniFile::parse(&format!("[A]\nRate={}\n", u64::MAX));
         let clip = Clip::parse(ini.section("A").unwrap(), 6).unwrap();
+        assert_eq!(clip.frame(3), 3);
         assert!(clip.frame(u64::MAX) < 6);
+        let ini = IniFile::parse("[A]\nLoopEnd=6");
+        let clip = Clip::parse(ini.section("A").unwrap(), 6).unwrap();
+        assert_eq!(clip.frame(1), 1);
+        println!("Rate=200 holds four ticks. Missing Rate uses the one-tick delay.");
     }
 
     #[test]
@@ -241,11 +414,11 @@ mod tests {
 
     #[test]
     fn one_shot_stops_at_the_exclusive_end() {
-        let ini = IniFile::parse("[A]\nLoopStart=3\nLoopEnd=6\nRate=900\n");
+        let ini = IniFile::parse("[A]\nLoopStart=3\nLoopEnd=6\nRate=225\n");
         let clip = Clip::parse(ini.section("A").unwrap(), 6).unwrap();
         assert_eq!(
-            (0..5).map(|t| clip.frame_once(t)).collect::<Vec<_>>(),
-            [Some(3), Some(4), Some(5), None, None]
+            [0, 3, 4, 8, 11, 12].map(|t| clip.frame_once(t)),
+            [Some(3), Some(3), Some(4), Some(5), Some(5), None]
         );
         assert_eq!(clip.frame_once(u64::MAX), None);
     }

@@ -26,6 +26,7 @@ const SCALE: i64 = 1_000_000;
 
 impl Decimal {
     pub const ZERO: Decimal = Decimal(0);
+    pub const QUARTER: Decimal = Decimal(SCALE / 4);
     pub const HALF: Decimal = Decimal(SCALE / 2);
     pub const ONE: Decimal = Decimal(SCALE);
 

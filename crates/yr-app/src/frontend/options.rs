@@ -1,11 +1,16 @@
 use super::{setup::bevel, Art};
 use crate::{
     menu::{options::Slider, setup::THUMB_WIDTH, State},
-    sidebar::Canvas,
+    sidebar::{text::Typeface, Canvas},
 };
 
 const YELLOW: [u8; 4] = [255, 255, 0, 255];
 const DISABLED: [u8; 4] = [140, 140, 140, 255];
+const VALUE_WELL_WIDTH: i32 = 48;
+const SLIDER_HEIGHT: i32 = 22;
+const SLIDER_BEVEL: i32 = 2;
+// Ten fallback digits cover the largest bounded Skirmish credit value.
+const MAX_VALUE_LABEL_WIDTH: i32 = 80;
 
 // The track darkens the background by one RGB565 quantum.
 pub(super) fn slider(
@@ -15,14 +20,28 @@ pub(super) fn slider(
     thumb: i32,
     value: Option<i64>,
 ) {
+    let label = value.map(|value| value.to_string());
+    let label_face = if label.as_ref().is_some_and(|label| {
+        c.face.width(label) > MAX_VALUE_LABEL_WIDTH
+            || c.face
+                .0
+                .is_some_and(|font| font.lines > (SLIDER_HEIGHT - 2) as u32)
+    }) {
+        Typeface(None)
+    } else {
+        c.face
+    };
+    let label_width = label.as_ref().map_or(0, |label| label_face.width(label));
+    let well_width = VALUE_WELL_WIDTH.max(label_width + 2);
+    let well_extent = if label.is_some() { well_width + 2 } else { 0 };
     bevel(
         c,
-        x - 2,
-        y - 2,
-        width + 4 + if value.is_some() { 50 } else { 0 },
-        26,
+        x - SLIDER_BEVEL,
+        y - SLIDER_BEVEL,
+        width + 2 * SLIDER_BEVEL + well_extent,
+        SLIDER_HEIGHT + 2 * SLIDER_BEVEL,
     );
-    for py in y..y + 22 {
+    for py in y..y + SLIDER_HEIGHT {
         for px in x..x + width {
             let at = ((py as u32 * c.width + px as u32) * 4) as usize;
             for (channel, (mask, step)) in [(248, 8), (252, 4), (248, 8)].into_iter().enumerate() {
@@ -33,25 +52,33 @@ pub(super) fn slider(
     if let Some(im) = &art.setup_thumb {
         c.image((thumb, y), im);
     } else {
-        c.rect((thumb, y), (THUMB_WIDTH, 22), [128, 128, 128, 255]);
-        bevel(c, thumb, y, THUMB_WIDTH, 22);
+        c.rect(
+            (thumb, y),
+            (THUMB_WIDTH, SLIDER_HEIGHT),
+            [128, 128, 128, 255],
+        );
+        bevel(c, thumb, y, THUMB_WIDTH, SLIDER_HEIGHT);
     }
-    if let Some(value) = value {
+    if let Some(label) = label {
         let end = x + width;
         c.rect((end, y - 1), (1, 24), [160, 188, 192, 255]);
         c.rect((end + 1, y - 1), (1, 24), [104, 120, 128, 255]);
         c.pixel(end + 1, y + 22, [128, 156, 160, 255]);
         c.pixel(end, y + 23, [128, 156, 160, 255]);
-        if let Some(im) = &art.setup_well {
+        if well_width > VALUE_WELL_WIDTH {
+            c.rect((end + 2, y), (well_width, SLIDER_HEIGHT), [16, 16, 16, 255]);
+        } else if let Some(im) = &art.setup_well {
             c.image((end + 2, y), im);
         }
-        let label = value.to_string();
+        let face = c.face;
+        c.face = label_face;
         c.text(
-            (end + 1 + (48 - c.face.width(&label)) / 2, y + 2),
+            (end + 1 + (well_width - label_width) / 2, y + 2),
             &label,
             YELLOW,
             16,
         );
+        c.face = face;
     }
 }
 
@@ -103,6 +130,14 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State) {
         c.image((513, 87), im);
     }
     c.text((354, 88), "Window size", DISABLED, 24);
+    const CHECKBOX_SIZE: i32 = 18;
+    const CHECKBOX_LABEL_X: i32 = 166;
+    const CHECKBOX_RIGHT: i32 = 336;
+    // Keep the last two rows clear for the compact Tooltips underline.
+    let body_face = c.face;
+    c.face.0 = body_face
+        .0
+        .filter(|font| font.lines <= (CHECKBOX_SIZE - 2) as u32);
     for (y, key, label, checked, enabled) in [
         (
             306,
@@ -122,30 +157,57 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State) {
         if let Some(im) = image {
             c.image((140, y), im);
         } else {
-            bevel(c, 140, y, 18, 18);
+            bevel(c, 140, y, CHECKBOX_SIZE, CHECKBOX_SIZE);
             if checked {
                 c.text((144, y), "X", YELLOW, 1);
             }
         }
         if !enabled {
-            c.shade((140, y), (18, 18));
+            c.shade((140, y), (CHECKBOX_SIZE, CHECKBOX_SIZE));
         }
-        caption(c, art, (166, y), key, label, enabled);
+        let label = super::draw::fit(
+            c.face,
+            art.label(key, label),
+            CHECKBOX_RIGHT - CHECKBOX_LABEL_X,
+        );
+        c.text(
+            (CHECKBOX_LABEL_X, y),
+            &label,
+            if enabled { YELLOW } else { DISABLED },
+            80,
+        );
     }
-    caption(c, art, (357, 306), "GUI:ScrollRate", "Scroll Rate", true);
+    c.face = body_face;
+    const SCROLL_CAPTION_Y: i32 = 306;
+    const SCROLL_CAPTION_GAP: i32 = 4;
+    let (x, y, w, _) = Slider::Scroll.rect();
     let speed = match state.settings.scroll {
         0..=2 => "Slow",
         3 => "Medium",
         _ => "Fast",
     };
-    c.text((538 - c.face.width(speed), 306), speed, YELLOW, 16);
+    let caption_rows = (y - SLIDER_BEVEL - SCROLL_CAPTION_Y) as u32;
+    c.face.0 = body_face.0.filter(|font| {
+        font.lines <= caption_rows && body_face.width(speed) + SCROLL_CAPTION_GAP < w
+    });
+    let speed_x = x + w - c.face.width(speed);
+    let label = super::draw::fit(
+        c.face,
+        art.label("GUI:ScrollRate", "Scroll Rate"),
+        speed_x - SCROLL_CAPTION_GAP - x,
+    );
+    c.text((x, SCROLL_CAPTION_Y), &label, YELLOW, 80);
+    c.text((speed_x, SCROLL_CAPTION_Y), speed, YELLOW, 16);
+    c.face = body_face;
     slider(
         c,
         art,
-        (357, 330, 181),
+        (x, y, w),
         Slider::Scroll.thumb(state.settings.scroll),
         None,
     );
+    const VOLUME_CAPTION_Y: i32 = 445;
+    let body_face = c.face;
     for ((field, key, label), value) in [
         (Slider::Music, "GUI:MusicVolume", "Music Volume"),
         (Slider::Sound, "GUI:SoundVolume", "Sound Volume"),
@@ -155,13 +217,20 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State) {
     .zip(state.settings.volume)
     {
         let (x, y, w, _) = field.rect();
-        let label = art.label(key, label);
+        let caption_width = w + VALUE_WELL_WIDTH + 2;
+        let caption_rows = (y - SLIDER_BEVEL - VOLUME_CAPTION_Y) as u32;
+        c.face.0 = body_face.0.filter(|font| font.lines <= caption_rows);
+        let label = super::draw::fit(c.face, art.label(key, label), caption_width);
         c.text(
-            (x + (129 - c.face.width(label)) / 2, 445),
-            label,
+            (
+                x + (caption_width - c.face.width(&label)) / 2,
+                VOLUME_CAPTION_Y,
+            ),
+            &label,
             YELLOW,
-            40,
+            usize::MAX,
         );
+        c.face = body_face;
         slider(c, art, (x, y, w), field.thumb(value), Some(value.into()));
     }
 }
@@ -201,7 +270,13 @@ pub(super) fn keyboard(c: &mut Canvas<'_>, art: &Art, state: &State) {
             .proposed_key
             .map_or("Select to edit", |key| key.label())
     };
-    c.text((99, 400), proposed, YELLOW, 32);
+    const PROMPT_Y: i32 = 400;
+    // The compact focus underline starts at y=420.
+    const PROMPT_ROWS: u32 = (420 - PROMPT_Y) as u32;
+    let body_face = c.face;
+    c.face.0 = body_face.0.filter(|font| font.lines <= PROMPT_ROWS);
+    c.text((99, PROMPT_Y), proposed, YELLOW, 32);
+    c.face = body_face;
     let assigned = if state.reserved_key {
         "Reserved"
     } else if state.proposed_key == Some(state.settings.attack_key) {
@@ -210,18 +285,28 @@ pub(super) fn keyboard(c: &mut Canvas<'_>, art: &Art, state: &State) {
         " "
     };
     c.text((95, 452), assigned, YELLOW, 32);
+    const ACTION_WIDTH: i32 = 126;
+    const ACTION_HEIGHT: i32 = 25;
+    const ACTION_TEXT_INSET: i32 = 3;
+    // Leave room for the compact focus underline even when focus is elsewhere.
+    const ACTION_TEXT_ROWS: u32 = (ACTION_HEIGHT - ACTION_TEXT_INSET - 2) as u32;
+    c.face.0 = body_face.0.filter(|font| font.lines <= ACTION_TEXT_ROWS);
     for (y, key, label, enabled) in [
         (398, "GUI:Assign", "Assign", state.proposed_key.is_some()),
         (452, "GUI:ResetAll", "Reset All", true),
     ] {
-        c.rect((336, y), (126, 25), [96, 12, 4, 255]);
-        bevel(c, 336, y, 126, 25);
-        let text = art.label(key, label);
+        c.rect((336, y), (ACTION_WIDTH, ACTION_HEIGHT), [96, 12, 4, 255]);
+        bevel(c, 336, y, ACTION_WIDTH, ACTION_HEIGHT);
+        let text = super::draw::fit(c.face, art.label(key, label), ACTION_WIDTH - 4);
         c.text(
-            (336 + (126 - c.face.width(text)) / 2, y + 3),
-            text,
+            (
+                336 + (ACTION_WIDTH - c.face.width(&text)) / 2,
+                y + ACTION_TEXT_INSET,
+            ),
+            &text,
             if enabled { YELLOW } else { DISABLED },
-            32,
+            usize::MAX,
         );
     }
+    c.face = body_face;
 }

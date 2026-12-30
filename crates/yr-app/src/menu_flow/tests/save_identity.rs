@@ -336,6 +336,85 @@ fn accepted_name_edits_clear_selected_identity_but_ignored_input_does_not() {
 }
 
 #[test]
+fn stale_save_selection_refreshes_the_editor_before_confirmation() {
+    for blocked_catalog in [false, true] {
+        let scratch = Scratch::new();
+        let folder = scratch.0.join("saves");
+        let backup = scratch.0.join("previous");
+        std::fs::create_dir(&folder).unwrap();
+        let old = folder.join("Old match.oyrsave");
+        let fresh = folder.join("Renamed match.oyrsave");
+        let quicksave = folder.join("quicksave.oyrsave");
+        std::fs::write(&old, b"named slot").unwrap();
+        std::fs::write(&quicksave, b"quicksave").unwrap();
+        let mut app = save_app(&folder);
+        let pick_first = |app: &mut App| {
+            app.pointer_moved((60.0, 160.0));
+            app.pointer_button(ElementState::Pressed, MouseButton::Left);
+            app.pointer_button(ElementState::Released, MouseButton::Left);
+        };
+        let press = |app: &mut App, code| {
+            for state in [ElementState::Pressed, ElementState::Released] {
+                app.keyboard_input(PhysicalKey::Code(code), state, None, false, false);
+            }
+        };
+        pick_first(&mut app);
+        assert_eq!(app.menu.selected_save_path(), Some(old.as_path()));
+        if blocked_catalog {
+            std::fs::rename(&folder, &backup).unwrap();
+            std::fs::write(&folder, b"folder unavailable").unwrap();
+        } else {
+            std::fs::rename(&old, &fresh).unwrap();
+        }
+
+        press(&mut app, KeyCode::Enter);
+        assert!(matches!(&app.menu.page, Page::Message { text, back }
+            if text.contains("no longer a regular file")
+                && text.contains("Could not refresh saves") == blocked_catalog
+                && **back == Page::Save));
+        if !blocked_catalog {
+            capture(&app, "save-refresh-01-stale-selection");
+        }
+        press(&mut app, KeyCode::Escape);
+        assert_eq!(app.menu.page, Page::Save);
+        assert_eq!((app.menu.selected, app.menu.scroll), (None, 0));
+        assert!(app.menu.selected_save_path().is_none() && app.menu.name.is_empty());
+        assert_eq!(app.save_path, quicksave);
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(
+            app.menu.page,
+            Page::Save,
+            "retry needs a fresh slot selection"
+        );
+        if blocked_catalog {
+            assert!(app.menu.slots.is_empty());
+            assert_eq!(std::fs::read(&folder).unwrap(), b"folder unavailable");
+            assert_eq!(
+                std::fs::read(backup.join("Old match.oyrsave")).unwrap(),
+                b"named slot"
+            );
+            assert_eq!(
+                std::fs::read(backup.join("quicksave.oyrsave")).unwrap(),
+                b"quicksave"
+            );
+        } else {
+            let slots: Vec<_> = app.menu.slots.iter().map(|slot| &slot.path).collect();
+            assert_eq!(slots, [&fresh, &quicksave]);
+            capture(&app, "save-refresh-02-current-editor");
+            pick_first(&mut app);
+            press(&mut app, KeyCode::Enter);
+            assert_eq!(app.menu.page, Page::Confirm(Intent::Save(fresh.clone())));
+            capture(&app, "save-refresh-03-new-confirmation");
+            press(&mut app, KeyCode::Escape);
+            assert_eq!(std::fs::read(&fresh).unwrap(), b"named slot");
+            assert_eq!(std::fs::read(&quicksave).unwrap(), b"quicksave");
+        }
+        assert!(app.pending.is_empty() && app.load_job.is_none());
+    }
+    println!("Stale selection refreshes the Save list. Renamed targets can be confirmed again, and an unreadable folder leaves no stale rows.");
+}
+
+#[test]
 fn stale_selected_targets_do_not_fall_back_to_a_sibling_or_outside_path() {
     for replacement in 0..5 {
         let temp = Scratch::new();

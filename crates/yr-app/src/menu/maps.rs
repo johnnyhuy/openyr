@@ -2,7 +2,10 @@ use yr_assets::AssetFs;
 use yr_formats::{CsfFile, IniFile};
 
 pub const VISIBLE: usize = 18;
+pub(crate) const ROW_HEIGHT: i32 = 19;
 const THUMB_TRAVEL: i64 = 258;
+const MAX_PACKET_BYTES: usize = 4 * 1024 * 1024;
+const MAX_TITLE_CHARS: usize = 128;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MapChoice {
@@ -11,16 +14,19 @@ pub struct MapChoice {
 }
 
 /// The packet's active order is the displayed order, not a title sort.
-pub fn catalog(fs: &AssetFs) -> Vec<MapChoice> {
+pub fn catalog(fs: &AssetFs) -> Result<Vec<MapChoice>, String> {
     let Some(bytes) = fs.read("MISSIONSMD.PKT") else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
+    if bytes.len() > MAX_PACKET_BYTES {
+        return Err("Battle catalog MISSIONSMD.PKT exceeds 4 MiB".into());
+    }
     let packet = IniFile::parse(&String::from_utf8_lossy(bytes));
     let strings = fs.read("RA2MD.CSF").and_then(|b| CsfFile::parse(b).ok());
-    from_packet(&packet, strings.as_ref())
+    Ok(from_packet(&packet, strings.as_ref())
         .into_iter()
         .filter(|entry| fs.read(&entry.asset).is_some())
-        .collect()
+        .collect())
 }
 
 fn from_packet(packet: &IniFile, strings: Option<&CsfFile>) -> Vec<MapChoice> {
@@ -46,10 +52,13 @@ fn from_packet(packet: &IniFile, strings: Option<&CsfFile>) -> Vec<MapChoice> {
             }
             let key = section.get("Description").unwrap_or(name);
             let title = strings.and_then(|s| s.get(key)).unwrap_or(key);
-            Some(MapChoice {
-                asset,
-                title: title.chars().take(128).collect(),
-            })
+            let title = if title.chars().nth(MAX_TITLE_CHARS).is_some() {
+                let (start, _) = title.char_indices().rev().nth(MAX_TITLE_CHARS - 3)?;
+                format!("..{}", &title[start..])
+            } else {
+                title.to_owned()
+            };
+            Some(MapChoice { asset, title })
         })
         .collect()
 }
@@ -94,11 +103,14 @@ impl MapList {
         self.drag = None;
     }
     pub fn select(&mut self, index: usize) -> bool {
+        self.select_row(index, true)
+    }
+    fn select_row(&mut self, index: usize, retry: bool) -> bool {
         if index >= self.entries.len() {
             return false;
         }
         let changed = index != self.selected;
-        if index != self.selected || self.error.is_some() {
+        if changed || (retry && self.error.is_some()) {
             self.ready = None;
             self.error = None;
         }
@@ -113,7 +125,7 @@ impl MapList {
     pub fn move_selection(&mut self, delta: i32) -> bool {
         let index = (self.selected as i64 + i64::from(delta))
             .clamp(0, self.entries.len().saturating_sub(1) as i64);
-        self.select(index as usize)
+        self.select_row(index as usize, false)
     }
     pub fn last_top(&self) -> usize {
         self.entries.len().saturating_sub(VISIBLE)
@@ -125,7 +137,7 @@ impl MapList {
         if !(338..515).contains(&x) || !(128..470).contains(&y) {
             return None;
         }
-        let index = self.top + ((y - 128) / 19) as usize;
+        let index = self.top + ((y - 128) / ROW_HEIGHT) as usize;
         (index < self.entries.len()).then_some(index)
     }
     pub fn thumb(&self) -> (i32, i32) {
@@ -202,6 +214,10 @@ mod tests {
         list.drag_to(i32::MIN);
         assert_eq!(list.top, 0);
         list.error = Some("failed".into());
+        list.scroll(40);
+        assert!(!list.move_selection(-1));
+        assert_eq!(list.top, 0);
+        assert_eq!(list.error.as_deref(), Some("failed"));
         list.select(0);
         assert!(list.error.is_none() && list.ready.is_none());
     }

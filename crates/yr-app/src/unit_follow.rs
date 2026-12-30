@@ -53,7 +53,7 @@ impl App {
         true
     }
 
-    /// Redraw follows authoritative positions without advancing simulation.
+    /// Redraw follows displayed positions without advancing simulation.
     pub(super) fn follow_camera(&mut self, size: (u32, u32)) {
         let Some(id) = self.camera.follow else { return };
         let cell = self
@@ -61,27 +61,35 @@ impl App {
             .as_ref()
             .filter(|s| s.outcome == Outcome::Ongoing)
             .and_then(|s| {
-                s.sim.units().iter().find(|u| {
-                    u.id == id
-                        && u.owner == yr_sim::OWNER_PLAYER
-                        && u.hp > 0
-                        && self.selected.contains(&id)
-                })
-            })
-            .map(|u| (u.x.raw() as f32 / 256.0, u.y.raw() as f32 / 256.0));
+                s.sim
+                    .units()
+                    .iter()
+                    .find(|u| {
+                        u.id == id
+                            && u.owner == yr_sim::OWNER_PLAYER
+                            && u.hp > 0
+                            && self.selected.contains(&id)
+                    })
+                    .map(|u| s.animations.pose(u).0)
+            });
         let (Some(cell), Some(map)) = (cell, &self.map) else {
             self.camera.follow = None;
             return;
         };
-        let before = (self.view.cam_x, self.view.cam_y);
+        let before = self.camera.origin(&self.view);
         let dirty = self.view.dirty;
+        // Aim at the middle pixel. An odd span puts the geometric centre
+        // on a rounding boundary, so fractional motion can flip the sprite
+        // between two pixels. Keep the full viewport for the bounds below.
+        let width = size.0.saturating_sub(SIDEBAR_W);
         self.view.center_on_ground(
             map,
             self.session.as_ref().and_then(|s| s.sim.terrain()),
             cell,
-            (size.0.saturating_sub(SIDEBAR_W), size.1),
+            (width & !1, size.1 & !1),
         );
         self.bound_camera(size);
-        self.view.dirty = dirty || before != (self.view.cam_x, self.view.cam_y);
+        self.camera.reset_pan_position(&self.view);
+        self.view.dirty = dirty || before != self.camera.origin(&self.view);
     }
 }

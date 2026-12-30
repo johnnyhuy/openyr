@@ -184,25 +184,35 @@ impl Side {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GameSpeed {
     Slow,
-    #[default]
     Normal,
     Fast,
+    #[default]
+    VeryFast,
 }
 impl GameSpeed {
-    pub const ALL: [Self; 3] = [Self::Slow, Self::Normal, Self::Fast];
+    pub const ALL: [Self; 4] = [Self::Slow, Self::Normal, Self::Fast, Self::VeryFast];
     pub fn label(self) -> &'static str {
         match self {
             Self::Slow => "Slow",
             Self::Normal => "Normal",
             Self::Fast => "Fast",
+            Self::VeryFast => "Very Fast",
         }
     }
+    pub fn ticks_per_second(self) -> u32 {
+        match self {
+            Self::Slow => 10,
+            Self::Normal => crate::session::TICKS_PER_SEC as u32,
+            Self::Fast => 30,
+            Self::VeryFast => 60,
+        }
+    }
+
+    /// Shortest whole-nanosecond delay that guarantees a tick from a fresh clock.
     pub fn tick(self) -> std::time::Duration {
-        std::time::Duration::from_millis(match self {
-            Self::Slow => 100,
-            Self::Normal => 1000 / 15,
-            Self::Fast => 1000 / 30,
-        })
+        std::time::Duration::from_nanos(
+            1_000_000_000u64.div_ceil(u64::from(self.ticks_per_second())),
+        )
     }
 }
 
@@ -237,10 +247,25 @@ pub struct Participant {
 pub struct MatchConfig {
     pub players: [Participant; 2],
     pub short_game: bool,
+    /// Older saves allowed packing with D and carry no explicit switch.
+    #[serde(default = "repacks_enabled", skip_serializing_if = "is_enabled")]
+    pub mcv_repacks: bool,
+    /// Missing in saves made with prebuilt bases and in demonstration matches.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mobile_start: bool,
     pub speed: GameSpeed,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub second_computer: Option<Participant>,
 }
+
+fn repacks_enabled() -> bool {
+    true
+}
+
+fn is_enabled(value: &bool) -> bool {
+    *value
+}
+
 impl Default for MatchConfig {
     fn default() -> Self {
         Self {
@@ -261,12 +286,22 @@ impl Default for MatchConfig {
                 },
             ],
             short_game: false,
-            speed: GameSpeed::Normal,
+            mcv_repacks: true,
+            mobile_start: false,
+            speed: GameSpeed::default(),
             second_computer: None,
         }
     }
 }
 impl MatchConfig {
+    /// Envelopes 1 to 3 omit the participants and always ran at Normal.
+    pub(crate) fn implicit() -> Self {
+        Self {
+            speed: GameSpeed::Normal,
+            ..Self::default()
+        }
+    }
+
     /// Default participants for a three-player local free-for-all.
     pub fn free_for_all() -> Self {
         Self {

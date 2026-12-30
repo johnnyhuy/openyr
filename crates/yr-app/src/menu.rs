@@ -8,10 +8,14 @@ pub mod maps;
 pub(crate) mod message;
 pub mod options;
 pub mod setup;
+use crate::sidebar::text::Typeface;
 pub use art::Art;
+pub(crate) use draw::draw_saved_list;
 pub use draw::{draw, draw_for_session};
 pub use message::{dialog_scroll_bounds, scroll_message};
-use std::path::PathBuf;
+use std::{borrow::Cow, ffi::OsStr, path::PathBuf};
+
+pub(crate) const FRONT_FOLDER_PICKER_AVAILABLE: bool = cfg!(target_os = "macos");
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Page {
@@ -51,6 +55,7 @@ pub enum LoadStage {
     Session,
     Terrain,
     Artwork,
+    Audio,
 }
 
 impl LoadStage {
@@ -61,6 +66,7 @@ impl LoadStage {
             Self::Session => "Preparing the match...",
             Self::Terrain => "Loading terrain...",
             Self::Artwork => "Loading unit and building artwork...",
+            Self::Audio => "Preparing audio...",
         }
     }
 }
@@ -139,10 +145,44 @@ pub enum Effect {
     CancelMap,
 }
 
+const SAVED_LIST_TOP: i32 = 150;
+const SAVED_ROW_HEIGHT: i32 = 24;
+const SAVED_LIST_ROWS: usize = 10;
+
 #[derive(Debug, Clone)]
 pub struct Slot {
     pub name: String,
     pub path: PathBuf,
+}
+
+impl Slot {
+    pub(crate) fn list_label(&self, face: Typeface<'_>, width: i32) -> String {
+        const CHAR_LIMIT: usize = 48;
+        const MARKER: &str = "..";
+
+        // The stored name is the bounded editor value. Fit the listed filename.
+        let name = self
+            .path
+            .file_stem()
+            .map_or(Cow::Borrowed(self.name.as_str()), OsStr::to_string_lossy);
+        if name.chars().nth(CHAR_LIMIT).is_none() && face.width(&name) <= width {
+            return name.into_owned();
+        }
+        if face.width(MARKER) > width {
+            return String::new();
+        }
+
+        let available = width - 2 * face.advance('.');
+        let suffix = name
+            .char_indices()
+            .rev()
+            .take(CHAR_LIMIT - MARKER.len())
+            .map(|(start, _)| &name[start..])
+            .take_while(|suffix| face.width(suffix) <= available)
+            .last()
+            .unwrap_or_default();
+        format!("{MARKER}{suffix}")
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -403,7 +443,7 @@ impl State {
                     (EdgeScroll, true),
                 ];
                 if self.front {
-                    controls.push((Folder, true));
+                    controls.push((Folder, FRONT_FOLDER_PICKER_AVAILABLE));
                 } else if self.music_track.is_some() {
                     controls.push((NextTrack, true));
                 }
@@ -425,10 +465,18 @@ impl State {
     pub fn navigate(&mut self, delta: i32) {
         self.name_selected = false;
         self.setup.name_selected = false;
-        let had_focus = self.keyboard_focus
-            || (self.front && self.page == Page::Skirmish && self.setup.focus.is_some());
-        self.keyboard_focus = true;
         let buttons = self.buttons();
+        let had_focus = self.keyboard_focus
+            || (self.front
+                && match self.page {
+                    Page::Skirmish => self.setup.focus.is_some(),
+                    // A mouse grab gives the slider arrow-key focus without drawing the cue.
+                    Page::Options => {
+                        matches!(buttons.get(self.focus), Some((Button::Slider(_), true)))
+                    }
+                    _ => false,
+                });
+        self.keyboard_focus = true;
         if self.front && self.page == Page::Skirmish {
             let mut stops: Vec<_> = self
                 .setup
@@ -512,7 +560,7 @@ impl State {
     }
     /// Native bounded press sequence; exact original cadence remains uncalibrated.
     pub fn button_phase(&self, button: Button, phase: u64, hovered: bool) -> usize {
-        if self.pressed == Some(button) {
+        if hovered && self.pressed == Some(button) {
             return 4;
         }
         if let Some((id, at)) = self.activation {
@@ -538,10 +586,11 @@ impl State {
 
     /// Enabled activation is shared by mouse/keyboard native dispatch.
     pub fn activate_feedback(&mut self, button: Button, phase: u64) -> Option<Effect> {
-        if !self
-            .buttons()
-            .iter()
-            .any(|&(id, enabled)| id == button && enabled)
+        if matches!(button, Button::Slider(_))
+            || !self
+                .buttons()
+                .iter()
+                .any(|&(id, enabled)| id == button && enabled)
         {
             return None;
         }
@@ -587,6 +636,8 @@ impl State {
                 Effect::SaveSettings
             }
             (Page::Keyboard, NewKey) => {
+                // A mouse-opened capture owns the next keyboard activation too.
+                self.focus = 0;
                 self.awaiting_key = true;
                 self.proposed_key = None;
                 self.reserved_key = false;
@@ -595,12 +646,19 @@ impl State {
             (Page::Keyboard, AssignKey) => {
                 if let Some(key) = self.proposed_key.take() {
                     self.settings.attack_key = key;
+                    // Assign is now disabled. Return focus to New Key.
+                    self.focus = 0;
                 }
                 Effect::SaveSettings
             }
             (Page::Keyboard, ResetKeys) => {
+                let focus = self.keyboard_focus.then_some(self.focus);
                 self.settings.attack_key = Default::default();
                 self.set(Page::Keyboard);
+                if let Some(focus) = focus {
+                    self.focus = focus;
+                    self.keyboard_focus = true;
+                }
                 Effect::SaveSettings
             }
             (Page::Keyboard | Page::Controls, Back) if self.front => {
@@ -698,6 +756,10 @@ impl State {
     }
     pub fn escape(&mut self) -> Effect {
         match self.page {
+            Page::Keyboard if self.awaiting_key => {
+                self.awaiting_key = false;
+                Effect::None
+            }
             Page::Closed | Page::Result(_) => Effect::None,
             Page::Main => self.activate(Button::Quit),
             Page::Exit => self.activate(Button::Decline),
@@ -774,12 +836,12 @@ impl State {
         if index < self.scroll {
             self.scroll = index;
         }
-        if index >= self.scroll + 10 {
-            self.scroll = index - 9;
+        if index >= self.scroll + SAVED_LIST_ROWS {
+            self.scroll = index + 1 - SAVED_LIST_ROWS;
         }
     }
     pub fn last_saved_list_top(&self) -> usize {
-        self.slots.len().saturating_sub(10)
+        self.slots.len().saturating_sub(SAVED_LIST_ROWS)
     }
     pub fn scroll_by(&mut self, delta: i32) {
         if self.page == Page::ChooseMap {
@@ -956,10 +1018,11 @@ impl Layout {
             return None;
         }
         let (x, y) = self.local(pos)?;
-        if x < 40 || x >= self.width as i32 - 208 || !(150..390).contains(&y) {
+        let bottom = SAVED_LIST_TOP + SAVED_LIST_ROWS as i32 * SAVED_ROW_HEIGHT;
+        if x < 40 || x >= self.width as i32 - 208 || !(SAVED_LIST_TOP..bottom).contains(&y) {
             return None;
         }
-        let index = state.scroll + ((y - 150) / 24) as usize;
+        let index = state.scroll + ((y - SAVED_LIST_TOP) / SAVED_ROW_HEIGHT) as usize;
         (index < state.slots.len()).then_some(index)
     }
 }

@@ -1,20 +1,17 @@
 use super::*;
 
 #[test]
-fn load_notice_bounds_names_omits_paths_and_uses_the_existing_expiry() {
+fn load_notice_has_no_marker_and_uses_the_existing_expiry() {
     let now = Instant::now();
     let mut feedback = Feedback::default();
-    let path = PathBuf::from("/private/saves").join(format!("{}\n.oyrsave", "界".repeat(1000)));
-    feedback.loaded(&path, u64::MAX, now);
+    feedback.loaded("Match loaded (tick 1): Checkpoint 07".into(), now);
     assert_eq!(
-        feedback.message(now).unwrap(),
-        format!("Match loaded (tick {}): {}", u64::MAX, "界".repeat(48))
+        feedback.message(now),
+        Some("Match loaded (tick 1): Checkpoint 07")
     );
     assert!(feedback.0.as_ref().unwrap().marker.is_none());
     assert!(feedback.message(now + LIFETIME).is_none());
     assert!(feedback.expire(now + LIFETIME));
-    feedback.loaded(std::path::Path::new(""), 1, now);
-    assert_eq!(feedback.message(now), Some("Match loaded (tick 1): match"));
 }
 
 #[test]
@@ -29,6 +26,19 @@ fn harvest_orders_name_the_action_in_feedback() {
     );
     assert_eq!(feedback.message(now), Some("Harvest order sent (1 unit)"));
     assert!(feedback.0.as_ref().unwrap().marker.is_none());
+    feedback.record(
+        Kind::Harvest,
+        &[Command::HarvestAt {
+            id: 7,
+            cell: (20, 17),
+        }],
+        (20.1, 17.9),
+        now,
+    );
+    assert!(matches!(
+        feedback.0.as_ref().unwrap().marker,
+        Some((Target::Ground(20.5, 17.5), PLAYER_COL))
+    ));
 }
 
 #[test]
@@ -443,4 +453,35 @@ fn proof(app: &App, name: &str, now: Instant) {
         .unwrap(),
     )
     .unwrap();
+}
+
+#[test]
+fn rally_line_keeps_its_pattern_and_clips_at_the_sidebar() {
+    let size = (SIDEBAR_W + 16, 16);
+    let draw = |from, to, tick| {
+        let mut out = vec![0; 4 * size.0 as usize * size.1 as usize];
+        draw_rally_line(&mut out, size, from, to, tick);
+        for row in out.chunks_exact(size.0 as usize * 4) {
+            assert!(row[16 * 4..].iter().all(|&v| v == 0));
+        }
+        out
+    };
+    let on = [240, 248, 64, 255];
+    let frame = draw((-8., 4.), (1200., 4.), 0);
+    let pixel = |x: usize, y: usize| {
+        let i = 4 * (x + y * size.0 as usize);
+        &frame[i..i + 4]
+    };
+    for x in 0..16 {
+        assert_eq!(pixel(x, 4) == on, x % 8 < 5);
+        assert_eq!(pixel(x, 4), pixel(x, 5));
+        assert_eq!(pixel(x, 6) == [0, 0, 0, 255], x % 8 < 5);
+    }
+    assert_ne!(frame, draw((-8., 4.), (1200., 4.), 1));
+    assert_eq!(frame, draw((-8., 4.), (1200., 4.), 8));
+    let up = draw((15., 200.), (15., -90.), 0);
+    assert_eq!(
+        up.as_chunks::<4>().0.iter().filter(|p| **p == on).count(),
+        10
+    );
 }

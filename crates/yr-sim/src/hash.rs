@@ -48,11 +48,6 @@ impl crate::UnitSpec {
         h.write_u64(u64::from(self.armor));
         weapon(h, self.weapon);
         h.write_u64(self.role as u64);
-        if self.rot != 0 || self.turret {
-            h.write_u64(0x5455_5252);
-            h.write_u64(u64::from(self.rot));
-            h.write_u64(u64::from(self.turret));
-        }
     }
 }
 
@@ -108,6 +103,105 @@ fn point(h: &mut Hasher, p: Option<(crate::Fix, crate::Fix)>) {
     }
 }
 
+pub(crate) fn unit(h: &mut Hasher, u: &crate::Unit) {
+    h.write_u64(u64::from(u.id));
+    h.write_u64(u64::from(u.kind));
+    point(h, Some((u.x, u.y)));
+    point(h, u.target);
+    point(h, u.guard);
+    h.write_i64(i64::from(u.speed.raw()));
+    h.write_u64(u.loco as u64);
+    h.write_u64(u64::from(u.facing));
+    if let Some(heading) = u.turret_aim {
+        h.write_u64(u64::from_be_bytes(*b"AIMANGLE"));
+        h.write_u64(u64::from(heading));
+    }
+    if let Some(heading) = u.drive_turn {
+        h.write_u64(u64::from_be_bytes(*b"DRIVETRN"));
+        h.write_u64(u64::from(heading));
+    }
+    if u.drive_leg.is_some() {
+        h.write_u64(u64::from_be_bytes(*b"DRIVELEG"));
+        point(h, u.drive_leg);
+    }
+    if let Some((x, y)) = u.landing {
+        h.write_u64(u64::from_be_bytes(*b"LANDCELL"));
+        h.write_u64(u64::from(x));
+        h.write_u64(u64::from(y));
+    }
+    if let Some(ramp) = u.rollout {
+        h.write_u64(u64::from_be_bytes(*b"ROLLFROM"));
+        h.write_u64(ramp.factory.into());
+        h.write_u64(ramp.door.0.into());
+        h.write_u64(ramp.door.1.into());
+    }
+    if let Some(carrier) = u.exit_from {
+        h.write_u64(u64::from_be_bytes(*b"EXITFROM"));
+        h.write_u64(carrier.into());
+    }
+    if let Some(position) = &u.stance {
+        position.hash(h);
+    }
+    if let Some(order) = &u.pending_yard {
+        order.hash(h);
+    }
+    h.write_u64(u.path.len() as u64);
+    for &(x, y) in &u.path {
+        h.write_u64(u64::from(x));
+        h.write_u64(u64::from(y));
+    }
+    h.write_i64(u.hp);
+    h.write_i64(u.max_hp);
+    h.write_u64(u64::from(u.armor));
+    weapon(h, u.weapon);
+    h.write_u64(u64::from(u.cooldown));
+    if let Some(burst) = u.burst {
+        burst.hash(h);
+    }
+    if let Some(rack) = &u.rack {
+        rack.hash(h);
+    }
+    h.write_u64(u.attack.map_or(0, u64::from));
+    h.write_u64(u64::from(u.shots));
+    h.write_u64(u.role as u64);
+    h.write_u64(u64::from(u.owner));
+    h.write_i64(u.cargo);
+    h.write_u64(u64::from(u.bails));
+    match u.harvest {
+        crate::Harvest::Idle => h.write_u64(0),
+        crate::Harvest::ToOre(x, y) => {
+            h.write_u64(1);
+            h.write_u64(u64::from(x));
+            h.write_u64(u64::from(y));
+        }
+        crate::Harvest::Loading(t) => {
+            h.write_u64(2);
+            h.write_u64(u64::from(t));
+        }
+        crate::Harvest::ToRefinery(x, y) => {
+            h.write_u64(3);
+            h.write_u64(u64::from(x));
+            h.write_u64(u64::from(y));
+        }
+        crate::Harvest::Unloading(t) => {
+            h.write_u64(4);
+            h.write_u64(u64::from(t));
+        }
+    }
+    if let Some((x, y)) = u.resume_ore {
+        h.write_u64(0x4f5245);
+        h.write_u64(u64::from(x));
+        h.write_u64(u64::from(y));
+    }
+    h.write_u64(u64::from(u.blocked));
+    if u.enslaver.is_some() || u.capacity != 0 || u.gather_ticks != 0 {
+        h.write_u64(0x534C4156);
+        h.write_u64(u.enslaver.map_or(0, u64::from));
+        h.write_u64(u64::from(u.capacity));
+        h.write_u64(u64::from(u.gather_ticks));
+    }
+}
+
 pub(crate) fn state(sim: &crate::Sim) -> u64 {
     let mut h = Hasher::new();
     h.write_u64(sim.tick);
@@ -119,69 +213,64 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     h.write_i64(i64::from(sim.low_power_speeds.1.raw()));
     h.write_u64(sim.units.len() as u64);
     for u in &sim.units {
-        h.write_u64(u64::from(u.id));
-        h.write_u64(u64::from(u.kind));
-        point(&mut h, Some((u.x, u.y)));
-        point(&mut h, u.target);
-        point(&mut h, u.guard);
-        h.write_i64(i64::from(u.speed.raw()));
-        h.write_u64(u.loco as u64);
-        h.write_u64(u64::from(u.facing));
-        if u.rot != 0 || u.turret {
-            h.write_u64(0x5455_5252);
-            h.write_u64(u64::from(u.rot));
-            h.write_u64(u64::from(u.turret));
-            h.write_u64(u64::from(u.turret_facing));
+        unit(&mut h, u);
+    }
+    sim.engineers.hash(&mut h);
+    sim.transports.hash(&mut h);
+    sim.launchers.hash(&mut h);
+    sim.minimum_ranges.hash(&mut h);
+    sim.bursts.hash(&mut h);
+    sim.blasts.hash(&mut h);
+    sim.target_rules.hash(&mut h);
+    sim.defences.hash(&mut h);
+    if !sim.garrisons.empty() {
+        h.write_u64(0x484f_5354);
+        h.write_u64(sim.garrisons.types.len() as u64);
+        for t in &sim.garrisons.types {
+            h.write_u64(match t {
+                crate::GarrisonType::Ineligible => 0,
+                crate::GarrisonType::Infantry => 1,
+                crate::GarrisonType::Building(n) => 2 + u64::from(*n),
+                crate::GarrisonType::Bunker(n) => 258 + u64::from(*n),
+            });
         }
-        h.write_u64(u.path.len() as u64);
-        for &(x, y) in &u.path {
-            h.write_u64(u64::from(x));
-            h.write_u64(u64::from(y));
+        if let Some(red) = sim.garrisons.condition_red {
+            h.write_u64(0x524544);
+            h.write_u64(red.units() as u64);
         }
-        h.write_i64(u.hp);
-        h.write_i64(u.max_hp);
-        h.write_u64(u64::from(u.armor));
-        weapon(&mut h, u.weapon);
-        h.write_u64(u64::from(u.cooldown));
-        h.write_u64(u.attack.map_or(0, u64::from));
-        h.write_u64(u64::from(u.shots));
-        h.write_u64(u.role as u64);
-        h.write_u64(u64::from(u.owner));
-        h.write_i64(u.cargo);
-        h.write_u64(u64::from(u.bails));
-        match u.harvest {
-            crate::Harvest::Idle => h.write_u64(0),
-            crate::Harvest::ToOre(x, y) => {
-                h.write_u64(1);
-                h.write_u64(u64::from(x));
-                h.write_u64(u64::from(y));
-            }
-            crate::Harvest::Loading(t) => {
-                h.write_u64(2);
-                h.write_u64(u64::from(t));
-            }
-            crate::Harvest::ToRefinery(x, y) => {
-                h.write_u64(3);
-                h.write_u64(u64::from(x));
-                h.write_u64(u64::from(y));
-            }
-            crate::Harvest::Unloading(t) => {
-                h.write_u64(4);
-                h.write_u64(u64::from(t));
+        if let Some(rules) = &sim.garrisons.fire {
+            rules.hash(&mut h);
+            h.write_u64(sim.garrisons.volleys.len() as u64);
+            for (&id, volley) in &sim.garrisons.volleys {
+                h.write_u64(u64::from(id));
+                h.write_u64(u64::from(volley.next));
+                h.write_u64(u64::from(volley.remaining));
+                h.write_u64(u64::from(volley.target.unwrap_or(0)));
             }
         }
-        h.write_u64(u64::from(u.blocked));
-        if u.enslaver.is_some() || u.capacity != 0 || u.gather_ticks != 0 {
-            h.write_u64(0x534C4156);
-            h.write_u64(u.enslaver.map_or(0, u64::from));
-            h.write_u64(u64::from(u.capacity));
-            h.write_u64(u64::from(u.gather_ticks));
+        h.write_u64(sim.garrisons.orders.len() as u64);
+        for (&id, &host) in &sim.garrisons.orders {
+            h.write_u64(u64::from(id));
+            h.write_u64(u64::from(host));
+        }
+        h.write_u64(sim.garrisons.inside.len() as u64);
+        for (&host, group) in &sim.garrisons.inside {
+            h.write_u64(u64::from(host));
+            h.write_u64(group.len() as u64);
+            for u in group {
+                unit(&mut h, u);
+            }
         }
     }
     h.write_u64(sim.economies.len() as u64);
     for (&owner, e) in &sim.economies {
         h.write_u64(u64::from(owner));
         h.write_i64(e.credits);
+        for (&factory, &id) in &e.primary {
+            h.write_u64(0x5052_494d);
+            h.write_u64(factory as u64);
+            h.write_u64(u64::from(id.unwrap_or(0)));
+        }
         h.write_u64(e.production.len() as u64);
         for o in &e.production {
             h.write_u64(o.factory as u64);
@@ -208,6 +297,22 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
         h.write_u64(u64::from(b.owner));
         h.write_u64(b.role as u64);
         h.write_u64(u64::from(b.base_normal));
+        if let Some((x, y)) = b.rally {
+            h.write_u64(0x52414c4c);
+            h.write_u64(u64::from(x));
+            h.write_u64(u64::from(y));
+        }
+        if let Some(order) = &b.packing {
+            h.write_u64(0x5041434b);
+            h.write_u64(order.last_tick);
+            h.write_u64(u64::from(order.vehicle_kind));
+            order.vehicle.hash(&mut h);
+            h.write_u64(
+                order
+                    .destination
+                    .map_or(0, |(x, y)| 1 + (u64::from(x) << 16) + u64::from(y)),
+            );
+        }
         if let Some(slaves) = b.slaves {
             h.write_u64(0x534C4156);
             h.write_u64(u64::from(slaves.spec.kind));
@@ -229,6 +334,12 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
         h.write_u64(u64::from(p.target));
         h.write_i64(p.damage);
         h.write_i64(i64::from(p.speed.raw()));
+        if let Some(key) = p.blast {
+            key.hash(&mut h);
+        }
+        if let Some(launch) = p.launch {
+            launch.hash(&mut h);
+        }
     }
     h.write_u64(sim.ai_players().len() as u64);
     for ai in sim.ai_players() {
@@ -265,6 +376,28 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     }
     if let Some(exploration) = &sim.exploration {
         exploration.hash(&mut h);
+    }
+    if let Some(rates) = sim.vehicle_turn_rates() {
+        h.write_u64(if sim.uses_yard_turns() {
+            0x5941_5244
+        } else if sim.uses_field_timing() {
+            0x0046_4945_4c44
+        } else if sim.calibrated_vehicle_timing() {
+            0x5041_4345
+        } else {
+            0x5455_524e
+        });
+        h.write_u64(rates.len() as u64);
+        for &rate in rates {
+            h.write_u64(u64::from(rate));
+        }
+    }
+    if let Some(kinds) = sim.turret_kinds() {
+        h.write_u64(u64::from_be_bytes(*b"TURRETS1"));
+        h.write_u64(kinds.len() as u64);
+        for &kind in kinds {
+            h.write_u64(u64::from(kind));
+        }
     }
     h.finish()
 }
@@ -320,6 +453,8 @@ mod tests {
     fn projectile_payload_and_queued_specs_change_hashes() {
         let mut sim = Sim::new(1);
         sim.projectiles.push(Projectile {
+            blast: None,
+            launch: None,
             origin: None,
             x: Fix::ZERO,
             y: Fix::ZERO,
@@ -341,8 +476,6 @@ mod tests {
             hp: 100,
             armor: 0,
             weapon: None,
-            rot: 0,
-            turret: false,
             role: Role::Combat,
         };
         sim.queue_produce(

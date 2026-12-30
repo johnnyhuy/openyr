@@ -49,6 +49,11 @@ value `Intro` (each UTF-16 unit stored inverted, `ff b6` = `!0x0049`).
 lookup by label name (case-insensitive). The renderer/localisation layer
 resolves labels at load time; the sim never reads CSF.
 
+Match setup and audio preparation check Cancel between batches of 64
+combined label and value records (#927). A cancelled parse discards
+the incomplete table. Authored retries preserve first-value lookup,
+localized theme names and EVA voice references.
+
 ## Bounded decoded storage
 
 The parser checks the table's minimum label/value bytes before reserving entry
@@ -76,7 +81,8 @@ check retains all 5,211 RA2MD.CSF entries, including its voice references.
 ## Production sidebar
 
 `yr-app::localization` reads `RA2MD.CSF` through the normal asset lookup
-order once per session setup and resolves each buildable's `UIName=` by
+order once per session setup for the player catalog (#930). It resolves
+each player buildable's `UIName=` by
 case-insensitive label lookup. Missing tables, parse failures, missing/null
 values and empty strings log a warning and fall back to the rules `Name=`,
 then the type id. Names stay in presentation data, excluded from the sim
@@ -92,14 +98,15 @@ case differences, Unicode values and all fallback cases without retail data.
 168-pixel Allied panel uses retail chrome, category buttons and two columns
 of 60x48 cameos. Hovering a cameo shows its localized name, `Cost=` and
 full-power duration in a bounded tooltip over the map. The duration is the
-session's integer `BuildSpeed=` tick count at 15 ticks/s, rounded up to
-tenths. For example, the Grizzly is $700 and 441 ticks (29.4s); the refinery
-is $2000 and 1260 ticks (84s). Low power or credit starvation can delay
+session's integer `BuildSpeed=` tick count divided by the selected tick
+rate and rounded up to tenths. At Very Fast, the Grizzly is $700 and
+441 ticks (7.4s) and the refinery is $2000 and 1260 ticks (21s). Low power or credit starvation can delay
 completion. This does not change production formulas or gradual payment.
 
 All entries in each current category fit in the 800-pixel-high frame.
 Unavailable cameos dim; paid structures remain bright while awaiting
-placement, even if the yard is lost. An active queue uses the retail
+placement, even if the yard is lost. The [No Yard label](sidebar.md#placement-after-yard-loss-1559)
+marks paid orders waiting for a new yard. An active queue uses the retail
 angular clock mask instead of a vertical wipe. Unfinished paid work does
 not dim a second time when credits fall below its original full price.
 Counts and placement outlines remain visible. Set

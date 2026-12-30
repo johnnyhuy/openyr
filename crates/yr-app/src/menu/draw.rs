@@ -1,4 +1,7 @@
-use super::{art::RADAR_Y, confirmation, message, Art, Button, Layout, Page, State};
+use super::{
+    art::RADAR_Y, confirmation, message, Art, Button, Layout, Page, State, SAVED_LIST_ROWS,
+    SAVED_LIST_TOP, SAVED_ROW_HEIGHT,
+};
 use crate::{
     match_config::Side,
     session::Session,
@@ -44,11 +47,12 @@ pub fn draw_for_session(
         return;
     }
     let mut pixels = vec![0; (layout.width * layout.height * 4) as usize];
+    let face = Typeface(art.font.as_ref());
     let mut c = Canvas {
         frame: &mut pixels,
         width: layout.width,
         height: layout.height,
-        face: Typeface(art.font.as_ref()),
+        face,
     };
     c.rect(
         (0, 0),
@@ -165,24 +169,23 @@ pub fn draw_for_session(
                 usize::MAX,
             );
         }
-    } else {
-        for (i, line) in detail
-            .chars()
-            .take(400)
-            .collect::<Vec<_>>()
-            .chunks(50)
-            .take(8)
-            .enumerate()
-        {
-            let line: String = line.iter().collect();
-            c.text((40, 72 + i as i32 * 22), &line, WHITE, 50);
+    } else if state.page == Page::Controls {
+        const SUMMARY_Y: i32 = 72;
+        const TRACK_Y: i32 = 100;
+        if state.music_track.is_some() {
+            c.face = face.with_max_bitmap_rows(TRACK_Y - SUMMARY_Y);
         }
-    }
-    if state.page == Page::Controls {
+        c.text(
+            (40, SUMMARY_Y),
+            &fit(c.face, &detail, world - 80),
+            WHITE,
+            50,
+        );
         if let Some(track) = &state.music_track {
             let label = fit(c.face, &format!("Track: {track}"), world - 80);
-            c.text((40, 100), &label, WHITE, 160);
+            c.text((40, TRACK_Y), &label, WHITE, 160);
         }
+        c.face = face;
     }
     if state.page == Page::Loading {
         for (text, y) in [
@@ -194,47 +197,39 @@ pub fn draw_for_session(
         }
     }
     if matches!(state.page, Page::Save | Page::Load | Page::Delete) {
-        c.rect((38, 142), (world - 76, 250), [0, 0, 0, 255]);
-        for (row, slot) in state.slots.iter().enumerate().skip(state.scroll).take(10) {
-            let y = 150 + (row - state.scroll) as i32 * 24;
-            if state.selected == Some(row) {
-                c.rect((40, y), (world - 80, 23), [28, 62, 108, 255]);
-            }
-            c.text(
-                (48, y + 1),
-                &fit(c.face, &slot.name, world - 110),
-                WHITE,
-                48,
-            );
-        }
-        if state.slots.is_empty() {
-            c.text((48, 154), "No saved matches", WHITE, 40);
-        }
+        draw_saved_list(&mut c, state, world - 76, world - 110, [28, 62, 108, 255]);
         if state.page == Page::Save {
+            const EDITOR_TOP: i32 = 414;
+            const EDITOR_ROWS: i32 = 30;
+            const LABEL_INSET: i32 = 6;
             c.rect(
-                (38, 414),
-                (world - 76, 30),
+                (38, EDITOR_TOP),
+                (world - 76, EDITOR_ROWS),
                 if state.name_selected {
                     [32, 56, 88, 255]
                 } else {
                     [0, 0, 0, 255]
                 },
             );
+            c.face = face.with_max_bitmap_rows(EDITOR_ROWS - LABEL_INSET);
             c.text(
-                (48, 420),
+                (48, EDITOR_TOP + LABEL_INSET),
                 &editing_name(c.face, &state.name, world - 110),
                 YELLOW,
                 50,
             );
+            c.face = face;
         }
     }
     let hovered = layout.hit(state, cursor);
     for (i, (button, enabled)) in state.buttons().into_iter().enumerate() {
         let (x, y, w, h) = layout.button(i, button);
-        let phase = if state.pressed == Some(button) {
-            1
-        } else if hovered == Some(button) {
-            2
+        let phase = if hovered == Some(button) {
+            if state.pressed == Some(button) {
+                1
+            } else {
+                2
+            }
         } else {
             0
         };
@@ -294,10 +289,13 @@ pub fn draw_for_session(
             Button::Accept => art.label("GUI:Yes", "Confirm"),
             Button::Decline => art.label("GUI:No", "Keep current"),
         };
+        let label_y = y + 3;
+        let underline_y = y + h - 3;
+        c.face = face.with_max_bitmap_rows(underline_y - label_y);
         let label = fit(c.face, label, w - 8);
         let tx = x + (w - c.face.width(&label)) / 2;
         c.text(
-            (tx, y + 3),
+            (tx, label_y),
             &label,
             if enabled {
                 YELLOW
@@ -306,8 +304,9 @@ pub fn draw_for_session(
             },
             48,
         );
+        c.face = face;
         if state.focus == i && enabled {
-            c.rect((x + 4, y + h - 3), (w - 8, 1), YELLOW);
+            c.rect((x + 4, underline_y), (w - 8, 1), YELLOW);
         }
     }
     let focused = hovered.or_else(|| state.buttons().get(state.focus).map(|b| b.0));
@@ -349,8 +348,10 @@ pub fn draw_for_session(
         }
         _ => "Escape returns. Tab and arrow keys select controls.",
     };
+    const STATUS_ROWS: i32 = 24;
+    c.face = face.with_max_bitmap_rows(STATUS_ROWS);
     c.text(
-        (8, layout.height as i32 - 24),
+        (8, layout.height as i32 - STATUS_ROWS),
         &fit(c.face, status, world - 24),
         YELLOW,
         120,
@@ -368,6 +369,45 @@ pub fn draw_for_session(
             }
         }
     }
+}
+
+pub(crate) fn draw_saved_list(
+    canvas: &mut Canvas<'_>,
+    state: &State,
+    width: i32,
+    label_width: i32,
+    highlight: [u8; 4],
+) {
+    canvas.rect((38, 142), (width, 250), [0, 0, 0, 255]);
+    let original_face = canvas.face;
+    // Labels start one pixel down and stop above the gap between selections.
+    canvas.face = original_face.with_max_bitmap_rows(SAVED_ROW_HEIGHT - 2);
+    for (row, slot) in state
+        .slots
+        .iter()
+        .skip(state.scroll)
+        .take(SAVED_LIST_ROWS)
+        .enumerate()
+    {
+        let y = SAVED_LIST_TOP + row as i32 * SAVED_ROW_HEIGHT;
+        if state.selected == Some(state.scroll + row) {
+            canvas.rect((40, y), (width - 4, SAVED_ROW_HEIGHT - 1), highlight);
+        }
+        canvas.text(
+            (48, y + 1),
+            &slot.list_label(canvas.face, label_width),
+            WHITE,
+            48,
+        );
+    }
+    if state.slots.is_empty() {
+        let notice = "No saved matches";
+        if canvas.face.width(notice) > label_width {
+            canvas.face = Typeface(None);
+        }
+        canvas.text((48, 154), notice, WHITE, 40);
+    }
+    canvas.face = original_face;
 }
 
 fn fit(face: Typeface<'_>, text: &str, width: i32) -> String {

@@ -44,6 +44,11 @@ chunks are 512 bytes in, 2,048 bytes out. **Retail final chunks may claim
 one more sample than their nibbles hold** (`out = in*4 + 2`, 7 of 23 files,
 e.g. `INTRO.AUD`, `EFFICIEN.AUD`). Decoding stops when the nibbles run out.
 
+The menu match worker checks Cancel before decoding AUD and after each
+chunk (#917). Cancellation drops the partial PCM and ends theme
+selection. An authored retry verifies predictor continuity and the
+opening track order after skipping malformed data.
+
 ### AUDIO.IDX / AUDIO.BAG
 
 ```
@@ -66,6 +71,11 @@ IMA entries are Microsoft IMA blocks with `chunk_size` as the block size
 (below). Entries tile the bag exactly (`language.mix` bank: 1,153 entries,
 17,643,176 bytes).
 
+Match setup checks Cancel between batches of 64 index entries (#925).
+The decoder checks the declared table length against its input before
+allocating. Cancel discards the unfinished bank. Retries preserve source
+precedence, the first duplicate sample and exact PCM.
+
 ### Microsoft IMA (WAV `0x11`, bag IMA entries)
 
 Each block restarts the decoder from a per-channel header
@@ -74,6 +84,11 @@ The header is followed by 4-byte groups alternating between channels, each
 holding 8 low-first nibbles. Mono 512-byte blocks hold 1,017 samples. The
 WAV `fact` chunk gives the true frame count, and the final block is padded.
 
+Match loading checks Cancel between IMA blocks and after each 64 KiB of
+PCM input in WAV and bank entries (#919). Cancel drops partial samples
+and exits theme selection. Authored PCM and IMA fixtures preserve
+decoded samples and track order on retry.
+
 ### WAV container validation
 
 The decoder bounds chunk reads by the declared RIFF size (#387). It rejects
@@ -81,6 +96,7 @@ an incomplete chunk header, a chunk payload beyond that boundary, or missing
 odd-length chunk padding. Bytes after the RIFF container are ignored and
 cannot supply a missing format or data chunk. Unknown complete chunks and
 data-before-format ordering remain supported.
+The match worker also checks Cancel between RIFF chunks (#919).
 
 Supported WAV output is mono or stereo with a nonzero sample rate. PCM 8-bit
 and 16-bit headers must declare exactly `channels * bytes_per_sample` block
@@ -128,17 +144,25 @@ Observed in the retail INIs and archives:
 - `rulesmd.ini` assigns `VoiceSelect`, `VoiceMove` and `VoiceAttack` to
   sound definitions. `E1` uses `GISelect`, `GIMove` and `GIAttackCommand`.
   Its `Primary=M60` resolves to `Report=GIAttack` when a `Fired` event arrives.
-  Weapon reports follow local sight (#724). Owned shooters and matches
-  without tracking retain their reports. A living non-owned shooter needs
-  current sight. If a shooter fires and dies in the same tick, the audio
-  scene uses its last sight check. The change affects weapon reports only.
+  Weapon reports and death sounds follow local sight (#724, #946). Owned
+  entities and matches without tracking retain their sounds. Other entities
+  remain audible on explored ground when fog is off and need current sight
+  when fog is on. An entity removed on the firing tick uses its last sight
+  check.
   `DieSound` is resolved from the last known type after a `Died` event.
   Buildings without that key inherit `[AudioVisual] BuildingDieSound`.
   In retail data the construction yard inherits `BuildingGenericDie`
   (six samples, `bgendiea` through `bgendief`), while the Allied power
   plant supplies its own `PowerPlantDie`. An explicit empty key is silent.
-  Map INI entries override these rules. The sound bank checks the install
-  for the map name first, then reads the supplied file path (#508).
+  Map INI entries override these rules. Direct launch and recording check the
+  install for the map name first, then read the supplied file path (#508).
+  Menu loading prepares the bank and opening tracks on its worker using the
+  map INI already parsed for the match (#849).
+  Audio preparation checks Cancel between INI line batches in
+  `SOUNDMD.INI`, `EVAMD.INI` and `THEMEMD.INI`, and while building the
+  typed sound registry (#921). Unlisted sections use the registry's
+  case-insensitive index. Retries preserve registration order, duplicate
+  diagnostics and cue defaults.
 - For harvest orders, `CMIN` sets `VoiceHarvest=ChronoMinerHarvest` and
   `HARV` sets `VoiceHarvest=WarMinerHarvest`. OpenYR uses `VoiceMove`
   for ordinary movement and as a fallback when a miner omits `VoiceHarvest`.
@@ -149,7 +173,8 @@ Observed in the retail INIs and archives:
   the bank draws from the remaining entries until one plays or the list runs
   out. Events without random control cycle in list order, resuming after
   the last playable entry. Sample selection has its own seeded generator,
-  independent of pitch and simulation. The original game's repeat policy
+  independent of pitch and simulation. [Match saves](save.md#sound-choices-1206)
+  retain both audio generators and the ordered cursors. The original game's repeat policy
   and random sequence remain unmeasured (#610).
 - `soundmd.ini` documents `Volume=` as a percentage in the range 0..100 and
   opens with a `[Defaults]` section whose `Volume=80` applies to every event
@@ -204,7 +229,8 @@ Observed in the retail INIs and archives:
 The mixer converts mono/stereo PCM to the output rate using linear
 interpolation. Music runs at 18 percent, voices/EVA at 80 percent and
 weapon/death effects at 50 percent, multiplied by the definition's volume.
-Responses replace earlier responses; EVA lines play serially with at most
+A new order replaces the previous order response. Selection can
+overlap an order. EVA lines play serially with at most
 eight waiting. When a line finishes, the mixer reserves its voice for the
 oldest waiting announcement before accepting new submissions. That line
 starts on the next output frame, even if a new cue arrives between device
@@ -224,8 +250,25 @@ attenuation remains open.
 The cue log records simulation ticks at which sounds are submitted; EVA
 playback can start later because speech is serialized. The WAV uses the
 same mixer as the device callback and lasts one fifteenth of a second per
-tick. It is an offline mix, not a microphone or device-loopback recording.
+tick at Normal speed. Slow, Fast and Very Fast use 4,410, 1,470 and 735 stereo
+frames per tick (#877, #951). Each preset produces 44,100 frames over one second of
+its simulation ticks. The WAV is an offline mix.
 These outputs contain retail audio/art and must remain outside git.
+
+Frame exports also write `frame-timing.json` (#879). It records
+`ticks_per_second`, `audio_sample_rate`, the loaded `start_tick`, the last
+simulated `end_tick`, and the WAV's total `audio_frame_count`. Each entry in
+`frames` contains an absolute tick and a zero-based, half-open stereo frame
+span from `audio_start_frame` to `audio_end_frame`. The span covers the audio
+rendered while advancing to that tick. A still at the loaded tick has span
+`[0, 0)`. Duplicate requests yield one entry, in increasing tick order, and
+every sidebar image for a tick uses its same span.
+
+Use `audio_end_frame / audio_sample_rate` for an image's playback timestamp
+and divide each adjacent offset difference by the same rate for its duration.
+This preserves gaps in sparse captures. Compare `audio_frame_count` with the
+WAV's sample frames per channel to check the full span, including time after the
+last still if `--ticks` requested more simulation.
 
 ## Player-side EVA checks (#398)
 
@@ -260,9 +303,10 @@ the falling sound second. `SOUNDMD.INI` assigns `CreditUp` the sample
 `ucredup` at 20 percent volume and `CreditDown` the sample `ucreddn`
 at 30 percent. Both have a one-voice limit.
 
-OpenYR takes the initial sidebar balance from the fresh or restored match.
-After each tick it submits one effect for the net change in local credits.
-An unchanged balance or an empty entry for that direction stays silent.
+OpenYR initialises the audio scene with the displayed credit count from
+the fresh or restored match. Each tick that changes the digits submits
+one effect in the direction of the change, including while a refund counts
+up (#1013). Loading itself, unchanged digits and empty entries stay silent.
 The original counter's playback cadence remains unmeasured.
 
 ## Production payment warnings (#522)
@@ -317,12 +361,201 @@ selection, a held repeat or a muted match leaves the warning silent.
 Repeated rejections share a 15-tick speech cooldown in OpenYR. Original
 repeat timing remains unmeasured.
 
-## Building repair completion (#567)
+## Garrison entry and evacuation (#1145, #1146)
 
-Retail `RULESMD.INI` sets `[AudioVisual] BuildingRepairedSound=BuildingRepaired`.
-In `SOUNDMD.INI`, that event uses the `urepair` sample at 55 percent volume.
-OpenYR plays the configured effect once per building when its last repair step
-restores full health. Starting the wrench still queues `EVA_Repairing`.
+An offline match used a neutral office with two places. Selecting a
+person and giving the order each started a response. Two more sounds
+started together when the first person reached the office. A second
+arrival filled the other place silently. Pressing D to empty the office
+started one voice. Sending both people back produced one pair again.
+Two people entering an empty neutral bunker also produced one pair.
+
+I repeated the office trial with three sound substitutions in a private
+copy. The table gives the time between the first DirectSound play and
+stop calls for each buffer, rounded to hundredths of a second. The
+voice channel was muted. These times identify which setting the game
+used. They include buffering and do not set playback durations.
+
+| Setting | Installed | With replacement |
+| --- | ---: | ---: |
+| `BuildingGarrisoned` sample | 2.32 s | 0.26 s |
+| `EVA_StructureGarrisoned` Allied line | 1.28 s | 0.52 s |
+| `EVA_StructureAbandoned` Allied line | 1.31 s | 4.12 s |
+
+The installed `[AudioVisual] BuildingGarrisonedSound` selects
+`BuildingGarrisoned`. Its `SOUNDMD.INI` entry names `ugarris` at 55 percent
+volume. The mono sample has 47,888 frames at 22,050 Hz. The two lines
+in `EVAMD.INI` use suffixes 107 and 108 with `ceva`, `csof` or `cyur`.
+
+OpenYR remembers the first occupant's side separately from ownership.
+When a local unit opens an empty site, OpenYR queues speech and plays
+the effect if the site is visible. Loading a match seeds occupancy
+without playing anything. A surviving building emptied by damage uses
+the same announcement as an ordered exit. The Soviet office trial
+below confirmed that pair. Destruction has its own effects.
+
+### Rival entry and firing windows (#1245, #1246)
+
+In an offline skirmish both offices were in view. A map override set
+`BuildingGarrisonedSound=IFVTransform` and silenced the rifles. The
+computer took the office on the right without starting the effect or
+the announcement. The first local arrival on the left started both
+together. The effect played to the left for 1.04 s and the muted voice
+buffer ran in the centre for 1.28 s. In a separate neutral bunker test,
+two local soldiers joined three rivals one at a time. Each order got
+a reply. Neither arrival repeated the opening sound.
+
+With rifle reports enabled, two computer occupants fired from alternating
+positions on the right. A single local occupant fired from the left.
+To isolate the individual shots, a further trial used one `CATEXS07`
+office at about x = 736 on a 1344 pixel field. The `UCPara` overrides
+set `Report=IFVTransform`, `Damage=1` and `ROF=60`. The table excludes
+the initial entry effect. Pan is in hundredths of a decibel.
+
+| Soldiers | Shots | Repeating pan values |
+| ---: | ---: | --- |
+| 1 | 10 | +120 |
+| 2 | 26 | +120, +14 |
+| 3 | 29 | +120, +14, +74 |
+
+The first three `MuzzleFlash` offsets in the art are (45, 26), (-45, 35)
+and (8, -3) in native pixels. OpenYR uses the firing slot and projects
+its offset from the same foundation cell as the flash. Missing offsets
+use the building centre. The camera fit below approximates the measured
+balance. These trials did not measure distant shots or off-screen limits.
+
+## Unit replies and physical entry sounds (#1238, #1239, #1240)
+
+With sound at 0.03 and voice at zero, an offline office entry started
+two centred buffers at -5644 hundredths of a decibel. Selecting the unit
+started the first. Giving the order started the second 0.60 seconds
+later, while the first still had about 0.45 seconds to play. The first
+arrival started the building effect at -6644 and the announcement at
+-10000. A two-person boarding order started 0.67 seconds into a
+0.79-second selection reply. OpenYR sends both unit replies to Sound
+and announcements to Voice. The mixer's overall gain curve is still
+an approximation.
+
+Dragging a box around two people gave one reply. Starting with one
+selected conscript and pressing T to select five gave four more.
+Expanding one to eight started five, matching the default event limit.
+Repeating T without adding anyone was quiet. One group order produced
+one reply. OpenYR reads VoiceSelect on selection. The destination
+determines which [order reply](#entry-orders-and-carrier-movement-1256-1257-1258)
+plays before arrival.
+
+| Action | Sound setting or event | Sample |
+| --- | --- | --- |
+| First occupant, local and visible | BuildingGarrisonedSound | ugarris |
+| Local garrison and evacuation | EVA_StructureGarrisoned and EVA_StructureAbandoned | ceva, csof or cyur with 107 and 108 |
+| IFV entry and exit | IFVTransform | vifvtran |
+| Other configured carriers | EnterTransport and ExitTransport | genter1a and gexit1a |
+| Tank bunker walls up and down | TankBunkerUp and TankBunkerDown | btanupa and btandowa |
+| Bio reactor in either direction | BioReactorEnter | bbioenta |
+| Grinder entry | GrinderGrinding | bgrinda |
+
+FV sets both transport keys to IFVTransform. BFRT, HTK, LCRF, SAPC,
+YHVR, SHAD, SCHP and SCHD use the other pair. The flak track trial
+gave five entry sounds and four audible exit sounds for five people.
+ExitTransport limits simultaneous copies to two. There is no grinder
+exit setting with a sound. The final three rows and the other carrier
+types are data observations, not independent gameplay trials.
+
+The retail entry inventory test follows 65 infantry definitions and
+nine carrier mappings. Including carrier movement, engineer orders,
+repair, capture and building damage, it decodes 427 distinct samples
+from 108 named sound events and 33 faction lines. The silent Dummy
+definition has no sample. A sound mapping does not establish which
+units can enter a particular site.
+
+The field extended from x = 0 to 1344 in a 1512 pixel window. The
+following positions are approximate host centres. Pan is the signed
+DirectSound attenuation in hundredths of a decibel.
+
+| Host | x | Pan |
+| --- | ---: | ---: |
+| Office | 440 | -269 |
+| Office | 860 | 201 |
+| Bunker | 920 | 304 |
+| Flak track | 582 | -105 |
+| Flak track | 798 | 136 |
+| IFV | 808 | 152 |
+
+The far speaker's amplitude relative to the near one is
+`10^(-abs(pan)/2000)`. A linear fit to the reduction gives 0.78 times
+the distance from centre in half-field widths. OpenYR samples the host
+position at the start of the effect. It caps the offset at the field
+edge and centres playback without a camera. Edge positions and other
+window sizes remain unmeasured.
+
+## Entry orders and carrier movement (#1256, #1257, #1258)
+
+In private offline skirmishes I assigned different existing sounds to
+the same conscript's order settings. The table gives the duration of
+the centred reply in seconds. The host played a separate effect on
+arrival. A bunker also gave the 0.52 second reply in the first trial.
+
+| VoiceCapture | VoiceEnter | VoiceMove | Office | Flak Track |
+| --- | --- | --- | ---: | ---: |
+| ExitTransport | BuildingGarrisoned | IFVTransform | 0.53 | 2.29 |
+| BuildingRepaired | IFVTransform | BuildingGarrisoned | 1.81 | 1.03 |
+| absent | IFVTransform | BuildingGarrisoned | 1.04 | 1.03 |
+| BuildingRepaired | absent | IFVTransform | 1.81 | 1.04 |
+
+Building orders try VoiceCapture, VoiceEnter and VoiceMove in that
+order. Boarding skips VoiceCapture. E1, E2 and INIT only set VoiceMove
+among these three, so they still use GIMove, ConscriptMove and
+InitiateMove. The distinction matters for map overrides.
+
+A Flak Track turned to unload without changing cells. With
+MoveSound set to BuildingRepaired, the 1.80 second marker and the
+0.52 second exit effect started together at pan +286. A second trial
+at +269 gave the same pair. After another passenger boarded, unloading
+without a turn gave only the exit effect. OpenYR starts the engine
+once per visible turn. Loading during the turn skips that start.
+
+A single movement clip gave 31 pan values from -44 to +515. On two
+further trips the replacement marker moved from +286 to +168 and
+from -415 to -269 while the order replies stayed centred. OpenYR
+updates the field balance of playing movement sounds each visible
+tick, including during the delay. The tests also cover looping clips.
+Only the Flak Track was measured for movement and unloading here.
+
+## Engineer and wrench sounds (#567, #1249, #1250, #1252)
+
+In a private offline skirmish I assigned distinct sound events to the
+Allied engineer's five order settings. With `VoiceCapture=IFVTransform`,
+capture and repair orders on a damaged power plant started centred
+buffers lasting 1.02 s and 1.04 s. Swapping the capture and entry markers
+made the repair reply at a civilian office last 2.30 s, matching the new
+capture marker. The separate arrival effect still lasted 1.01 s. Times
+are between DirectSound play and stop calls, rounded to hundredths.
+
+| Action | Setting | Installed event or sample |
+| --- | --- | --- |
+| Allied engineer order | VoiceCapture | EngAllAttackCommand |
+| Soviet engineer order | VoiceCapture | EngSovAttackCommand |
+| Yuri engineer order | VoiceCapture | EngYuriCapture |
+| Engineer restores health | BuildingRepairedSound | BuildingRepaired, urepair at 55 percent |
+| Start or cancel a paid repair | GenericClick | MenuClick, umenucl1 at 60 percent |
+| Start a paid repair | EVA_Repairing | ceva057, csof057 or cyur057 |
+
+The two installed arrival effects at a power plant and office on the
+right lasted 1.80 s and 1.79 s with pan +234 and +358. The replacement
+at an office on the left had pan -234. The engineer disappeared when
+health returned to full. No additional speech started on arrival. OpenYR
+uses the building position at that tick and keeps the order reply centred.
+The Soviet and Yuri replies come from the installed rules and native
+playback tests. Only the Allied engineer was measured in the original.
+
+I also started, cancelled and restarted paid repairs on the left and
+started one on the right. With credit ticks muted, all four clicks
+lasted 0.27 s with pan -201 or +201. The three starts each queued one
+centred announcement. Replacing `GenericClick` with `IFVTransform` changed
+the click to 1.02 s. Neither job produced another sound at full health.
+This corrects the assumption in #567 that a paid repair played the
+engineer effect on its last step. The trials gave no evidence for
+`EVA_StructureRepaired` on either path.
 
 ## Production queue controls (#530)
 
@@ -371,15 +604,44 @@ cargo run --release -- <gamedir> EB1.MMX --frames <dir> 300 600 --ticks 700
 
 Retail `RULESMD.INI` describes `[AudioVisual] BuildingDamageSound` as the
 sound for a building damaged to half strength. It names `BuildingDamaged`,
-which has five samples in `SOUNDMD.INI`. Some buildings set their own
-`DamageSound`. For example, `CAMISC01` uses `BuildingMetalDamaged` and
-the `CAARMY01` army tent uses the silent `Dummy` event.
+which has five samples in `SOUNDMD.INI` (gdamag1a to gdamag1e).
+Thirty registered buildings including `CAMISC01` set `DamageSound` to
+`BuildingMetalDamaged` (bmetdama to bmetdamc). Four including the
+`CAARMY01` army tent use the silent `Dummy` event.
 
-OpenYR submits the effect on the hit that takes a surviving structure
-from above half its maximum hit points to half or below. Repairing above
-half makes another crossing audible. A hit that destroys a building
-directly plays its destruction sound. The local base warning can play
-on the same tick.
+### Health changes and occupied offices (#1243)
+
+In a private offline skirmish, two conscripts entered an office. Pressing
+D produced a centred 1.55 second announcement. In a separate run a hit
+took the occupied office into red health. The group came out and the
+same length announcement started alongside a 1.90 second effect panned
+towards the building. With Voice at zero only the effect was audible.
+
+For a controlled comparison, the rifle had no report and fired once
+every 180 ticks. Two offices with 256 maximum health started at 129 and
+65. Giving BuildingDamageSound the distinctive IFVTransform sample made
+one start easy to identify on each colour change. Further hits within
+yellow or red were silent. With ConditionRed set to 37.5 percent, a hit
+on the occupied office starting at 97 triggered the effect and exit
+together at the new threshold.
+
+Setting the office's DamageSound to BuildingGarrisoned gave a different
+result. Each of five hits within green and four within red started two
+copies together. Neither test sound started on a colour change. A
+barricade (CABARR01) with its usual BuildingMetalDamaged setting also
+gave two starts on each of three hits. The first pair shared a balance
+of -358 hundredths of a decibel and ran at 22491 and 19845 Hz. Dummy
+suppressed the general sound.
+
+OpenYR checks each surviving hit separately. A visible building without
+an override plays one general effect when it crosses ConditionYellow or
+ConditionRed, even if it crosses both at once. A building with an
+override requests its pair only within a colour band. Both requests go
+through the usual event limits. Repair above a threshold allows another
+downward crossing. A lethal hit follows the destruction path. The base
+warning and local evacuation announcement remain separate. The tests
+cover these policies, including a save in flight. The trials did not
+establish the result of every weapon, repair or simultaneous impact.
 
 ## Radar power transitions (#581)
 
@@ -390,13 +652,35 @@ radar panel starts opening or closing, including a reversal during animation.
 A new audio scene takes its initial state from the sidebar, so opening a
 checkpoint with powered radar does not replay the activation.
 
-## MCV deployment (#707)
+## MCV deployment (#707, #1262)
 
 In the retail `RULESMD.INI` from `expandmd01.mix`, both `[AMCV]` and
 `[SMCV]` set `DeploySound=PlaceBuilding`. The sidebar's `[AudioVisual]`
 setting `BuildingSlam` names the same effect. OpenYR reads the vehicle's
 `DeploySound` when deployment succeeds. A map can replace or silence it
 independently of ordinary structure placement.
+
+In a private Soviet skirmish I set ROT to 1, VoiceMove to MenuClick
+and MoveSound to BuildingRepaired. Deploying played the 1.80 s engine
+marker while the vehicle was still turning. The placement sound began
+15.14 s later. Packing the yard with a ground order played the 0.27 s
+reply first, then the engine marker 1.22 s later. The vehicle turned
+on the spot before driving. This trial establishes the order of the
+sounds. It does not give a fixed packing delay for other turn rates.
+
+OpenYR now sends the vehicle's move reply when the simulation accepts
+the ground order. The engine starts on the first steering or travel step
+after [packing](skirmish-setup.md#packing-before-driving-1265). In the
+three installed-data tests the reply played on tick 61 and the engine
+started on ticks 90, 92 and 88 for the Allied, Soviet and Yuri vehicles.
+A saved six-stage fixture has one reply at tick 21, a save at tick 28
+and one engine start at tick 39 after reload.
+
+The placement must be visible on the step that creates the structure
+(#1018). In a staggered mobile opening on The Alamo, the computer placed
+its hidden yard at tick 27 and the player placed a visible yard at tick 34.
+The capture used to contain `PlaceBuilding` at both ticks. It now contains
+one cue at tick 34. Turning and restoring a turn do not play that cue.
 
 ## Simultaneous sound effects (#496)
 
@@ -417,6 +701,86 @@ event order, including repeated effects on the same tick (#502). Unit
 responses and EVA announcements retain their own cooldowns. The offline
 cue log records submissions before the mixer applies limits.
 
+## Missile orders and releases (#1453, #1454)
+
+A direct attack asks the simulation which slot can attack that target.
+When it selects the secondary, the crew uses `VoiceSecondaryWeaponAttack`
+if present. The normal fallback and attack-move use `VoiceAttack`.
+The group acknowledges the order once, even if a pair of missiles follows.
+
+For each visible release, the weapon's `Report` takes precedence, including
+an explicit empty value. When the field is absent on a resolved missile
+launcher, OpenYR reads `AuxSound1` on the missile type in `RULESMD.INI`.
+The camera pans the sound from the shooter. Reconstructing a flight on
+load or cancelling a second shot emits no new release. The lookup uses
+the match's launcher table. Older saves without it keep their weapon
+reports. Ordinary aircraft spawners and garrison fire skip this fallback.
+
+| Launcher | Target | Weapon | Missile | Release event |
+| --- | --- | --- | --- | --- |
+| V3 | Land | V3Launcher | V3ROCKET | V3Attack |
+| DRED, VLAD | Land | DredLauncher | DMISL | DreadnoughtAttack |
+| BSUB | Land | CruiseLauncher | CMISL | BoomerAttack1 |
+| BSUB | Water | BoomerTorpedo | None | BoomerAttack2 |
+
+The installed Boomer names the same event on the cruise weapon and the
+missile. Each launch produces one sound. A land order selects
+`BoomerAttackLandCommand` and a water order selects
+`BoomerAttackWaterCommand`. In a controlled match the four missile
+launchers still produced their impact reports after removal.
+
+The other conventional sources in the installed definitions are the
+deployed Guardian GI, the IFV with its default or Guardian GI weapon,
+Apocalypse, Aegis, Intruder, Black Eagle, MiG, Patriot and Tech Outpost.
+The shared trail also occurs on Hornet, ASW, PDPLANE and WEEDGUY slots.
+Of 27 related entries, 24 resolve to 14 playable release events.
+The drop and cluster weapons have no report. The Osprey collision event
+in `SOUNDMD.INI` has zero volume and no samples. These checks establish
+the configured events. Exact timing and spatial balance remain unmeasured.
+
+## Impact sounds (#1447)
+
+A weapon's `Report` plays when it fires. At contact the animation can
+have a separate `Report` in `ARTMD.INI`. Both the image and sound use
+the fired weapon's impact warhead and the same 25-point bands of damage
+before armour. Each impact submits one effect even when several nearby
+units take damage. Two arrivals on the same tick submit two effects.
+The normal mixer limits still apply.
+
+The match prepares a report for each band when loading its effects.
+A missing entry stays silent and retains its place. Missing sources,
+ambiguous weapon identifiers, non-positive damage, random EM effects
+and reports longer than 128 bytes are skipped. No sprite draw or surviving
+launcher is required. A saved flight can still play its report on arrival.
+Reconstructing an impact that already happened does not play it again.
+
+OpenYR checks the impact point against local battlefield sight and pans
+the sound from that point even if the victim dies. The app uses the same
+camera balance as other battlefield effects. Exact timing, attenuation
+and audibility in the original game still need observation.
+
+On EB1 the installed rules gave 261 distinct weapon references across
+559 types, counting each weapon once per type. Of those, 71 selected a
+report at their configured damage. All nine distinct reports resolved
+to playable samples. The 27 references on the 17 types using missile
+trails or spawned missiles include bombs, collision and transport slots.
+The inventory checks configuration. Slot availability depends on the order.
+
+| Firing weapon | Animation | Report |
+| --- | --- | --- |
+| V3Launcher, DredLauncher, CruiseLauncher | TWLT070 | Explosion09 |
+| MammothTusk, Medusa, RedEye2 | EXPLOSML | Explosion13 |
+| HoverMissile | XGRYSML2 | Explosion13 |
+| HoverMissileE | XGRYMED1 | Explosion15 |
+| Maverick | S_CLSN58 | Explosion14 |
+
+Run the installed inventory and the authored stereo checks with these commands.
+
+```sh
+cargo test --release --locked -p yr-app --lib -- retail_impact_audio --nocapture
+cargo test --release --locked -p yr-app --bin openyr -- impact_audio --nocapture
+```
+
 ## Pitch variation (#604)
 
 Retail `SOUNDMD.INI` describes `FShift` as a percentage change from the
@@ -425,14 +789,16 @@ specify -10 to +10. Their 22,050 Hz samples can therefore play from 19,845
 to 24,255 Hz. `DestroyerMoveStart` specifies -2 at both ends.
 `GIAttack` and the retail defaults omit the key.
 
-OpenYR converts the endpoints to the nearest whole hertz. A single value
-gives a fixed rate. Reversed bounds or rates outside the positive 32-bit
+The offline flak track trials recorded 21,609, 21,829, 22,050, 22,270
+and 22,491 Hz for EnterTransport (-2 to +2) and the middle three rates
+for ExitTransport (-1 to +1). OpenYR chooses a whole percentage point
+within the inclusive range and truncates the resulting frequency to
+whole hertz (#1241). A single value gives a fixed rate. Reversed bounds or rates outside the positive 32-bit
 range fall back to the configured default, then to the recorded rate.
-Each sound bank has its own seeded generator. For a varying range, each
-playable cue draws one whole-hertz rate between the endpoints, inclusive.
-The live and offline mixers use this rate for the lifetime of the voice.
-EVA and theme music use their recorded rates. The original game's choice
-of rate within the range has not been measured.
+Each sound bank has its own seeded generator. The live and offline
+mixers keep the same rate for the lifetime of the voice. EVA and theme
+music use their recorded rates. The original probability distribution
+has not been measured.
 
 ## Effect priority at the voice cap (#516)
 
@@ -498,3 +864,88 @@ cargo test -p yr-app --lib native_output_recovers_and_preserves_mute -- --ignore
 This test plays audio and requires the retail install and an output device.
 The injected disconnect verifies native reopen and callback delivery; it
 does not establish physical unplug or Bluetooth behaviour.
+
+## Unit movement (#932)
+
+The installed rules give MTNK separate VoiceMove and MoveSound events.
+In SOUNDMD.INI, GrizzlyTankMoveStart has three samples, random selection,
+a 0 to 400 ms pre-delay and volume 40. AMCV has a single start clip. E1
+has no MoveSound on this install. OpenYR uses the map-merged definitions.
+
+A group order submits one voice response. In two offline Flak Track
+reversals with an immediate marker for MoveSound, the marker began
+within 0.05 seconds of the reply. Stop cancelled travel. The marker
+kept the same pan until it finished (#1260). With the installed engine
+samples, the reply began at 9.32 s, Stop sounded at 9.55 s and the
+delayed engine started at 9.69 s. Its pan stayed at +377.
+
+OpenYR starts the configured delay at the first visible steering step
+of a drive order or at the first displacement on an aligned route.
+Attack-move and pursuit update the destination as targets change.
+For a tracked vehicle using field timing, a change of hull heading
+with a driving destination starts the same delay (#1575). Turning to
+fire at a target already in range has no driving destination.
+
+An authored reversal at 15 ticks per second starts turning at tick 6
+and first changes position at tick 37. With no delay, the mixer plays
+the test tone on ticks 6 to 8 for all three orders. This checks the
+orders against each other. The offline trials above covered ordinary
+movement only.
+
+A [turn after Stop](rules.md#vehicle-movement-885-to-888) keeps the
+existing sound. A vehicle can also turn to unload (#1258).
+A bend keeps the trip active. Stopping, losing sight or removing the unit
+releases its loop. Restoring an active trip skips the start effect.
+An MCV that packs with a ground order gets its move response on the
+order tick. The first steering step triggers `MCVMoveStart` once, even
+if the vehicle started turning on the tick it appeared (#1035).
+The initial audio scene suppresses this start for an existing route.
+
+The factory ramp is a trip even when the vehicle has no player order.
+At the starting cell the first movement cue is still due. After the
+vehicle moves, a lane turn or reload keeps the same trip (#1213).
+On The Alamo, loading at tick 12 used to add an engine start on tick 13
+and turning on the ramp added another at tick 29. The Allied test now
+expects one departure at tick 4.
+
+Both mixers count the delay in output frames. Invalid ranges and delays
+above ten seconds fall back to immediate playback.
+
+The installed-bank test
+mutes music and speech, verifies silence before travel and checks for
+non-zero stereo output afterwards. Its cue log records submission ticks
+before the sample delay.
+
+## Movement and radio sequences (#938, #939)
+
+[VERA20K's public audio checklist](https://github.com/YuriPlanet/vera20k/issues/2717)
+suggested testing sample selection, unit responses and loops separately.
+The observations below come from OpenYR reading a local installation.
+No VERA20K code or executable was used. These tests check our interpretation
+of the data. They do not establish exact timing in another engine.
+
+The installed aircraft movement response has 18 entries. Seven opening
+radio clips precede four voice samples and seven closing clips. The event
+declares both groups as seven. Treating all entries as alternatives let
+an order play a click without a voice. The associated movement loop has
+seven clips with three openings, three sustained sounds and one ending.
+A ground vehicle with a plain three-sample start event still draws one
+sample for each departure.
+
+For a response or movement loop, a control token enables its corresponding
+group. A missing count defaults to one. OpenYR checks both counts against
+the list before splitting it. An empty or unplayable middle group silences
+the event. Missing edge clips leave a playable middle intact. Each group
+selects independently. The cue log names the middle sample.
+
+The mixer keeps all phases in one voice. A replacement order response interrupts
+the whole sequence. Only the middle clip repeats during travel. A visible
+stop plays the ending once if playback began. A trip already in progress
+skips the opening on load or entry into sight. Removal and loss of sight
+cancel the voice without playing the ending. The mixer scales playback
+rate when neighbouring clips have different sample rates.
+
+The authored tests use distinct constant levels at 1, 2 and 4 kHz to
+check the mixed frames. A separate test routes a move through the installed
+sound bank, mutes speech before stopping, and checks the output returns
+to silence. Spatial attenuation and exact audible comparisons remain open.

@@ -88,7 +88,10 @@ fn menu_click_audio_follows_accepted_native_mouse_keyboard_and_mute_routing() {
     app.pointer_button(ElementState::Released, MouseButton::Left);
     assert_eq!(app.menu.page, Page::Main);
     position(&mut app, Button::SinglePlayer);
-    click(&mut app);
+    app.pointer_button(ElementState::Pressed, MouseButton::Left);
+    app.pointer_moved((0., 0.));
+    position(&mut app, Button::SinglePlayer);
+    app.pointer_button(ElementState::Released, MouseButton::Left);
     assert_eq!(app.menu.page, Page::SinglePlayer);
     app.menu.focus = app
         .menu
@@ -118,6 +121,33 @@ fn menu_click_audio_follows_accepted_native_mouse_keyboard_and_mute_routing() {
         false,
         false,
     );
+
+    app.menu.set(Page::Options);
+    for _ in 0..6 {
+        key(&mut app, KeyCode::Tab, ElementState::Pressed);
+        key(&mut app, KeyCode::Tab, ElementState::Released);
+    }
+    let sound = Button::Slider(yr_app::menu::options::Slider::Sound);
+    assert_eq!(app.menu.buttons()[app.menu.focus].0, sound);
+    let volumes = app.menu.settings.volume;
+    for (code, phase) in [(KeyCode::Enter, 20), (KeyCode::NumpadEnter, 21)] {
+        app.front_phase = phase;
+        key(&mut app, code, ElementState::Pressed);
+        key(&mut app, code, ElementState::Released);
+        assert_eq!(app.menu.page, Page::Options);
+        assert_eq!(app.menu.buttons()[app.menu.focus].0, sound);
+        assert_eq!(app.menu.settings.volume, volumes);
+    }
+    let slider_activation = app.menu.activation;
+    for (code, expected) in [
+        (KeyCode::ArrowLeft, volumes[1].saturating_sub(1)),
+        (KeyCode::ArrowRight, volumes[1]),
+    ] {
+        key(&mut app, code, ElementState::Pressed);
+        key(&mut app, code, ElementState::Released);
+        assert_eq!(app.menu.settings.volume[1], expected);
+    }
+    app.menu.set(Page::Main);
     app.menu.muted = true;
     position(&mut app, Button::SinglePlayer);
     click(&mut app);
@@ -134,6 +164,7 @@ fn menu_click_audio_follows_accepted_native_mouse_keyboard_and_mute_routing() {
         ["Effect\tButtonPress\tpress"; 2],
         "{log}"
     );
+    assert!(slider_activation.is_none());
     let pcm =
         yr_formats::audio::decode_wav(&std::fs::read(out.join("audio.wav")).unwrap()).unwrap();
     assert!(pcm.samples.iter().any(|s| *s != 0));
@@ -211,7 +242,7 @@ fn menu_click_audio_follows_accepted_native_mouse_keyboard_and_mute_routing() {
         }
     }
     std::fs::remove_dir_all(&dir).unwrap();
-    println!("Mouse and keyboard each played ButtonPress (press.wav). A missing setting played MenuClick. Empty and unavailable events stayed silent.");
+    println!("Mouse and keyboard buttons each queued ButtonPress. Enter and keypad Enter on the focused Sound slider left volume unchanged and queued no cue. A missing setting selected MenuClick. Empty and unavailable events stayed silent.");
 }
 
 fn write_soundtrack(install: &std::path::Path, warm_frames: usize, cool_frames: usize) {
@@ -305,7 +336,8 @@ fn skirmish_controls_cycle_playable_themes_without_advancing_the_match() {
         ]
     );
     let pcm = decode_wav(&std::fs::read(out.join("audio.wav")).unwrap()).unwrap();
-    let frames_per_tick = 44100 / yr_app::session::TICKS_PER_SEC as usize;
+    let speed = app.session.as_ref().unwrap().match_config.speed;
+    let frames_per_tick = 44100 / speed.ticks_per_second() as usize;
     assert_eq!(pcm.samples.len(), frames_per_tick * 2 * 3);
     for (block, sign) in pcm
         .samples
@@ -374,11 +406,13 @@ fn skirmish_music_advances_at_track_end_without_advancing_the_match() {
     let scratch = Scratch::new();
     let out = scratch.0.join("capture");
     std::fs::create_dir(&out).unwrap();
+    let (mut app, _, _) = scene((800, 600));
+    // Use a tick divisible into two equal quarters and one half.
+    app.session.as_mut().unwrap().match_config.speed = yr_app::match_config::GameSpeed::Normal;
     let frames_per_tick = 44100 / yr_app::session::TICKS_PER_SEC as usize;
     let warm_frames = frames_per_tick / 4;
     let cool_frames = frames_per_tick / 2;
     write_soundtrack(&scratch.0, warm_frames, cool_frames);
-    let (mut app, _, _) = scene((800, 600));
     let session = app.session.as_ref().unwrap();
     let tick = session.sim.tick();
     let before = yr_app::snapshot::encode(session).unwrap();

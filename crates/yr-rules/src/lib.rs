@@ -10,9 +10,11 @@
 //! game would compute differently.
 
 pub mod ai;
+mod missile;
+pub use missile::Missile;
 pub mod value;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use value::{parse_list, parse_ref};
 use yr_formats::{IniFile, IniSection};
 
@@ -61,6 +63,7 @@ pub struct ArtInfo {
     pub new_theater: bool,
     /// `Foundation=` footprint in cells, e.g. `4x4` (buildings).
     pub foundation: Option<(u8, u8)>,
+    pub height: Option<u8>,
     pub cameo: Option<String>,
     pub alt_cameo: Option<String>,
     pub remapable: Option<bool>,
@@ -82,8 +85,17 @@ pub struct TechnoType {
     pub strength: Option<i64>,
     /// Building `Power=` (positive produces, negative drains).
     pub power: Option<i64>,
+    /// Powered weapons require a functioning grid even if the site drains no power.
+    pub powered: Option<bool>,
     pub armor: Option<Armor>,
     pub cost: Option<i64>,
+    pub engineer: Option<bool>,
+    pub capturable: Option<bool>,
+    pub produce_cash_startup: Option<i64>,
+    pub produce_cash_amount: Option<i64>,
+    pub produce_cash_delay: Option<i64>,
+    pub infantry_gain_self_heal: Option<i64>,
+    pub units_gain_self_heal: Option<i64>,
     pub repairable: Option<bool>,
     pub click_repairable: Option<bool>,
     pub unsellable: Option<bool>,
@@ -92,6 +104,19 @@ pub struct TechnoType {
     pub factory: Option<String>,
     /// `Harvester=`: gathers ore/gems for a refinery.
     pub harvester: Option<bool>,
+    pub selectable: Option<bool>,
+    pub invisible_in_game: Option<bool>,
+    pub occupy_pip: Option<String>,
+    pub occupier: Option<bool>,
+    pub passengers: Option<i64>,
+    pub passenger_size: Option<i64>,
+    pub size_limit: Option<i64>,
+    pub ground_vehicle: bool,
+    pub occupy_weapon: Option<String>,
+    pub elite_occupy_weapon: Option<String>,
+    pub can_occupy_fire: Option<bool>,
+    pub can_be_occupied: Option<bool>,
+    pub max_number_occupants: Option<i64>,
     /// Vehicle `DeploysInto=`: building type created by deployment.
     pub deploys_into: Option<String>,
     /// Building `UndeploysInto=`: vehicle type created when the structure packs up.
@@ -100,12 +125,7 @@ pub struct TechnoType {
     pub tech_level: Option<i64>,
     pub sight: Option<i64>,
     pub speed: Option<i64>,
-    /// `ROT=`: facing steps per tick. Tracked vehicles turn the hull by
-    /// this much before they drive. Absent means the sim keeps the old
-    /// instant heading.
     pub rot: Option<i64>,
-    /// `Turret=yes`: the turret heading is independent of the hull.
-    pub turret: Option<bool>,
     pub owner: Vec<String>,
     pub prerequisite: Vec<String>,
     /// Countries that alone may build it (`RequiredHouses=`, e.g. the
@@ -133,6 +153,11 @@ pub struct TechnoType {
     pub slave_regen_rate: Option<i64>,
     /// `SlaveReloadRate=`: ticks between releasing slaves.
     pub slave_reload_rate: Option<i64>,
+    /// Use an alternate vehicle body while all spawn slots replenish.
+    pub no_spawn_alt: bool,
+    pub spawns_number: Option<i64>,
+    pub spawn_regen_rate: Option<i64>,
+    pub spawn_reload_rate: Option<i64>,
     /// `Slaved=`: this infantry type is released by an enslaving structure.
     pub slaved: Option<bool>,
     /// `Storage=`: bails a gatherer carries, or a structure's credit cap.
@@ -149,10 +174,21 @@ pub struct TechnoType {
     pub water_bound: Option<bool>,
     pub primary: Option<String>,
     pub secondary: Option<String>,
+    /// Separate from the weapon slots a unit can fire on command.
+    pub death_weapon: Option<String>,
+    /// Lengths of Deploy and Undeploy for a directional secondary weapon.
+    pub firing_stance: Option<(u8, u8)>,
     pub elite_primary: Option<String>,
     pub elite_secondary: Option<String>,
-    /// `Weapon1`..`WeaponN` (IFV-style and multi-weapon units).
-    pub weapons: Vec<String>,
+    /// An aimed mounting. Continuously spinning tops have their own motion.
+    pub aimed_turret: bool,
+    pub gunner: bool,
+    /// Zero-based passenger mode, independent of the turret art index.
+    pub ifv_mode: Option<u8>,
+    /// Zero-based numbered weapons. A missing slot leaves a gap.
+    pub weapons: BTreeMap<u8, String>,
+    /// Same slot numbers as `weapons`. An elite entry never fills a gap there.
+    pub elite_weapons: BTreeMap<u8, String>,
     /// Building `SuperWeapon=`: the superweapon this structure grants.
     pub super_weapon: Option<String>,
     /// `Image=`, defaulting to the ID.
@@ -161,7 +197,15 @@ pub struct TechnoType {
 }
 
 impl TechnoType {
-    /// Every weapon this type can fire, deduplicated, in declaration order.
+    /// All 163 civilian hosts in the installed rules have a negative tech level.
+    pub fn civilian_garrison(&self) -> bool {
+        self.kind == TechnoKind::Building
+            && self.can_be_occupied == Some(true)
+            && self.tech_level.is_none_or(|level| level < 0)
+    }
+
+    /// All configured firing references, including elite slots. Keep the
+    /// first spelling of a shared weapon. Combat selects a specific slot.
     pub fn all_weapons(&self) -> Vec<&str> {
         let mut out: Vec<&str> = Vec::new();
         let named = [
@@ -169,8 +213,15 @@ impl TechnoType {
             &self.secondary,
             &self.elite_primary,
             &self.elite_secondary,
+            &self.occupy_weapon,
         ];
-        for w in named.into_iter().flatten().chain(self.weapons.iter()) {
+        for w in named
+            .into_iter()
+            .flatten()
+            .chain(self.weapons.values())
+            .chain(&self.elite_occupy_weapon)
+            .chain(self.elite_weapons.values())
+        {
             if !out.iter().any(|o| o.eq_ignore_ascii_case(w)) {
                 out.push(w);
             }
@@ -191,6 +242,9 @@ pub struct WeaponType {
     pub minimum_range: Option<Decimal>,
     pub speed: Option<i64>,
     pub burst: Option<i64>,
+    pub missile: Option<Missile>,
+    pub is_laser: Option<bool>,
+    pub is_electric_bolt: Option<bool>,
     pub projectile: Option<String>,
     pub warhead: Option<String>,
     pub report: Vec<String>,
@@ -214,6 +268,8 @@ pub struct WarheadType {
     pub verses: Option<[Decimal; 11]>,
     pub cell_spread: Option<Decimal>,
     pub percent_at_max: Option<Decimal>,
+    pub bullets: Option<bool>,
+    pub mind_control: Option<bool>,
     pub wall: Option<bool>,
 }
 
@@ -321,19 +377,23 @@ pub struct SoundData {
 
 impl SoundData {
     pub fn load(sound: &IniFile) -> SoundData {
-        let mut out = SoundData::default();
-        let mut ids = type_list(sound, "SoundList", &mut out.issues);
-        // Sections the list never names still resolve by ID, as with
-        // weapons that exist when referenced.
-        for sec in &sound.sections {
-            if !sec.name.eq_ignore_ascii_case("SoundList")
-                && !sec.name.eq_ignore_ascii_case("Defaults")
-                && !ids.iter().any(|id| id.eq_ignore_ascii_case(&sec.name))
-            {
-                ids.push(sec.name.clone());
-            }
+        Self::load_with_cancel(sound, &|| false)
+            .expect("sound rule loading without cancellation cannot be cancelled")
+    }
+
+    pub fn load_with_cancel(
+        sound: &IniFile,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self, &'static str> {
+        if cancelled() {
+            return Err(LOAD_CANCELLED);
         }
+        let mut out = SoundData::default();
+        let ids = type_list_with_cancel(sound, "SoundList", &mut out.issues, cancelled)?;
+        // Listed duplicates still occupy their original registration indices.
+        let mut next_index = ids.len();
         for (index, id) in ids.into_iter().enumerate() {
+            check_rule_batch(index, cancelled)?;
             let event = load_sound_event(sound, &id, index, &mut out.issues);
             if !out.events.insert(&id, event) {
                 out.issues.push(issue(
@@ -343,8 +403,24 @@ impl SoundData {
                 ));
             }
         }
+        // Unlisted sections follow the explicit list in source order.
+        for (index, sec) in sound.sections.iter().enumerate() {
+            check_rule_batch(index, cancelled)?;
+            if sec.name.eq_ignore_ascii_case("SoundList")
+                || sec.name.eq_ignore_ascii_case("Defaults")
+                || out.events.contains(&sec.name)
+            {
+                continue;
+            }
+            let event = load_sound_event(sound, &sec.name, next_index, &mut out.issues);
+            out.events.insert(&sec.name, event);
+            next_index += 1;
+        }
         out.defaults = load_sound_defaults(sound);
-        out
+        if cancelled() {
+            return Err(LOAD_CANCELLED);
+        }
+        Ok(out)
     }
 
     /// Effective `Volume=` percentage for a sound event. The event's own
@@ -364,6 +440,7 @@ pub struct ProjectileType {
     pub defined: bool,
     pub arcing: Option<bool>,
     pub inviso: Option<bool>,
+    pub flak_scatter: Option<bool>,
     pub anti_air: Option<bool>,
     pub anti_ground: Option<bool>,
     pub image: Option<String>,
@@ -435,11 +512,56 @@ impl<T> Registry<T> {
     }
 }
 
-/// Game-wide tuning from `[General]` and `[CombatDamage]`.
+/// Movement and placement are separate keys in each land section.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LandRule {
+    pub foot: Option<Decimal>,
+    pub track: Option<Decimal>,
+    pub buildable: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LandRules {
+    pub clear: LandRule,
+    pub rough: LandRule,
+    pub road: LandRule,
+}
+
+impl LandRules {
+    /// Read from the merged rules so the map can change a single key.
+    pub fn load(ini: &IniFile) -> Self {
+        let land = |name| {
+            let section = ini.section(name);
+            let speed = |key| {
+                section?
+                    .get(key)
+                    .and_then(Decimal::parse)
+                    .filter(|v| (Decimal::ZERO..=Decimal::ONE).contains(v))
+            };
+            LandRule {
+                foot: speed("Foot"),
+                track: speed("Track"),
+                buildable: section.and_then(|s| s.get_bool("Buildable")),
+            }
+        };
+        Self {
+            clear: land("Clear"),
+            rough: land("Rough"),
+            road: land("Road"),
+        }
+    }
+}
+
+/// Game-wide tuning from the general, combat and audiovisual sections.
 /// `None` means the retail file does not specify it (engine default,
 /// deliberately not guessed here).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Globals {
+    pub land: LandRules,
+    pub condition_red: Option<Decimal>,
+    pub occupy_damage_multiplier: Option<Decimal>,
+    pub occupy_rof_multiplier: Option<Decimal>,
+    pub occupy_weapon_range: Option<Decimal>,
     pub build_speed: Option<Decimal>,
     pub buildup_time: Option<Decimal>,
     pub low_power_penalty_modifier: Option<Decimal>,
@@ -449,7 +571,13 @@ pub struct Globals {
     pub refund_percent: Option<Decimal>,
     pub repair_percent: Option<Decimal>,
     pub repair_rate: Option<Decimal>,
+    /// Delay in game minutes between passenger exits, from `[Unload] Rate`.
+    pub unload_rate: Option<Decimal>,
     pub repair_step: Option<i64>,
+    pub self_heal_infantry_frames: Option<i64>,
+    pub self_heal_infantry_amount: Option<i64>,
+    pub self_heal_unit_frames: Option<i64>,
+    pub self_heal_unit_amount: Option<i64>,
     /// `[General] AISafeDistance`: Chebyshev cells from the lowest id enemy
     /// building where script action 53 gathers. Retail rules use 20. The
     /// integer is stored when it parses. It is never an allocation size.
@@ -490,6 +618,7 @@ pub struct SkirmishDefaults {
     pub max_money: Option<i64>,
     pub unit_count: Option<i64>,
     pub tech_level: Option<i64>,
+    pub fog_of_war: Option<bool>,
 }
 
 /// A playable house/country from `[Sides]` (GDI/Nod/ThirdSide/...).
@@ -563,7 +692,7 @@ impl Rules {
         }
 
         // Weapons exist when referenced (there is no weapon type list).
-        let refs: Vec<(String, String)> = TechnoKind::ALL
+        let mut refs: Vec<(String, String)> = TechnoKind::ALL
             .iter()
             .flat_map(|&k| out.registry(k).iter())
             .flat_map(|t| {
@@ -572,25 +701,39 @@ impl Rules {
                     .map(|w| (w.to_string(), t.id.clone()))
             })
             .collect();
-        for (index, (w, user)) in refs.into_iter().enumerate() {
+        // Append destruction-only weapons after all firing slots. They
+        // cannot introduce a new owner for a spawned missile.
+        let firing = refs.len();
+        refs.extend(
+            out.technos()
+                .filter_map(|t| Some((t.death_weapon.clone()?, t.id.clone()))),
+        );
+        for (index, (w, user)) in refs.iter().enumerate() {
             check_rule_batch(index, cancelled)?;
-            if out.weapons.contains(&w) {
+            if out.weapons.contains(w) {
                 continue;
             }
-            let weapon = load_weapon(rules, &w);
+            let weapon = load_weapon(rules, w);
             if !weapon.defined {
                 out.issues.push(issue(
                     Severity::Warning,
-                    &user,
+                    user,
                     format!("weapon {w} has no section"),
                 ));
             }
-            out.weapons.insert(&w, weapon);
+            out.weapons.insert(w, weapon);
         }
+
+        out.resolve_missiles(rules, &refs[..firing], cancelled)?;
 
         // Warheads: the [Warheads] list, then any referenced by weapons.
         let mut warhead_ids = type_list(rules, "Warheads", &mut out.issues);
         warhead_ids.extend(out.weapons.iter().filter_map(|w| w.warhead.clone()));
+        warhead_ids.extend(
+            out.weapons
+                .iter()
+                .filter_map(|w| Some(w.missile.as_ref()?.warhead.clone())),
+        );
         for (index, id) in warhead_ids.into_iter().enumerate() {
             check_rule_batch(index, cancelled)?;
             if !out.warheads.contains(&id) {
@@ -695,17 +838,28 @@ pub(crate) fn issue(severity: Severity, section: &str, message: String) -> Issue
 /// Values of a type-list section in engine order. A reused index keeps its
 /// first position but takes the last value (later lines overwrite).
 pub(crate) fn type_list(rules: &IniFile, section: &str, issues: &mut Vec<Issue>) -> Vec<String> {
+    type_list_with_cancel(rules, section, issues, &|| false)
+        .expect("type list loading without cancellation cannot be cancelled")
+}
+
+fn type_list_with_cancel(
+    rules: &IniFile,
+    section: &str,
+    issues: &mut Vec<Issue>,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<String>, &'static str> {
     let Some(sec) = rules.section(section) else {
         issues.push(issue(
             Severity::Warning,
             section,
             "type list missing".into(),
         ));
-        return Vec::new();
+        return Ok(Vec::new());
     };
     let mut keys: Vec<String> = Vec::new();
     let mut values: HashMap<String, String> = HashMap::new();
-    for (k, v) in &sec.entries {
+    for (index, (k, v)) in sec.entries.iter().enumerate() {
+        check_rule_batch(index, cancelled)?;
         let key = k.to_ascii_uppercase();
         if values.insert(key.clone(), v.trim().to_string()).is_some() {
             issues.push(issue(
@@ -717,11 +871,37 @@ pub(crate) fn type_list(rules: &IniFile, section: &str, issues: &mut Vec<Issue>)
             keys.push(key);
         }
     }
-    keys.iter().filter_map(|k| parse_ref(&values[k])).collect()
+    let mut ids = Vec::new();
+    for (index, key) in keys.iter().enumerate() {
+        check_rule_batch(index, cancelled)?;
+        ids.extend(parse_ref(&values[key]));
+    }
+    Ok(ids)
 }
 
 fn int(sec: Option<&IniSection>, key: &str) -> Option<i64> {
     sec?.get_i64(key)
+}
+
+/// Shared health threshold for damage smoke and building hit sounds.
+pub fn condition_yellow(rules: &IniFile) -> Option<Decimal> {
+    let value = rules.value("AudioVisual", "ConditionYellow")?;
+    // Bound the whole part before the shared exact-decimal conversion.
+    let number = value
+        .trim()
+        .strip_suffix('%')
+        .unwrap_or(value.trim())
+        .trim();
+    let whole = number
+        .strip_prefix('+')
+        .unwrap_or(number)
+        .split('.')
+        .next()?;
+    if !whole.is_empty() && whole.parse::<u64>().ok()? > 100 {
+        return None;
+    }
+    let threshold = Decimal::parse(value)?;
+    (threshold > Decimal::ZERO && threshold <= Decimal::ONE).then_some(threshold)
 }
 
 fn dec(sec: Option<&IniSection>, key: &str) -> Option<Decimal> {
@@ -769,22 +949,52 @@ fn load_techno(
         }
         a
     });
-    let mut weapons = Vec::new();
+    let mut weapons = BTreeMap::new();
+    let mut elite_weapons = BTreeMap::new();
     if let Some(s) = sec {
-        let count = s.get_i64("WeaponCount").unwrap_or(0).clamp(0, 64);
+        let count = s.get_i64("WeaponCount").unwrap_or(0).clamp(0, 64) as u8;
         for n in 1..=count {
             if let Some(w) = reference(Some(s), &format!("Weapon{n}")) {
-                weapons.push(w);
+                weapons.insert(n - 1, w);
+            }
+            if let Some(w) = reference(Some(s), &format!("EliteWeapon{n}")) {
+                elite_weapons.insert(n - 1, w);
             }
         }
     }
     let image = reference(sec, "Image").unwrap_or_else(|| id.to_string());
     let art_sec = art.section(&image);
+    let firing_stance = (|| {
+        let section = sec?;
+        if kind != TechnoKind::Infantry
+            || section.get_bool("Deployer") != Some(true)
+            || section.get_bool("DeployFire") != Some(true)
+        {
+            return None;
+        }
+        let seq = art.section(art_sec?.get("Sequence")?.trim())?;
+        let clip = |key: &str| {
+            let mut fields = seq.get(key)?.split(',').map(str::trim);
+            let start = fields.next()?.parse::<u16>().ok()?;
+            let count = fields.next()?.parse::<u8>().ok()?;
+            let stride = fields.next()?.parse::<u16>().ok()?;
+            start
+                .checked_add(stride.checked_mul(7)?)?
+                .checked_add(count.into())?;
+            (count > 0).then_some((count, stride))
+        };
+        // Area powers also set DeployFire but lack directional firing poses.
+        if clip("Deployed")?.1 == 0 || clip("DeployedFire")?.1 == 0 {
+            return None;
+        }
+        Some((clip("Deploy")?.0, clip("Undeploy")?.0))
+    })();
     let art_info = art_sec.map(|a| ArtInfo {
         section: a.name.clone(),
         voxel: a.get_bool("Voxel").unwrap_or(false),
         theater: a.get_bool("Theater").unwrap_or(false),
         new_theater: a.get_bool("NewTheater").unwrap_or(false),
+        height: a.get("Height").and_then(|v| v.trim().parse().ok()),
         foundation: a.get("Foundation").and_then(|v| {
             let (w, h) = v.trim().split_once(['x', 'X'])?;
             Some((w.trim().parse().ok()?, h.trim().parse().ok()?))
@@ -810,13 +1020,42 @@ fn load_techno(
         build_category: string(sec, "BuildCat"),
         strength: int(sec, "Strength"),
         power: int(sec, "Power"),
+        powered: sec.and_then(|s| s.get_bool("Powered")),
         armor: armor.flatten(),
         cost: int(sec, "Cost"),
+        engineer: sec.and_then(|x| x.get_bool("Engineer")),
+        capturable: sec.and_then(|x| x.get_bool("Capturable")),
+        produce_cash_startup: int(sec, "ProduceCashStartup"),
+        produce_cash_amount: int(sec, "ProduceCashAmount"),
+        produce_cash_delay: int(sec, "ProduceCashDelay"),
+        infantry_gain_self_heal: int(sec, "InfantryGainSelfHeal"),
+        units_gain_self_heal: int(sec, "UnitsGainSelfHeal"),
         repairable: sec.and_then(|x| x.get_bool("Repairable")),
         click_repairable: sec.and_then(|x| x.get_bool("ClickRepairable")),
         unsellable: sec.and_then(|x| x.get_bool("Unsellable")),
         factory: string(sec, "Factory"),
         harvester: sec.and_then(|x| x.get_bool("Harvester")),
+        selectable: sec.and_then(|s| s.get_bool("Selectable")),
+        invisible_in_game: sec.and_then(|s| s.get_bool("InvisibleInGame")),
+        occupy_pip: reference(sec, "OccupyPip"),
+        occupy_weapon: reference(sec, "OccupyWeapon"),
+        elite_occupy_weapon: reference(sec, "EliteOccupyWeapon"),
+        can_occupy_fire: sec.and_then(|x| x.get_bool("CanOccupyFire")),
+        occupier: sec.and_then(|x| x.get_bool("Occupier")),
+        passengers: int(sec, "Passengers"),
+        passenger_size: int(sec, "Size"),
+        size_limit: int(sec, "SizeLimit"),
+        ground_vehicle: kind == TechnoKind::Vehicle
+            && sec.is_some_and(|s| {
+                s.get_bool("Naval") != Some(true)
+                    && s.get_bool("ConsideredAircraft") != Some(true)
+                    && s.get("MovementZone").is_none_or(|v| {
+                        v.eq_ignore_ascii_case("Normal") || v.eq_ignore_ascii_case("CrusherAll")
+                    })
+            }),
+        can_be_occupied: sec.and_then(|x| x.get_bool("CanBeOccupied")),
+        max_number_occupants: int(sec, "MaxNumberOccupants"),
+        firing_stance,
         deploys_into: reference(sec, "DeploysInto"),
         undeploys_into: reference(sec, "UndeploysInto"),
         points: int(sec, "Points"),
@@ -824,7 +1063,6 @@ fn load_techno(
         sight: int(sec, "Sight"),
         speed: int(sec, "Speed"),
         rot: int(sec, "ROT"),
-        turret: sec.and_then(|x| x.get_bool("Turret")),
         owner: list(sec, "Owner"),
         prerequisite: list(sec, "Prerequisite"),
         required_houses: list(sec, "RequiredHouses"),
@@ -838,6 +1076,10 @@ fn load_techno(
         slaves_number: int(sec, "SlavesNumber"),
         slave_regen_rate: int(sec, "SlaveRegenRate"),
         slave_reload_rate: int(sec, "SlaveReloadRate"),
+        no_spawn_alt: sec.and_then(|s| s.get_bool("NoSpawnAlt")) == Some(true),
+        spawns_number: int(sec, "SpawnsNumber"),
+        spawn_regen_rate: int(sec, "SpawnRegenRate"),
+        spawn_reload_rate: int(sec, "SpawnReloadRate"),
         slaved: sec.and_then(|x| x.get_bool("Slaved")),
         storage: int(sec, "Storage"),
         harvest_rate: int(sec, "HarvestRate"),
@@ -848,9 +1090,15 @@ fn load_techno(
         water_bound: sec.and_then(|x| x.get_bool("WaterBound")),
         primary: reference(sec, "Primary"),
         secondary: reference(sec, "Secondary"),
+        death_weapon: reference(sec, "DeathWeapon"),
         elite_primary: reference(sec, "ElitePrimary"),
         elite_secondary: reference(sec, "EliteSecondary"),
+        aimed_turret: sec.and_then(|s| s.get_bool("Turret")) == Some(true)
+            && sec.and_then(|s| s.get_bool("TurretSpins")) != Some(true),
+        gunner: sec.and_then(|s| s.get_bool("Gunner")) == Some(true),
+        ifv_mode: int(sec, "IFVMode").and_then(|n| n.try_into().ok()),
         weapons,
+        elite_weapons,
         super_weapon: reference(sec, "SuperWeapon"),
         image,
         art: art_info,
@@ -868,6 +1116,9 @@ fn load_weapon(rules: &IniFile, id: &str) -> WeaponType {
         minimum_range: dec(sec, "MinimumRange"),
         speed: int(sec, "Speed"),
         burst: int(sec, "Burst"),
+        missile: None,
+        is_laser: sec.and_then(|s| s.get_bool("IsLaser")),
+        is_electric_bolt: sec.and_then(|s| s.get_bool("IsElectricBolt")),
         projectile: reference(sec, "Projectile"),
         warhead: reference(sec, "Warhead"),
         report: sec
@@ -908,6 +1159,8 @@ fn load_warhead(rules: &IniFile, id: &str, issues: &mut Vec<Issue>) -> WarheadTy
         verses,
         cell_spread: dec(sec, "CellSpread"),
         percent_at_max: dec(sec, "PercentAtMax"),
+        bullets: sec.and_then(|s| s.get_bool("Bullets")),
+        mind_control: sec.and_then(|s| s.get_bool("MindControl")),
         wall: sec.and_then(|s| s.get_bool("Wall")),
     }
 }
@@ -920,6 +1173,7 @@ fn load_projectile(rules: &IniFile, id: &str) -> ProjectileType {
         defined: sec.is_some(),
         arcing: flag("Arcing"),
         inviso: flag("Inviso"),
+        flak_scatter: flag("FlakScatter"),
         anti_air: flag("AA"),
         anti_ground: flag("AG"),
         image: reference(sec, "Image"),
@@ -1038,6 +1292,12 @@ fn load_globals(rules: &IniFile) -> Globals {
     let int = |s: Option<&IniSection>, k: &str| s.and_then(|x| x.get_i64(k));
     let boolean = |s: Option<&IniSection>, k: &str| s.and_then(|x| x.get_bool(k));
     Globals {
+        land: LandRules::load(rules),
+        occupy_damage_multiplier: dec(c, "OccupyDamageMultiplier"),
+        occupy_rof_multiplier: dec(c, "OccupyROFMultiplier"),
+        occupy_weapon_range: dec(c, "OccupyWeaponRange"),
+        condition_red: dec(rules.section("AudioVisual"), "ConditionRed")
+            .filter(|v| (Decimal::ZERO..=Decimal::ONE).contains(v)),
         build_speed: dec(g, "BuildSpeed"),
         buildup_time: dec(g, "BuildupTime"),
         low_power_penalty_modifier: dec(g, "LowPowerPenaltyModifier"),
@@ -1047,7 +1307,12 @@ fn load_globals(rules: &IniFile) -> Globals {
         refund_percent: dec(g, "RefundPercent"),
         repair_percent: dec(g, "RepairPercent"),
         repair_rate: dec(g, "RepairRate"),
+        unload_rate: dec(rules.section("Unload"), "Rate"),
         repair_step: int(g, "RepairStep"),
+        self_heal_infantry_frames: int(g, "SelfHealInfantryFrames"),
+        self_heal_infantry_amount: int(g, "SelfHealInfantryAmount"),
+        self_heal_unit_frames: int(g, "SelfHealUnitFrames"),
+        self_heal_unit_amount: int(g, "SelfHealUnitAmount"),
         ai_safe_distance: int(g, "AISafeDistance"),
         ai_trigger_success_weight_delta: int(g, "AITriggerSuccessWeightDelta"),
         ai_trigger_failure_weight_delta: int(g, "AITriggerFailureWeightDelta"),
@@ -1091,6 +1356,7 @@ fn load_skirmish(rules: &IniFile) -> SkirmishDefaults {
         max_money: int("MaxMoney"),
         unit_count: int("UnitCount"),
         tech_level: int("TechLevel"),
+        fog_of_war: s.and_then(|section| section.get_bool("FogOfWar")),
     }
 }
 
@@ -1236,8 +1502,104 @@ VShift=10
 
     const ART: &str = "[HTNK]\nVoxel=yes\nCameo=HTNKICON\n[GTNK]\nVoxel=yes\n";
 
+    #[test]
+    fn elite_slots_extend_the_weapon_chain_without_reordering_or_repeating_ids() {
+        let ini = IniFile::parse(
+            "[VehicleTypes]\n0=Carrier\n[Carrier]\nPrimary=Basic\nOccupyWeapon=Inside\n\
+             WeaponCount=4\nWeapon3=Tube\nEliteWeapon1=tUBE\nEliteWeapon3=Ray\n\
+             EliteWeapon4=RAY\nEliteOccupyWeapon=Window\nDeathWeapon=Blast\n\
+             [Basic]\n[Inside]\n[Tube]\n[Window]\n[Ray]\nProjectile=Beam\nWarhead=Heat\n\
+             Report=Zap\n[Beam]\n[Heat]\n[Blast]",
+        );
+        let rules = Rules::load(&ini, &IniFile::default());
+        let carrier = rules.techno("Carrier").unwrap();
+        assert_eq!(
+            carrier.all_weapons(),
+            ["Basic", "Inside", "Tube", "Window", "Ray"]
+        );
+        assert_eq!(rules.weapons.len(), 6);
+        let ray = rules.weapons.get("ray").unwrap();
+        assert_eq!(ray.report, ["Zap"]);
+        assert!(rules.projectiles.get("Beam").unwrap().defined);
+        assert!(rules.warheads.get("heat").unwrap().defined);
+    }
+
+    #[test]
+    fn elite_slots_keep_gaps_and_obey_the_merged_count() {
+        let mut ini = IniFile::parse(
+            "[VehicleTypes]\n0=A\n1=B\n2=C\n[A]\nWeaponCount=3\nWeapon2=Plain\n\
+             EliteWeapon0=Bad\nEliteWeapon1=Old\nEliteWeapon2=Old\nEliteWeapon3=Old\n\
+             EliteWeapon4=Only\nEliteWeapon64=End\nEliteWeapon65=Bad\nEliteOccupyWeapon=Old\n\
+             [B]\nWeaponCount=-1\nEliteWeapon1=Bad\n[C]\nWeaponCount=1\nEliteWeapon2=Bad\n\
+             [Plain]\n[Only]\n[End]",
+        );
+        ini.merge_from(&IniFile::parse(
+            "[a]\nWeaponCount=9223372036854775807\neliteweapon1=NoNe\nEliteWeapon2=\n\
+             EliteWeapon3=Only\nEliteOccupyWeapon=none",
+        ));
+        let rules = Rules::load(&ini, &IniFile::default());
+        let a = rules.techno("A").unwrap();
+        assert_eq!(a.weapons, BTreeMap::from([(1, "Plain".into())]));
+        assert_eq!(
+            a.elite_weapons,
+            BTreeMap::from([(2, "Only".into()), (3, "Only".into()), (63, "End".into())])
+        );
+        assert!(a.elite_occupy_weapon.is_none());
+        assert_eq!(a.all_weapons(), ["Plain", "Only", "End"]);
+        assert!(rules.techno("B").unwrap().elite_weapons.is_empty());
+        assert!(rules.techno("C").unwrap().elite_weapons.is_empty());
+        assert_eq!(rules.weapons.len(), 3);
+    }
+
+    #[test]
+    fn destruction_only_weapon_resolves_after_firing_slots() {
+        let ini = IniFile::parse(
+            "[VehicleTypes]\n0=A\n1=B\n[A]\nDeathWeapon=Pulse\n[B]\nPrimary=Gun\n\
+             [Gun]\nDamage=20\n[Pulse]\nDamage=40\nWarhead=Shock\n[Shock]\nCellSpread=2",
+        );
+        let rules = Rules::load(&ini, &IniFile::default());
+        let vehicle = rules.techno("A").unwrap();
+        assert!(vehicle.all_weapons().is_empty());
+        assert_eq!(vehicle.death_weapon.as_deref(), Some("Pulse"));
+        assert_eq!(rules.weapons.iter().next().unwrap().id, "Gun");
+        assert_eq!(rules.weapons.get("Pulse").unwrap().damage, Some(40));
+        assert!(rules.warheads.contains("SHOCK"));
+    }
+
     fn load() -> Rules {
         Rules::load(&IniFile::parse(RULES), &IniFile::parse(ART))
+    }
+
+    #[test]
+    fn rough_foot_accepts_percentages_and_fractional_map_overrides() {
+        for (raw, expected) in [
+            ("100%", Some(Decimal::ONE)),
+            ("0.5", Some(Decimal::HALF)),
+            ("0%", Some(Decimal::ZERO)),
+            ("-5%", None),
+            ("invalid", None),
+        ] {
+            let ini = IniFile::parse(&format!("[Rough]\nFoot={raw}"));
+            assert_eq!(load_globals(&ini).land.rough.foot, expected);
+        }
+    }
+
+    #[test]
+    fn land_rates_keep_zero_separate_from_missing_or_invalid_keys() {
+        let ini = IniFile::parse(
+            "[Clear]\nTrack=0\nBuildable=no\n[Rough]\n;Track=60%\nTrack=100%\n[Road]\nFoot=25%\nTrack=0.5",
+        );
+        let land = load_globals(&ini).land;
+        assert_eq!(land.clear.track, Some(Decimal::ZERO));
+        assert_eq!(land.clear.foot, None);
+        assert_eq!(land.rough.track, Some(Decimal::ONE));
+        assert_eq!(land.road.foot, Some(Decimal::QUARTER));
+        assert_eq!(land.road.track, Some(Decimal::HALF));
+        assert_eq!(land.clear.buildable, Some(false));
+        for raw in ["101%", "-1%", "invalid"] {
+            let ini = IniFile::parse(&format!("[Rough]\nTrack={raw}"));
+            assert_eq!(LandRules::load(&ini).rough.track, None);
+        }
     }
 
     #[test]

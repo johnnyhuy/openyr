@@ -3,16 +3,19 @@
 //!
 //! Contents: the sim terrain grid for the map, the map's own pre-placed
 //! structures/units as sim entities, a player starting force at the
-//! first start waypoint, computer bases at the other starts, and the
+//! first start waypoint, computer forces at the other starts and the
 //! selected starting credits. Each participant uses their selected side's
 //! starting composition. Legacy saves retain three computer guards. Short Game
-//! judges surviving structures; other matches also count surviving units.
+//! counts structures and construction vehicles. Other matches include all units.
+
+mod opening;
 
 use crate::match_config::{Country, MatchConfig, Side, COLOR_NAMES, SECOND_COMPUTER};
 use std::collections::{HashMap, HashSet};
 use yr_assets::{AssetFs, Theater};
 use yr_formats::MapFile;
 use yr_rules::{Armor, Rules, TechnoKind};
+use yr_sim::building::building_role;
 use yr_sim::terrain::{Loco, TerrainGrid};
 use yr_sim::{BuildingSpec, Command, Factory, Fix, Product, Role, Sim, UnitSpec};
 
@@ -54,20 +57,45 @@ impl StartOptions {
     }
 }
 
+struct CivilianSite {
+    id: u32,
+    kind: u16,
+    cell: (u16, u16),
+    size: (u16, u16),
+}
+
 pub struct Session {
     /// Reconstructed presentation identity, excluded from saves/setup hashes.
     map_unit_houses: std::collections::BTreeMap<u32, (u16, String)>,
+    /// Original civilian foundations survive a snapshot restore as map metadata.
+    civilian_sites: Vec<CivilianSite>,
     pub match_config: MatchConfig,
     pub owner_colors: [[u8; 3]; 4],
     color_palette: [[u8; 3]; 8],
     pub start_options: StartOptions,
     pub sim: Sim,
+    pub animations: crate::animation::UnitAnimations,
+    pub(crate) powered_loops: crate::animation::power::PoweredLoops,
+    pub(crate) sound_history: crate::audio::SoundHistory,
+    pub particles: crate::effects::Particles,
+    pub(crate) particle_sources: crate::effects::particles::Sources,
+    pub(crate) blast_kinds: Vec<bool>,
+    pub(crate) effect_history: crate::effects::history::History,
+    pub(crate) construction: crate::animation::construction::Construction,
+    /// IDs below this boundary existed before the first player order.
+    pub(crate) initial_id_limit: u32,
     pub outcome: Outcome,
     had_enemy: bool,
     /// What the player's sidebar can queue, in slot order.
     pub buildables: Vec<Buildable>,
     pub sidebar_art: crate::sidebar::SidebarArt,
+    pub(crate) credit_counter: crate::sidebar::credits::Counter,
     pub radar: crate::sidebar::radar::Radar,
+    /// Whether explored ground outside current sight is dimmed and hides live contacts.
+    pub explored_terrain_fog: bool,
+    /// Blend the edges of unexplored and fogged cells when masks are present.
+    pub blended_fog: bool,
+    selection: Option<crate::selection::SelectionArt>,
     pub cursor_art: crate::cursor::Art,
     pub(crate) services: crate::service::Services,
     /// Rules ids by sim `kind` tag (units and buildings); the first
@@ -75,7 +103,15 @@ pub struct Session {
     pub kinds: Vec<String>,
     /// Rules class at each sim kind tag, including the opponent's units.
     pub(crate) kind_classes: Vec<Option<TechnoKind>>,
+    /// Keep setup constraints even when the live simulation is replaced on restore.
+    pub(crate) building_ui: crate::selection::BuildingUi,
+    pub(crate) transport_rules: Option<yr_sim::TransportRules>,
+    pub(crate) engineer_rules: Option<yr_sim::EngineerRules>,
+    pub(crate) garrison_rules: Vec<yr_sim::GarrisonType>,
+    pub(crate) garrison_red: yr_rules::Decimal,
+    pub(crate) garrison_fire: Option<yr_sim::GarrisonFireRules>,
     deployments: Vec<Deployment>,
+    pub(crate) stances: HashMap<u16, yr_sim::FiringStance>,
     /// Generic prerequisite tokens (`POWER`, ...) and their buildings.
     prerequisite_groups: Vec<(String, Vec<String>)>,
     prerequisite_proc_alternates: Vec<String>,
@@ -168,9 +204,10 @@ pub struct Buildable {
     pub id: String,
     #[serde(skip)]
     pub name: String,
-    /// Presentation only; filtering never changes the production kind tag.
+    /// Filtering never changes the production kind tag.
     #[serde(skip)]
     pub category: BuildCategory,
+    #[serde(serialize_with = "serialize_setup_factory")]
     pub factory: Factory,
     pub cost: i64,
     /// Build time at full power in ticks (rules `BuildSpeed`).
@@ -182,6 +219,13 @@ pub struct Buildable {
     prerequisite: Vec<String>,
     #[serde(serialize_with = "serialize_setup_product")]
     product: Product,
+}
+
+fn serialize_setup_factory<S: serde::Serializer>(
+    factory: &Factory,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serde::Serialize::serialize(&factory.setup_host(), serializer)
 }
 
 fn serialize_setup_product<S: serde::Serializer>(
@@ -233,28 +277,18 @@ impl Buildable {
 /// generic air pad).
 pub const PLAYER_COUNTRY: &str = "Americans";
 
-/// Ticks per second the session runs at (the window steps at 15 Hz).
+/// Baseline tick rate used to convert rule times into simulation ticks.
 pub const TICKS_PER_SEC: u64 = 15;
 
 const PLAYER: u8 = yr_sim::OWNER_PLAYER;
 const ENEMY: u8 = yr_sim::OWNER_ENEMY;
 const NEUTRAL: u8 = yr_sim::OWNER_NEUTRAL;
 
-/// Start waypoints from `[Waypoints]`: keys 0..=7 sorted, value is
-/// `y * 1000 + x` (the same packing as `[Terrain]` keys).
+/// Effective starts for `[Waypoints]` keys 0 through 7, in index order.
 pub fn start_waypoints(map: &MapFile) -> Vec<(u16, u16)> {
-    let Some(sec) = map.ini.section("Waypoints") else {
-        return Vec::new();
-    };
-    let mut keys: Vec<(u32, i64)> = sec
-        .entries
-        .iter()
-        .filter_map(|(k, v)| Some((k.trim().parse::<u32>().ok()?, v.trim().parse::<i64>().ok()?)))
-        .filter(|(k, _)| *k <= 7)
-        .collect();
-    keys.sort_by_key(|k| k.0);
-    keys.iter()
-        .map(|(_, v)| ((v % 1000) as u16, (v / 1000) as u16))
+    crate::frontend::start_points(&map.ini)
+        .into_iter()
+        .flatten()
         .collect()
 }
 
@@ -265,6 +299,37 @@ fn armor_idx(rules_techno: &yr_rules::TechnoType) -> u8 {
         .unwrap_or(0) as u8
 }
 
+fn vehicle_turn_rate(rules: &Rules, id: &str) -> u8 {
+    rules
+        .techno(id)
+        .filter(|ty| ty.kind == TechnoKind::Vehicle)
+        .and_then(|ty| ty.rot)
+        .and_then(|rate| u8::try_from(rate).ok())
+        .unwrap_or(0)
+}
+
+fn garrison_type(rules: &Rules, id: &str) -> yr_sim::GarrisonType {
+    use yr_sim::GarrisonType;
+    let Some(t) = rules.techno(id) else {
+        return GarrisonType::Ineligible;
+    };
+    match t.kind {
+        TechnoKind::Infantry if t.occupier == Some(true) => GarrisonType::Infantry,
+        TechnoKind::Building if t.can_be_occupied == Some(true) => t
+            .max_number_occupants
+            .and_then(|n| u8::try_from(n).ok())
+            .filter(|n| *n > 0)
+            .map_or(GarrisonType::Ineligible, |n| {
+                if t.civilian_garrison() {
+                    GarrisonType::Building(n)
+                } else {
+                    GarrisonType::Bunker(n)
+                }
+            }),
+        _ => GarrisonType::Ineligible,
+    }
+}
+
 fn techno_loco(kind: TechnoKind) -> Loco {
     match kind {
         TechnoKind::Infantry => Loco::Foot,
@@ -273,10 +338,15 @@ fn techno_loco(kind: TechnoKind) -> Loco {
     }
 }
 
-/// Speed leptons/tick at 15 ticks/sec from rules `Speed=` (approximation
-/// documented in the issue: Speed 6 tank ~= 154 leptons/tick).
+/// Keep the original stored budget for setup fingerprints and old saves.
+/// The simulation applies the movement profile before terrain modifiers.
 fn techno_speed(t: &yr_rules::TechnoType) -> Fix {
     Fix::from_raw((t.speed.unwrap_or(4) * 256 / 10) as i32)
+}
+
+fn cell_centre((x, y): StartCell) -> (Fix, Fix) {
+    let centre = |v| Fix::from_int(i32::from(v)) + Fix::from_raw(128);
+    (centre(x), centre(y))
 }
 
 fn place_unit(
@@ -284,7 +354,7 @@ fn place_unit(
     next_id: &mut u32,
     rules: &Rules,
     id: &str,
-    cell: (u16, u16),
+    (x, y): (Fix, Fix),
     owner: u8,
     commands: &mut Vec<Command>,
 ) -> Option<u32> {
@@ -292,13 +362,13 @@ fn place_unit(
     let weapon = t
         .primary
         .as_deref()
-        .and_then(|w| yr_sim::WeaponSpec::from_rules(rules, w));
+        .and_then(|w| yr_sim::WeaponSpec::trigger(rules, w));
     let before = *next_id;
     *next_id += 1;
     commands.push(Command::Spawn {
         kind: intern(kinds, id),
-        x: Fix::from_int(i32::from(cell.0)) + Fix::from_raw(128),
-        y: Fix::from_int(i32::from(cell.1)) + Fix::from_raw(128),
+        x,
+        y,
         loco: techno_loco(t.kind),
         speed: techno_speed(t),
         hp: t.strength.unwrap_or(100),
@@ -306,15 +376,6 @@ fn place_unit(
         weapon,
     });
     commands.push(Command::AssignOwner { id: before, owner });
-    if t.kind == TechnoKind::Vehicle {
-        if let Some(rot) = t.rot.filter(|n| (1..=255).contains(n)) {
-            commands.push(Command::SetDrive {
-                id: before,
-                rot: rot as u8,
-                turret: t.turret == Some(true),
-            });
-        }
-    }
     Some(before)
 }
 
@@ -325,18 +386,6 @@ fn intern(kinds: &mut Vec<String>, id: &str) -> u16 {
         kinds.len() - 1
     });
     u16::try_from(i).unwrap_or(u16::MAX)
-}
-
-/// `Factory=` decides which production queue a building hosts;
-/// `Refinery=yes` or `ResourceDestination=yes` takes resource deliveries.
-fn building_role(t: &yr_rules::TechnoType) -> Role {
-    match t.factory.as_deref() {
-        Some(f) if f.eq_ignore_ascii_case("BuildingType") => Role::ConstructionYard,
-        Some(f) if f.eq_ignore_ascii_case("UnitType") => Role::WarFactory,
-        Some(f) if f.eq_ignore_ascii_case("InfantryType") => Role::Barracks,
-        _ if t.refinery == Some(true) || t.resource_destination == Some(true) => Role::Refinery,
-        _ => Role::Combat,
-    }
 }
 
 fn bounded_rate(value: i64) -> Option<u32> {
@@ -410,21 +459,12 @@ fn unit_spec(rules: &Rules, t: &yr_rules::TechnoType) -> UnitSpec {
         weapon: t
             .primary
             .as_deref()
-            .and_then(|w| yr_sim::WeaponSpec::from_rules(rules, w)),
+            .and_then(|w| yr_sim::WeaponSpec::trigger(rules, w)),
         role: if t.harvester == Some(true) {
             Role::Harvester
         } else {
             Role::Combat
         },
-        rot: if t.kind == TechnoKind::Vehicle {
-            t.rot
-                .filter(|n| (1..=255).contains(n))
-                .and_then(|n| u8::try_from(n).ok())
-                .unwrap_or(0)
-        } else {
-            0
-        },
-        turret: t.kind == TechnoKind::Vehicle && t.turret == Some(true),
     }
 }
 
@@ -604,6 +644,7 @@ fn place_base(
     near: (u16, u16),
     owner: u8,
     spec: &BaseSpec,
+    reserve_dock: bool,
     commands: &mut Vec<Command>,
 ) {
     let (rules, grid) = (ctx.rules, ctx.grid);
@@ -615,6 +656,7 @@ fn place_base(
     ];
     let mut placed: Vec<(String, Role)> = defs.iter().map(|(a, b)| (a.to_string(), *b)).collect();
     placed.extend(spec.extra.iter().map(|e| (e.to_string(), Role::Combat)));
+    let mut worker_dock = None;
     for (id, role) in placed {
         let Some(t) = rules.techno(&id) else { continue };
         let role = match building_role(t) {
@@ -675,10 +717,22 @@ fn place_base(
             role,
         });
         if let Some(slaves) = slave_roster(rules, ctx.kinds, t) {
+            worker_dock = Some((x, y, fw, fh));
             commands.push(Command::ArmSlaves {
                 id: building_id,
                 slaves,
             });
+        }
+    }
+    // Leave one walkable entrance after all the base footprints are known.
+    if let Some((x, y, w, h)) = worker_dock.filter(|_| reserve_dock) {
+        for cy in y.saturating_sub(1)..=y.saturating_add(h) {
+            for cx in x.saturating_sub(1)..=x.saturating_add(w) {
+                if grid.passable(Loco::Foot, cx, cy) && !taken_cells.contains(&(cx, cy)) {
+                    taken_cells.push((cx, cy));
+                    return;
+                }
+            }
         }
     }
 }
@@ -695,7 +749,12 @@ pub fn load_with_options(
     seed: u64,
     options: StartOptions,
 ) -> Result<Session, String> {
-    load_with_config(gamedir, map_name, seed, options, MatchConfig::default())
+    let config = if options.shared_forces {
+        MatchConfig::default()
+    } else {
+        MatchConfig::implicit()
+    };
+    load_with_config(gamedir, map_name, seed, options, config)
 }
 
 pub fn load_with_config(
@@ -737,7 +796,47 @@ pub fn load_with_map_and_cancel(
     config: MatchConfig,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<LoadedSession, String> {
-    load_with_setup_hash(
+    load_with_map_and_rules(
+        gamedir,
+        map_name,
+        seed,
+        options,
+        config,
+        MatchRules::Current,
+        cancelled,
+    )
+}
+
+/// Compatibility entry point for callers selecting the original SplitMix profile.
+pub fn load_with_map_and_kernels(
+    gamedir: &str,
+    map_name: &str,
+    seed: u64,
+    options: StartOptions,
+    config: MatchConfig,
+    legacy_kernels: bool,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<LoadedSession, String> {
+    let rules = if legacy_kernels {
+        MatchRules::SplitMix
+    } else {
+        MatchRules::Current
+    };
+    load_with_map_and_rules(gamedir, map_name, seed, options, config, rules, cancelled)
+}
+
+/// Rebuild the selected setup, retaining the previous simulation rules for a restart.
+pub fn load_with_map_and_rules(
+    gamedir: &str,
+    map_name: &str,
+    seed: u64,
+    options: StartOptions,
+    config: MatchConfig,
+    setup: impl Into<SetupMode>,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<LoadedSession, String> {
+    let mode = setup.into();
+    let loaded = load_with_setup(
         || {
             AssetFs::open_with_cancel(std::path::Path::new(gamedir), cancelled)
                 .map_err(|e| e.to_string())
@@ -746,23 +845,69 @@ pub fn load_with_map_and_cancel(
         seed,
         options,
         config,
-        None,
+        mode,
         cancelled,
-    )
+    )?;
+    if let Some(hash) = mode.saved_setup {
+        if loaded.session.setup_hash != hash {
+            return Err("The map or rules changed since this match started".into());
+        }
+    }
+    Ok(loaded)
 }
 
-pub(crate) fn load_with_setup_hash(
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MatchRules {
+    Current,
+    InstantDeployment,
+    CalibratedTurns,
+    UnscaledTurns,
+    InstantTurns,
+    SplitMix,
+}
+
+/// The starting positions are fingerprinted. Factory exit rules are
+/// stored in the terrain payload and must be carried separately on restart.
+#[derive(Clone, Copy)]
+pub struct SetupMode {
+    rules: MatchRules,
+    saved_setup: Option<u64>,
+    walk_out: bool,
+    roll_out: bool,
+}
+
+impl From<MatchRules> for SetupMode {
+    fn from(rules: MatchRules) -> Self {
+        Self {
+            rules,
+            saved_setup: None,
+            walk_out: true,
+            roll_out: true,
+        }
+    }
+}
+
+impl SetupMode {
+    pub(crate) fn saved(hash: u64) -> Self {
+        Self {
+            saved_setup: Some(hash),
+            ..MatchRules::Current.into()
+        }
+    }
+}
+
+pub(crate) fn load_with_setup(
     open_assets: impl FnOnce() -> Result<AssetFs, String>,
     map_name: &str,
     seed: u64,
     options: StartOptions,
     config: MatchConfig,
-    saved_setup: Option<u64>,
+    mode: SetupMode,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<LoadedSession, String> {
     options.validate()?;
     config.validate()?;
-    if !options.shared_forces && config != MatchConfig::default() {
+    if !options.shared_forces && config != MatchConfig::implicit() {
         return Err("Legacy starting forces cannot use participant overrides".into());
     }
     let mut fs = open_assets()?;
@@ -788,23 +933,127 @@ pub(crate) fn load_with_setup_hash(
     let addon_vehicles = fs
         .addon_ini_patch("RULESMD.INI")
         .map_or_else(HashSet::new, |patch| addon_vehicle_ids(patch, &map.ini));
-    let mut profile = MatchSetup {
+    let profile = MatchSetup {
         seed,
+        match_rules: mode.rules,
+        walk_out: mode.walk_out,
+        roll_out: mode.roll_out,
+        legacy_auto_starts: false,
+        layout: opening::Layout::Varied { scatter: true },
+        legacy_terrain: false,
         shared_forces: options.shared_forces,
+        engineer_slots: true,
         config: &config,
         addon_vehicles: &addon_vehicles,
         rules_ini: Some(&rules_ini),
+        art_ini: &art_ini,
     };
-    let mut session = setup_profile(&mut fs, &map, &rules, &overlay_types, profile, cancelled)?;
-    if !addon_vehicles.is_empty() && saved_setup.is_some_and(|hash| hash != session.setup_hash) {
-        // Existing saves keep their original slots so saved kind tags still resolve.
-        let empty = HashSet::new();
-        profile.addon_vehicles = &empty;
-        let legacy = setup_profile(&mut fs, &map, &rules, &overlay_types, profile, cancelled)?;
-        if saved_setup == Some(legacy.setup_hash) {
-            session = legacy;
+    // Remember cancellation without asking the loader for another progress
+    // checkpoint after it has already stopped.
+    let stopped = std::cell::Cell::new(false);
+    let check_cancelled = || {
+        let stop = cancelled();
+        stopped.set(stop);
+        stop
+    };
+    let mut build = |profile| {
+        setup_profile(
+            &mut fs,
+            &map,
+            &rules,
+            &overlay_types,
+            profile,
+            &check_cancelled,
+        )
+    };
+    let mut session = build(profile);
+    let saved_setup = mode.saved_setup;
+    // Spawn coordinates are part of the setup hash. Try the previous
+    // ring and infantry layouts before the older terrain and yard rules.
+    let mismatch = |candidate: &Result<Session, String>| {
+        !stopped.get()
+            && saved_setup
+                .is_some_and(|hash| !candidate.as_ref().is_ok_and(|s| s.setup_hash == hash))
+    };
+    if options.shared_forces && config.mobile_start {
+        for layout in [
+            opening::Layout::Varied { scatter: false },
+            opening::Layout::Field,
+            opening::Layout::Grouped,
+            opening::Layout::Separate,
+        ] {
+            if !mismatch(&session) {
+                break;
+            }
+            session = build(MatchSetup { layout, ..profile });
         }
     }
+    let profile = MatchSetup {
+        layout: opening::Layout::Separate,
+        legacy_terrain: true,
+        ..profile
+    };
+    if options.shared_forces && mismatch(&session) {
+        session = build(profile);
+    }
+    if let Some(hash) = saved_setup.filter(|_| mismatch(&session)) {
+        let aliased_automatic_starts = config.second_computer.is_none()
+            && config.players.iter().all(|player| player.start.is_none())
+            && matches!(start_waypoints(&map).as_slice(), [first, second, ..] if first == second);
+        // Earlier matches can omit the reserved dock, use SplitMix or predate
+        // installed sidebar additions. Only aliased Auto starts need the old
+        // start assignment. Accept a candidate only on an exact setup key.
+        let empty = HashSet::new();
+        // The infantry catalogue sets the numeric kind tags for the entire
+        // match. Retry the old list only when its exact setup hash is requested.
+        let candidates = [
+            Some((MatchRules::Current, &addon_vehicles, true)),
+            Some((MatchRules::Current, &addon_vehicles, false)),
+            (!addon_vehicles.is_empty()).then_some((MatchRules::Current, &empty, true)),
+            (!addon_vehicles.is_empty()).then_some((MatchRules::Current, &empty, false)),
+            Some((MatchRules::InstantTurns, &addon_vehicles, false)),
+            (!addon_vehicles.is_empty()).then_some((MatchRules::InstantTurns, &empty, false)),
+            Some((MatchRules::SplitMix, &addon_vehicles, false)),
+            (!addon_vehicles.is_empty()).then_some((MatchRules::SplitMix, &empty, false)),
+        ];
+        // Do not retry a cancelled load as an older movement profile.
+        let start_policies = [(false, session.is_ok()), (true, aliased_automatic_starts)]
+            .into_iter()
+            .filter_map(|(legacy, supported)| supported.then_some(legacy));
+        'compatibility: for legacy_auto_starts in start_policies {
+            for (match_rules, addon_vehicles, engineer_slots) in candidates
+                .into_iter()
+                .flatten()
+                // Older mobile matches centred the vehicle on the reserved
+                // yard even when the waypoint itself was clear beside ore.
+                .skip(usize::from(!legacy_auto_starts && !config.mobile_start))
+            {
+                match setup_profile(
+                    &mut fs,
+                    &map,
+                    &rules,
+                    &overlay_types,
+                    MatchSetup {
+                        match_rules,
+                        legacy_auto_starts,
+                        layout: opening::Layout::LegacyYard,
+                        addon_vehicles,
+                        engineer_slots,
+                        ..profile
+                    },
+                    cancelled,
+                ) {
+                    Ok(candidate) if hash == candidate.setup_hash => {
+                        session = Ok(candidate);
+                        break 'compatibility;
+                    }
+                    Err(error) if !aliased_automatic_starts || cancelled() => return Err(error),
+                    _ => {}
+                }
+            }
+        }
+    }
+    let mut session = session?;
     session.start_options = options;
     if crate::snapshot::valid_map_reference(map_name) && fs.read(map_name).is_some() {
         session.source_map = Some(map_name.to_owned());
@@ -849,6 +1098,7 @@ pub fn setup(
     overlay_types: &[String],
     seed: u64,
 ) -> Result<Session, String> {
+    let art_ini = fs.read_ini("ARTMD.INI").unwrap_or_default();
     setup_profile(
         fs,
         map,
@@ -856,10 +1106,18 @@ pub fn setup(
         overlay_types,
         MatchSetup {
             seed,
+            match_rules: MatchRules::Current,
+            walk_out: true,
+            roll_out: true,
+            legacy_auto_starts: false,
+            layout: opening::Layout::Varied { scatter: true },
+            legacy_terrain: false,
             shared_forces: true,
+            engineer_slots: true,
             config: &MatchConfig::default(),
             addon_vehicles: &HashSet::new(),
             rules_ini: None,
+            art_ini: &art_ini,
         },
         &|| false,
     )
@@ -902,12 +1160,13 @@ fn match_starts(
     config: &MatchConfig,
     map: &MapFile,
     grid: &TerrainGrid,
+    legacy_auto_starts: bool,
 ) -> Result<[Option<StartCell>; 3], String> {
     let authored = crate::frontend::start_points(&map.ini);
     if config.second_computer.is_some() {
         return free_for_all_starts(config, authored, grid);
     }
-    let waypoints = start_waypoints(map);
+    let mut waypoints = authored.into_iter().flatten();
     let chosen =
         |owner: usize, fallback: Option<(u16, u16)>| -> Result<Option<(u16, u16)>, String> {
             match config.players[owner].start {
@@ -920,23 +1179,15 @@ fn match_starts(
     let enemy_explicit = config.players[1]
         .start
         .and_then(|i| authored[usize::from(i)]);
-    let player_default = if enemy_explicit.is_some() {
-        waypoints
-            .iter()
-            .copied()
-            .find(|p| Some(*p) != enemy_explicit)
-    } else {
-        waypoints.first().copied()
-    };
+    let player_default = waypoints.clone().find(|&cell| Some(cell) != enemy_explicit);
     let player_at = chosen(0, player_default)?.unwrap_or((10, 10));
-    let explicit = config.players.iter().any(|p| p.start.is_some());
-    let enemy_default = if explicit {
-        waypoints.iter().copied().find(|p| *p != player_at)
+    let enemy_default = if legacy_auto_starts {
+        waypoints.nth(1)
     } else {
-        waypoints.get(1).copied()
+        waypoints.find(|&cell| cell != player_at)
     };
     let enemy_at = chosen(1, enemy_default)?;
-    if explicit && enemy_at == Some(player_at) {
+    if !legacy_auto_starts && enemy_at == Some(player_at) {
         return Err("Choose different starting positions".into());
     }
     Ok([Some(player_at), enemy_at, None])
@@ -945,10 +1196,18 @@ fn match_starts(
 #[derive(Clone, Copy)]
 struct MatchSetup<'a> {
     seed: u64,
+    match_rules: MatchRules,
+    walk_out: bool,
+    roll_out: bool,
+    legacy_auto_starts: bool,
+    layout: opening::Layout,
+    legacy_terrain: bool,
     shared_forces: bool,
+    engineer_slots: bool,
     config: &'a MatchConfig,
     addon_vehicles: &'a HashSet<String>,
     rules_ini: Option<&'a yr_formats::IniFile>,
+    art_ini: &'a yr_formats::IniFile,
 }
 
 fn setup_profile(
@@ -958,10 +1217,18 @@ fn setup_profile(
     overlay_types: &[String],
     MatchSetup {
         seed,
+        match_rules,
+        walk_out,
+        roll_out,
+        legacy_auto_starts,
+        layout,
+        legacy_terrain,
         shared_forces,
+        engineer_slots,
         config,
         addon_vehicles,
         rules_ini,
+        art_ini,
     }: MatchSetup<'_>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Session, String> {
@@ -972,12 +1239,26 @@ fn setup_profile(
     for (_, player) in config.participants() {
         validate_country_setup(fs, rules, theater, player.country)?;
     }
-    let grid = yr_render::build_terrain_with_cancel(fs, map, overlay_types, theater, cancelled)?;
-    let starts = match_starts(config, map, &grid)?;
+    let mut grid =
+        yr_render::build_terrain_with_cancel(fs, map, overlay_types, theater, cancelled)?;
+    if shared_forces && match_rules == MatchRules::Current && !legacy_terrain {
+        grid.configure_land_with_exits(&rules.globals.land, walk_out, roll_out);
+    }
+    let starts = match_starts(config, map, &grid, legacy_auto_starts)?;
     let player_at = starts[0].expect("the human always has a starting position");
     let free_for_all = config.second_computer.is_some();
     let target_count = starting_count(rules, &grid)?;
-    let mut sim = Sim::new(seed);
+    let field = shared_forces
+        && matches!(
+            match_rules,
+            MatchRules::Current | MatchRules::InstantDeployment
+        );
+    let use_turn_rates = !matches!(match_rules, MatchRules::InstantTurns | MatchRules::SplitMix);
+    let mut sim = if match_rules == MatchRules::SplitMix {
+        Sim::new_with_legacy_kernels(seed)
+    } else {
+        Sim::new(seed)
+    };
     if let (Some(min), Some(max)) = (
         rules.globals.min_low_power_production_speed,
         rules.globals.max_low_power_production_speed,
@@ -990,37 +1271,49 @@ fn setup_profile(
 
     let player_side = config.players[0].country.side();
     let [yard, power_plant, refinery, war_factory, barracks] = player_side.buildings();
+    let names = crate::localization::SidebarNames::load_with_cancel(fs, cancelled)?;
+    let extras = CatalogExtras {
+        addon_vehicles,
+        engineers: engineer_slots && field,
+    };
     let (buildables, mut kinds) = catalog_buildables(
         fs,
+        Some(&names),
         rules,
         Some(yard),
         config.players[0].country,
-        addon_vehicles,
-    );
-    let computers: Vec<_> = config
-        .participants()
-        .zip(starts)
-        .skip(1)
-        .map(|((owner, player), start)| {
-            let side = player.country.side();
-            let (catalog, computer_kinds) = catalog_buildables(
-                fs,
-                rules,
-                Some(side.buildings()[0]),
-                player.country,
-                addon_vehicles,
-            );
-            for id in &computer_kinds {
-                intern(&mut kinds, id);
-            }
-            (owner, side, start, catalog)
-        })
-        .collect();
+        extras,
+        cancelled,
+    )?;
+    let mut computers = Vec::new();
+    for ((owner, player), start) in config.participants().zip(starts).skip(1) {
+        let side = player.country.side();
+        let (catalog, computer_kinds) = catalog_buildables(
+            fs,
+            None,
+            rules,
+            Some(side.buildings()[0]),
+            player.country,
+            extras,
+            cancelled,
+        )?;
+        for id in &computer_kinds {
+            intern(&mut kinds, id);
+        }
+        computers.push((owner, side, start, catalog));
+    }
     let mut cmds: Vec<Command> = Vec::new();
     let mut next_id = sim.next_id_peek();
     let mut taken_cells: Vec<(u16, u16)> = Vec::new();
+    let check_placement = |checkpoint: bool| {
+        if checkpoint && cancelled() {
+            return Err("Initial match placement cancelled");
+        }
+        Ok(())
+    };
     // Map's own pre-placed objects (neutral unless owned otherwise).
-    for obj in &map.structures {
+    for (index, obj) in map.structures.iter().enumerate() {
+        check_placement(index.is_multiple_of(64))?;
         let Some(t) = rules.techno(&obj.kind) else {
             continue;
         };
@@ -1031,7 +1324,7 @@ fn setup_profile(
             .and_then(|a| a.foundation)
             .unwrap_or((1u8, 1u8));
         let (fw, fh) = (u16::from(fw), u16::from(fh));
-        if free_for_all {
+        if free_for_all || config.mobile_start {
             taken_cells.extend((0..fh).flat_map(|dy| {
                 (0..fw).filter_map(move |dx| obj.x.checked_add(dx).zip(obj.y.checked_add(dy)))
             }));
@@ -1057,14 +1350,21 @@ fn setup_profile(
         });
     }
     let mut map_unit_houses = std::collections::BTreeMap::new();
-    for obj in map.units.iter().chain(&map.infantry).chain(&map.aircraft) {
+    for (index, obj) in map
+        .units
+        .iter()
+        .chain(&map.infantry)
+        .chain(&map.aircraft)
+        .enumerate()
+    {
+        check_placement(index.is_multiple_of(64))?;
         let mut extra = Vec::new();
         if let Some(id) = place_unit(
             &mut kinds,
             &mut next_id,
             rules,
             &obj.kind,
-            (obj.x, obj.y),
+            cell_centre((obj.x, obj.y)),
             NEUTRAL,
             &mut extra,
         ) {
@@ -1081,66 +1381,32 @@ fn setup_profile(
         cmds.extend(extra);
         taken_cells.push((obj.x, obj.y));
     }
-    // Neutral spawns queued above use predicted ids; owner assignment is
-    // inside place_unit via next_id_peek. Starting forces:
-    {
-        let mut ctx = PlaceCtx {
-            next_id: &mut next_id,
-            taken_cells: &mut taken_cells,
-            kinds: &mut kinds,
-            rules,
-            grid: &grid,
-        };
-        place_base(
-            &mut ctx,
-            player_at,
-            PLAYER,
-            &BaseSpec {
-                yard,
-                power_plant,
-                refinery,
-                extra: &[war_factory, barracks],
+    let openings = if config.mobile_start {
+        let starts = std::iter::once((PLAYER, player_side, player_at)).chain(
+            computers
+                .iter()
+                .filter_map(|&(owner, side, cell, _)| Some((owner, side, cell?))),
+        );
+        opening::place_forces(
+            &mut PlaceCtx {
+                next_id: &mut next_id,
+                taken_cells: &mut taken_cells,
+                kinds: &mut kinds,
+                rules,
+                grid: &grid,
             },
+            starts,
+            layout,
+            seed,
+            target_count,
             &mut cmds,
-        );
-    }
-    for index in 0..target_count {
-        let id = starting_kind_for(player_side, index);
-        let loco = rules
-            .techno(id)
-            .map(|t| techno_loco(t.kind))
-            .unwrap_or(Loco::Track);
-        let Some(cell) = free_cell(&grid, loco, player_at, &sim, &taken_cells) else {
-            return Err(format!(
-                "Skirmish setup cannot place all {target_count} starting units near waypoint 0"
-            ));
-        };
-        taken_cells.push(cell);
-        let mut extra = Vec::new();
-        let uid = place_unit(
-            &mut kinds,
-            &mut next_id,
-            rules,
-            id,
-            cell,
-            PLAYER,
-            &mut extra,
-        );
-        cmds.extend(extra);
-        if let Some(uid) = uid.filter(|_| {
-            id == player_side.force()[1] && rules.techno(id).and_then(|t| t.harvester) == Some(true)
-        }) {
-            cmds.push(Command::AssignRole {
-                id: uid,
-                role: Role::Harvester,
-            });
-        }
-    }
-    for (owner, enemy_side, enemy_at, _) in &computers {
-        let Some(enemy_at) = *enemy_at else { continue };
-        let enemy_side = *enemy_side;
-        let enemy_base = enemy_side.buildings();
+            cancelled,
+        )?
+    } else {
+        // Neutral spawns queued above use predicted ids; owner assignment is
+        // inside place_unit via next_id_peek. Starting forces:
         {
+            check_placement(true)?;
             let mut ctx = PlaceCtx {
                 next_id: &mut next_id,
                 taken_cells: &mut taken_cells,
@@ -1150,61 +1416,128 @@ fn setup_profile(
             };
             place_base(
                 &mut ctx,
-                enemy_at,
-                *owner,
+                player_at,
+                PLAYER,
                 &BaseSpec {
-                    yard: enemy_base[0],
-                    power_plant: enemy_base[1],
-                    refinery: enemy_base[2],
-                    extra: &enemy_base[3..],
+                    yard,
+                    power_plant,
+                    refinery,
+                    extra: &[war_factory, barracks],
                 },
+                use_turn_rates,
                 &mut cmds,
             );
         }
-        {
-            let count = if shared_forces { target_count } else { 3 };
-            for index in 0..count {
-                let id = if shared_forces {
-                    starting_kind_for(enemy_side, index)
-                } else {
-                    "MTNK"
-                };
-                let loco = rules
-                    .techno(id)
-                    .map(|t| techno_loco(t.kind))
-                    .unwrap_or(Loco::Track);
-                let Some(cell) = free_cell(&grid, loco, enemy_at, &sim, &taken_cells) else {
-                    if !shared_forces {
-                        break;
-                    }
-                    return Err(format!("Skirmish setup cannot place all {count} computer starting units near ({}, {})", enemy_at.0, enemy_at.1));
-                };
-                taken_cells.push(cell);
-                let mut extra = Vec::new();
-                let uid = place_unit(
-                    &mut kinds,
-                    &mut next_id,
+        for index in 0..target_count {
+            check_placement(true)?;
+            let id = starting_kind_for(player_side, index);
+            let loco = rules
+                .techno(id)
+                .map(|t| techno_loco(t.kind))
+                .unwrap_or(Loco::Track);
+            let Some(cell) = free_cell(&grid, loco, player_at, &sim, &taken_cells) else {
+                return Err(format!(
+                    "Skirmish setup cannot place all {target_count} starting units near waypoint 0"
+                ));
+            };
+            taken_cells.push(cell);
+            let mut extra = Vec::new();
+            let uid = place_unit(
+                &mut kinds,
+                &mut next_id,
+                rules,
+                id,
+                cell_centre(cell),
+                PLAYER,
+                &mut extra,
+            );
+            cmds.extend(extra);
+            if let Some(uid) = uid.filter(|_| {
+                id == player_side.force()[1]
+                    && rules.techno(id).and_then(|t| t.harvester) == Some(true)
+            }) {
+                cmds.push(Command::AssignRole {
+                    id: uid,
+                    role: Role::Harvester,
+                });
+            }
+        }
+        for (owner, enemy_side, enemy_at, _) in &computers {
+            let Some(enemy_at) = *enemy_at else { continue };
+            check_placement(true)?;
+            let enemy_side = *enemy_side;
+            let enemy_base = enemy_side.buildings();
+            {
+                let mut ctx = PlaceCtx {
+                    next_id: &mut next_id,
+                    taken_cells: &mut taken_cells,
+                    kinds: &mut kinds,
                     rules,
-                    id,
-                    cell,
+                    grid: &grid,
+                };
+                place_base(
+                    &mut ctx,
+                    enemy_at,
                     *owner,
-                    &mut extra,
+                    &BaseSpec {
+                        yard: enemy_base[0],
+                        power_plant: enemy_base[1],
+                        refinery: enemy_base[2],
+                        extra: &enemy_base[3..],
+                    },
+                    use_turn_rates,
+                    &mut cmds,
                 );
-                cmds.extend(extra);
-                if let Some(unit) = uid.filter(|_| {
-                    id == enemy_side.force()[1]
-                        && rules.techno(id).and_then(|t| t.harvester) == Some(true)
-                }) {
-                    cmds.push(Command::AssignRole {
-                        id: unit,
-                        role: Role::Harvester,
-                    });
+            }
+            {
+                let count = if shared_forces { target_count } else { 3 };
+                for index in 0..count {
+                    check_placement(true)?;
+                    let id = if shared_forces {
+                        starting_kind_for(enemy_side, index)
+                    } else {
+                        "MTNK"
+                    };
+                    let loco = rules
+                        .techno(id)
+                        .map(|t| techno_loco(t.kind))
+                        .unwrap_or(Loco::Track);
+                    let Some(cell) = free_cell(&grid, loco, enemy_at, &sim, &taken_cells) else {
+                        if !shared_forces {
+                            break;
+                        }
+                        return Err(format!("Skirmish setup cannot place all {count} computer starting units near ({}, {})", enemy_at.0, enemy_at.1));
+                    };
+                    taken_cells.push(cell);
+                    let mut extra = Vec::new();
+                    let uid = place_unit(
+                        &mut kinds,
+                        &mut next_id,
+                        rules,
+                        id,
+                        cell_centre(cell),
+                        *owner,
+                        &mut extra,
+                    );
+                    cmds.extend(extra);
+                    if let Some(unit) = uid.filter(|_| {
+                        id == enemy_side.force()[1]
+                            && rules.techno(id).and_then(|t| t.harvester) == Some(true)
+                    }) {
+                        cmds.push(Command::AssignRole {
+                            id: unit,
+                            role: Role::Harvester,
+                        });
+                    }
                 }
             }
         }
-    }
+        Vec::new()
+    };
+    check_placement(true)?;
     sim.step(&cmds);
     if free_for_all
+        && !config.mobile_start
         && config.participants().any(|(owner, _)| {
             !sim.buildings()
                 .iter()
@@ -1219,7 +1552,8 @@ fn setup_profile(
         .filter(|(_, _, start, _)| start.is_some())
         .map(|(owner, side, _, catalog)| {
             sim.set_credits_of(owner, rules.skirmish.money.unwrap_or(10_000));
-            let controller = computer_controller(owner, side, &catalog, rules, &mut kinds);
+            let opening = openings.iter().find(|b| b.owner == owner).map(|b| &b.yard);
+            let controller = computer_controller(owner, side, &catalog, rules, &mut kinds, opening);
             catalogs.push(catalog);
             controller
         })
@@ -1252,12 +1586,68 @@ fn setup_profile(
             install_computers(&mut sim, &controllers)?;
         }
     }
+    // Resolve the complete kind table once, including deploys and AI production.
+    let stances = kinds
+        .iter()
+        .enumerate()
+        .filter_map(|(index, name)| {
+            let kind = u16::try_from(index).ok()?;
+            Some((kind, yr_sim::FiringStance::from_rules(rules, name, kind)?))
+        })
+        .collect();
+    sim.configure_launchers(&kinds, rules);
+    if shared_forces && match_rules == MatchRules::Current {
+        sim.configure_minimum_ranges(&kinds, rules);
+        sim.configure_bursts(&kinds, rules);
+        sim.configure_target_rules(&kinds, rules);
+        sim.configure_defences(&kinds, rules);
+    }
+    if use_turn_rates {
+        let rates = kinds
+            .iter()
+            .map(|id| vehicle_turn_rate(rules, id))
+            .collect();
+        if match_rules == MatchRules::UnscaledTurns {
+            sim.set_vehicle_turn_rates(Some(rates));
+        } else if field {
+            sim.set_field_timing(rates);
+            if match_rules == MatchRules::Current {
+                sim.enable_yard_turns(openings.iter().map(|opening| opening.vehicle_id));
+                sim.configure_turrets(&kinds, rules);
+            }
+        } else {
+            sim.set_calibrated_vehicle_timing(rates);
+        }
+    }
+    if field {
+        sim.configure_garrisons_with_health(
+            kinds.iter().map(|id| garrison_type(rules, id)).collect(),
+            rules
+                .globals
+                .condition_red
+                .unwrap_or(yr_rules::Decimal::QUARTER),
+        );
+        sim.configure_garrison_fire(&kinds, rules);
+        sim.configure_transports(&kinds, rules);
+        if engineer_slots {
+            sim.configure_engineers(&kinds, rules);
+        }
+    }
+    if shared_forces && match_rules == MatchRules::Current {
+        sim.configure_blasts(&kinds, rules);
+    }
     let sight: Vec<_> = kinds
         .iter()
         .map(|id| rules.techno(id).and_then(|ty| ty.sight))
         .collect();
     if sight.iter().any(Option::is_some) {
-        sim.enable_exploration(
+        use yr_sim::exploration::SightGeometry;
+        let geometry = if match_rules == MatchRules::Current {
+            SightGeometry::BuildingOrigin
+        } else {
+            SightGeometry::Circular
+        };
+        sim.enable_exploration_with_geometry(
             sight
                 .into_iter()
                 .map(|n| {
@@ -1266,10 +1656,11 @@ fn setup_profile(
                         as u8
                 })
                 .collect(),
+            geometry,
         );
     }
     let fallback_rules;
-    let color_rules = match rules_ini {
+    let merged_rules = match rules_ini {
         Some(ini) => ini,
         None => {
             fallback_rules = fs
@@ -1281,25 +1672,96 @@ fn setup_profile(
         }
     };
     let color_palette =
-        std::array::from_fn(|i| yr_render::named_color(color_rules, COLOR_NAMES[i]));
+        std::array::from_fn(|i| yr_render::named_color(merged_rules, COLOR_NAMES[i]));
     let owner_colors = participant_colors(config, &color_palette);
-    let mut radar = crate::sidebar::radar::Radar::load(fs, map, rules, owner_colors);
+    let general = merged_rules.section("General");
+    let mut radar = crate::sidebar::radar::Radar::load(fs, map, rules, owner_colors, cancelled)?;
     radar.reset(&sim, &kinds);
     Ok(Session {
+        credit_counter: crate::sidebar::credits::Counter::initial(&sim, config.mobile_start),
+        animations: Default::default(),
+        sound_history: Default::default(),
+        effect_history: Default::default(),
+        blast_kinds: kinds
+            .iter()
+            .map(|id| {
+                merged_rules.value(id, "Explosion").is_some_and(|names| {
+                    yr_render::sprites::building_explosion_names(names)
+                        .next()
+                        .is_some()
+                })
+            })
+            .collect(),
+        particles: Default::default(),
+        particle_sources: crate::effects::particles::Sources::load(
+            fs,
+            rules,
+            merged_rules,
+            art_ini,
+            &kinds,
+            cancelled,
+        )?,
+        powered_loops: crate::animation::power::PoweredLoops::new(&sim, rules, art_ini, &kinds),
+        construction: crate::animation::construction::Construction::load(
+            fs, rules, art_ini, &kinds, cancelled,
+        )?,
+        initial_id_limit: sim.next_id_peek(),
+        building_ui: crate::selection::BuildingUi::load(fs, rules, &map.ini, &kinds, &names),
+        transport_rules: sim.transport_rules().cloned(),
+        engineer_rules: sim.engineer_rules().cloned(),
+        garrison_rules: sim.garrison_types().to_vec(),
+        garrison_fire: sim.garrison_fire_rules().cloned(),
+        garrison_red: sim.condition_red(),
+        // These neutral map hosts cannot be sold, captured or packed. Their
+        // absence from the saved building table is enough to identify a loss.
+        civilian_sites: sim
+            .buildings()
+            .iter()
+            .filter(|b| {
+                b.owner == NEUTRAL
+                    && rules.techno(&kinds[usize::from(b.kind)]).is_some_and(|t| {
+                        t.civilian_garrison()
+                            && t.capturable != Some(true)
+                            && t.invisible_in_game != Some(true)
+                    })
+            })
+            .map(|b| CivilianSite {
+                id: b.id,
+                kind: b.kind,
+                cell: b.cell,
+                size: b.size,
+            })
+            .collect(),
         map_unit_houses,
         match_config: config.clone(),
         owner_colors,
         color_palette,
         start_options: StartOptions::default(),
         radar,
+        explored_terrain_fog: map
+            .ini
+            .section("SpecialFlags")
+            .and_then(|section| section.get_bool("FogOfWar"))
+            .or(rules.skirmish.fog_of_war)
+            .or_else(|| general.and_then(|section| section.get_bool("FogOfWar")))
+            .unwrap_or(true),
+        blended_fog: general
+            .and_then(|section| section.get_bool("BlendedFog"))
+            .unwrap_or(true),
         services: crate::service::Services::load(rules),
         sim,
         outcome: Outcome::Ongoing,
         had_enemy,
         buildables,
         deployments,
-        sidebar_art: crate::sidebar::SidebarArt::load_for_side(fs, player_side),
-        cursor_art: crate::cursor::Art::load(fs),
+        stances,
+        sidebar_art: crate::sidebar::SidebarArt::load_for_side_with_cancel(
+            fs,
+            player_side,
+            cancelled,
+        )?,
+        selection: crate::selection::SelectionArt::load(fs),
+        cursor_art: crate::cursor::Art::load_with_cancel(fs, cancelled)?,
         kind_classes: kinds
             .iter()
             .map(|id| rules.techno(id).map(|t| t.kind))
@@ -1334,6 +1796,7 @@ fn computer_controller(
     enemy_buildables: &[Buildable],
     rules: &Rules,
     kinds: &mut Vec<String>,
+    opening: Option<&Deployment>,
 ) -> yr_sim::ai::SkirmishAi {
     let enemy_base = enemy_side.buildings();
     // Resolve the computer country's factory types and prerequisite groups
@@ -1352,9 +1815,25 @@ fn computer_controller(
             continue;
         };
         let kind = intern(kinds, &b.id);
-        choices.push(ai_choice(b, kind, rules, kinds, &proc_alternates));
+        let mut choice = ai_choice(b, kind, rules, kinds, &proc_alternates);
+        // A mobile start has no miner. Resolve the refinery's free unit in
+        // the shared kind table since the enemy catalogue uses local slots.
+        if opening.is_some() && id == enemy_base[2] {
+            if let Product::Building(spec) = &mut choice.product {
+                spec.free_unit = rules
+                    .techno(id)
+                    .and_then(|t| t.free_unit.as_deref())
+                    .and_then(|unit| rules.techno(unit))
+                    .map(|t| (intern(kinds, &t.id), unit_spec(rules, t)));
+            }
+        }
+        choices.push(choice);
     }
-    yr_sim::ai::SkirmishAi::new(owner, PLAYER, choices)
+    let mut controller = yr_sim::ai::SkirmishAi::new(owner, PLAYER, choices);
+    if let Some(yard) = opening {
+        controller.set_opening_yard(yard.vehicle_kind, yard.building_kind, yard.building);
+    }
+    controller
 }
 
 fn ai_choice(
@@ -1370,7 +1849,7 @@ fn ai_choice(
         .map(|token| prerequisite_kinds(rules, kinds, token))
         .collect();
     let mut product = buildable.product;
-    // Economy-lite supplies income; do not also grant free harvesters.
+    // Prebuilt bases already have an income source.
     if let Product::Building(spec) = &mut product {
         spec.free_unit = None;
         if let Some(techno) = rules.techno(&buildable.id) {
@@ -1689,6 +2168,12 @@ pub fn build_ticks(cost: i64, build_speed_units: i64) -> u32 {
     ticks.clamp(1, i128::from(u32::MAX)) as u32
 }
 
+#[derive(Clone, Copy)]
+struct CatalogExtras<'a> {
+    addon_vehicles: &'a HashSet<String>,
+    engineers: bool,
+}
+
 /// Sidebar slots and the session kind table they start. Add-on vehicles
 /// follow the built-in slots. Structures are every `[BuildingTypes]` entry
 /// the player's side can build: `Prerequisite=` names the side's construction
@@ -1696,48 +2181,57 @@ pub fn build_ticks(cost: i64, build_speed_units: i64) -> u32 {
 /// level, open to the selected country, with a cost and a `Foundation=`.
 /// Walls, water-bound shipyards and the yard itself (deployed from an
 /// MCV) are left out. Slot `i` is kind tag `i`; free units (refinery
-/// harvesters) are interned after the slots.
+/// harvesters) are interned after the slots. Only the player catalog receives
+/// sidebar names and cameo art.
 fn catalog_buildables(
     fs: &AssetFs,
+    names: Option<&crate::localization::SidebarNames>,
     rules: &Rules,
     yard: Option<&str>,
     country: Country,
-    addon_vehicles: &HashSet<String>,
-) -> (Vec<Buildable>, Vec<String>) {
+    CatalogExtras {
+        addon_vehicles,
+        engineers,
+    }: CatalogExtras<'_>,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(Vec<Buildable>, Vec<String>), &'static str> {
+    let check_batch = |index: usize| {
+        if index.is_multiple_of(16) && cancelled() {
+            return Err("Loading cancelled");
+        }
+        Ok(())
+    };
     let side = country.side();
     let country = country.id();
-    let names = crate::localization::SidebarNames::load(fs);
     let speed = rules.globals.build_speed.map_or(700_000, |d| d.units());
     let tech_level = rules.skirmish.tech_level.unwrap_or(10);
-    let palette = ["CAMEO.PAL", "CAMEOMD.PAL"]
-        .iter()
-        .find_map(|n| fs.read(n).and_then(yr_formats::Palette::parse));
+    let palette = names.and_then(|_| {
+        ["CAMEO.PAL", "CAMEOMD.PAL"]
+            .iter()
+            .find_map(|n| fs.read(n).and_then(yr_formats::Palette::parse))
+    });
     let mut out = Vec::new();
     let mut free_units: Vec<(usize, String)> = Vec::new();
     let units = side
         .vehicles()
         .iter()
-        .map(|id| (id.to_string(), Factory::Vehicle))
+        .map(|&id| (id, Factory::Vehicle, true))
         .chain(
             side.infantry()
                 .iter()
-                .map(|id| (id.to_string(), Factory::Infantry)),
+                .map(|&id| (id, Factory::Infantry, true)),
         );
-    let structures = rules
-        .buildings
-        .iter()
-        .filter(|t| {
-            let gated =
-                yard.is_some_and(|y| t.prerequisite.iter().any(|p| p.eq_ignore_ascii_case(y)));
-            gated
-                && t.tech_level.is_some_and(|l| (1..=tech_level).contains(&l))
-                && t.wall != Some(true)
-                && t.water_bound != Some(true)
-                && t.construction_yard != Some(true)
-        })
-        .map(|t| (t.id.clone(), Factory::Building));
-    let pack_vehicles = rules.vehicles.iter().filter(|t| {
-        addon_vehicles.contains(&t.id.to_ascii_uppercase())
+    let structures = rules.buildings.iter().map(|t| {
+        let gated = yard.is_some_and(|y| t.prerequisite.iter().any(|p| p.eq_ignore_ascii_case(y)));
+        let eligible = gated
+            && t.tech_level.is_some_and(|l| (1..=tech_level).contains(&l))
+            && t.wall != Some(true)
+            && t.water_bound != Some(true)
+            && t.construction_yard != Some(true);
+        (t.id.as_str(), Factory::Building, eligible)
+    });
+    let pack_vehicles = rules.vehicles.iter().map(|t| {
+        let eligible = addon_vehicles.contains(&t.id.to_ascii_uppercase())
             && t.defined
             && t.owner
                 .iter()
@@ -1751,18 +2245,44 @@ fn catalog_buildables(
             && !side
                 .vehicles()
                 .iter()
-                .any(|id| id.eq_ignore_ascii_case(&t.id))
+                .any(|id| id.eq_ignore_ascii_case(&t.id));
+        (t.id.as_str(), Factory::Vehicle, eligible)
     });
-    for (id, factory) in units
+    let specialists = rules
+        .infantry
+        .iter()
+        .filter(|t| engineers && t.engineer == Some(true))
+        .map(|t| {
+            let eligible = t.defined
+                && !side.infantry().contains(&t.id.as_str())
+                && t.tech_level.is_some_and(|v| (1..=tech_level).contains(&v))
+                && t.cost
+                    .is_some_and(|cost| (0..=i64::from(i32::MAX)).contains(&cost))
+                && t.owner.iter().any(|o| o.eq_ignore_ascii_case(country));
+            (t.id.as_str(), Factory::Infantry, eligible)
+        });
+    for (index, (id, factory, eligible)) in units
         .chain(structures)
-        .chain(pack_vehicles.map(|t| (t.id.clone(), Factory::Vehicle)))
+        .chain(pack_vehicles)
+        .chain(specialists)
+        .enumerate()
     {
-        let Some(t) = rules.techno(&id) else { continue };
+        check_batch(index)?;
+        if !eligible {
+            continue;
+        }
+        let Some(t) = rules.techno(id) else { continue };
         let Some(cost) = t.cost else { continue };
         if !house_allows(t, country) {
             continue;
         }
-        let product = if factory == Factory::Building {
+        let category = BuildCategory::from_techno(t);
+        let factory = if category == BuildCategory::Defences {
+            Factory::Defence
+        } else {
+            factory
+        };
+        let product = if factory.uses_yard() {
             let Some((w, h)) = t.art.as_ref().and_then(|a| a.foundation) else {
                 continue;
             };
@@ -1778,11 +2298,16 @@ fn catalog_buildables(
             .as_ref()
             .and_then(|a| a.cameo.as_deref())
             .zip(palette.as_ref())
-            .and_then(|(c, pal)| decode_cameo(fs, c, pal));
+            .and_then(|(name, pal)| fs.read(&format!("{name}.SHP")).map(|data| (data, pal)));
+        let cameo = match cameo.map(|(data, pal)| decode_cameo(data, pal, cancelled)) {
+            Some(Ok(image)) => Some(image),
+            Some(Err(yr_formats::ShpError::Cancelled)) => return Err("Loading cancelled"),
+            _ => None,
+        };
         out.push(Buildable {
-            id: id.clone(),
-            name: names.name(t),
-            category: BuildCategory::from_techno(t),
+            id: id.to_owned(),
+            name: names.map_or_else(|| id.to_owned(), |names| names.name(t)),
+            category,
             factory,
             cost,
             ticks: build_ticks(cost, speed),
@@ -1792,40 +2317,98 @@ fn catalog_buildables(
         });
     }
     let mut kinds: Vec<String> = out.iter().map(|b| b.id.clone()).collect();
-    for (slot, id) in free_units {
+    for (index, (slot, id)) in free_units.into_iter().enumerate() {
+        check_batch(index)?;
         let Some(t) = rules.techno(&id) else { continue };
         let tag = intern(&mut kinds, &id);
         if let Product::Building(spec) = &mut out[slot].product {
             spec.free_unit = Some((tag, unit_spec(rules, t)));
         }
     }
-    for buildable in &mut out {
+    for (index, buildable) in out.iter_mut().enumerate() {
+        check_batch(index)?;
         let id = buildable.id.clone();
         let Some(t) = rules.techno(&id) else { continue };
         if let Product::Building(spec) = &mut buildable.product {
             spec.slaves = slave_roster(rules, &mut kinds, t);
         }
     }
-    (out, kinds)
+    if cancelled() {
+        return Err("Loading cancelled");
+    }
+    Ok((out, kinds))
 }
 
-/// First frame of a cameo SHP through the cameo palette (index 0 clear).
+/// First frame of a cameo SHP clipped to the sidebar slot (index 0 clear).
 fn decode_cameo(
-    fs: &AssetFs,
-    name: &str,
+    data: &[u8],
     pal: &yr_formats::Palette,
-) -> Option<(u32, u32, Vec<u8>)> {
-    let data = fs.read(&format!("{name}.SHP"))?;
-    let shp = yr_formats::ShpFile::parse(data).ok()?;
-    let idx = shp.decode_frame_canvas(0).ok()?;
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(u32, u32, Vec<u8>), yr_formats::ShpError> {
+    let shp = yr_formats::ShpFile::parse(data)?;
+    let max_width = crate::sidebar::SLOT_W as u16;
+    let max_height = crate::sidebar::SLOT_H as u16;
+    let idx = shp.decode_frame_canvas_cropped_with_cancel(0, max_width, max_height, cancelled)?;
     let rgba = idx
         .iter()
         .flat_map(|&i| if i == 0 { [0, 0, 0, 0] } else { pal.rgba(i) })
         .collect();
-    Some((u32::from(shp.width), u32::from(shp.height), rgba))
+    Ok((
+        u32::from(shp.width.min(max_width)),
+        u32::from(shp.height.min(max_height)),
+        rgba,
+    ))
 }
 
 impl Session {
+    /// Only expose an empty site when its entire footprint is known. Otherwise
+    /// hiding debris under a replacement could reveal unseen construction.
+    pub fn cleared_civilian_sites(&self) -> impl Iterator<Item = (&str, (u16, u16))> {
+        let sight = self.sight();
+        let mut live = self.sim.buildings().iter().peekable();
+        self.civilian_sites.iter().filter_map(move |site| {
+            // Both lists retain simulation ID order.
+            while live.peek().is_some_and(|b| b.id < site.id) {
+                live.next();
+            }
+            if live.peek().is_some_and(|b| b.id == site.id) {
+                return None;
+            }
+            let terrain = self.sim.terrain()?;
+            for dy in 0..site.size.1 {
+                for dx in 0..site.size.0 {
+                    let x = site.cell.0.checked_add(dx)?;
+                    let y = site.cell.1.checked_add(dy)?;
+                    if !sight.cell(i32::from(x), i32::from(y)) || terrain.cell(x, y)?.building {
+                        return None;
+                    }
+                }
+            }
+            Some((self.kinds.get(usize::from(site.kind))?.as_str(), site.cell))
+        })
+    }
+
+    pub fn construction_frame(&self, building: &yr_sim::Building) -> Option<usize> {
+        self.construction.frame(building, self.sim.tick())
+    }
+
+    fn sample_units(&mut self) {
+        self.animations
+            .update_with_sight(crate::visibility::Sight::new(
+                &self.sim,
+                self.explored_terrain_fog,
+            ));
+    }
+
+    pub fn unit_indicator(&self, kind: u16) -> Option<&crate::selection::Indicator> {
+        let class = self
+            .kind_classes
+            .get(usize::from(kind))
+            .copied()
+            .flatten()?;
+        self.selection.as_ref()?.for_class(class)
+    }
+
     fn deployment_for_kind(&self, kind: u16) -> Option<&Deployment> {
         self.deployments
             .iter()
@@ -1833,11 +2416,14 @@ impl Session {
     }
 
     pub fn supports_deployment(&self, kind: u16) -> bool {
-        self.deployment_for_kind(kind).is_some()
+        self.deployment_for_kind(kind).is_some() || self.stances.contains_key(&kind)
     }
 
     pub fn deploy(&self, id: u32) -> Option<Command> {
         let unit = self.sim.units().iter().find(|u| u.id == id)?;
+        if let Some(spec) = self.stances.get(&unit.kind) {
+            return unit.stance_order(*spec);
+        }
         let deployment = self.deployment_for_kind(unit.kind)?;
         self.sim
             .can_deploy(id, deployment.vehicle_kind, &deployment.building)
@@ -1849,21 +2435,78 @@ impl Session {
             })
     }
 
+    fn packing_vehicle(&self, kind: u16) -> Option<&Deployment> {
+        self.deployments
+            .iter()
+            .find(|d| d.packs && d.building_kind == kind)
+    }
+
+    pub(crate) fn valid_packing_order(&self, yard: &yr_sim::Building, tick: u64) -> bool {
+        let Some(order) = &yard.packing else {
+            return true;
+        };
+        self.packing_vehicle(yard.kind).is_some_and(|deployment| {
+            deployment.vehicle_kind == order.vehicle_kind
+                && deployment.vehicle == order.vehicle
+                && self.construction.frame(yard, tick).is_some()
+        })
+    }
+
+    pub(crate) fn movable_yard(&self, id: u32) -> bool {
+        self.match_config.mcv_repacks
+            && self.sim.buildings().iter().any(|b| {
+                b.id == id
+                    && b.hp > 0
+                    && b.owner == PLAYER
+                    && b.role == Role::ConstructionYard
+                    && self.packing_vehicle(b.kind).is_some()
+            })
+    }
+
     /// Pack a selected deployed structure back into its vehicle.
     pub fn undeploy(&self, id: u32) -> Option<Command> {
+        self.pack_order(id, None)
+    }
+
+    pub(crate) fn pack_order(&self, id: u32, destination: Option<(u16, u16)>) -> Option<Command> {
         let building = self.sim.buildings().iter().find(|b| b.id == id)?;
-        let deployment = self
-            .deployments
-            .iter()
-            .find(|d| d.packs && d.building_kind == building.kind)?;
-        self.sim
-            .can_undeploy(id, deployment.building_kind, &deployment.vehicle)
-            .then_some(Command::Undeploy {
+        let yard = building.role == Role::ConstructionYard;
+        if (yard && !self.match_config.mcv_repacks) || (!yard && destination.is_some()) {
+            return None;
+        }
+        let deployment = self.packing_vehicle(building.kind)?;
+        let ready = match destination {
+            // A cursor over shroud must not reveal hidden occupants. The
+            // simulation checks the actual route before releasing the yard.
+            Some((x, y)) if !self.sight().cell(i32::from(x), i32::from(y)) => {
+                self.sim
+                    .can_undeploy(id, building.kind, &deployment.vehicle)
+                    && self.sim.terrain().is_some_and(|g| {
+                        g.passable_ignoring_buildings(deployment.vehicle.loco, x, y)
+                    })
+            }
+            Some(goal) => self.sight().routes().can_relocate_yard(
                 id,
-                building_kind: deployment.building_kind,
-                vehicle_kind: deployment.vehicle_kind,
-                vehicle: deployment.vehicle,
-            })
+                building.kind,
+                &deployment.vehicle,
+                goal,
+            ),
+            None => self
+                .sim
+                .can_undeploy(id, building.kind, &deployment.vehicle),
+        };
+        ready.then_some(Command::Undeploy {
+            id,
+            building_kind: building.kind,
+            vehicle_kind: deployment.vehicle_kind,
+            vehicle: deployment.vehicle,
+            packing_ticks: if yard && self.sim.uses_yard_turns() {
+                self.construction.packing_ticks(building, self.sim.tick())
+            } else {
+                0
+            },
+            destination,
+        })
     }
 
     /// Original map-house identity follows a unit id through movement/load.
@@ -1885,37 +2528,83 @@ impl Session {
         self.seed
     }
 
-    /// Sidebar emphasis only. Payment remains gradual, so a dim slot
-    /// can still be queued with insufficient credits. Paid structures
-    /// waiting for placement remain bright even if their factory is lost.
-    pub fn slot_available(&self, slot: usize) -> bool {
+    /// Keep the original starting positions as well as the simulation timing.
+    pub fn restart_mode(&self) -> SetupMode {
+        let rules = if self.sim.uses_legacy_kernels() {
+            MatchRules::SplitMix
+        } else if self.sim.vehicle_turn_rates().is_none() {
+            MatchRules::InstantTurns
+        } else if self.sim.uses_yard_turns() {
+            return SetupMode {
+                walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
+                roll_out: self
+                    .sim
+                    .terrain()
+                    .is_some_and(TerrainGrid::rolls_from_factory),
+                ..SetupMode::saved(self.setup_hash)
+            };
+        } else if self.sim.uses_field_timing() {
+            MatchRules::InstantDeployment
+        } else if self.sim.calibrated_vehicle_timing() {
+            MatchRules::CalibratedTurns
+        } else {
+            MatchRules::UnscaledTurns
+        };
+        rules.into()
+    }
+
+    fn can_build(&self, slot: usize) -> bool {
         let Some(b) = self.buildables.get(slot) else {
             return false;
         };
-        self.ready_structure() == Some(slot)
-            || (self.sim.credits() >= b.cost
-                && self.prerequisites_met(slot)
-                && self
-                    .sim
-                    .buildings()
-                    .iter()
-                    .any(|h| h.owner == PLAYER && h.role == b.factory.role()))
+        self.sim
+            .buildings()
+            .iter()
+            .any(|h| h.owner == PLAYER && h.role == b.factory.role() && h.packing.is_none())
+            && self.prerequisites_met(slot)
+    }
+
+    /// Show newly unlocked icons and keep existing orders reachable for cancellation.
+    pub(crate) fn slot_visible(&self, slot: usize) -> bool {
+        !self.match_config.mobile_start
+            || self.can_build(slot)
+            || self
+                .sim
+                .production()
+                .iter()
+                .any(|o| usize::from(o.kind) == slot)
+    }
+
+    /// Presentation only. Affordability and spending always use the simulation.
+    pub fn displayed_credits(&self) -> i64 {
+        self.credit_counter.value(self.sim.credits())
+    }
+
+    /// Payment is gradual. A dim slot can still be queued with insufficient credits.
+    pub fn slot_available(&self, slot: usize) -> bool {
+        self.slot_ready(slot)
+            || self
+                .buildables
+                .get(slot)
+                .is_some_and(|b| self.sim.credits() >= b.cost && self.can_build(slot))
     }
 
     /// Queue sidebar slot `slot`. `None` when out of range, when its
-    /// prerequisites are missing, or for a structure while another one is
-    /// building or waiting to be placed (one at a time, as in RA2).
+    /// prerequisites are missing, or its yard queue already has an order.
     pub fn produce(&self, slot: usize) -> Option<Command> {
+        self.produce_in(slot, self.sim.production())
+    }
+
+    fn produce_in(&self, slot: usize, queue: &[yr_sim::BuildOrder]) -> Option<Command> {
         let b = self.buildables.get(slot)?;
-        if !self.prerequisites_met(slot) {
+        if self.match_config.mobile_start {
+            if !self.can_build(slot) {
+                return None;
+            }
+        } else if !self.prerequisites_met(slot) {
             return None;
         }
-        let busy = self
-            .sim
-            .production()
-            .iter()
-            .any(|o| o.factory == Factory::Building);
-        if b.factory == Factory::Building && busy {
+        if b.factory.yard_queue_full(queue) {
             return None;
         }
         Some(Command::Produce {
@@ -1967,14 +2656,33 @@ impl Session {
         })
     }
 
-    /// Slot of the finished structure waiting to be placed, if any.
-    pub fn ready_structure(&self) -> Option<usize> {
+    fn has_placement_yard(&self) -> bool {
+        self.sim
+            .production_host(PLAYER, Role::ConstructionYard)
+            .is_some()
+    }
+
+    fn placement_ready(&self, order: &yr_sim::BuildOrder) -> bool {
+        order.factory.uses_yard() && order.done() && self.has_placement_yard()
+    }
+
+    /// Placeable orders in issue order. Paid work waits for a replacement yard.
+    pub fn ready_structures(&self) -> impl Iterator<Item = usize> + '_ {
         self.sim
             .production()
             .iter()
-            .find(|o| o.factory == Factory::Building)
-            .filter(|o| o.done())
+            .filter(|o| self.placement_ready(o))
             .map(|o| usize::from(o.kind))
+    }
+
+    /// The headless demonstration picks one placement at a time.
+    pub fn ready_structure(&self) -> Option<usize> {
+        self.ready_structures().next()
+    }
+
+    pub fn slot_ready(&self, slot: usize) -> bool {
+        self.slot_head(slot)
+            .is_some_and(|o| self.placement_ready(o))
     }
 
     /// Top-left footprint cell for slot `slot` with the cursor over map
@@ -1991,15 +2699,17 @@ impl Session {
     /// `origin` (the sim's own placement rules, for the ghost preview).
     pub fn can_place(&self, slot: usize, origin: (u16, u16)) -> bool {
         match self.buildables.get(slot).map(|b| b.product) {
-            Some(Product::Building(spec)) => self.sim.can_place(PLAYER, &spec, origin.0, origin.1),
+            Some(Product::Building(spec)) => {
+                self.has_placement_yard() && self.sim.can_place(PLAYER, &spec, origin.0, origin.1)
+            }
             _ => false,
         }
     }
 
     /// Place the finished structure of slot `slot` at `origin`; `None`
-    /// unless it is the ready one and the spot is valid.
+    /// when that slot is unfinished or the spot is invalid.
     pub fn place(&self, slot: usize, origin: (u16, u16)) -> Option<Command> {
-        if self.ready_structure() != Some(slot) || !self.can_place(slot, origin) {
+        if !self.slot_ready(slot) || !self.can_place(slot, origin) {
             return None;
         }
         Some(Command::PlaceProduced {
@@ -2046,20 +2756,7 @@ impl Session {
         if right {
             self.cancel(slot)
         } else {
-            if b.factory == Factory::Building && queue.iter().any(|o| o.factory == b.factory) {
-                return None;
-            }
-            // The pending preview already checked construction occupancy.
-            if !self.prerequisites_met(slot) {
-                return None;
-            }
-            Some(Command::Produce {
-                factory: b.factory,
-                kind: u16::try_from(slot).ok()?,
-                product: b.product,
-                cost: b.cost,
-                ticks: b.ticks,
-            })
+            self.produce_in(slot, &queue)
         }
     }
 
@@ -2077,26 +2774,64 @@ impl Session {
     pub fn slot_status(&self, slot: usize) -> (usize, Option<(i64, i64)>) {
         let queue = self.sim.production();
         let count = queue.iter().filter(|o| usize::from(o.kind) == slot).count();
-        let head = self.buildables.get(slot).and_then(|b| {
-            queue
-                .iter()
-                .find(|o| o.factory == b.factory)
-                .filter(|o| usize::from(o.kind) == slot)
-                .map(|o| o.fraction())
-        });
+        let head = self.slot_head(slot).map(yr_sim::BuildOrder::fraction);
         (count, head)
     }
 
     /// Advance the match and re-judge win/lose on owned entities.
     pub fn step(&mut self, commands: &[Command]) {
-        self.sim.step(commands);
+        self.sample_units();
+        let before = self.missile_points();
+        self.effect_history
+            .remember(&self.sim, &self.building_ui, self.explored_terrain_fog);
+        let first_event = self.sim.events().len();
+        let displayed = self.displayed_credits();
+        self.sim
+            .step_with_player_sight(commands, self.sight().policy);
+        self.credit_counter.advance(displayed, self.sim.credits());
+        self.construction.update(&self.sim, first_event);
+        self.powered_loops.update(&self.sim);
+        let sight = crate::visibility::Sight::new(&self.sim, self.explored_terrain_fog);
+        self.effect_history.update(
+            sight,
+            (&self.animations, &self.particles),
+            self.kinds.len(),
+            &self.blast_kinds,
+            first_event,
+            &self.particle_sources,
+        );
+        let after = self.missile_points();
+        self.particles.update_with_missiles(
+            &self.particle_sources,
+            sight,
+            &self.sim.events()[first_event..],
+            &before,
+            &after,
+        );
+        self.particles.remember_launches(
+            &self.effect_history,
+            &self.particle_sources,
+            self.sim.terrain(),
+            self.sim.tick(),
+        );
+        self.sample_units();
         self.radar.update(&self.sim, &self.kinds);
         if self.outcome != Outcome::Ongoing {
             return;
         }
         let alive = |owner| {
-            (!self.match_config.short_game && self.sim.units().iter().any(|u| u.owner == owner))
-                || self.sim.buildings().iter().any(|b| b.owner == owner)
+            self.sim.buildings().iter().any(|b| b.owner == owner)
+                || (!self.match_config.short_game && self.sim.has_occupants(owner))
+                || self.sim.units().iter().any(|u| {
+                    u.owner == owner
+                        && u.hp > 0
+                        && (!self.match_config.short_game
+                            || self.kinds.get(usize::from(u.kind)).is_some_and(|kind| {
+                                [Side::Allied, Side::Soviet, Side::Yuri]
+                                    .iter()
+                                    .any(|side| kind == side.force()[0])
+                            }))
+                })
         };
         let player_alive = alive(PLAYER);
         let enemy_alive =
@@ -2112,6 +2847,96 @@ impl Session {
 #[cfg(test)]
 mod starting_force_tests {
     use super::*;
+
+    #[test]
+    fn vehicle_turn_rates_use_merged_rules_and_ignore_invalid_values() {
+        let mut ini = IniFile::parse(
+            "[VehicleTypes]\n0=CAR\n1=BUGGY\n2=TRUCK\n3=VAN\n[InfantryTypes]\n0=FOOT\n\
+             [CAR]\nROT=5\n[BUGGY]\nROT=-1\n[TRUCK]\nROT=256\n[VAN]\nSpeed=6\n[FOOT]\nROT=8",
+        );
+        ini.merge_from(&IniFile::parse("[CAR]\nROT=9\n"));
+        let rules = Rules::load(&ini, &IniFile::parse(""));
+        assert_eq!(vehicle_turn_rate(&rules, "CAR"), 9);
+        for id in ["BUGGY", "TRUCK", "VAN", "FOOT", "UNKNOWN"] {
+            assert_eq!(vehicle_turn_rate(&rules, id), 0, "{id}");
+        }
+    }
+
+    #[test]
+    fn production_catalog_cancels_inside_cameo_rows_and_skipped_candidates() {
+        use std::{cell::Cell, fmt::Write};
+
+        let mut source =
+            "[VehicleTypes]\n0=MTNK\n[MTNK]\nCost=100\nName=Tank\n[BuildingTypes]\n".to_owned();
+        for i in 0..48 {
+            writeln!(source, "{i}=Unavailable{i}").unwrap();
+        }
+        let rules = Rules::load(
+            &IniFile::parse(&source),
+            &IniFile::parse("[MTNK]\nCameo=ICON\n"),
+        );
+        let mut shp = Vec::new();
+        for value in [0u16, 2, 80, 1, 0, 0, 2, 80] {
+            shp.extend(value.to_le_bytes());
+        }
+        shp.extend(3u32.to_le_bytes());
+        shp.extend([0; 8]);
+        shp.extend(32u32.to_le_bytes());
+        shp.extend([5, 0, 1, 0, 1].repeat(80));
+        let mut pal = vec![0; 768];
+        pal[3..6].copy_from_slice(&[10, 20, 30]);
+        let fs = AssetFs::from_files(vec![("CAMEO.PAL".into(), pal), ("ICON.SHP".into(), shp)]);
+        let names = crate::localization::SidebarNames::load_with_cancel(&fs, &|| false).unwrap();
+        let addons = HashSet::new();
+        let build = |sidebar, cancelled: &dyn Fn() -> bool| {
+            catalog_buildables(
+                &fs,
+                sidebar,
+                &rules,
+                None,
+                Country::America,
+                CatalogExtras {
+                    addon_vehicles: &addons,
+                    engineers: true,
+                },
+                cancelled,
+            )
+        };
+        let checks = Cell::new(0);
+        let after = |count| {
+            checks.set(checks.get() + 1);
+            checks.get() == count
+        };
+        assert!(matches!(
+            build(None, &|| after(4)),
+            Err("Loading cancelled")
+        ));
+        assert_eq!(checks.get(), 4);
+        checks.set(0);
+        // One catalog check and one initial decode check precede row 16.
+        assert!(matches!(
+            build(Some(&names), &|| after(3)),
+            Err("Loading cancelled")
+        ));
+        assert_eq!(checks.get(), 3);
+
+        let (player, player_kinds) = build(Some(&names), &|| false).unwrap();
+        let (computer, computer_kinds) = build(None, &|| false).unwrap();
+        assert_eq!(player_kinds, ["MTNK"]);
+        assert_eq!(computer_kinds, player_kinds);
+        assert_eq!(player[0].name, "Tank");
+        assert_eq!(
+            player[0].cameo,
+            Some((2, 48, [40, 81, 121, 255, 0, 0, 0, 0].repeat(48)))
+        );
+        assert!(computer[0].cameo.is_none());
+        let sim = Sim::new(42);
+        assert_eq!(
+            setup_fingerprint(&sim, &player, &player_kinds, &[]).unwrap(),
+            setup_fingerprint(&sim, &computer, &computer_kinds, &[]).unwrap(),
+        );
+        println!("Cancelled at the first cameo row checkpoint. Retry kept exact sidebar pixels and the same setup fingerprint.");
+    }
 
     #[test]
     fn pack_catalogue_keeps_effective_eligible_vehicles_after_builtin_slots() {
@@ -2136,10 +2961,35 @@ mod starting_force_tests {
         let addon_ids = addon_vehicle_ids(&patch, &map);
         let rules = Rules::load(&rules, &IniFile::parse(""));
         let fs = AssetFs::from_files(Vec::new());
-        let (slots, kinds) = catalog_buildables(&fs, &rules, None, Country::America, &addon_ids);
+        let names = crate::localization::SidebarNames::load_with_cancel(&fs, &|| false).unwrap();
+        let (slots, kinds) = catalog_buildables(
+            &fs,
+            Some(&names),
+            &rules,
+            None,
+            Country::America,
+            CatalogExtras {
+                addon_vehicles: &addon_ids,
+                engineers: true,
+            },
+            &|| false,
+        )
+        .unwrap();
         assert_eq!(kinds, ["MTNK", "FIRST", "SECOND"]);
         assert!(slots.iter().all(|slot| slot.factory == Factory::Vehicle));
-        let (_, kinds) = catalog_buildables(&fs, &rules, None, Country::America, &HashSet::new());
+        let (_, kinds) = catalog_buildables(
+            &fs,
+            Some(&names),
+            &rules,
+            None,
+            Country::America,
+            CatalogExtras {
+                addon_vehicles: &HashSet::new(),
+                engineers: true,
+            },
+            &|| false,
+        )
+        .unwrap();
         assert_eq!(kinds, ["MTNK"]);
         assert_eq!(build_ticks(i64::MAX, i64::MAX), u32::MAX);
     }
@@ -2235,6 +3085,10 @@ mod starting_force_tests {
             session.owner_colors[usize::from(ENEMY)],
             session.owner_colors[usize::from(SECOND_COMPUTER)]
         );
+        let initial = crate::snapshot::encode(&session).unwrap();
+        assert_eq!(&initial[8..12], &5u32.to_le_bytes());
+        crate::snapshot::restore(&mut session, &initial).unwrap();
+        assert!(crate::snapshot::encode(&session).unwrap() == initial);
         for _ in 0..180 {
             session.step(&[]);
         }
@@ -2242,7 +3096,11 @@ mod starting_force_tests {
         assert!(session.sim.credits_of(SECOND_COMPUTER) < 7_500);
         assert_eq!(session.outcome, Outcome::Ongoing);
         let save = crate::snapshot::encode(&session).unwrap();
-        assert_eq!(&save[8..12], &5u32.to_le_bytes());
+        assert_eq!(&save[8..12], &6u32.to_le_bytes());
+        assert_eq!(
+            save[37], 5,
+            "the activity record retains the three-player profile"
+        );
 
         let path = std::env::temp_dir().join(format!(
             "openyr-free-for-all-{}.oyrsave",
@@ -2366,14 +3224,29 @@ pub(crate) mod save_tests {
                 hp: 100,
                 armor: 0,
                 weapon: None,
-                rot: 0,
-                turret: false,
                 role: Role::Combat,
             }),
         }];
         let kinds = vec!["E1".into()];
         let setup_hash = setup_fingerprint(&sim, &buildables, &kinds, &[]).unwrap();
         Session {
+            credit_counter: Default::default(),
+            animations: Default::default(),
+            sound_history: Default::default(),
+            blast_kinds: vec![false; kinds.len()],
+            effect_history: Default::default(),
+            particles: Default::default(),
+            particle_sources: Default::default(),
+            powered_loops: Default::default(),
+            construction: Default::default(),
+            initial_id_limit: sim.next_id_peek(),
+            civilian_sites: Vec::new(),
+            building_ui: Default::default(),
+            transport_rules: None,
+            engineer_rules: None,
+            garrison_rules: Vec::new(),
+            garrison_fire: None,
+            garrison_red: yr_rules::Decimal::QUARTER,
             map_unit_houses: Default::default(),
             match_config: MatchConfig::default(),
             owner_colors: [[170; 3]; 4],
@@ -2384,8 +3257,12 @@ pub(crate) mod save_tests {
             had_enemy: false,
             buildables,
             deployments: Vec::new(),
+            stances: HashMap::new(),
             sidebar_art: Default::default(),
             radar: Default::default(),
+            explored_terrain_fog: true,
+            blended_fog: true,
+            selection: None,
             cursor_art: Default::default(),
             services: Default::default(),
             kind_classes: vec![None; kinds.len()],
@@ -2599,6 +3476,7 @@ pub(crate) mod save_tests {
     fn saved_map_metadata_preserves_legacy_payload_and_gameplay_hashes() {
         let mut original = fresh("GI", 200, None);
         original.start_options.shared_forces = false;
+        original.match_config = MatchConfig::implicit();
         let legacy = crate::snapshot::encode(&original).unwrap();
         let state_hash = original.sim.state_hash();
         let setup_hash = original.setup_hash;
@@ -2632,6 +3510,61 @@ pub(crate) mod save_tests {
         assert!(crate::snapshot::restore(&mut rebalanced, &bytes)
             .unwrap_err()
             .contains("map, rules or engine setup"));
+    }
+
+    #[test]
+    fn cropped_cameos_keep_sidebar_pixels_and_save_bytes() {
+        let authored_cameo = |width, height, x, y| {
+            let mut bytes = Vec::new();
+            for field in [0u16, width, height, 1, x, y, 5, 3] {
+                bytes.extend(field.to_le_bytes());
+            }
+            bytes.extend(1u32.to_le_bytes());
+            bytes.extend([0; 8]);
+            bytes.extend(32u32.to_le_bytes());
+            bytes.extend([1, 0, 2, 1, 2, 2, 1, 0, 2, 1, 1, 2, 1, 2, 1]);
+            bytes
+        };
+        let mut colors = [0; 768];
+        colors[3..9].copy_from_slice(&[10, 20, 30, 1, 2, 3]);
+        let palette = yr_formats::Palette::parse(&colors).unwrap();
+        let bytes = authored_cameo(64, 50, 57, 46);
+        let indices = yr_formats::ShpFile::parse(&bytes)
+            .unwrap()
+            .decode_frame_canvas(0)
+            .unwrap();
+        let full = indices
+            .into_iter()
+            .flat_map(|i| if i == 0 { [0; 4] } else { palette.rgba(i) })
+            .collect();
+        let crop = decode_cameo(&bytes, &palette, &|| false).unwrap();
+        assert_eq!((crop.0, crop.1, crop.2.len()), (60, 48, 11_520));
+        let bottom_row = (47 * 60 + 57) * 4;
+        assert_eq!(
+            &crop.2[bottom_row..],
+            &[4, 8, 12, 255, 40, 81, 121, 255, 0, 0, 0, 0],
+        );
+        let outside =
+            decode_cameo(&authored_cameo(4096, 4096, 4000, 4000), &palette, &|| false).unwrap();
+        assert_eq!(outside, (60, 48, vec![0; 11_520]));
+
+        let original = fresh("GI", 200, Some((64, 50, full)));
+        let mut cropped = fresh("GI", 200, Some(crop));
+        let draw = |session| {
+            let mut frame = vec![0; 640 * 480 * 4];
+            crate::sidebar::draw(&mut frame, 640, 480, session, BuildCategory::Infantry, None);
+            frame
+        };
+        let expected = draw(&original);
+        let (slot_x, slot_y) = crate::sidebar::slot_origin(640, 0);
+        let icon = ((slot_y as usize + 46) * 640 + slot_x as usize + 57) * 4;
+        assert_ne!(&expected[icon..icon + 4], &expected[icon + 4..icon + 8]);
+        assert_eq!(draw(&cropped), expected);
+        let save = crate::snapshot::encode(&original).unwrap();
+        assert_eq!(crate::snapshot::encode(&cropped).unwrap(), save);
+        crate::snapshot::restore(&mut cropped, &save).unwrap();
+        assert_eq!(crate::snapshot::encode(&cropped).unwrap(), save);
+        println!("Cameo cache limited to 11,520 RGBA bytes for a 4096x4096 canvas. Sidebar pixels and complete save bytes match the full-canvas path.");
     }
 
     #[test]
@@ -3038,8 +3971,6 @@ TaskForce=TF
             hp: 100,
             armor: 0,
             weapon: None,
-            rot: 0,
-            turret: false,
             role: Role::Combat,
         })
     }

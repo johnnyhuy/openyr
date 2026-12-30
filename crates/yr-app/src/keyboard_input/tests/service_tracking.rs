@@ -33,6 +33,7 @@ fn service_mode_pan_cleanup_restores_a_visible_fresh_box_gesture() {
                 .take(1200 * 1000 * 4)
                 .collect(),
             terrain_coverage: None,
+            lighting: None,
             summary: "Synthetic service input canvas".into(),
             origin_x: 0,
             origin_y: 0,

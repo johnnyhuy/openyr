@@ -1,7 +1,7 @@
 //! Native target previews derived from the same resolver as world clicks.
 use super::unit_status::draw_brackets;
 use super::*;
-use yr_app::cursor::Kind;
+use yr_app::{cursor::Kind, visibility::Contact};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Target {
@@ -30,9 +30,15 @@ impl App {
                 self.selected.contains(&u.id)
                     && u.owner == yr_sim::OWNER_PLAYER
                     && u.hp > 0
-                    && u.weapon.is_some_and(|w| w.damage > 0)
+                    && session.sim.unit_weapon(u).is_some_and(|w| w.damage > 0)
             })
             .filter_map(|u| u.attack)
+            .chain(self.selected.iter().filter_map(|&id| {
+                session
+                    .sim
+                    .garrison_attack_order(id)
+                    .or_else(|| session.sim.defence_attack_order(id))
+            }))
             .filter(|id| {
                 session
                     .sim
@@ -75,7 +81,7 @@ impl App {
         }
         let action = self.world_action(self.cursor)?;
         if self.service_mode != ServiceMode::None {
-            let id = action.service_target?;
+            let id = action.building_target?;
             return Some(Target {
                 id,
                 color: if action.commands.is_empty() {
@@ -94,6 +100,12 @@ impl App {
         // Shift alone routes the click to additive selection instead of orders.
         if self.shift && !self.control {
             return None;
+        }
+        if let Some(id) = action.building_target.or(action.unit_target) {
+            return Some(Target {
+                id,
+                color: PLAYER_COL,
+            });
         }
         if action.cursor == Kind::Attack {
             if let Some(Command::Attack { target, .. }) = action.commands.first() {
@@ -123,63 +135,44 @@ impl App {
         let (Some(map), Some(session)) = (&self.map, &self.session) else {
             return;
         };
-        let object = session
-            .sim
-            .units()
-            .iter()
-            .find(|u| {
-                u.id == target.id && u.hp > 0 && yr_app::visibility::unit_visible(&session.sim, u)
-            })
-            .map(|u| {
-                (
-                    (u.x, u.y),
-                    (14.0 * self.view.zoom).max(5.0),
-                    hp_frac(u.hp, u.max_hp),
-                )
-            })
-            .or_else(|| {
-                session
-                    .sim
-                    .buildings()
-                    .iter()
-                    .find(|b| {
-                        b.id == target.id
-                            && b.hp > 0
-                            && yr_app::visibility::building_visible(&session.sim, b)
-                    })
-                    .map(|b| {
-                        (
-                            b.centre(),
-                            ((f32::from(b.size.0) + f32::from(b.size.1)) * 15.0
-                                / map.scale.max(1) as f32
-                                * self.view.zoom)
-                                .max(8.0),
-                            hp_frac(b.hp, b.max_hp),
-                        )
-                    })
-            });
-        let Some(((x, y), half, health)) = object else {
+        let Some(contact) = session.sight().contact(target.id) else {
             return;
         };
-        let (x, y) = yr_app::interaction::ground_point(
-            map,
-            session.sim.terrain(),
-            (x.raw() as f32 / 256.0, y.raw() as f32 / 256.0),
-        );
-        let center = (
-            (x - self.view.cam_x) * self.view.zoom,
-            (y - self.view.cam_y) * self.view.zoom,
-        );
-        draw_brackets(frame, size, center, half.max(8.0) + 6.0, target.color);
-        if show_health {
-            // Hover uses the existing status geometry without changing selection.
-            unit_status::draw_health(
-                frame,
-                size,
-                (center.0, center.1 - (half.max(8.0) + 6.0) * 0.5 - 6.0),
-                half * 2.0,
-                health,
-            );
+        let (half, brackets) = match contact {
+            Contact::Unit(u) => (
+                (14.0 * self.view.zoom).max(5.0),
+                session.unit_indicator(u.kind).is_none(),
+            ),
+            Contact::Building(b) => (
+                ((f32::from(b.size.0) + f32::from(b.size.1)) * 15.0 / map.scale.max(1) as f32
+                    * self.view.zoom)
+                    .max(8.0),
+                false,
+            ),
+        };
+        let point = contact.displayed_position(&session.animations);
+        let (x, y) = yr_app::interaction::ground_point(map, session.sim.terrain(), point);
+        let center = self.camera.screen_point(&self.view, (x, y));
+        if brackets || target.color == ENEMY_COL || self.service_mode != ServiceMode::None {
+            draw_brackets(frame, size, center, half.max(8.0) + 6.0, target.color);
+        }
+        if !show_health {
+            return;
+        }
+        // The world pass already drew the complete selected status.
+        let selected = self.selected.contains(&target.id);
+        match contact {
+            Contact::Building(b) => {
+                if !selected {
+                    let scale = self.view.zoom / map.scale.max(1) as f32;
+                    session.draw_building_status(frame, size, b, center, scale, false);
+                }
+                if self.menu.settings.tooltips && self.service_mode == ServiceMode::None {
+                    session.draw_building_name(frame, size, b.kind, self.cursor);
+                }
+            }
+            Contact::Unit(u) if !selected => self.draw_mobile_status(frame, size, u, center),
+            Contact::Unit(_) => {}
         }
     }
 }

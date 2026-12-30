@@ -61,6 +61,77 @@ fn capture(app: &App, name: &str) {
 }
 
 #[test]
+fn sidebar_scroll_no_op_preserves_the_row_across_resize() {
+    let compact = (640, 302);
+    let mut app = fixture(compact);
+    let session = app.session.as_mut().unwrap();
+    session.buildables = sidebar::slots(session, sidebar::Category::Structures)
+        .take(8)
+        .map(|slot| session.buildables[slot].clone())
+        .collect();
+    for (slot, buildable) in session.buildables.iter_mut().enumerate() {
+        buildable.name = format!("Fixture Card {}", slot + 1);
+    }
+    let slots: Vec<_> = sidebar::slots(session, sidebar::Category::Structures).collect();
+    let rows = slots.len().div_ceil(2);
+    assert!(rows > 2);
+    let before = yr_app::snapshot::encode(session).unwrap();
+    let pending = app.pending.clone();
+    let selected = app.selected.clone();
+    let zoom = app.view.zoom;
+    let (x, y) = sidebar::slot_origin(compact.0, 0);
+    let cameo = (f64::from(x + 1), f64::from(y + 1));
+    let down = MouseScrollDelta::LineDelta(0.0, -1.0);
+    let up = MouseScrollDelta::LineDelta(0.0, 1.0);
+    let partial_up = MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, 25.0));
+    app.pointer_moved(cameo);
+    for _ in 1..rows {
+        app.pointer_wheel(down);
+    }
+    let bottom = rows - 1;
+    assert_eq!(row(&app), bottom);
+    assert_eq!(app.sidebar_slot_at(cameo, compact), Some(slots[bottom * 2]));
+    capture(&app, "resize-before");
+
+    for (name, height, clamped, delta) in [
+        ("all-fit", 252 + rows as u32 * 50, 0, up),
+        ("no-cards", 301, 0, down),
+        ("bottom-bound", 352, bottom - 1, down),
+        ("fractional", 352, bottom - 1, partial_up),
+    ] {
+        app.resize_window((compact.0, height), 1.0).unwrap();
+        app.pointer_moved(cameo);
+        assert_eq!(row(&app), clamped, "{name} initial clamp");
+        app.pointer_wheel(delta);
+        assert_eq!(row(&app), clamped, "{name} wheel leaves the visible row");
+        app.resize_window(compact, 1.0).unwrap();
+        app.pointer_moved(cameo);
+        capture(&app, &format!("resize-{name}-after"));
+        assert_eq!(row(&app), bottom, "{name} restores the remembered row");
+        assert_eq!(app.sidebar_slot_at(cameo, compact), Some(slots[bottom * 2]));
+    }
+
+    app.resize_window((compact.0, 352), 1.0).unwrap();
+    app.pointer_moved(cameo);
+    app.pointer_wheel(up);
+    assert_eq!(row(&app), bottom - 2);
+    app.resize_window(compact, 1.0).unwrap();
+    assert_eq!(row(&app), bottom - 2, "scrolling saves the new row");
+    assert_eq!(
+        app.sidebar_slot_at(cameo, compact),
+        Some(slots[(bottom - 2) * 2])
+    );
+    assert_eq!(app.selected, selected);
+    assert_eq!(app.pending, pending);
+    assert_eq!(app.view.zoom, zoom);
+    assert_eq!(
+        yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+        before
+    );
+    println!("No-op wheel input in four resize and wheel cases preserves the saved row and slot. Actual scrolling updates both, with match bytes, orders, selection and zoom unchanged.");
+}
+
+#[test]
 fn sidebar_scroll_hold_delays_repeats_and_never_catches_up_or_switches_arrows() {
     for size in [(640, 302), (800, 352), (1280, 480)] {
         let mut app = fixture(size);

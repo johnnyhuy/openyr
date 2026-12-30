@@ -1,0 +1,2101 @@
+[[scenario]]
+scope = "Reversal, pose and visible pick mask through a tick 51 simulation reload"
+state = "implemented"
+groups = ["movement", "animation", "rendering", "save-load", "determinism"]
+target = "yr-app --bin openyr"
+test = "authored_route_matches_each_tick_with_uneven_refresh_and_sim_reload"
+
+[[scenario]]
+scope = "A vehicle redirected between tile centres finishes its stride across a reload"
+state = "implemented"
+issue = 1571
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "redirected_drive_finishes_the_same_stride_after_reload"
+
+[[scenario]]
+scope = "The arriving hull and click map stay aligned with a separately parked vehicle"
+state = "implemented"
+issue = 1571
+groups = ["movement", "animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "redirected_vehicle_settles_on_the_parked_pose_and_pick_mask"
+
+[[scenario]]
+scope = "Attack-move holds a fixed course after a reload or a repeated order and stops on contact"
+state = "implemented"
+issue = 1577
+groups = ["movement", "combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "attack_move_keeps_course_until_a_redirect_or_contact"
+
+[[scenario]]
+scope = "Unopposed attack-move matches the displayed hull and click map of an ordinary move through arrival"
+state = "implemented"
+issue = 1577
+groups = ["movement", "animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "clear_attack_move_matches_the_moving_hull_and_click_target"
+
+[[scenario]]
+scope = "Only an unchanged attack-move keeps the wait for a free path in a field match"
+state = "implemented"
+issue = 1589
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "attack_move_wait_belongs_to_the_current_route"
+
+[[scenario]]
+scope = "Repeated attack-move orders follow the single click detour through arrival and reload"
+state = "implemented"
+issue = 1589
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "repeated_attack_move_follows_the_same_detour_after_a_reload"
+
+[[scenario]]
+scope = "A detouring unit responds to a new blocker, Stop, a redirect and enemy contact"
+state = "implemented"
+issue = 1589
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "detouring_attack_move_still_obeys_contact_stop_and_a_new_destination"
+
+[[scenario]]
+scope = "The visible hull and click map match one attack-move when the order repeats every ten ticks"
+state = "implemented"
+issue = 1589
+groups = ["movement", "animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "repeated_attack_move_matches_a_single_order_around_a_friendly_vehicle"
+
+[[scenario]]
+scope = "Short vehicle routes initialise only nearby search cells across a map offset"
+state = "implemented"
+issue = 1616
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "short_routes_only_initialise_nearby_cells"
+
+[[scenario]]
+scope = "A nearby move still finds the only opening at the far map edge and fails when it is occupied"
+state = "implemented"
+issue = 1616
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "a_nearby_goal_can_require_a_detour_to_the_far_edge"
+
+[[scenario]]
+scope = "A shared preview rejects other starts in the same unreachable area before and after reload"
+state = "implemented"
+issue = 1617
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_blocked_group_shares_one_search_before_and_after_reload"
+
+[[scenario]]
+scope = "A failed preview that respects buildings cannot suppress a direct approach through a different view"
+state = "implemented"
+issue = 1617
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_blocked_preview_cannot_hide_an_approach_to_enclosed_ground"
+
+[[scenario]]
+scope = "Field and radar agree on each reachable unit before and after reload with a sealed cliff or one distant opening"
+state = "implemented"
+issue = 1617
+groups = ["movement", "save-load"]
+target = "yr-app --bin openyr"
+test = "field_and_radar_only_order_the_group_on_the_reachable_bank"
+
+[[scenario]]
+scope = "Movement previews check a distant gap and a sealed wall without allocating weighted route records"
+state = "implemented"
+issue = 1619
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "move_previews_need_no_weighted_route_records_even_for_a_far_detour"
+
+[[scenario]]
+scope = "Preview decisions match weighted routes across missing cells, water, a wall and a ramp"
+state = "implemented"
+issue = 1619
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "movement_previews_match_routes_on_both_sides_of_a_ramp"
+
+[[scenario]]
+scope = "Six walkers share a reachable detour before and after reload without changing the save"
+state = "implemented"
+issue = 1620
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "a_group_can_share_the_long_detour_through_one_opening"
+
+[[scenario]]
+scope = "Leaving a blocked start cannot grant another unit passage through the obstacle"
+state = "implemented"
+issue = 1620
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_stranded_start_cannot_connect_two_passable_banks"
+
+[[scenario]]
+scope = "A group detouring to the map edge keeps the individual weighted routes on the order tick and after reload"
+state = "implemented"
+issue = 1623
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_long_group_detour_keeps_each_vehicles_route_on_the_order_tick"
+
+[[scenario]]
+scope = "Routes from different starts choose either opening using the movement cost of each destination cell"
+state = "implemented"
+issue = 1623
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "detours_use_the_cost_of_entering_each_cell_and_keep_both_openings"
+
+[[scenario]]
+scope = "A fast parallel road keeps the original queue order if a skipped step could arrive first"
+state = "implemented"
+issue = 1623
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "a_faster_parallel_road_can_require_the_original_queue_order"
+
+[[scenario]]
+scope = "A group facing a continuous cliff can still move on the far bank and through a new gap after reload"
+state = "implemented"
+issue = 1625
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "failed_group_moves_only_reject_the_disconnected_bank_for_one_tick"
+
+[[scenario]]
+scope = "An unsuccessful search through buildings still permits an approach on connected ground"
+state = "implemented"
+issue = 1625
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_failed_detour_does_not_hide_an_approach_across_open_ground"
+
+[[scenario]]
+scope = "Walkers and mixed groups share long detours while keeping each stop and route across a reload and reversed orders"
+state = "implemented"
+issue = 1626
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_formation_keeps_the_individual_routes_to_all_its_stops"
+
+[[scenario]]
+scope = "A formation can split between two openings when different stops favour opposite sides"
+state = "implemented"
+issue = 1626
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "nearby_formation_stops_can_choose_opposite_ends_of_a_cliff"
+
+[[scenario]]
+scope = "An unreachable reference cell does not block a nearby destination on the other side of a wall"
+state = "implemented"
+issue = 1626
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_nearby_stop_can_be_reachable_across_a_wall_from_the_reference"
+
+[[scenario]]
+scope = "Vehicles detouring across fast roads keep each waypoint after reload and reversed orders with default and configured costs"
+state = "implemented"
+issue = 1627
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "road_detours_share_work_without_changing_vehicle_routes"
+
+[[scenario]]
+scope = "Walkers without a road speed bonus keep the same detour limit despite diagonal rounding"
+state = "implemented"
+issue = 1627
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "diagonal_rounding_alone_does_not_widen_a_detour"
+
+[[scenario]]
+scope = "An isolated retry on a road preserves shared costs for the next start. Repeated retries revert to independent searches"
+state = "implemented"
+issue = 1627
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "one_unsafe_road_route_does_not_disable_the_next_detour"
+
+[[scenario]]
+scope = "A road or paved strip ending at a cliff keeps shared detours and every vehicle route through reload and reversed commands"
+state = "implemented"
+issue = 1638
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_fast_approach_ending_at_the_cliff_keeps_sharing_the_detour"
+
+[[scenario]]
+scope = "A discarded step can affect later queue order from the first tie at its priority"
+state = "implemented"
+issue = 1638
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "a_skipped_step_can_compete_from_its_first_priority_tie"
+
+[[scenario]]
+scope = "A walker surrounded by parked teammates takes a free place on the approach after reload. The choice of place needs measurement"
+state = "approximate"
+issue = 1631
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "the_last_walker_finishes_a_detour_beside_a_surrounded_place"
+
+[[scenario]]
+scope = "Choosing a nearby stop respects occupied and reserved places in either command order"
+state = "implemented"
+issue = 1631
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "a_walker_leaves_the_incoming_walkers_place_free"
+
+[[scenario]]
+scope = "A walker waits for a slow departure to clear the last approach to its assigned place"
+state = "implemented"
+issue = 1631
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "an_infantry_queue_can_wait_for_the_last_approach_to_clear"
+
+[[scenario]]
+scope = "Only ordinary moves to infantry places can finish beside a group of parked friendly units"
+state = "implemented"
+issue = 1631
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "only_friendly_formation_stops_can_redirect_an_ordinary_walk"
+
+[[scenario]]
+scope = "A walker can join another walker beside a parked vehicle without sharing the vehicle tile"
+state = "approximate"
+issue = 1631
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_walker_can_finish_beside_a_parked_vehicle_without_sharing_its_cell"
+
+[[scenario]]
+scope = "A convoy crosses one opening and finishes beside a parked group after reload. The stopping distance is an engine choice"
+state = "approximate"
+issue = 1628
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_convoy_clears_the_passage_and_parks_around_a_full_destination"
+
+[[scenario]]
+scope = "Vehicles can take a closer approach to a crowded destination without losing the original click"
+state = "approximate"
+issue = 1628
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "parking_detours_keep_the_click_when_another_vehicle_fills_a_gap"
+
+[[scenario]]
+scope = "An occupied approach stays open for a vehicle that takes longer than a replan to leave"
+state = "implemented"
+issue = 1628
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_departing_vehicle_keeps_the_queue_alive_until_the_gap_opens"
+
+[[scenario]]
+scope = "A move to an enclosed courtyard stops searching locally when the gate is sealed or occupied"
+state = "implemented"
+issue = 1622
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_sealed_courtyard_does_not_search_the_whole_outside"
+
+[[scenario]]
+scope = "An open gate on the far side of a large enclosure keeps every waypoint of the weighted route"
+state = "implemented"
+issue = 1622
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "a_large_enclosure_still_allows_a_distant_gate"
+
+[[scenario]]
+scope = "An outside approach remains reachable even when its reference cell is sealed off"
+state = "implemented"
+issue = 1622
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_long_approach_can_stop_beside_an_isolated_reference_cell"
+
+[[scenario]]
+scope = "Move and attack-move approach a closed ring and enter an open one across reloads"
+state = "approximate"
+issue = 1108
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "enclosed_ground_accepts_moves_and_stops_at_the_outer_edge_across_reload"
+
+[[scenario]]
+scope = "A new foundation forces a detour or a stop outside a sealed wall through reload"
+state = "implemented"
+issue = 1590
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "fresh_foundations_interrupt_cached_routes_and_still_allow_a_detour"
+
+[[scenario]]
+scope = "Foundations block a diagonal corner and an extra step with spare movement"
+state = "implemented"
+issue = 1590
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "stored_route_checks_diagonal_corners_and_spare_distance"
+
+[[scenario]]
+scope = "Pursuit follows the move control until the first shot at the range boundary"
+state = "implemented"
+issue = 1581
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "pursuit_crosses_the_same_waypoint_as_move_until_we_reach_range"
+
+[[scenario]]
+scope = "Pursuit holds a waypoint across reload and repeated attacks but honours a blocked cell or a new route"
+state = "implemented"
+issue = 1581
+groups = ["movement", "combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "pursuit_holds_only_the_current_waypoint_across_reload_and_repeated_orders"
+
+[[scenario]]
+scope = "An approaching target crossing into range on the movement step triggers a shot and clears the saved course"
+state = "implemented"
+issue = 1581
+groups = ["movement", "combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_target_moving_into_range_during_the_step_releases_the_course_at_fire"
+
+[[scenario]]
+scope = "A pursuing vehicle and its click target follow the same path as a move to firing range"
+state = "implemented"
+issue = 1581
+groups = ["movement", "animation", "rendering", "combat"]
+target = "yr-app --bin openyr"
+test = "pursuit_stays_on_the_moving_hull_until_the_first_shot"
+
+[[scenario]]
+scope = "Removing or destroying a target clears its pursuit waypoint before saving"
+state = "implemented"
+issue = 1582
+groups = ["movement", "combat", "save-load"]
+target = "yr-sim --lib"
+test = "losing_the_attack_target_releases_the_pursuit_waypoint"
+
+[[scenario]]
+scope = "A guard resumes or engages another hostile on the tick its target disappears"
+state = "implemented"
+issue = 1582
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "a_guard_can_resume_or_reacquire_when_a_target_leaves_the_field"
+
+[[scenario]]
+scope = "Pause and resume during a visible stride"
+state = "implemented"
+groups = ["animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "resuming_a_move_keeps_the_drawn_body_and_clickable_pixels_on_course"
+
+[[scenario]]
+scope = "A five-tile diagonal keeps its per-axis distance through tile centres on full and half-speed terrain"
+state = "implemented"
+issue = 1594
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "diagonal_centres_stay_aligned_at_full_and_half_terrain_rates"
+
+[[scenario]]
+scope = "A straight diagonal crosses a centre but still stops at a bend or an occupied next tile"
+state = "implemented"
+issue = 1594
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_diagonal_stride_still_checks_the_next_occupant_and_bend"
+
+[[scenario]]
+scope = "A six-unit half-speed stride uses the last unit after a five-unit approach to the centre"
+state = "implemented"
+issue = 1594
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_fractional_diagonal_spends_the_whole_projected_step"
+
+[[scenario]]
+scope = "A diagonal step entering slower terrain rescales its remaining distance"
+state = "implemented"
+issue = 1594
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_diagonal_stride_rescales_at_a_change_of_ground"
+
+[[scenario]]
+scope = "The hull and click map match equal 20-unit steps across five tiles. Independent timing covers only one flat route"
+state = "approximate"
+issue = 1594
+groups = ["movement", "animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "five_tile_drive_matches_equal_steps_in_the_frame_and_click_map"
+
+[[scenario]]
+scope = "Straight diagonal travel agrees with a direct route before and after a waypoint reload"
+state = "implemented"
+issue = 1573
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "diagonal_carry_stays_on_the_direct_line_across_centres"
+
+[[scenario]]
+scope = "Vehicle pixels and click targets match equal steps across a diagonal cell centre"
+state = "implemented"
+issue = 1573
+groups = ["movement", "animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "diagonal_crossing_matches_equal_axis_steps_on_screen"
+
+[[scenario]]
+scope = "A diagonal stride on a cell boundary avoids a parked unit through reload without turning or delaying arrival"
+state = "implemented"
+issue = 1592
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "straight_diagonal_clears_a_parked_unit_without_an_extra_turn"
+
+[[scenario]]
+scope = "Off-centre walking and driving orders avoid both occupied sides of all four diagonals"
+state = "implemented"
+issue = 1592
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "off_centre_turns_keep_both_sides_of_a_diagonal_clear"
+
+[[scenario]]
+scope = "A diagonal redirect leaves both hulls selectable at half and whole ticks. The exact corner path needs independent measurement"
+state = "approximate"
+issue = 1592
+groups = ["movement", "animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_diagonal_redirect_keeps_the_parked_vehicle_selectable"
+
+[[scenario]]
+scope = "Reversal cadence at 60, 120 and 144 Hz, pending external calibration"
+state = "approximate"
+groups = ["movement", "animation"]
+target = "yr-app --bin openyr"
+test = "display_cadence_interpolates_a_reversal_without_changing_travel_time"
+
+[[scenario]]
+scope = "A displayed half turn agrees with eight slower steering steps"
+state = "implemented"
+issue = 1561
+groups = ["movement", "animation"]
+target = "yr-app --lib"
+test = "displayed_half_turn_matches_eight_steering_steps"
+
+[[scenario]]
+scope = "All 256 heading pairs per starting direction take the shorter arc with clockwise ties"
+state = "implemented"
+issue = 1561
+groups = ["animation"]
+target = "yr-app --lib"
+test = "display_turns_follow_the_short_arc_with_clockwise_ties"
+
+[[scenario]]
+scope = "Hull and turret midway through a reversal match the colour and pick map of a direct aim"
+state = "implemented"
+issue = 1561
+groups = ["animation", "combat", "rendering"]
+target = "yr-app --bin openyr"
+test = "opposite_targets_turn_clockwise_between_releases"
+
+[[scenario]]
+scope = "Seed 42 projectile launch and impact event sequence"
+state = "implemented"
+groups = ["combat", "replay", "save-load", "determinism"]
+target = "yr-sim --test projectile_damage"
+test = "authored_flight_repeats_ordered_events_across_reload"
+
+[[scenario]]
+scope = "A burst empties or destroys an occupied neutral building after the second round launches. Saves preserve the flight and reload"
+state = "implemented"
+issue = 1596
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "evacuation_during_a_burst_preserves_the_released_round_and_reload"
+
+[[scenario]]
+scope = "A two-round attack continues against an occupied or player-owned target and stops when the target returns to neutral control"
+state = "implemented"
+issue = 1596
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "only_losing_the_target_interrupts_a_two_round_garrison_attack"
+
+[[scenario]]
+scope = "Rubble matches across a reload both while an order notice is visible and after it expires"
+state = "implemented"
+issue = 1738
+groups = ["rendering", "save-load", "determinism"]
+target = "yr-app --bin openyr"
+test = "garrison_rubble_survives_reload_without_a_live_building_or_hit_target"
+
+[[scenario]]
+scope = "A repeated order after forced evacuation cannot revive a cancelled missile or refund the first slot"
+state = "implemented"
+issue = 1597
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "repeating_an_attack_after_evacuation_cannot_revive_the_second_missile"
+
+[[scenario]]
+scope = "A turret firing straight ahead leaves the steering pose and click map intact in both turn directions"
+state = "implemented"
+issue = 1569
+groups = ["movement", "animation", "combat", "rendering"]
+target = "yr-app --bin openyr"
+test = "straight_shot_keeps_the_last_steering_step_under_the_turret"
+
+[[scenario]]
+scope = "A rocket released at the end of a turn keeps its course, contact and vehicle response through reload"
+state = "implemented"
+issue = 1569
+groups = ["animation", "combat", "save-load"]
+target = "yr-app --bin openyr"
+test = "steering_under_a_straight_shot_preserves_the_flight_through_reload"
+
+[[scenario]]
+scope = "A fixed gun changing aim on release matches the pre-aimed frame, pick map and trail at five display phases"
+state = "implemented"
+issue = 1563
+groups = ["animation", "combat", "rendering"]
+target = "yr-app --bin openyr"
+test = "fixed_gun_faces_the_shot_from_the_first_display_sample"
+
+[[scenario]]
+scope = "Fixed and independent guns preserve impact order, damage and vehicle reaction across a release-tick save"
+state = "implemented"
+issue = 1563
+groups = ["combat", "save-load", "determinism"]
+target = "yr-app --bin openyr"
+test = "release_keeps_the_turret_independent_and_damage_on_the_contact_tick"
+
+[[scenario]]
+scope = "A reserved passenger walks around a waiting passenger after a reload in either unit ID order"
+state = "implemented"
+issue = 1599
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_reserved_passenger_walks_around_the_waiter_after_reload"
+
+[[scenario]]
+scope = "A reserved passenger waits for a free approach and boards once after it opens"
+state = "implemented"
+issue = 1599
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "a_blocked_reservation_survives_until_an_approach_opens"
+
+[[scenario]]
+scope = "A surrounded carrier skips path searches for the entry preview and order until an approach opens"
+state = "implemented"
+issue = 1602
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_sealed_carrier_skips_route_search_for_previews_and_orders"
+
+[[scenario]]
+scope = "A waiting walker saves the new carrier cell without moving and can board after Stop"
+state = "implemented"
+issue = 1600
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "a_stationary_waiter_follows_the_carrier_cell_across_a_save"
+
+[[scenario]]
+scope = "Clicking a one-seat transport sends both walkers and plays the entry cue once on admission"
+state = "implemented"
+issue = 1599
+groups = ["movement", "audio"]
+target = "yr-app --bin openyr"
+test = "a_shared_approach_plays_one_entry_cue_when_the_reserved_walker_boards"
+
+[[scenario]]
+scope = "Order acknowledgement and two departures with synthetic PCM"
+state = "implemented"
+groups = ["audio"]
+target = "yr-app --lib"
+test = "movement_audio_separates_the_order_from_two_actual_departures"
+
+[[scenario]]
+scope = "First engine cue and mixed samples on a tracked reversal, stop before travel and stationary aim"
+state = "implemented"
+issue = 1575
+groups = ["audio", "movement", "combat"]
+target = "yr-app --bin openyr"
+test = "engine_starts_with_the_first_hull_turn_on_move_attack_move_and_pursuit"
+
+[[scenario]]
+scope = "Engine sound across a saved route"
+state = "implemented"
+groups = ["audio", "save-load"]
+target = "yr-app --lib"
+test = "movement_audio_does_not_restart_after_loading_an_active_route"
+
+[[scenario]]
+scope = "Lepton distance for the recorded input pairs only"
+state = "verified"
+evidence = "docs/formats/native-kernels.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "lepton_distance_matches_executed_retail_results"
+
+[[scenario]]
+scope = "Fixed weapons aim after movement for idle defence, attack-move, direct orders and pursuit through a reload"
+state = "implemented"
+issue = 1565
+groups = ["combat", "movement", "save-load", "determinism"]
+target = "yr-sim --test projectile_damage"
+test = "fixed_weapons_use_both_positions_after_movement_across_save_and_reload"
+
+[[scenario]]
+scope = "Compare the muzzle, flight, impact and clickable pixels of two mounts following the same crossing target"
+state = "implemented"
+issue = 1565
+groups = ["combat", "animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "defence_aims_at_the_crossing_target_on_the_release_tick"
+
+[[scenario]]
+scope = "Original replay command stream"
+state = "missing"
+issue = 689
+
+[[scenario]]
+scope = "Reverse the available yard frames and retain the footprint and picking through a saved ground order"
+state = "approximate"
+issue = 1265
+groups = ["movement", "animation", "rendering", "save-load", "determinism"]
+target = "yr-app --bin openyr"
+test = "packing_yard_keeps_its_footprint_and_click_targets_until_the_vehicle_turns"
+
+[[scenario]]
+scope = "Separate a yard movement reply from engine start across a mid-pack save"
+state = "implemented"
+issue = 1265
+groups = ["movement", "audio", "save-load"]
+target = "yr-app --bin openyr"
+test = "packing_replies_at_the_order_and_starts_the_engine_once_after_reload"
+
+[[scenario]]
+scope = "Stop during packing restores the production host and paid work"
+state = "implemented"
+issue = 1265
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "stop_cancels_a_packing_yard_and_resumes_paid_work"
+
+[[scenario]]
+scope = "Yard destination replacement, blocked release and the saved countdown"
+state = "implemented"
+issue = 1265
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "packing_rechecks_the_exit_and_retains_the_original_deadline_on_retarget"
+
+[[scenario]]
+scope = "Normal-rate packing duration, sidebar, selection and footprint timing for ground orders and D"
+state = "missing"
+issue = 1265
+
+[[scenario]]
+scope = "Exposed factory rollout pixels and click targets after reload"
+state = "implemented"
+groups = ["rendering", "save-load"]
+target = "yr-app --bin openyr"
+test = "factory_rollout_draws_and_picks_the_same_exposed_pixels_after_reload"
+
+[[scenario]]
+scope = "Paid orders lose placement at tick 12 and survive a save, one refund and a replacement yard"
+state = "implemented"
+issue = 1559
+groups = ["rendering", "save-load", "determinism"]
+target = "yr-app --bin openyr"
+test = "paid_orders_wait_for_a_usable_yard_and_survive_reload"
+
+[[scenario]]
+scope = "Retreating target crosses a short waypoint without changing rocket cruise pacing"
+state = "implemented"
+issue = 1473
+groups = ["animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "pursuing_rockets_keep_cruising_through_a_short_waypoint_step"
+
+[[scenario]]
+scope = "Return fire shares the tilted barrel pose at release through reload, contact and target reaction"
+state = "implemented"
+issue = 1579
+groups = ["animation", "combat", "rendering", "save-load", "determinism"]
+target = "yr-app --bin openyr"
+test = "rocking_gun_releases_the_flash_line_and_shell_from_the_same_mount"
+
+[[scenario]]
+scope = "A visible round keeps its release angle after launcher loss until it crosses fog"
+state = "implemented"
+issue = 1579
+groups = ["combat", "rendering"]
+target = "yr-app --bin openyr"
+test = "losing_the_gun_preserves_a_visible_shot_but_a_sight_gap_breaks_the_path"
+
+[[scenario]]
+scope = "Moving muzzle flash, first round and trail share the displayed firing point on level ground and ramps"
+state = "implemented"
+issue = 1567
+groups = ["animation", "combat", "rendering"]
+target = "yr-app --bin openyr"
+test = "moving_gun_keeps_flash_and_first_round_on_the_displayed_mount"
+
+[[scenario]]
+scope = "Reload after release preserves the hit, vehicle response and click targets"
+state = "implemented"
+issue = 1567
+groups = ["combat", "save-load", "rendering"]
+target = "yr-app --bin openyr"
+test = "moving_gun_release_rejoins_saved_flight_before_damage_and_reaction"
+
+[[scenario]]
+scope = "A line reaching the target on release moves only at the firing end"
+state = "implemented"
+issue = 1567
+groups = ["combat", "rendering"]
+target = "yr-app --bin openyr"
+test = "moving_gun_keeps_immediate_contact_at_the_target"
+
+[[scenario]]
+scope = "A missing mount retains the observed origin and fog stops tracking the gun"
+state = "implemented"
+issue = 1567
+groups = ["combat", "rendering"]
+target = "yr-app --bin openyr"
+test = "moving_gun_respects_visibility_and_a_line_without_mount_metadata"
+
+[[scenario]]
+scope = "Rocket shares the last two visible pursuit intervals"
+state = "implemented"
+issue = 1474
+groups = ["animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "long_pursuits_share_the_last_two_intervals"
+
+[[scenario]]
+scope = "Repeated rocket approach corrections include the visible distance still to draw"
+state = "implemented"
+issue = 1474
+groups = ["animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "repeated_approaches_include_the_distance_still_to_draw"
+
+[[scenario]]
+scope = "Original rocket pursuit pacing and final approach"
+state = "missing"
+issue = 102
+
+[[scenario]]
+scope = "Opt-in pan draw timings preserve rendered pixels, pick IDs and simulation hashes"
+state = "implemented"
+issue = 1342
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "pan_draw_probe_reports_stages_without_changing_frame_or_pick_pixels"
+
+[[scenario]]
+scope = "Camera, moving vehicle and pick map on the first two redraws after measured live stalls"
+state = "implemented"
+issue = 1342
+groups = ["movement", "animation", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "delayed_redraws_keep_the_pan_pose_and_pick_map_in_step"
+
+[[scenario]]
+scope = "A delayed direct launch matches the vehicle pose, colours and picks of an on-time first redraw"
+state = "implemented"
+issue = 1759
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "a_delayed_direct_launch_keeps_the_first_vehicle_pose_and_picks"
+
+[[scenario]]
+scope = "A covered direct launch starts on its first scheduled wake and keeps the 250 ms catch-up limit"
+state = "implemented"
+issue = 1759
+groups = ["movement", "determinism"]
+target = "yr-app --bin openyr"
+test = "a_direct_launch_can_start_covered_and_still_catch_up"
+
+[[scenario]]
+scope = "An order before the first redraw waits for the first tick and survives the redraw"
+state = "implemented"
+issue = 1759
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "a_click_before_the_first_draw_starts_the_direct_launch_clock"
+
+[[scenario]]
+scope = "A covered window resumes with current vehicle pixels and picks after 23 skipped redraws at 100 Hz"
+state = "implemented"
+issue = 1755
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "uncovered_window_redraws_the_current_vehicle_and_pick_map"
+
+[[scenario]]
+scope = "Redrawing requires a visible window and a usable surface in either restoration order"
+state = "implemented"
+issue = 1755
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "uncover_and_resize_require_both_visibility_and_a_surface"
+
+[[scenario]]
+scope = "A 13-step redraw gap at 100 Hz limits a held pan to 100 ms while the vehicle advances eight ticks"
+state = "implemented"
+issue = 1342
+groups = ["movement", "animation", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "a_long_drawable_wait_caps_the_pan_but_keeps_all_vehicle_ticks"
+
+[[scenario]]
+scope = "Zoom during an arrow pan preserves earlier travel, vehicle pixels and click targets across missed redraws"
+state = "implemented"
+issue = 1636
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "zoom_during_a_held_pan_uses_the_previous_scale_for_missed_steps"
+
+[[scenario]]
+scope = "A held pan reaches the old map boundary before zoom and shares one time limit across several zoom events"
+state = "implemented"
+issue = 1636
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "zoom_respects_the_old_map_edge_and_the_shared_pan_limit"
+
+[[scenario]]
+scope = "Wheel zoom keeps straight edge travel at the old scale, vehicle pixels and click targets across missed redraws"
+state = "implemented"
+issue = 1732
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "wheel_zoom_keeps_straight_edge_travel_from_missed_redraws"
+
+[[scenario]]
+scope = "Wheel zoom keeps corner travel along the free axis at the old scale, vehicle pixels and click targets across missed redraws"
+state = "implemented"
+issue = 1732
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "wheel_zoom_keeps_corner_travel_from_missed_redraws"
+
+[[scenario]]
+scope = "Edge travel before a wheel zoom stops at the old map limits at five display rates"
+state = "implemented"
+issue = 1732
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "edge_travel_before_zoom_stops_at_the_old_map_limits"
+
+[[scenario]]
+scope = "Edge travel shares one 100 ms limit across several wheel zoom events"
+state = "implemented"
+issue = 1732
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "edge_travel_across_zoom_events_shares_the_pan_limit"
+
+[[scenario]]
+scope = "A wheel turn at 400% keeps earlier edge and corner travel, the frame and the vehicle click targets"
+state = "implemented"
+issue = 1736
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "wheel_at_maximum_zoom_keeps_missed_edge_travel"
+
+[[scenario]]
+scope = "A wheel turn at 25% keeps edge travel along the free axis, the frame and the vehicle click targets"
+state = "implemented"
+issue = 1736
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "wheel_at_minimum_zoom_keeps_missed_edge_travel"
+
+[[scenario]]
+scope = "An unchanged zoom leaves a held arrow's full pan for the redraw"
+state = "implemented"
+issue = 1736
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "wheel_at_a_zoom_limit_leaves_held_arrow_travel_for_the_redraw"
+
+[[scenario]]
+scope = "Command handing a held arrow to the opposite edge matches an arrow release for camera travel, pixels and pick IDs"
+state = "implemented"
+issue = 1610
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "late_modifier_reversal_matches_releasing_the_arrow"
+
+[[scenario]]
+scope = "Desktop modifiers preserve same-direction camera travel and avoid backdating a reversal at five refresh rates"
+state = "implemented"
+issue = 1610
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "late_modifiers_keep_continuous_pan_time_across_display_rates"
+
+[[scenario]]
+scope = "A fresh key or edge pan after a missed redraw matches the vehicle, camera and picks of a steady run"
+state = "implemented"
+issue = 1604
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "fresh_pan_after_a_gap_matches_regular_redraws"
+
+[[scenario]]
+scope = "An arrow continuing a pan from the screen edge preserves camera travel, vehicle pose and pick IDs across missed redraws"
+state = "implemented"
+issue = 1606
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "arrow_continuing_an_edge_pan_preserves_elapsed_time"
+
+[[scenario]]
+scope = "Holding an arrow through a second key tap within one display step preserves camera travel, pixels and click targets"
+state = "implemented"
+issue = 1743
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "held_arrow_keeps_travel_when_a_second_key_taps_within_one_step"
+
+[[scenario]]
+scope = "Returning to the same edge within one display step preserves camera travel, pixels and click targets"
+state = "implemented"
+issue = 1743
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "held_edge_keeps_travel_when_the_pointer_returns_within_one_step"
+
+[[scenario]]
+scope = "A brief change of direction interrupts a held pan only across display steps, including a zoom after a long delay"
+state = "implemented"
+issue = 1743
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "brief_pan_changes_respect_step_boundaries_and_the_zoom_budget"
+
+[[scenario]]
+scope = "Held arrows and edge scrolling keep elapsed time while a reversal starts on its own display step"
+state = "implemented"
+issue = 1604
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "overdue_pan_keeps_held_time_but_starts_a_reversal_on_its_own_step"
+
+[[scenario]]
+scope = "A delayed corner pan matches the steady camera, vehicle pixels and hit IDs after reaching a map boundary"
+state = "implemented"
+issue = 1612
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "delayed_corner_scroll_keeps_the_displayed_vehicle_and_clickable_body_together"
+
+[[scenario]]
+scope = "An arrow or a straight edge continues a corner pan that reached a boundary during missed redraws"
+state = "implemented"
+issue = 1724
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "an_arrow_or_straight_edge_can_continue_a_corner_pan_after_a_gap"
+
+[[scenario]]
+scope = "An outward arrow or edge preserves both camera limits, vehicle pixels and click targets after missed redraws"
+state = "implemented"
+issue = 1729
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "a_continuing_arrow_or_edge_keeps_both_limits_after_a_corner_pan"
+
+[[scenario]]
+scope = "Reversing a corner pan in one display step matches a single left input for camera, pixels, hit IDs and simulation state"
+state = "implemented"
+issue = 1730
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "same_step_corner_reversals_match_a_single_left_input"
+
+[[scenario]]
+scope = "Both arrow orders start the same diagonal when an overdue corner pan has reached one boundary"
+state = "implemented"
+issue = 1730
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "both_arrow_orders_start_the_same_diagonal_after_a_corner_hits_an_edge"
+
+[[scenario]]
+scope = "A later display step or zoom keeps the previous corner travel within the shared time limit"
+state = "implemented"
+issue = 1730
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "a_later_step_or_zoom_keeps_the_earlier_corner_handoff"
+
+[[scenario]]
+scope = "Recentring after a corner input leaves only the current step for movement from the new position"
+state = "implemented"
+issue = 1730
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "recentring_during_corner_input_does_not_move_the_new_view_for_earlier_steps"
+
+[[scenario]]
+scope = "Switching from a corner pan respects fresh directions, reversals and the shared 100 ms limit"
+state = "implemented"
+issue = 1724
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "corner_handoff_respects_reversals_new_directions_and_the_shared_pan_limit"
+
+[[scenario]]
+scope = "A held pointer follows the free axis at all four corners and reverses at five display rates"
+state = "implemented"
+issue = 1612
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "missed_corner_steps_follow_each_free_axis_until_reversal"
+
+[[scenario]]
+scope = "Corner panning preserves the 100 ms catch-up limit and held arrow direction"
+state = "implemented"
+issue = 1612
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "corner_catch_up_keeps_the_time_limit_and_keyboard_direction"
+
+[[scenario]]
+scope = "A capped corner pan reserves a full display step for a following zoom at 144 Hz and 100.001 Hz"
+state = "implemented"
+issue = 1733
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "capped_corner_zoom_reserves_a_full_display_step"
+
+[[scenario]]
+scope = "A continuing corner pan keeps the same travel without zoom and stays inside the 100 ms limit"
+state = "implemented"
+issue = 1733
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "capped_corner_pan_keeps_travel_without_zoom_and_the_time_limit"
+
+[[scenario]]
+scope = "A ground click after missed redraws keeps the first turn, state and pick pixels in step"
+state = "implemented"
+issue = 1607
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "missed_redraws_do_not_backdate_a_mouse_move"
+
+[[scenario]]
+scope = "A stop during a drive after a redraw gap preserves the final position, frame and pick IDs"
+state = "implemented"
+issue = 1607
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "missed_redraws_do_not_backdate_a_keyboard_stop"
+
+[[scenario]]
+scope = "A move already waiting takes the missed tick before a stop on a display step without a tick"
+state = "implemented"
+issue = 1607
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "pending_move_precedes_stop_when_the_recovery_frame_has_no_tick"
+
+[[scenario]]
+scope = "Press, release and redraw share one 250 ms limit after a long stall"
+state = "implemented"
+issue = 1607
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "input_and_redraw_share_the_catch_up_limit"
+
+[[scenario]]
+scope = "Paused matches ignore late orders and a result during catch-up consumes the triggering event"
+state = "implemented"
+issue = 1607
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "late_input_respects_pause_and_result_screens"
+
+[[scenario]]
+scope = "A move delivered between redraws keeps the same tick across four game speeds and five refresh rates"
+state = "implemented"
+issue = 1607
+groups = ["movement", "determinism"]
+target = "yr-app --bin openyr"
+test = "delivered_orders_keep_their_tick_across_speeds_and_display_rates"
+
+[[scenario]]
+scope = "Movement orders survive a gap at 28 points along a vehicle route"
+state = "implemented"
+issue = 1609
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "redirects_keep_the_displayed_destination_across_cell_boundaries"
+
+[[scenario]]
+scope = "The first two frames after a redirect match a steady run with the displayed ground order"
+state = "implemented"
+issue = 1609
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "late_redirect_keeps_the_move_offered_on_bare_ground"
+
+[[scenario]]
+scope = "A selection box uses the displayed position through multiple late events and expires on redraw"
+state = "implemented"
+issue = 1609
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "late_box_uses_the_drawn_anchor_until_the_next_frame"
+
+[[scenario]]
+scope = "A painted vehicle still takes a direct click after missed ticks"
+state = "implemented"
+issue = 1609
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "late_body_click_still_selects_the_painted_vehicle"
+
+[[scenario]]
+scope = "A camera change or replacement match invalidates previous unit positions"
+state = "implemented"
+issue = 1609
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "missed_ticks_do_not_preserve_targets_across_view_or_match_changes"
+
+[[scenario]]
+scope = "Late clicks and selection boxes respect current ownership, visibility and survival"
+state = "implemented"
+issue = 1609
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "missed_ticks_recheck_ownership_sight_and_survival"
+
+[[scenario]]
+scope = "Vehicle clicks change from Select to Move only after the newer frame appears"
+state = "implemented"
+issue = 1640
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "clicks_follow_the_presented_vehicle_while_newer_frames_are_queued"
+
+[[scenario]]
+scope = "Ground orders and drag selection share the displayed camera and anchors"
+state = "implemented"
+issue = 1640
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "delayed_ground_orders_and_boxes_use_one_projection_per_event"
+
+[[scenario]]
+scope = "Delayed body hits still check current ownership, sight and survival"
+state = "implemented"
+issue = 1640
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "delayed_hits_still_require_current_ownership_sight_and_survival"
+
+[[scenario]]
+scope = "A late display callback cannot revive targets after resize or match replacement"
+state = "implemented"
+issue = 1640
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "late_callbacks_cannot_restore_targets_after_resize_or_match_replacement"
+
+[[scenario]]
+scope = "Dropped drawables preserve the confirmed vehicle through a long gap"
+state = "implemented"
+issue = 1640
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "skipped_drawables_keep_the_visible_body_until_a_replacement_appears"
+
+[[scenario]]
+scope = "A late display report recovers the moving body at button down"
+state = "implemented"
+issue = 1641
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "late_presentation_selects_the_edge_visible_at_press"
+
+[[scenario]]
+scope = "The press camera keeps vacated ground clickable after a reversal"
+state = "implemented"
+issue = 1641
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_reversal_keeps_vacated_ground_and_the_press_projection"
+
+[[scenario]]
+scope = "A held click survives map reuse while a drag uses the release frame"
+state = "implemented"
+issue = 1641
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_click_survives_map_reuse_but_a_box_uses_the_release_frame"
+
+[[scenario]]
+scope = "Live sight and gesture cancellation override a stored press"
+state = "implemented"
+issue = 1641
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_press_cannot_restore_a_hidden_target_or_survive_cancellation"
+
+[[scenario]]
+scope = "A queued press selects the vehicle or orders a move using the frame at button down"
+state = "implemented"
+issue = 1645
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "queued_press_keeps_the_vehicle_and_ground_from_before_delivery"
+
+[[scenario]]
+scope = "Repair, sale and placement use the press frame in either pan direction and take effect on the next tick"
+state = "implemented"
+issue = 1748
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "queued_building_presses_use_the_target_visible_at_button_down"
+
+[[scenario]]
+scope = "Immediate building actions validate the native press and read the drawable before its callback"
+state = "implemented"
+issue = 1748
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "building_presses_check_the_native_time_and_pixel_before_using_history"
+
+[[scenario]]
+scope = "A sale on a vanished building leaves the building under the pointer at delivery untouched"
+state = "implemented"
+issue = 1748
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_queued_sale_cannot_replace_a_missing_target_with_the_next_building"
+
+[[scenario]]
+scope = "Late building reports preserve the pressed pixel, queued command and next tick in both pan directions"
+state = "implemented"
+issue = 1751
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "late_building_reports_preserve_the_pressed_pixel_and_order_tick"
+
+[[scenario]]
+scope = "Repair, sale and placement with no report commit once before the next input or tick"
+state = "implemented"
+issue = 1751
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "disputed_building_orders_commit_once_by_release_or_the_first_tick"
+
+[[scenario]]
+scope = "Unconfirmed views that agree on a building or site allow immediate orders"
+state = "implemented"
+issue = 1751
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "unchanged_building_targets_still_commit_on_button_down"
+
+[[scenario]]
+scope = "A redraw after delivery cannot redirect a sale when neither retained view has a timestamp"
+state = "implemented"
+issue = 1751
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "missing_building_times_cannot_redirect_a_sale_to_a_later_redraw"
+
+[[scenario]]
+scope = "A queued press uses its map after eight newer draws and falls back after nine"
+state = "implemented"
+issue = 1645
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "queued_press_survives_eight_newer_draws_before_dispatch"
+
+[[scenario]]
+scope = "An unusable native event falls back to the frame at delivery even after a redraw"
+state = "implemented"
+issue = 1645
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "unrelated_or_unusable_native_presses_keep_the_delivery_frame"
+
+[[scenario]]
+scope = "A released click can use the drawable time before its callback for both the body and vacated ground"
+state = "implemented"
+issue = 1641
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "release_reads_the_drawable_before_its_callback"
+
+[[scenario]]
+scope = "An edge reported after release but before the next redraw keeps the original order tick"
+state = "implemented"
+issue = 1641
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "release_before_the_display_time_is_known_keeps_the_next_tick"
+
+[[scenario]]
+scope = "A missing drawable time falls back once before another input can act"
+state = "implemented"
+issue = 1641
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_missing_display_time_falls_back_once_before_the_next_input"
+
+[[scenario]]
+scope = "Unchanged click targets resolve immediately and cancellation clears an uncertain release"
+state = "implemented"
+issue = 1641
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_pending_drawable_only_defers_a_disputed_pixel"
+
+[[scenario]]
+scope = "A redraw with no tick can recover both the moving edge and the vacated ground before an order runs"
+state = "implemented"
+issue = 1641
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_redraw_between_release_and_the_next_tick_keeps_the_press_frame"
+
+[[scenario]]
+scope = "An unresolved edge commits once before the first tick of a catch-up"
+state = "implemented"
+issue = 1641
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "an_unreported_edge_falls_back_before_the_first_tick_of_a_catch_up"
+
+[[scenario]]
+scope = "A late report picks the displayed ground destination and nearest unit even when neither pixel contains a body"
+state = "implemented"
+issue = 1704
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "late_ground_click_uses_the_displayed_cell_and_its_nearest_unit"
+
+[[scenario]]
+scope = "The same nearby unit remains immediately selectable when a pan changes the ground cell"
+state = "implemented"
+issue = 1704
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "the_same_nearby_unit_in_two_different_cells_does_not_delay_selection"
+
+[[scenario]]
+scope = "An out-of-order display report keeps an earlier pending vehicle or ground hit eligible"
+state = "implemented"
+issue = 1641
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_later_display_report_cannot_hide_a_pending_frame_before_the_press"
+
+[[scenario]]
+scope = "Hover after release keeps the original click on the vehicle, vacated ground or destination until the next tick"
+state = "implemented"
+issue = 1708
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "moving_the_pointer_after_release_keeps_the_displayed_click_target"
+
+[[scenario]]
+scope = "A right drag or loss of the framebuffer commits a released click once before cancelling pointer tracking"
+state = "implemented"
+issue = 1708
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_drag_or_pointer_exit_after_release_commits_the_click_once"
+
+[[scenario]]
+scope = "Pressure, visibility and theme notifications preserve a pending vehicle or ground click through tick 43"
+state = "implemented"
+issue = 1746
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "window_notifications_keep_the_click_on_the_frame_visible_at_press"
+
+[[scenario]]
+scope = "A late report on the oldest retained pick map restores the vehicle or ground click at tick 43"
+state = "implemented"
+issue = 1712
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_late_first_display_survives_eight_newer_draws"
+
+[[scenario]]
+scope = "The oldest pending map leaves an unchanged destination immediate and commits a disputed one at the first tick"
+state = "implemented"
+issue = 1712
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "the_oldest_pending_map_only_holds_a_disputed_click_until_the_first_tick"
+
+[[scenario]]
+scope = "A repeated draw of one pick map can report before the first draw without changing the clicked target"
+state = "implemented"
+issue = 1713
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_repeat_display_cannot_hide_the_first_presentation_of_a_pick_map"
+
+[[scenario]]
+scope = "A callback for a single draw settles the order while its direct timestamp still reads zero"
+state = "implemented"
+issue = 1713
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_single_display_callback_settles_the_click_before_the_next_tick"
+
+[[scenario]]
+scope = "Moving edges whose display time is still unknown at the next order or first simulation tick"
+state = "missing"
+issue = 1641
+
+[[scenario]]
+scope = "Cause of the display delay when a Metal frame is already complete during a camera pan"
+state = "missing"
+issue = 1342
+
+[[scenario]]
+scope = "Changing a turning vehicle's clear border preserves colour, shadow coverage and pick IDs at six scales"
+state = "implemented"
+issue = 1555
+groups = ["animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "turning_vehicle_crop_preserves_body_shadow_and_pick_pixels"
+
+[[scenario]]
+scope = "A shuttle crossing the viewport edge keeps the colours and pick IDs of a padded draw"
+state = "implemented"
+issue = 1716
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "shuttle_colour_and_picking_follow_the_camera_across_the_sheet_edge"
+
+[[scenario]]
+scope = "A projected vehicle retains its colours and clickable pixels as its pivot crosses either axis"
+state = "implemented"
+issue = 1716
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "projected_vehicle_follows_the_camera_as_the_pivot_leaves_the_viewport"
+
+[[scenario]]
+scope = "A fractional sprite draw computes each clipped column once across all visible rows"
+state = "implemented"
+issue = 1693
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "fractional_sprite_draw_samples_each_visible_column_once"
+
+[[scenario]]
+scope = "Clipped object colour and hit IDs agree at transparent, shadow and translucent pixels"
+state = "implemented"
+issue = 1693
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "clipped_object_pixels_and_pick_ids_use_the_same_row_stride"
+
+[[scenario]]
+scope = "Colour and shroud share cached columns without overwriting gaps at fractional zoom"
+state = "implemented"
+issue = 1695
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "row_copy_keeps_repeated_samples_and_leaves_missing_columns_untouched"
+
+[[scenario]]
+scope = "Repeated diagonal pans at 110% zoom preserve colours, shroud and hit IDs through sight changes and camera holds"
+state = "implemented"
+issue = 1695
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "repeated_diagonal_pans_reuse_cached_terrain_and_clear_stale_fades"
+
+[[scenario]]
+scope = "Panning through solid shroud skips hidden samples while preserving map borders, remembered ground and click targets"
+state = "implemented"
+issue = 1718
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "hidden_ground_skips_sampling_but_keeps_the_map_border_and_remembered_tiles"
+
+[[scenario]]
+scope = "Following a unit copies only known terrain columns through reversals, zoom and sight changes"
+state = "implemented"
+issue = 1719
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "follow_pan_copies_only_known_ground_through_turns_and_sight_changes"
+
+[[scenario]]
+scope = "Panning across map edges keeps the border opaque, preserves alpha on hidden ground and clears covered hit IDs"
+state = "implemented"
+issue = 1753
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "scrolling_borders_cover_sprites_and_clear_hits_across_block_edges"
+
+[[scenario]]
+scope = "A clipped rotating vehicle preserves sorted surface colours and ordered pick callbacks at all 256 headings"
+state = "implemented"
+groups = ["rendering", "determinism"]
+target = "yr-render --lib"
+test = "vehicle_turn_matches_stable_depth_order_for_pixels_and_picks"
+
+[[scenario]]
+scope = "Native vehicle landmark movement across three independently observed slow turns"
+state = "missing"
+issue = 983
+
+[[scenario]]
+scope = "Clipped panel rows preserve source stride, transparency and partial images"
+state = "implemented"
+issue = 1553
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "clipped_canvas_rows_preserve_source_stride_and_transparency"
+
+[[scenario]]
+scope = "Zoomed-out pans reuse short runs and leave uncached shroud columns untouched"
+state = "implemented"
+issue = 1548
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "zoomed_out_pan_skips_short_copies_and_preserves_shroud_gaps"
+
+[[scenario]]
+scope = "Scouting preserves cached terrain outside changed shroud rows and matches a fresh draw across pan and zoom changes"
+state = "implemented"
+issue = 1692
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "changing_sight_reuses_unaffected_rows_during_a_pan"
+
+[[scenario]]
+scope = "Cached scrolling matches a fresh draw for terrain, shroud and hit IDs across reversals"
+state = "implemented"
+issue = 1548
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "scrolling_matches_fresh_terrain_shroud_and_hits_through_partial_edges"
+
+[[scenario]]
+scope = "Localized Skirmish settings captions fit the native form at 800x600 and 640x480"
+state = "implemented"
+issue = 1486
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "skirmish_setting_captions_fit_their_columns"
+
+[[scenario]]
+scope = "Participant dropdown arrows fit their Skirmish fields at 800x600 and 640x480"
+state = "implemented"
+issue = 1728
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "skirmish_participant_arrows_keep_to_their_fields"
+
+[[scenario]]
+scope = "Skirmish country and color choices remain readable with wide bitmap fonts"
+state = "implemented"
+issue = 1756
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "skirmish_country_and_color_choices_stay_readable"
+
+[[scenario]]
+scope = "Skirmish speed text fits the selector and popup at 800x600 and 640x480"
+state = "implemented"
+issue = 1726
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "skirmish_speed_text_fits_the_selector_and_popup"
+
+[[scenario]]
+scope = "Localized Options volume captions fit above their sliders at 800x600 and 640x480"
+state = "implemented"
+issue = 1488
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "options_volume_captions_fit_their_controls"
+
+[[scenario]]
+scope = "Small right drags move terrain, the clickable vehicle and box selection together"
+state = "implemented"
+issue = 1550
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "right_drag_keeps_the_ground_and_clickable_body_under_the_pointer"
+
+[[scenario]]
+scope = "A right drag covers the same distance for split and grouped pointer events"
+state = "implemented"
+issue = 1550
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "right_drag_tracks_the_same_screen_distance_for_split_and_grouped_events"
+
+[[scenario]]
+scope = "Reversing a right drag at the edge moves immediately without disturbing the free axis"
+state = "implemented"
+issue = 1550
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "right_drag_reverses_at_the_edge_without_losing_the_other_axis"
+
+[[scenario]]
+scope = "Box selection follows the rendered unit anchor across a fractional pan and reversal"
+state = "implemented"
+issue = 1490
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "selection_box_uses_the_fractional_pan_origin"
+
+[[scenario]]
+scope = "Body hits expire on fractional camera movement and recover after a redraw"
+state = "implemented"
+issue = 1492
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "unit_hits_expire_when_only_the_fractional_camera_origin_moves"
+
+[[scenario]]
+scope = "Radar recentering restores the frame and body hit after a fractional pan"
+state = "implemented"
+issue = 1494
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "radar_recenter_drops_the_previous_fractional_pan_origin"
+
+[[scenario]]
+scope = "Projectile line coverage follows a fractional camera pan"
+state = "implemented"
+issue = 1496
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "line_trail_uses_the_fractional_pan_origin"
+
+[[scenario]]
+scope = "A blocked pan preserves frame and picking at the map edge and reverses immediately"
+state = "implemented"
+issue = 1499
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "blocked_camera_pan_preserves_the_frame_and_body_hit"
+
+[[scenario]]
+scope = "The loading handoff retains prepared shroud and fog masks and the first match frame"
+state = "implemented"
+issue = 1501
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "boundary_masks_survive_the_loading_handoff"
+
+[[scenario]]
+scope = "Skirmish settings stay inside their rows with a tall bitmap font"
+state = "implemented"
+issue = 1503
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "skirmish_settings_keep_tall_glyphs_inside_their_rows"
+
+[[scenario]]
+scope = "Skirmish preview mode and map captions stay apart with a tall bitmap font"
+state = "implemented"
+issue = 1505
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "skirmish_preview_captions_keep_tall_glyphs_apart"
+
+[[scenario]]
+scope = "Front footer fits status and version text to their own height limits"
+state = "implemented"
+issue = 1506
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "front_footer_fits_status_and_version_to_their_own_rows"
+
+[[scenario]]
+scope = "Options volume captions fit above the slider borders with a tall bitmap font"
+state = "implemented"
+issue = 1512
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "options_volume_captions_clear_slider_borders"
+
+[[scenario]]
+scope = "Keyboard action captions fit above the focus underlines at nominal and compact sizes"
+state = "implemented"
+issue = 1514
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "keyboard_action_captions_clear_the_focus_underline"
+
+[[scenario]]
+scope = "Narrow map thumbnails remain visible in both menu previews and battle loading"
+state = "implemented"
+issue = 1516
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "narrow_map_previews_remain_visible"
+
+[[scenario]]
+scope = "Right-click cancels Keyboard hotkey capture before returning to Options"
+state = "implemented"
+issue = 1518
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "keyboard_right_click_cancels_hotkey_capture_before_leaving"
+
+[[scenario]]
+scope = "Enter retries mouse-initiated hotkey capture after cancellation and preserves preferences"
+state = "implemented"
+issue = 1520
+groups = ["rendering", "save-load"]
+target = "yr-app --bin openyr"
+test = "mouse_hotkey_capture_retries_without_resetting_the_binding"
+
+[[scenario]]
+scope = "An Options slider stays grabbed through Space and saves the continued drag"
+state = "implemented"
+issue = 1522
+groups = ["rendering", "save-load"]
+target = "yr-app --bin openyr"
+test = "options_slider_drag_survives_space"
+
+[[scenario]]
+scope = "Localized Keyboard action captions fit both button interiors at nominal and compact sizes"
+state = "implemented"
+issue = 1524
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "localized_keyboard_action_captions_fit_the_buttons"
+
+[[scenario]]
+scope = "Skirmish heading text fits above the participant fields at nominal and compact sizes"
+state = "implemented"
+issue = 1526
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "skirmish_headings_clear_the_participant_fields"
+
+[[scenario]]
+scope = "The Battle chooser shows both preview failure reasons when the active font would clip them"
+state = "implemented"
+issue = 1528
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "battle_preview_errors_use_a_face_that_fits_both_reasons"
+
+[[scenario]]
+scope = "Tall Battle chooser headings stay above both list borders at nominal and compact sizes"
+state = "implemented"
+issue = 1529
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "battle_chooser_headings_clear_both_list_borders"
+
+[[scenario]]
+scope = "Front shell button captions clear the keyboard underline at nominal and compact sizes"
+state = "implemented"
+issue = 1532
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "front_shell_button_captions_clear_the_focus_underline"
+
+[[scenario]]
+scope = "Wide front-menu fonts keep both complete Exit captions and preserve fitting bitmaps"
+state = "implemented"
+issue = 1684
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "front_shell_keeps_full_captions_when_a_wide_font_would_clip_them"
+
+[[scenario]]
+scope = "Wide bitmap fonts keep distinguishing map titles in the Battle chooser and Skirmish setup"
+state = "implemented"
+issue = 1686
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "wide_bitmap_fonts_keep_map_titles_visible_in_chooser_and_setup"
+
+[[scenario]]
+scope = "Wide bitmap fonts keep the preview stage, cancel instructions and Battle chooser progress readable"
+state = "implemented"
+issue = 1688
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "wide_front_fonts_keep_preview_loading_messages_readable"
+
+[[scenario]]
+scope = "The front preview uses the chooser's Cancel label and names Escape and Enter in its hint"
+state = "implemented"
+issue = 1690
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "front_preview_labels_cancellation_for_mouse_and_keyboard"
+
+[[scenario]]
+scope = "Options Scroll Rate leaves room for the speed value and slider at nominal and compact sizes"
+state = "implemented"
+issue = 1534
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "options_scroll_caption_clears_the_speed_and_slider"
+
+[[scenario]]
+scope = "The new-hotkey prompt fits above the focus underline at nominal and compact sizes"
+state = "implemented"
+issue = 1536
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "keyboard_hotkey_prompt_clears_the_focus_underline"
+
+[[scenario]]
+scope = "The chooser highlights the current mode while loading and predicts the accepted mode for a ready map"
+state = "implemented"
+issue = 1538
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "battle_chooser_highlights_the_resulting_skirmish_mode"
+
+[[scenario]]
+scope = "An enabled incoming front-menu button shows its label and hover frame during drawer transitions"
+state = "implemented"
+issue = 1540
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "front_shell_hover_reveals_buttons_during_transitions"
+
+[[scenario]]
+scope = "Transparent active front-menu buttons show the backing during drawer animation"
+state = "implemented"
+issue = 1542
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "front_shell_active_buttons_use_the_backdrop_during_transitions"
+
+[[scenario]]
+scope = "Options checkbox captions leave the neighboring column and compact focus underline clear"
+state = "implemented"
+issue = 1544
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "options_checkbox_captions_stay_inside_their_rows"
+
+[[scenario]]
+scope = "Wheel input over a centered menu margin leaves list rows and fractional input intact"
+state = "implemented"
+issue = 1546
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "menu_wheel_ignores_margins_inside_the_framebuffer"
+
+[[scenario]]
+scope = "Clicking the farther deposit moves the miner and its pick target to the selected resource"
+state = "implemented"
+issue = 1584
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "clicking_distant_gems_overrides_the_nearer_ore"
+
+[[scenario]]
+scope = "A resource click redirects automatic gathering without resetting a repeated load"
+state = "implemented"
+issue = 1584
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "a_click_replaces_an_automatic_trip_and_repeated_clicks_keep_loading"
+
+[[scenario]]
+scope = "A queued deposit survives unloading and reload with the same state and cargo"
+state = "implemented"
+issue = 1584
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_deposit_chosen_during_delivery_survives_a_save_without_resetting_the_timer"
+
+[[scenario]]
+scope = "Miner voices distinguish automatic gathering and targeted deposits from Move"
+state = "implemented"
+issue = 1584
+groups = ["audio"]
+target = "yr-app --lib"
+test = "retail_miners_acknowledge_harvest_and_move_orders"
+
+[[scenario]]
+scope = "Stop interrupts automatic gathering before the next drive step"
+state = "implemented"
+issue = 1585
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "stop_interrupts_the_trip_before_the_next_step"
+
+[[scenario]]
+scope = "Moving a miner away from a deposit preserves its partial load"
+state = "implemented"
+issue = 1585
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_new_move_replaces_the_trip_and_keeps_partial_cargo"
+
+[[scenario]]
+scope = "Stopping at the refinery clears the queued destination and prevents a duplicate delivery"
+state = "implemented"
+issue = 1585
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "stop_cancels_a_queued_patch_and_auto_delivers_a_full_load_before_mining"
+
+[[scenario]]
+scope = "Mining updates ore in place and preserves cargo and state across a mid-route reload"
+state = "implemented"
+issue = 1614
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "gathering_updates_the_same_grid_across_a_mid_route_reload"
+
+[[scenario]]
+scope = "Automatic gathering uses the same intermediate heading and position as Move after a reload"
+state = "implemented"
+issue = 1587
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "automatic_collection_holds_course_until_the_loading_cell"
+
+[[scenario]]
+scope = "A loaded miner follows the route to the perimeter and completes the unloading timer"
+state = "implemented"
+issue = 1587
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "loaded_return_holds_course_until_the_refinery_perimeter"
+
+[[scenario]]
+scope = "Miner steering reacts to an exhausted deposit and loss of the refinery"
+state = "implemented"
+issue = 1587
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "changes_to_the_deposit_or_refinery_release_the_miner_course"
+
+[[scenario]]
+scope = "Only a live gathering route can carry a saved course"
+state = "implemented"
+issue = 1587
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_saved_miner_course_requires_an_active_trip_and_matching_route"
+
+[[scenario]]
+scope = "Stop and blocked waypoints interrupt automatic gathering"
+state = "implemented"
+issue = 1587
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "stop_interrupts_a_miner_turn_and_a_blocked_cell_interrupts_travel"
+
+[[scenario]]
+scope = "The gathering hull and its pick map match a regular move at half and whole ticks"
+state = "implemented"
+issue = 1587
+groups = ["movement", "animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "automatic_gathering_matches_the_moving_hull_and_pick_map"
+
+[[scenario]]
+scope = "Names with a shared prefix remain distinct in the notice after loading the same match"
+state = "implemented"
+issue = 1678
+groups = ["rendering", "save-load"]
+target = "yr-app --bin openyr"
+test = "long_save_names_stay_distinct_in_the_committed_load_notice"
+
+[[scenario]]
+scope = "Tall fonts fit the fixed in-match button, footer, Save and Controls fields"
+state = "implemented"
+issue = 1680
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "in_match_fixed_text_fields_fit_tall_bitmaps"
+
+[[scenario]]
+scope = "Front Controls shows the host platform's available game data selection route"
+state = "implemented"
+issue = 1682
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "front_controls_advertise_the_available_game_data_route"
+
+[[scenario]]
+scope = "An empty saved-match list keeps the whole notice inside the panel in both skins"
+state = "implemented"
+issue = 1698
+groups = ["rendering", "save-load"]
+target = "yr-app --lib"
+test = "empty_saved_lists_keep_the_full_notice_inside_the_panel"
+
+[[scenario]]
+scope = "Front Load and Delete show the full centred heading and preserve its refreshed colour"
+state = "implemented"
+issue = 1700
+groups = ["rendering", "save-load"]
+target = "yr-app --lib"
+test = "front_saved_headings_keep_the_full_title_and_refresh_colour"
+
+[[scenario]]
+scope = "Front Load and Delete show every keyboard shortcut even when the heading changes face"
+state = "implemented"
+issue = 1701
+groups = ["rendering", "save-load"]
+target = "yr-app --lib"
+test = "front_saved_shortcuts_keep_the_full_keyboard_hint"
+
+[[scenario]]
+scope = "The complete front version label stays centred when a bitmap font is too wide"
+state = "implemented"
+issue = 1710
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "front_saved_version_keeps_the_full_number_with_wide_glyphs"

@@ -1,6 +1,6 @@
 //! Structure repair and sale commands. All prices and timers use integers.
 
-use crate::{Event, Sim, OWNER_PLAYER};
+use crate::{garrison::Evacuation, Event, GarrisonType, Sim, OWNER_PLAYER};
 use yr_rules::Decimal;
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,7 +43,9 @@ impl Sim {
             return;
         };
         let Some(spec) = spec else {
-            self.repairs.remove(&id);
+            if self.repairs.remove(&id).is_some() {
+                self.events.push(Event::RepairCancelled { id });
+            }
             return;
         };
         if !spec.valid() || building.hp >= building.max_hp || building.max_hp > i64::from(i32::MAX)
@@ -126,8 +128,22 @@ impl Sim {
     }
 
     pub(crate) fn release_structure(&mut self, building: &crate::Building) {
+        self.defences.forget(building.id);
+        self.forget_factory(building.owner, building.role, building.id);
+        self.cancel_engineers_at(building.id);
         self.dismiss_slaves(building.id);
         self.repairs.remove(&building.id);
+        // Pick the exit before removing the foundation. Otherwise the group
+        // can walk back through rubble or appear beyond a sealed perimeter.
+        let collapse = building.hp <= 0
+            && self.uses_field_timing()
+            && matches!(
+                self.garrison_types().get(usize::from(building.kind)),
+                Some(GarrisonType::Building(_))
+            );
+        if collapse {
+            self.evacuate(building, Evacuation::ThroughOpening);
+        }
         if let Some(grid) = self.terrain.as_mut() {
             grid.set_building(
                 building.cell.0,
@@ -137,11 +153,12 @@ impl Sim {
                 false,
             );
         }
+        if !collapse {
+            self.evacuate(building, Evacuation::Removal);
+        }
         for unit in &mut self.units {
             if unit.attack == Some(building.id) {
-                unit.attack = None;
-                unit.target = None;
-                unit.path.clear();
+                unit.abandon_target();
             }
         }
     }
@@ -161,9 +178,7 @@ impl Sim {
         self.units.retain(|unit| unit.enslaver != Some(building_id));
         for unit in &mut self.units {
             if unit.attack.is_some_and(|id| gone.contains(&id)) {
-                unit.attack = None;
-                unit.target = None;
-                unit.path.clear();
+                unit.abandon_target();
             }
         }
     }
@@ -208,6 +223,32 @@ mod tests {
             step: 8,
             interval: 3,
         }
+    }
+
+    #[test]
+    fn repairing_above_red_allows_a_new_downward_crossing() {
+        let mut sim = damaged();
+        sim.step(&[Command::Repair {
+            id: 1,
+            spec: Some(spec()),
+        }]);
+        sim.step(&[]);
+        sim.step(&[]);
+        assert_eq!(sim.buildings[0].hp, 28);
+        assert!(!sim
+            .events()
+            .iter()
+            .any(|e| matches!(e, Event::BuildingDamaged { .. })));
+        sim.apply_impact(1, 3, None, None);
+        assert!(matches!(
+            sim.events().last(),
+            Some(Event::BuildingDamaged {
+                target: 1,
+                before: 28,
+                after: 25,
+                max_hp: 100
+            })
+        ));
     }
 
     #[test]
@@ -264,7 +305,14 @@ mod tests {
             sim.step(&[]);
         }
         assert_eq!(sim.buildings[0].hp, 28);
-        assert_eq!(sim.drain_events(), [Event::RepairStarted { id: 1 }]);
+        sim.step(&[Command::Repair { id: 1, spec: None }]);
+        assert_eq!(
+            sim.drain_events(),
+            [
+                Event::RepairStarted { id: 1 },
+                Event::RepairCancelled { id: 1 }
+            ]
+        );
     }
 
     #[test]
@@ -404,8 +452,6 @@ mod tests {
             hp: 100,
             armor: 0,
             weapon: None,
-            rot: 0,
-            turret: false,
             role: Role::Combat,
         });
         sim.step(&[Command::Produce {

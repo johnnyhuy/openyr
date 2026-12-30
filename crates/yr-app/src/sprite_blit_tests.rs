@@ -12,14 +12,14 @@ impl Pass {
     fn native(self, mask: &mut [bool]) -> SpritePass<'_> {
         match self {
             Self::Body => SpritePass::Body,
-            Self::Effect => SpritePass::Effect,
+            Self::Effect => SpritePass::Effect(None),
             Self::Shadow => SpritePass::Shadow(mask),
         }
     }
 }
 
-// Destination-driven oracle: test every viewport pixel rather than clipping
-// source iteration. Keep the previous sampling and blending equations explicit.
+// Test every viewport pixel. The fixtures use exact eighths, so we can
+// place the canvas with integer arithmetic before sampling and blending.
 #[allow(clippy::too_many_arguments)]
 fn reference(
     frame: &mut [u8],
@@ -30,10 +30,10 @@ fn reference(
     pass: Pass,
     mask: &mut [bool],
 ) {
-    let origin = (
-        (anchor.0 - sprite.ax as f32 * scale).round() as i32,
-        (anchor.1 - sprite.ay as f32 * scale).round() as i32,
-    );
+    let start = |point: f32, offset: i32| {
+        ((point * 8.) as i32 - offset * (scale * 8.) as i32 + 4).div_euclid(8)
+    };
+    let origin = (start(anchor.0, sprite.ax), start(anchor.1, sprite.ay));
     let extent = (
         (sprite.w as f32 * scale).ceil() as i32,
         (sprite.h as f32 * scale).ceil() as i32,
@@ -109,7 +109,7 @@ fn clipped_sprites_preserve_sampling_blending_and_shadow_union_at_every_edge() {
     let mut cases = 0;
     for offset in [(1, 2), (-2, -1)] {
         (sprite.ax, sprite.ay) = offset;
-        for scale in [0.125, 0.5, 0.75, 1.0, 1.25, 2.0, 4.0] {
+        for scale in [0.125, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 4.0] {
             for x in positions {
                 for y in positions {
                     for pass in [Pass::Body, Pass::Effect, Pass::Shadow] {
@@ -228,4 +228,108 @@ fn nonfinite_sprite_transforms_leave_pixels_and_shadow_coverage_intact() {
             assert_eq!(mask, [false]);
         }
     }
+}
+
+#[test]
+fn projected_pixels_fill_their_rounded_spans_either_side_of_the_pivot() {
+    // Expand the source forwards with integer quarter-pixels. Include ties,
+    // negative positions and pivots outside the crop or the viewport.
+    for quarters in [1, 2, 3, 5, 6, 9] {
+        for halves in [-6, -3, -1, 0, 1, 12, 26_i32] {
+            let pivot = (halves + 1).div_euclid(2);
+            for offset in -2..=9 {
+                let edge = |i: i32| {
+                    (pivot + ((i - offset) * quarters + 2).div_euclid(4)).clamp(0, 12) as u32
+                };
+                let expected: Vec<_> = (0..7)
+                    .flat_map(|i| (edge(i)..edge(i + 1)).map(move |x| (x, i as u32)))
+                    .collect();
+                let samples =
+                    projected_axis(halves as f32 / 2., offset, 7, quarters as f32 / 4., 12);
+                assert_eq!(
+                    samples.collect::<Vec<_>>(),
+                    expected,
+                    "{quarters} {halves} {offset}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn clipped_object_pixels_and_pick_ids_use_the_same_row_stride() {
+    // The left column and last row are clipped. A gap or a shadow leaves
+    // the object underneath clickable, even next to a translucent edge.
+    let sprite = Sprite {
+        w: 5,
+        h: 3,
+        ax: 1,
+        ay: 0,
+        rgba: [
+            [255, 0, SHADOW_ALPHA, 1, 255],
+            [255, 255, 254, SHADOW_ALPHA, 0],
+            [255; 5],
+        ]
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .flat_map(|(i, a)| [i as u8 * 13, 101, 42, a])
+        .collect(),
+    };
+    let mut frame = [81, 19, 73, 255].repeat(12);
+    let mut expected = frame.clone();
+    let mut hits = [7; 12];
+    reference(
+        &mut expected,
+        (4, 3),
+        &sprite,
+        (0., 1.),
+        1.,
+        Pass::Body,
+        &mut [false; 12],
+    );
+    blit_sprite(
+        &mut frame,
+        4,
+        3,
+        &sprite,
+        0.,
+        1.,
+        1.,
+        SpritePass::Object(&mut hits, 9),
+    );
+    assert_eq!(frame, expected);
+    assert_eq!(hits, [7, 7, 7, 7, 7, 7, 9, 9, 9, 9, 7, 7]);
+}
+
+#[test]
+fn fractional_sprite_draw_samples_each_visible_column_once() {
+    let sprite = Sprite {
+        w: 17,
+        h: 24,
+        ax: 2,
+        ay: 0,
+        rgba: [24, 48, 12, 255].repeat(17 * 24),
+    };
+    let mut frame = vec![0; 24 * 30 * 4];
+    let count = std::cell::Cell::new(0);
+    let columns = projected_axis(1., sprite.ax, sprite.w, 1.25, 24);
+    let visible = columns.clone().count();
+    blit_samples(
+        &mut frame,
+        24,
+        &sprite,
+        columns.inspect(|_| count.set(count.get() + 1)),
+        projected_axis(0., sprite.ay, sprite.h, 1.25, 30),
+        SpritePass::Body,
+    );
+    let painted = frame
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[3] != 0)
+        .count();
+    assert_eq!(painted, visible * 30);
+    println!("{} columns sampled for {painted} pixels", count.get());
+    assert_eq!(count.get(), visible);
 }

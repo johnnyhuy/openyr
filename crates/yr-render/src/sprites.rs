@@ -4,7 +4,7 @@
 //! blitter halves whatever terrain lies underneath, matching the static
 //! map renderer's shadow pass.
 
-pub use crate::buildings::BuildingAnimation;
+pub use crate::buildings::{has_powered_loop, BuildingAnimation, ConstructionClip, PlacementClip};
 use crate::buildings::{BuildingArt, Layer, Overlay};
 use crate::check_render_cancel;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -16,6 +16,7 @@ use yr_rules::{Rules, TechnoKind};
 mod cache_tests;
 mod decoded_cache;
 mod model_cache;
+mod passenger;
 use decoded_cache::DecodedCache;
 
 /// Alpha value marking a shadow pixel (darken the destination by half).
@@ -25,6 +26,7 @@ pub const SHADOW_ALPHA: u8 = 128;
 /// not change the simulation or advance when the window redraws.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct InfantryAnimation {
+    pub stance: Option<yr_sim::InfantryPhase>,
     pub moving: bool,
     /// Ticks since movement started or stopped.
     pub elapsed: u64,
@@ -32,10 +34,27 @@ pub struct InfantryAnimation {
     pub since_shot: Option<u64>,
 }
 
-/// Prototype playback cadence at 15 simulation ticks per second. Retail
-/// sequence triples describe frame layout, not a verified playback rate.
-const INFANTRY_FRAME_TICKS: u64 = 2;
+/// Ticks a stationary unit stands before the next idle gesture.
+/// `gamemd.exe` does not store 90 in the sequence delay table. The
+/// gesture itself uses that table. This gap is only the wait between them.
 const IDLE_WAIT_TICKS: u64 = 90;
+
+/// Logic ticks between frames for one infantry sequence.
+///
+/// `gamemd.exe` reads the low byte at `0x7eaf7f + index * 4` when a
+/// sequence starts (`0x51da27`) and stores it as the timer duration at
+/// object `+0x108`. The names are the table at `0x8255c8`. A zero
+/// duration is a single held frame. Walk is 6, FireUp is 3, Idle1 is 1,
+/// Idle2 and Die1 are 3, Die2 is 1.
+fn sequence_delay(name: &str) -> u64 {
+    match name {
+        "Deploy" | "Undeploy" | "DeployedFire" => 1,
+        "Walk" => 6,
+        "FireUp" | "Idle2" | "Die1" => 3,
+        "Down" | "Crawl" | "Up" | "FireProne" | "Idle1" | "Die2" => 1,
+        _ => 0,
+    }
+}
 const MAX_BUILDING_DEFINITIONS: usize = 128;
 
 #[derive(Debug, Clone, Copy)]
@@ -43,10 +62,11 @@ struct Sequence {
     start: usize,
     count: usize,
     stride: usize,
+    delay: u64,
 }
 
 impl Sequence {
-    fn parse(value: &str) -> Option<Self> {
+    fn parse(value: &str, delay: u64) -> Option<Self> {
         let mut fields = value.split(',').map(str::trim);
         let start = fields.next()?.parse().ok()?;
         let count = fields.next()?.parse().ok()?;
@@ -55,6 +75,7 @@ impl Sequence {
             start,
             count,
             stride,
+            delay,
         })
     }
 
@@ -68,14 +89,14 @@ impl Sequence {
         if end > body_frames {
             return None;
         }
-        let phase = (elapsed / INFANTRY_FRAME_TICKS) % self.count as u64;
+        let phase = elapsed.checked_div(self.delay).unwrap_or(0) % self.count as u64;
         self.start
             .checked_add(self.stride.checked_mul(facing)?)?
             .checked_add(phase as usize)
     }
 
     fn duration(self) -> u64 {
-        (self.count as u64).saturating_mul(INFANTRY_FRAME_TICKS)
+        (self.count as u64).saturating_mul(self.delay)
     }
 
     fn once(self, facing: usize, elapsed: u64, body_frames: usize) -> Option<usize> {
@@ -90,6 +111,10 @@ pub(crate) struct InfantrySequences {
     ready: Option<Sequence>,
     walk: Option<Sequence>,
     fire: Option<Sequence>,
+    deploy: Option<Sequence>,
+    deployed: Option<Sequence>,
+    deployed_fire: Option<Sequence>,
+    pack: Option<Sequence>,
     idle: [Option<Sequence>; 2],
     death: [Option<Sequence>; 2],
 }
@@ -101,6 +126,19 @@ impl InfantrySequences {
             .ready
             .and_then(|s| s.frame(facing, 0, self.body_frames))
             .unwrap_or(if facing < self.body_frames { facing } else { 0 });
+        if let Some(phase) = animation.stance {
+            use yr_sim::InfantryPhase::*;
+            let once = |seq: Option<Sequence>, age| seq?.once(facing, age, self.body_frames);
+            return match phase {
+                Deploying(t) => once(self.deploy, u64::from(t)),
+                Packing(t) => once(self.pack, u64::from(t)),
+                Deployed => animation
+                    .since_shot
+                    .and_then(|age| once(self.deployed_fire, age))
+                    .or_else(|| self.deployed?.frame(facing, 0, self.body_frames)),
+            }
+            .unwrap_or(ready);
+        }
         let (sequence, elapsed) = if animation.moving {
             (self.walk, animation.elapsed)
         } else if let Some(age) = animation
@@ -155,7 +193,11 @@ pub(crate) fn load_infantry_sequences(
         {
             continue;
         }
-        let read = |key| sequence.get(key).and_then(Sequence::parse);
+        let read = |key| {
+            sequence
+                .get(key)
+                .and_then(|value| Sequence::parse(value, sequence_delay(key)))
+        };
         infantry.insert(
             t.id.to_ascii_uppercase(),
             InfantrySequences {
@@ -163,6 +205,10 @@ pub(crate) fn load_infantry_sequences(
                 ready: read("Ready"),
                 walk: read("Walk"),
                 fire: read("FireUp"),
+                deploy: read("Deploy"),
+                deployed: read("Deployed"),
+                deployed_fire: read("DeployedFire"),
+                pack: read("Undeploy"),
                 idle: [read("Idle1"), read("Idle2")],
                 death: [read("Die1"), read("Die2")],
             },
@@ -185,7 +231,6 @@ pub(crate) fn map_unit_kinds(
     vfs: &AssetFs,
     rules: &Rules,
     infantry: &HashMap<String, InfantrySequences>,
-    pal: &Palette,
     map: &MapFile,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<HashSet<String>, String> {
@@ -194,7 +239,6 @@ pub(crate) fn map_unit_kinds(
         check_render_cancel(cancelled)?;
         kinds.insert(obj.kind.to_ascii_uppercase());
     }
-    let voxel_light = crate::voxels::light_table(vfs);
     let is_live = |id: &str| {
         let Some(t) = rules.techno(id) else {
             return false;
@@ -207,18 +251,7 @@ pub(crate) fn map_unit_kinds(
             else {
                 return false;
             };
-            let poses = model.frames_at(0);
-            return (0..8).all(|octant| {
-                crate::voxels::animated_sprite(
-                    &model,
-                    voxel_facing(octant),
-                    &poses,
-                    pal,
-                    [170; 3],
-                    voxel_light,
-                )
-                .is_some()
-            });
+            return model.fits_unit_sprite();
         }
         // Theater-only unit files are not yet resolved by the live SHP path.
         if t.art.as_ref().is_some_and(|a| a.theater) {
@@ -276,15 +309,32 @@ pub struct Sprite {
     pub ay: i32,
 }
 
+/// A sheet keeps its canvas between frames. A projected model is cropped
+/// to the current pose, so only its ground anchor is stable across turns.
+#[derive(Clone, Copy)]
+pub enum SpriteCanvas<'a> {
+    Sheet(&'a Sprite),
+    Projected(&'a Sprite),
+}
+
+impl<'a> From<&'a Sprite> for SpriteCanvas<'a> {
+    fn from(sprite: &'a Sprite) -> Self {
+        Self::Sheet(sprite)
+    }
+}
+
 /// Ground art is drawn before every object's body. Body and active
 /// overlays remain together in the building's footprint order.
 pub struct BuildingSprites<'a> {
     pub bib: Option<&'a Sprite>,
     pub layers: Vec<&'a Sprite>,
+    /// The first layer above a vehicle on the factory ramp.
+    pub roof_start: Option<usize>,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct LayerKey {
+    light_level: Option<u16>,
     file: String,
     frame: usize,
     shadow: bool,
@@ -296,15 +346,34 @@ struct LayerKey {
 enum SpriteFrame {
     Shp(usize),
     Voxel {
-        /// Sim heading of the hull, in 256ths. Not an 8-way octant.
-        yaw: u8,
-        turret: u8,
-        recoil: bool,
+        heading: u8,
+        tilt: [i8; 2],
+        turret: Option<u8>,
+        variant: model_cache::ModelVariant,
         poses: Vec<usize>,
     },
 }
 
-type SpriteKey = (String, SpriteFrame, [u8; 3]);
+type SpriteKey = (String, SpriteFrame, [u8; 3], Option<u16>);
+
+/// Art available before a map structure becomes a live contact.
+#[derive(Clone, Copy)]
+pub struct MapStructure {
+    pub color: [u8; 3],
+    pub idle_extent: (u32, u32),
+}
+
+/// Visible unit type and the first passenger already inside it.
+#[derive(Clone, Copy)]
+pub struct UnitAppearance<'a> {
+    pub kind: &'a str,
+    pub empty_rack: bool,
+    pub passenger: Option<&'a str>,
+    /// Horizontal tilt vector in map axes, in units of 1/256 radian.
+    pub tilt: [i8; 2],
+    /// Absolute bearing for separate turret and barrel parts.
+    pub turret: Option<u8>,
+}
 
 /// Lazily decoded sprites for one map's theater.
 pub struct SpriteBank {
@@ -314,23 +383,28 @@ pub struct SpriteBank {
     art_ini: IniFile,
     theater: Theater,
     unit_pal: Palette,
+    houses: crate::colours::HouseRamps,
+    lights: crate::lighting::ObjectLights,
     infantry: HashMap<String, InfantrySequences>,
     cache: DecodedCache<SpriteKey>,
     voxels: model_cache::ModelCache,
+    passenger_art: passenger::PassengerArt,
     buildings: HashMap<String, Option<BuildingArt>>,
     building_order: VecDeque<String>,
-    map_structure_colors: HashMap<(String, u16, u16), [u8; 3]>,
+    map_structures: HashMap<(String, u16, u16), MapStructure>,
     map_unit_kinds: HashSet<String>,
     layers: DecodedCache<LayerKey>,
     effects: crate::effects::Effects,
     projectiles: crate::projectiles::Projectiles,
 }
 
-/// Where a turreted vehicle is shooting, separate from the hull heading.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct TurretPose {
-    pub aim: u8,
-    pub recoil: bool,
+/// Read the same bounded list when recording a lost building and rendering it.
+/// Repeated names retain their weight in the selection.
+pub fn building_explosion_names(list: &str) -> impl Iterator<Item = &str> {
+    list.split(',')
+        .take(32)
+        .map(str::trim)
+        .filter(|name| !name.is_empty() && name.len() <= 64)
 }
 
 impl SpriteBank {
@@ -382,22 +456,32 @@ impl SpriteBank {
         let rules = Rules::load_with_cancel(&rules_ini, &art_ini, cancelled)?;
         // Map-house identity is presentation metadata. Session intentionally
         // groups pre-placed structures under the neutral simulation owner.
-        let mut map_structure_colors = HashMap::new();
+        let mut map_structures = HashMap::new();
         for obj in &map.structures {
             check_render_cancel(cancelled)?;
-            if crate::live_building_art(&vfs, &rules, &art_ini, &obj.kind, theater).is_some() {
-                map_structure_colors.insert(
+            if crate::hidden_structure(&rules_ini, obj) {
+                continue;
+            }
+            if let Some(art) = crate::live_building_art(&vfs, &rules, &art_ini, &obj.kind, theater)
+            {
+                map_structures.insert(
                     (obj.kind.to_ascii_uppercase(), obj.x, obj.y),
-                    crate::house_color(&rules_ini, &obj.owner),
+                    MapStructure {
+                        color: crate::house_color(&rules_ini, &obj.owner),
+                        idle_extent: art.idle_extent(),
+                    },
                 );
             }
         }
         let infantry = load_infantry_sequences(&vfs, &rules, &art_ini, cancelled)?;
-        let map_unit_kinds = map_unit_kinds(&vfs, &rules, &infantry, &unit_pal, map, cancelled)?;
+        let map_unit_kinds = map_unit_kinds(&vfs, &rules, &infantry, map, cancelled)?;
         check_render_cancel(cancelled)?;
         Ok(SpriteBank {
+            passenger_art: passenger::PassengerArt::load(&rules, &rules_ini, cancelled)?,
             vfs,
             rules,
+            houses: crate::colours::HouseRamps::from_rules(&rules_ini),
+            lights: crate::lighting::ObjectLights::for_map(map, &rules_ini, cancelled)?,
             rules_ini,
             art_ini,
             theater,
@@ -407,7 +491,7 @@ impl SpriteBank {
             voxels: Default::default(),
             buildings: HashMap::new(),
             building_order: VecDeque::new(),
-            map_structure_colors,
+            map_structures,
             map_unit_kinds,
             layers: DecodedCache::default(),
             effects: Default::default(),
@@ -428,13 +512,56 @@ impl SpriteBank {
     /// Original map-house colour for a pre-placed structure, without adding
     /// house names or rendering state to the simulation/save format.
     pub fn map_structure_color(&self, kind: &str, cell: (u16, u16)) -> Option<[u8; 3]> {
-        self.map_structure_colors
+        self.map_structure(kind, cell).map(|s| s.color)
+    }
+
+    pub fn map_structure(&self, kind: &str, cell: (u16, u16)) -> Option<MapStructure> {
+        self.map_structures
             .get(&(kind.to_ascii_uppercase(), cell.0, cell.1))
             .copied()
     }
 
+    /// Occupant effects use building art offsets, in pixels from the building anchor.
+    pub fn occupant_effect(
+        &self,
+        building: &str,
+        infantry: &str,
+        slot: u8,
+    ) -> Option<(String, (i16, i16))> {
+        let weapon = self
+            .rules_ini
+            .value(infantry, "OccupyWeapon")
+            .or_else(|| self.rules_ini.value(infantry, "Primary"))?;
+        let clip = self.rules_ini.value(weapon, "OccupantAnim")?.trim();
+        Some((clip.to_owned(), self.occupant_offset(building, slot)?))
+    }
+
+    /// Native pixels from the building anchor, even for weapons without a flash.
+    pub fn occupant_offset(&self, building: &str, slot: u8) -> Option<(i16, i16)> {
+        let image = &self.rules.techno(building)?.image;
+        let pair = self.art_ini.value(image, &format!("MuzzleFlash{slot}"))?;
+        let (x, y) = pair.split_once(',')?;
+        Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
+    }
+
     pub fn muzzle_effect(&self, kind: &str, facing: u8) -> Option<String> {
-        let weapon = self.rules_ini.value(kind, "Primary")?;
+        self.muzzle_effect_for_mode(kind, facing, None, false)
+    }
+
+    pub fn muzzle_effect_for_mode(
+        &self,
+        kind: &str,
+        facing: u8,
+        mode: Option<u8>,
+        secondary: bool,
+    ) -> Option<String> {
+        let weapon = match mode {
+            None if secondary => self.rules_ini.value(kind, "Secondary")?,
+            Some(mode) => self
+                .rules_ini
+                .value(kind, &format!("Weapon{}", u16::from(mode) + 1))?,
+            None => self.rules_ini.value(kind, "Primary")?,
+        };
         let names: Vec<_> = self
             .rules_ini
             .value(weapon, "Anim")?
@@ -463,6 +590,16 @@ impl SpriteBank {
             .map(str::to_string)
     }
 
+    /// Keep each playable entry, including repeated names used as weights.
+    pub fn building_explosions(&mut self, kind: &str) -> Vec<String> {
+        let Some(list) = self.rules_ini.value(kind, "Explosion") else {
+            return Vec::new();
+        };
+        let mut clips: Vec<_> = building_explosion_names(list).map(str::to_owned).collect();
+        clips.retain(|name| self.effect_alive(name, 0));
+        clips
+    }
+
     /// Resolve the actual fired weapon, never the victim's type or current owner.
     pub fn impact_effect(&self, source: u64, damage: i64) -> Option<String> {
         crate::effects::impact_name(self.fired_warhead(source)?, damage)
@@ -478,7 +615,7 @@ impl SpriteBank {
         if matches.next().is_some() {
             return None;
         }
-        let warhead = weapon.warhead.as_deref()?;
+        let warhead = weapon.impact_warhead()?;
         self.rules_ini.section(warhead)
     }
 
@@ -553,11 +690,15 @@ impl SpriteBank {
             return self.get_effect(&name, age);
         }
         let frame = self.infantry_death_frame(kind, sequence, facing, age)?;
-        self.cached_sprite(kind.to_ascii_uppercase(), SpriteFrame::Shp(frame), remap)
+        self.cached_sheet(kind.to_ascii_uppercase(), frame, remap, None)
     }
 
     pub fn effect_alive(&mut self, name: &str, ticks: u64) -> bool {
         self.effects.alive(&self.vfs, &self.art_ini, name, ticks)
+    }
+
+    pub fn get_window_effect(&mut self, name: &str, ticks: u64) -> Option<&Sprite> {
+        self.effects.window(&self.vfs, &self.art_ini, name, ticks)
     }
 
     pub fn get_effect(&mut self, name: &str, ticks: u64) -> Option<&Sprite> {
@@ -613,12 +754,7 @@ impl SpriteBank {
         if matches.next().is_some() {
             return None;
         }
-        let projectile = self.rules.projectiles.get(weapon.projectile.as_deref()?)?;
-        if !projectile.defined || projectile.inviso == Some(true) {
-            return None;
-        }
-        self.art_ini
-            .section(projectile.image.as_deref().unwrap_or(&projectile.id))
+        crate::projectiles::projectile_art(&self.rules, &self.art_ini, weapon)
     }
 
     /// Optional directional art uses the authoritative next flight step in leptons.
@@ -636,18 +772,94 @@ impl SpriteBank {
         motion: Option<(i32, i32)>,
         tick: u64,
     ) -> Option<&Sprite> {
-        self.projectiles.get_at(
+        self.get_projectile_posed_at(source, motion, 0, tick)
+            .map(|(s, _)| s)
+    }
+
+    /// Pitch is measured in degrees above the horizontal and applies
+    /// only to voxel bodies. The second result is the projected nose relative
+    /// to the sprite origin. Sprite sheets return a zero displacement.
+    pub fn get_projectile_posed_at(
+        &mut self,
+        source: u64,
+        motion: Option<(i32, i32)>,
+        pitch: i8,
+        tick: u64,
+    ) -> Option<(&Sprite, [f32; 2])> {
+        self.projectiles.get_posed_at(
             &self.vfs,
             &self.rules,
             &self.art_ini,
             &self.unit_pal,
             source,
             motion,
+            pitch,
             tick,
         )
     }
 
-    /// Retail building body, bib and active/production overlays. Cache
+    fn cache_building(&mut self, id: &str) {
+        if !self.buildings.contains_key(id) {
+            let art =
+                crate::live_building_art(&self.vfs, &self.rules, &self.art_ini, id, self.theater);
+            // Bound positive and negative definition history independently of
+            // decoded layers. Hits retain FIFO order; evicted art can reload.
+            if self.buildings.len() >= MAX_BUILDING_DEFINITIONS {
+                if let Some(old) = self.building_order.pop_front() {
+                    self.buildings.remove(&old);
+                }
+            }
+            self.building_order.push_back(id.to_owned());
+            self.buildings.insert(id.to_owned(), art);
+        }
+    }
+
+    fn cache_layer(&mut self, key: &LayerKey, protected: &[&LayerKey]) -> bool {
+        if let Some(sprite) = self.layers.get(key) {
+            return sprite.is_some();
+        }
+        let sprite = self.decode_shp(
+            &key.file,
+            key.frame,
+            key.shadow,
+            key.remap,
+            key.offset,
+            self.lights.building(key.light_level),
+        );
+        // Cache pressure can omit a valid frame without triggering fallback.
+        let decoded = sprite.is_some();
+        self.layers.insert(key.clone(), sprite, protected);
+        decoded && (!protected.is_empty() || self.layers.contains_key(key))
+    }
+
+    /// Return just the fourth body and its shadow. Never substitute a live
+    /// building, bib or animation for a missing or damaged debris frame.
+    pub fn map_rubble(&mut self, kind: &str, cell: (u16, u16)) -> Option<&Sprite> {
+        let remap = self.map_structure_color(kind, cell)?;
+        let id = kind.to_ascii_uppercase();
+        if !self.rules.buildings.get(&id)?.civilian_garrison()
+            || self.rules_ini.section(&id)?.get_bool("LeaveRubble") != Some(true)
+        {
+            return None;
+        }
+        self.cache_building(&id);
+        let base = &self.buildings.get(&id)?.as_ref()?.base;
+        if base.frames != 4 {
+            return None;
+        }
+        let key = LayerKey {
+            light_level: self.lights.building_level(cell),
+            file: base.file.clone(),
+            frame: 3,
+            shadow: base.shadow,
+            remap,
+            offset: base.offset,
+        };
+        self.cache_layer(&key, &[]);
+        self.layers.get(&key)?.as_ref()
+    }
+
+    /// Retail building body, bib and animation overlays. Cache
     /// individual frames so unrelated overlay periods cannot multiply
     /// into an unbounded cache of composite images.
     pub fn get_building(
@@ -656,30 +868,46 @@ impl SpriteBank {
         remap: [u8; 3],
         animation: BuildingAnimation,
     ) -> Option<BuildingSprites<'_>> {
+        self.get_building_with_ramp(id, remap, animation, false)
+    }
+
+    /// Open the gate only while the departing vehicle is visible.
+    pub fn get_building_with_ramp(
+        &mut self,
+        id: &str,
+        remap: [u8; 3],
+        mut animation: BuildingAnimation,
+        open: bool,
+    ) -> Option<BuildingSprites<'_>> {
         let id = id.to_ascii_uppercase();
-        if !self.buildings.contains_key(&id) {
-            let art =
-                crate::live_building_art(&self.vfs, &self.rules, &self.art_ini, &id, self.theater);
-            // Bound positive and negative definition history independently of
-            // decoded layers. Hits retain FIFO order; evicted art can reload.
-            if self.buildings.len() >= MAX_BUILDING_DEFINITIONS {
-                if let Some(old) = self.building_order.pop_front() {
-                    self.buildings.remove(&old);
-                }
-            }
-            self.building_order.push_back(id.clone());
-            self.buildings.insert(id.clone(), art);
-        }
+        self.cache_building(&id);
         let art = self.buildings.get(&id)?.as_ref()?;
+        if self
+            .rules
+            .buildings
+            .get(&id)
+            .is_some_and(|ty| ty.civilian_garrison())
+        {
+            animation.damaged = animation.red_health;
+        }
+        let light_level = animation
+            .cell
+            .and_then(|cell| self.lights.building_level(cell));
         let key = |layer: &Layer, frame| LayerKey {
+            light_level,
             file: layer.file.clone(),
             frame,
             shadow: layer.shadow,
             remap,
             offset: layer.offset,
         };
+        let construction = animation
+            .construction
+            .zip(art.construction.as_ref())
+            .filter(|(frame, layer)| *frame < layer.frames)
+            .map(|(frame, layer)| key(layer, frame));
         let overlay_keys = |overlay: &Overlay, frame: &dyn Fn(&Layer) -> Option<usize>| {
-            let mut candidates = overlay.layers(animation.damaged);
+            let mut candidates = overlay.layers(animation);
             let preferred = candidates.next()?;
             // An ended one-shot clip suppresses the attachment altogether.
             let first = key(preferred, frame(preferred)?);
@@ -693,15 +921,39 @@ impl SpriteBank {
             let frame = state_frame(layer);
             [Some(key(layer, frame)), (frame != 0).then(|| key(layer, 0))]
         };
-        let base_keys = state_keys(&art.base);
+        // Civilian fourth frames can be rubble even without LeaveRubble
+        // (CARUS02G in snow). Only buildable hosts use a damaged variant.
+        let occupied = animation.garrison_owner.is_some() && art.base.frames >= 3;
+        let occupied_damage = occupied
+            && animation.damaged
+            && art.base.frames >= 4
+            && self.rules_ini.section(&id).is_some_and(|rules| {
+                rules.get_i64("TechLevel").is_some_and(|level| level >= 0)
+                    && !rules.get_bool("LeaveRubble").unwrap_or(false)
+            });
+        let base_keys = [
+            occupied_damage.then(|| key(&art.base, 3)),
+            occupied.then(|| key(&art.base, 2)),
+        ];
+        let health_keys = state_keys(&art.base);
         let bib_keys = art.bib.as_ref().map(state_keys);
         // Factory shells are health states, not looping clips. Retail
         // Allied roof art has two body frames despite a LoopEnd of 9.
-        let mut keys: Vec<_> = art
-            .shell
-            .iter()
+        // UnderDoorAnim contains the exposed floor and inner door.
+        // At rest the closed side covers it. The arch stays above both.
+        let [door, interior, side] = &art.shell;
+        let shell = if open {
+            [interior, side, door]
+        } else {
+            [door, interior, side]
+        };
+        let mut keys: Vec<_> = shell
+            .into_iter()
             .filter_map(|overlay| overlay_keys(overlay, &|layer| Some(state_frame(layer))))
             .collect();
+        let roof = overlay_keys(&art.roof, &|layer| Some(state_frame(layer)));
+        let roof_key = roof.as_ref().map(|_| keys.len());
+        keys.extend(roof);
         let phase = |layer: &Layer, ticks| {
             layer.clip.frame(if layer.powered && !animation.powered {
                 0
@@ -709,9 +961,20 @@ impl SpriteBank {
                 ticks
             })
         };
-        keys.extend(art.active.iter().filter_map(|overlay| {
-            overlay_keys(overlay, &|layer| Some(phase(layer, animation.elapsed)))
-        }));
+        // Active attachments keep running during work. Idle attachments
+        // return when work finishes. Only explicit powered loops pause.
+        let looping = |overlay: &Overlay| {
+            overlay_keys(overlay, &|layer| {
+                Some(match (layer.powered, animation.powered_elapsed) {
+                    (true, Some(ticks)) => layer.clip.frame(ticks),
+                    _ => phase(layer, animation.elapsed),
+                })
+            })
+        };
+        keys.extend(art.active.iter().filter_map(looping));
+        if animation.production.is_none() && animation.unloading.is_none() {
+            keys.extend(art.idle.iter().filter_map(looping));
+        }
         if let Some(progress) = animation.production {
             keys.extend(overlay_keys(&art.production, &|layer| {
                 Some(phase(layer, progress))
@@ -724,36 +987,41 @@ impl SpriteBank {
         }
         // Reserve the base first, then retain every earlier layer in this
         // request. Later optional layers cannot evict the parent or each other.
-        let mut cache_frame = |key: &LayerKey, protected: &[&LayerKey]| {
-            if let Some(sprite) = self.layers.get(key) {
-                return sprite.is_some();
-            }
-            let sprite = self.decode_shp(&key.file, key.frame, key.shadow, remap, key.offset);
-            // Cache pressure can omit a valid frame without triggering fallback.
-            let decoded = sprite.is_some();
-            self.layers.insert(key.clone(), sprite, protected);
-            decoded
-        };
+        // A construction frame replaces the finished bib, roof and attachments.
+        // An unreadable frame falls through to the ordinary layers.
+        if let Some(k) = construction.filter(|k| self.cache_layer(k, &[])) {
+            return Some(BuildingSprites {
+                bib: None,
+                roof_start: None,
+                layers: vec![self.layers.get(&k)?.as_ref()?],
+            });
+        }
         let base = base_keys
             .iter()
+            .chain(&health_keys)
             .flatten()
-            .find(|key| cache_frame(key, &[]))?;
+            .find(|key| self.cache_layer(key, &[]))?;
         let mut selected = vec![base];
-        for (preferred, fallback) in &keys {
+        let mut roof_start = None;
+        for (index, (preferred, fallback)) in keys.iter().enumerate() {
             let mut candidates = std::iter::once(preferred).chain(fallback.as_ref());
-            if let Some(key) = candidates.find(|key| cache_frame(key, &selected)) {
+            if let Some(key) = candidates.find(|key| self.cache_layer(key, &selected)) {
+                if roof_key == Some(index) {
+                    roof_start = Some(selected.len());
+                }
                 selected.push(key);
             }
         }
         let bib = bib_keys.as_ref().and_then(|keys| {
             keys.iter()
                 .flatten()
-                .find(|key| cache_frame(key, &selected))
+                .find(|key| self.cache_layer(key, &selected))
         });
         // A missing base must still trigger the caller's fallback marker.
         self.layers.get(base)?.as_ref()?;
         Some(BuildingSprites {
             bib: bib.and_then(|key| self.layers.get(key)?.as_ref()),
+            roof_start,
             layers: selected
                 .into_iter()
                 .filter_map(|key| self.layers.get(key)?.as_ref())
@@ -763,7 +1031,7 @@ impl SpriteBank {
 
     /// Sprite for rules type `id` facing `facing` (sim convention: 0 is
     /// map north / cell -y, clockwise in 256ths), remapped to `remap`.
-    /// Facing is quantised to the 8 screen octants. `None` when the art
+    /// Only sprite sheets use screen octants. `None` when the art
     /// does not resolve (callers fall back to a marker).
     pub fn get(&mut self, id: &str, facing: u8, remap: [u8; 3]) -> Option<&Sprite> {
         self.get_animated(id, facing, remap, InfantryAnimation::default())
@@ -792,167 +1060,223 @@ impl SpriteBank {
         animation: InfantryAnimation,
         tick: u64,
     ) -> Option<&Sprite> {
-        self.get_aimed_at(
-            id,
-            facing,
-            TurretPose {
-                aim: facing,
-                recoil: false,
-            },
-            remap,
-            animation,
-            tick,
-        )
+        self.get_animated_in_cell(id, facing, remap, animation, tick, None)
     }
 
-    /// Voxel hulls keep `facing`. A turret and barrel yaw to `pose.aim`, and
-    /// the barrel slides back while `pose.recoil` is set. Infantry and
-    /// buildings ignore the turret and use `facing` only.
-    pub fn get_aimed_at(
+    /// Sample the displayed ground cell before looking up a cached pose.
+    /// Callers without a map position use the class lighting alone.
+    pub fn get_animated_in_cell(
         &mut self,
         id: &str,
         facing: u8,
-        pose: TurretPose,
         remap: [u8; 3],
         animation: InfantryAnimation,
         tick: u64,
+        cell: Option<(u16, u16)>,
     ) -> Option<&Sprite> {
-        let id = id.to_ascii_uppercase();
-        if self
-            .rules
-            .techno(&id)
-            .is_some_and(|t| t.art.as_ref().is_some_and(|a| a.voxel))
-        {
-            return self.voxel_sprite(id, facing, pose.aim, pose.recoil, remap, tick);
+        self.get_unit_in_cell(
+            UnitAppearance {
+                kind: id,
+                passenger: None,
+                empty_rack: false,
+                tilt: [0; 2],
+                turret: None,
+            },
+            facing,
+            remap,
+            animation,
+            tick,
+            cell,
+        )
+    }
+
+    /// Use the displayed passenger for both the shadow and the body.
+    pub fn get_unit_in_cell(
+        &mut self,
+        unit: UnitAppearance<'_>,
+        facing: u8,
+        remap: [u8; 3],
+        animation: InfantryAnimation,
+        tick: u64,
+        cell: Option<(u16, u16)>,
+    ) -> Option<&Sprite> {
+        match self.unit_canvas_in_cell(unit, facing, remap, animation, tick, cell)? {
+            SpriteCanvas::Sheet(sprite) | SpriteCanvas::Projected(sprite) => Some(sprite),
         }
-        let octant = screen_octant(facing);
-        let frame = if self
-            .rules
-            .techno(&id)
-            .is_some_and(|t| t.kind == TechnoKind::Building)
-        {
-            SpriteFrame::Shp(0)
+    }
+
+    /// Preserve the source canvas when scaling a unit in the match window.
+    pub fn unit_canvas_in_cell(
+        &mut self,
+        unit: UnitAppearance<'_>,
+        facing: u8,
+        remap: [u8; 3],
+        animation: InfantryAnimation,
+        tick: u64,
+        cell: Option<(u16, u16)>,
+    ) -> Option<SpriteCanvas<'_>> {
+        let id = unit.kind.to_ascii_uppercase();
+        let techno = self.rules.techno(&id);
+        let level = cell.and_then(|cell| self.lights.vehicle_level(techno?.kind, cell));
+        if let Some(t) = techno.filter(|t| t.art.as_ref().is_some_and(|a| a.voxel)) {
+            let variant = model_cache::ModelVariant {
+                turret: self.passenger_art.variant(&id, unit.passenger),
+                empty_rack: t.no_spawn_alt && unit.empty_rack,
+            };
+            return self
+                .voxel_sprite(
+                    (id, variant),
+                    (facing, unit.tilt, unit.turret),
+                    remap,
+                    tick,
+                    level,
+                )
+                .map(SpriteCanvas::Projected);
+        }
+        let frame = if techno.is_some_and(|t| t.kind == TechnoKind::Building) {
+            0
         } else {
-            SpriteFrame::Shp(self.infantry.get(&id).map_or_else(
+            let octant = screen_octant(facing);
+            self.infantry.get(&id).map_or_else(
                 || infantry_stand_frame(octant),
                 |s| s.frame(octant, animation),
-            ))
+            )
         };
-        self.cached_sprite(id, frame, remap)
+        self.cached_sheet(id, frame, remap, level)
+            .map(SpriteCanvas::Sheet)
     }
 
     fn voxel_sprite(
         &mut self,
-        id: String,
-        octant: u8,
-        turret: u8,
-        recoil: bool,
+        model_key: model_cache::ModelKey,
+        (heading, tilt, turret): (u8, [i8; 2], Option<u8>),
         remap: [u8; 3],
         tick: u64,
+        level: Option<u16>,
     ) -> Option<&Sprite> {
         // A model larger than the retention budget serves this request locally.
         // It must not become a cached failure or hide otherwise valid art.
-        let loaded = if self.voxels.contains_key(&id) {
+        let (id, variant) = (&model_key.0, model_key.1);
+        let loaded = if self.voxels.contains_key(&model_key) {
             None
         } else {
-            let image = &self.rules.techno(&id)?.image;
-            Some(crate::voxels::VoxelModel::load(
-                &self.vfs,
-                &image.to_ascii_uppercase(),
-            ))
+            let image = self.rules.techno(id)?.image.to_ascii_uppercase();
+            let empty = if variant.empty_rack {
+                crate::voxels::VoxelModel::load(&self.vfs, &format!("{image}WO"))
+                    .filter(|model| model.fits_unit_sprite())
+            } else {
+                None
+            };
+            Some(empty.or_else(|| {
+                crate::voxels::VoxelModel::load_variant(&self.vfs, &image, variant.turret)
+            }))
         };
-        let model = loaded.as_ref().or_else(|| self.voxels.get(&id))?.as_ref();
+        let model = loaded
+            .as_ref()
+            .or_else(|| self.voxels.get(&model_key))?
+            .as_ref();
         let Some(model) = model else {
             if let Some(loaded) = loaded {
-                self.voxels.insert(id, loaded);
+                self.voxels.insert(model_key, loaded);
             }
             return None;
         };
+        let turret = turret.filter(|&aim| aim != heading && model.has_attachments());
         let poses = model.frames_at(tick);
         let key = (
             id.clone(),
             SpriteFrame::Voxel {
-                yaw: octant,
+                heading,
+                tilt,
                 turret,
-                recoil,
+                variant,
                 poses: poses.clone(),
             },
             remap,
+            level,
         );
         if !self.cache.contains_key(&key) {
-            let sprite = crate::voxels::animated_aimed(
+            let sprite = self.render_voxel(
                 model,
-                crate::voxels::SectionAim {
-                    body: u16::from(crate::voxels::voxel_facing_step(octant)),
-                    turret: u16::from(crate::voxels::voxel_facing_step(turret)),
-                    recoil,
-                },
+                self.rules.techno(id)?,
+                (heading, tilt, turret),
                 &poses,
-                &self.unit_pal,
                 remap,
-                crate::voxels::light_table(&self.vfs),
+                level,
             );
             self.cache.insert(key.clone(), sprite, &[]);
         }
         if let Some(loaded) = loaded {
-            self.voxels.insert(id, loaded);
+            self.voxels.insert(model_key, loaded);
         }
         self.cache.get(&key).and_then(Option::as_ref)
     }
 
+    fn render_voxel(
+        &self,
+        model: &crate::voxels::VoxelModel,
+        techno: &yr_rules::TechnoType,
+        (heading, tilt, turret): (u8, [i8; 2], Option<u8>),
+        poses: &[usize],
+        remap: [u8; 3],
+        level: Option<u16>,
+    ) -> Option<Sprite> {
+        let style = crate::voxels::VoxelStyle::for_type(techno, &self.rules_ini, &self.art_ini);
+        let mut paint = crate::voxels::VoxelPaint::plain(&self.unit_pal, Some(remap), style)
+            .with_lighting(
+                crate::voxels::light_table(&self.vfs),
+                self.lights.at_level(techno.kind, level),
+                &self.houses,
+            );
+        paint.tilt = tilt;
+        paint.turret = turret.map(crate::voxels::unit_rotation);
+        crate::voxels::animated_sprite(model, crate::voxels::unit_rotation(heading), poses, paint)
+    }
+
     // Resolved frame keys and retained RGBA capacity bound history independently
     // of elapsed ticks, remap churn and sparse SHP canvas dimensions.
-    fn cached_sprite(&mut self, id: String, frame: SpriteFrame, remap: [u8; 3]) -> Option<&Sprite> {
-        let key = (id.clone(), frame.clone(), remap);
+    fn cached_sheet(
+        &mut self,
+        id: String,
+        frame: usize,
+        remap: [u8; 3],
+        level: Option<u16>,
+    ) -> Option<&Sprite> {
+        let key = (id.clone(), SpriteFrame::Shp(frame), remap, level);
         if !self.cache.contains_key(&key) {
-            let sprite = self.decode(&id, &frame, remap);
+            let sprite = self.decode_sheet(&id, frame, remap, level);
             self.cache.insert(key.clone(), sprite, &[]);
         }
         self.cache.get(&key).and_then(Option::as_ref)
     }
 
-    fn decode(&self, id: &str, frame: &SpriteFrame, remap: [u8; 3]) -> Option<Sprite> {
+    fn decode_sheet(
+        &self,
+        id: &str,
+        frame: usize,
+        remap: [u8; 3],
+        level: Option<u16>,
+    ) -> Option<Sprite> {
         let t = self.rules.techno(id)?;
-        let art = t.art.as_ref();
         let image = t.image.to_ascii_uppercase();
-        let frame = match frame {
-            SpriteFrame::Voxel {
-                yaw,
-                turret,
-                recoil,
-                poses,
-            } => {
-                let model = self.voxels.get(id)?.as_ref()?;
-                return crate::voxels::animated_aimed(
-                    model,
-                    crate::voxels::SectionAim {
-                        body: u16::from(crate::voxels::voxel_facing_step(*yaw)),
-                        turret: u16::from(crate::voxels::voxel_facing_step(*turret)),
-                        recoil: *recoil,
-                    },
-                    poses,
-                    &self.unit_pal,
-                    remap,
-                    crate::voxels::light_table(&self.vfs),
-                );
-            }
-            SpriteFrame::Shp(frame) => *frame,
-        };
         let (file, frame, offset) = if t.kind == TechnoKind::Building {
             let file = crate::building_shp_candidates(&image, self.theater)
                 .into_iter()
                 .find(|f| self.vfs.read(f).is_some())?;
-            let (fx, fy) = art.and_then(|a| a.foundation).unwrap_or((1, 1));
-            let (fx, fy) = (i32::from(fx), i32::from(fy));
-            // Art centre sits on the footprint centre (see render_map).
-            let offset = ((fx - fy) * 15, (fx + fy - 2) * 15 / 2);
-            (file, 0, offset)
+            (file, 0, crate::buildings::CANVAS_OFFSET)
         } else {
             let file = format!("{image}.SHP");
             self.vfs.read(&file)?;
             (file, frame, (0, 0))
         };
-        self.decode_shp(&file, frame, true, remap, offset)
+        self.decode_shp(
+            &file,
+            frame,
+            true,
+            remap,
+            offset,
+            self.lights.at_level(t.kind, level),
+        )
     }
 
     fn decode_shp(
@@ -962,13 +1286,15 @@ impl SpriteBank {
         shadow: bool,
         remap: [u8; 3],
         offset: (i32, i32),
+        light: Option<&crate::MapLighting>,
     ) -> Option<Sprite> {
         let shp = ShpFile::parse(self.vfs.read(file)?).ok()?;
-        let frame = if frame < shp.frames.len() / 2 {
-            frame
+        let body_frames = if shadow {
+            shp.frames.len() / 2
         } else {
-            0
+            shp.frames.len()
         };
+        let frame = if frame < body_frames { frame } else { 0 };
         let canvas = shp.decode_frame_canvas(frame).ok()?;
         let (w, h) = (usize::from(shp.width), usize::from(shp.height));
         let mut rgba = vec![0u8; w * h * 4];
@@ -985,13 +1311,14 @@ impl SpriteBank {
                 }
             }
         }
+        let colours = crate::colours::IndexedColours::new(
+            &self.unit_pal,
+            light,
+            Some(self.houses.shades(remap)),
+        );
         for (p, &i) in canvas.iter().enumerate() {
             if i != 0 {
-                rgba[p * 4..p * 4 + 4].copy_from_slice(&crate::remap_rgba(
-                    &self.unit_pal,
-                    i,
-                    Some(remap),
-                ));
+                rgba[p * 4..p * 4 + 4].copy_from_slice(&colours.rgba(i));
             }
         }
         Some(Sprite {
@@ -1022,103 +1349,10 @@ fn infantry_stand_frame(octant: u8) -> usize {
     usize::from((8 - octant) % 8)
 }
 
-/// `draw_voxel` facing for a screen octant: back-project the octant's
-/// screen direction to a cell-space angle and offset it to the
-/// renderer's model rotation (model +x faces `(facing + 32)` in 256ths).
-pub(crate) fn voxel_facing(octant: u8) -> u16 {
-    let a = f32::from(octant) * std::f32::consts::TAU / 8.0;
-    // Screen direction (sx, sy) = (sin a, -cos a); invert the iso map
-    // sx = (c - s) * 30, sy = (c + s) * 15.
-    let (sx, sy) = (a.sin(), -a.cos());
-    let (c, s) = (sx / 60.0 + sy / 30.0, sy / 30.0 - sx / 60.0);
-    let cell = s.atan2(c).rem_euclid(std::f32::consts::TAU);
-    let units = (cell * 256.0 / std::f32::consts::TAU).round() as i32;
-    ((units - 32).rem_euclid(256)) as u16
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::retail_support::install_dir;
-
-    #[test]
-    fn retail_grizzly_turret_tracks_apart_from_the_hull_and_the_barrel_kicks() {
-        let Some(dir) = install_dir() else {
-            return;
-        };
-        let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
-        let remap = [40, 90, 220];
-        let idle = InfantryAnimation::default();
-        let take = |bank: &mut SpriteBank, aim: u8, recoil: bool| {
-            let sprite = bank
-                .get_aimed_at("MTNK", 64, TurretPose { aim, recoil }, remap, idle, 0)
-                .expect("grizzly");
-            (
-                sprite.w,
-                sprite.h,
-                sprite.ax,
-                sprite.ay,
-                sprite.rgba.clone(),
-            )
-        };
-        let hull = take(&mut bank, 64, false);
-        let aimed = take(&mut bank, 192, false);
-        let kicked = take(&mut bank, 64, true);
-        assert_ne!(hull.4, aimed.4, "turret yaw changes the grizzly");
-        assert_ne!(hull.4, kicked.4, "the shot slides the barrel");
-        let Some(dump) = std::env::var_os("OPENYR_TANK_DUMP") else {
-            return;
-        };
-        let root = std::path::PathBuf::from(dump);
-        std::fs::create_dir_all(&root).unwrap();
-        let mut frames = Vec::new();
-        for aim in [64u8, 32, 0, 224, 192, 160, 128, 96] {
-            frames.push(take(&mut bank, aim, false));
-        }
-        frames.push(take(&mut bank, 192, true));
-        let (cw, ch) = (220usize, 180usize);
-        let (ax, ay) = (110i32, 100i32);
-        for (i, (w, h, sax, say, rgba)) in frames.iter().enumerate() {
-            let mut canvas = vec![0u8; cw * ch * 4];
-            for px in canvas.chunks_mut(4) {
-                px.copy_from_slice(&[18, 20, 24, 255]);
-            }
-            for y in 0..*h {
-                for x in 0..*w {
-                    let s = ((y * w + x) * 4) as usize;
-                    let a = rgba[s + 3];
-                    if a == 0 {
-                        continue;
-                    }
-                    let dx = ax - sax + x as i32;
-                    let dy = ay - say + y as i32;
-                    if dx < 0 || dy < 0 || dx >= cw as i32 || dy >= ch as i32 {
-                        continue;
-                    }
-                    let d = ((dy as usize * cw) + dx as usize) * 4;
-                    let t = u32::from(a);
-                    for c in 0..3 {
-                        let dst = u32::from(canvas[d + c]);
-                        let src = u32::from(rgba[s + c]);
-                        canvas[d + c] = ((src * t + dst * (255 - t)) / 255) as u8;
-                    }
-                    canvas[d + 3] = 255;
-                }
-            }
-            let name = if i == 8 { "grizzly-recoil.png" } else { "" };
-            let path = if i == 8 {
-                root.join(name)
-            } else {
-                root.join(format!("grizzly-{i:02}.png"))
-            };
-            std::fs::write(
-                &path,
-                crate::png::encode_rgba(cw as u32, ch as u32, &canvas),
-            )
-            .unwrap();
-        }
-        println!("wrote grizzly aim frames to {}", root.display());
-    }
 
     #[test]
     fn retail_electrocution_requires_a_human_victim_and_explicit_lethal_selector() {
@@ -1594,6 +1828,29 @@ mod tests {
     }
 
     #[test]
+    fn retail_unit_headings_keep_adjacent_poses_distinct_in_the_cache() {
+        let Some(dir) = install_dir() else {
+            return;
+        };
+        let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
+        let remap = bank.house_color("Americans");
+        for kind in ["MTNK", "HTNK", "CMIN", "SHAD"] {
+            let mut images = HashSet::new();
+            for heading in [255, 0, 1, 4, 16, 31, 32, 33, 63, 64, 65, 127, 128, 129] {
+                let unit = bank.get(kind, heading, remap).unwrap();
+                assert!(
+                    images.insert((unit.w, unit.h, unit.ax, unit.ay, unit.rgba.clone())),
+                    "{kind} repeated a pose at {heading}"
+                );
+            }
+            println!(
+                "{kind} drew {} distinct headings including 255, 0 and 1.",
+                images.len()
+            );
+        }
+    }
+
+    #[test]
     fn retail_voxel_cache_uses_resolved_poses_and_stays_bounded() {
         let Some(dir) = install_dir() else {
             return;
@@ -1610,6 +1867,7 @@ mod tests {
         let second = signature(bank.get_animated_at("SHAD", 0, remap, idle, 2).unwrap());
         assert_ne!(first, second);
         let moving = InfantryAnimation {
+            stance: None,
             moving: true,
             elapsed: 123,
             since_shot: Some(0),
@@ -1669,11 +1927,21 @@ mod tests {
     fn sequences() -> InfantrySequences {
         InfantrySequences {
             body_frames: 400,
-            ready: Sequence::parse("0,1,1"),
-            walk: Sequence::parse("8,6,6"),
-            fire: Sequence::parse("164,6,6"),
-            idle: [Sequence::parse("56,15,0,S"), Sequence::parse("71,15,0,E")],
-            death: [Sequence::parse("134,15,0"), Sequence::parse("149,15,0")],
+            deploy: None,
+            deployed: None,
+            deployed_fire: None,
+            pack: None,
+            ready: Sequence::parse("0,1,1", sequence_delay("Ready")),
+            walk: Sequence::parse("8,6,6", sequence_delay("Walk")),
+            fire: Sequence::parse("164,6,6", sequence_delay("FireUp")),
+            idle: [
+                Sequence::parse("56,15,0,S", sequence_delay("Idle1")),
+                Sequence::parse("71,15,0,E", sequence_delay("Idle2")),
+            ],
+            death: [
+                Sequence::parse("134,15,0", sequence_delay("Die1")),
+                Sequence::parse("149,15,0", sequence_delay("Die2")),
+            ],
         }
     }
 
@@ -1685,15 +1953,17 @@ mod tests {
             assert_eq!(s.frame(octant, InfantryAnimation::default()), facing);
             for phase in 0..6 {
                 let animation = InfantryAnimation {
+                    stance: None,
                     moving: true,
-                    elapsed: phase * 2,
+                    elapsed: phase * sequence_delay("Walk"),
                     since_shot: Some(0),
                 };
                 assert_eq!(s.frame(octant, animation), 8 + facing * 6 + phase as usize);
                 let animation = InfantryAnimation {
+                    stance: None,
                     moving: false,
                     elapsed: 0,
-                    since_shot: Some(phase * 2),
+                    since_shot: Some(phase * sequence_delay("FireUp")),
                 };
                 assert_eq!(
                     s.frame(octant, animation),
@@ -1706,7 +1976,7 @@ mod tests {
                 s.frame(
                     octant,
                     InfantryAnimation {
-                        since_shot: Some(12),
+                        since_shot: Some(6 * sequence_delay("FireUp")),
                         ..Default::default()
                     }
                 ),
@@ -1748,7 +2018,7 @@ mod tests {
     #[test]
     fn hostile_sequences_fall_back_without_addressing_shadows() {
         for value in ["0,0,0", "-1,6,6", "8,no,6", "8,6", "8,6,-1"] {
-            assert!(Sequence::parse(value).is_none(), "{value}");
+            assert!(Sequence::parse(value, 6).is_none(), "{value}");
         }
         for value in [
             format!("{},6,6", usize::MAX),
@@ -1758,7 +2028,7 @@ mod tests {
             "360,6,6".to_string(),
         ] {
             let mut s = sequences();
-            s.walk = Sequence::parse(&value);
+            s.walk = Sequence::parse(&value, sequence_delay("Walk"));
             s.fire = s.walk;
             for octant in 0..8 {
                 let ready = infantry_stand_frame(octant);
@@ -1766,6 +2036,7 @@ mod tests {
                     s.frame(
                         octant,
                         InfantryAnimation {
+                            stance: None,
                             moving: true,
                             elapsed: u64::MAX,
                             since_shot: None
@@ -1791,6 +2062,7 @@ mod tests {
         let frame = s.frame(
             7,
             InfantryAnimation {
+                stance: None,
                 moving: true,
                 elapsed: u64::MAX,
                 since_shot: None,
@@ -1805,7 +2077,7 @@ mod tests {
     #[test]
     fn death_sequences_play_once_and_reject_entire_invalid_ranges() {
         for value in ["134,15,0", "164,6,6"] {
-            let sequence = Sequence::parse(value).unwrap();
+            let sequence = Sequence::parse(value, sequence_delay("Die1")).unwrap();
             for facing in 0..8 {
                 assert!(sequence
                     .once(facing, sequence.duration() - 1, 400)
@@ -1821,7 +2093,7 @@ mod tests {
             "399,2,0".into(),
             "360,6,6".into(),
         ] {
-            let sequence = Sequence::parse(&value).unwrap();
+            let sequence = Sequence::parse(&value, sequence_delay("Walk")).unwrap();
             assert!(sequence.once(0, 0, 400).is_none(), "{value}");
         }
     }
@@ -1836,16 +2108,5 @@ mod tests {
         assert_eq!(screen_octant(192), 7);
         // Diagonal (+x, -y) is screen right.
         assert_eq!(screen_octant(32), 2);
-    }
-
-    #[test]
-    fn voxel_facing_points_model_x_along_the_octant() {
-        // Model +x faces (facing + 32); screen right (octant 2) is the
-        // cell direction (+x, -y), i.e. sim facing 32 -> 32 - 32 + ... .
-        for octant in 0..8u8 {
-            let f = voxel_facing(octant);
-            let sim = (f + 32) % 256 + 64;
-            assert_eq!(screen_octant((sim % 256) as u8), octant, "octant {octant}");
-        }
     }
 }

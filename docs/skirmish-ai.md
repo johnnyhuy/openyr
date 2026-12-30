@@ -13,7 +13,7 @@ policy for one-map skirmishes, not a reconstruction of the original team AI.
 `yr-app::session::setup` resolves Grizzly/GI choices, four support structures,
 retail costs, `BuildSpeed`, weapons and prerequisite groups into typed specs.
 All subsequent decisions run inside `Sim::step`, after external commands and
-before production. Decisions occur every 30 ticks at the shared 15 Hz rate.
+before production. Decisions occur every 30 ticks, or twice per second at Very Fast.
 There is no wall clock or presentation dependency.
 
 Each owner has separate credits and factory queues. Production visits owners

@@ -1,4 +1,4 @@
-//! Geometry-derived lighting until retail normal tables are verified.
+//! Vehicle normal indices and geometry-based fallback lighting.
 
 use std::collections::HashSet;
 use yr_formats::{hva::Transform, vxl::VxlLimb};
@@ -104,25 +104,61 @@ impl NormalPose {
 }
 
 /// Pose and fixed camera/light setup shared by one limb's source voxels.
-/// Retain the previous per-normal arithmetic order for exact palette output.
+/// The fallback RGB light is independent of the indexed palette fit.
 pub(super) struct Lighting {
     pose: Option<NormalPose>,
-    step: u8,
+    projection: super::Projection,
     light: [f32; 3],
+    indexed_light: [f32; 3],
+}
+
+/// A direction only needs to be transformed once per limb pose and heading.
+/// Unsupported directions depend on the individual voxel's neighbours.
+pub(super) struct VehicleRows<'a> {
+    light: &'a Lighting,
+    mode: u8,
+    rows: [Option<u8>; 256],
+}
+
+impl<'a> VehicleRows<'a> {
+    pub(super) fn new(light: &'a Lighting, style: super::VoxelStyle, mode: u8) -> Self {
+        Self {
+            light,
+            mode: match style {
+                super::VoxelStyle::Vehicle { .. } => mode,
+                super::VoxelStyle::Filtered | super::VoxelStyle::Missile { .. } => 0,
+            },
+            rows: [None; 256],
+        }
+    }
+
+    pub(super) fn get(&mut self, index: u8) -> Option<usize> {
+        let slot = &mut self.rows[usize::from(index)];
+        if let Some(row) = *slot {
+            return Some(usize::from(row));
+        }
+        let direction = super::directions::estimate(self.mode, index)?;
+        let [x, y, z] = self.light.camera_normal(direction)?;
+        // Fit in palette row units, with a floor for surfaces facing away.
+        let row = (1. - 15. * x + 6. * y + 17. * z).round().clamp(2., 31.) as u8;
+        *slot = Some(row);
+        Some(usize::from(row))
+    }
 }
 
 impl Lighting {
-    pub(super) fn new(pose: &Transform, step: u8) -> Self {
+    pub(super) fn new(pose: &Transform, projection: super::Projection) -> Self {
         Self {
             pose: NormalPose::new(pose),
-            step,
+            projection,
             light: normalize([-0.45, -0.65, 0.61]).unwrap(),
+            indexed_light: normalize([-5., 2., 4.]).unwrap(),
         }
     }
 
     /// RGB shading for assets without a supported light table.
     pub(super) fn brightness(&self, normal: [f32; 3]) -> u8 {
-        self.diffuse(normal)
+        self.diffuse(normal, self.light)
             .map_or(255, |d| ((0.78 + 0.22 * d) * 255.).round() as u8)
     }
 
@@ -132,21 +168,24 @@ impl Lighting {
         normal: [f32; 3],
         table: yr_formats::vpl::VoxelLightTable<'_>,
     ) -> u8 {
-        // Row 8 preserves the retail house ramp. Sample either side of it
-        // for surfaces in shadow and surfaces facing the light.
+        // The vehicle capture fit uses rows 3 through 23. Row 8 preserves
+        // the house ramp on surfaces with no usable normal.
         let row = self
-            .diffuse(normal)
-            .map_or(8, |d| (5.0 + 13.0 * d).round() as usize);
+            .diffuse(normal, self.indexed_light)
+            .map_or(8, |d| (3.0 + 20.0 * d).round() as usize);
         table.rows()[row][usize::from(index)]
     }
 
-    fn diffuse(&self, normal: [f32; 3]) -> Option<f32> {
-        let normal = self.pose.as_ref()?.apply(normal)?;
-        let normal = super::project_step(normal, self.step);
+    fn camera_normal(&self, normal: [f32; 3]) -> Option<[f32; 3]> {
+        Some(self.projection.apply(self.pose.as_ref()?.apply(normal)?))
+    }
+
+    fn diffuse(&self, normal: [f32; 3], light: [f32; 3]) -> Option<f32> {
+        let normal = self.camera_normal(normal)?;
         Some(
             normal
                 .into_iter()
-                .zip(self.light)
+                .zip(light)
                 .map(|(n, l)| n * l)
                 .sum::<f32>()
                 .clamp(0., 1.),
@@ -161,7 +200,7 @@ fn posed_normal(normal: [f32; 3], pose: &Transform) -> Option<[f32; 3]> {
 
 #[cfg(test)]
 fn brightness(normal: [f32; 3], pose: &Transform, facing: u16) -> u8 {
-    Lighting::new(pose, super::voxel_facing_step(facing as u8)).brightness(normal)
+    Lighting::new(pose, super::Projection::new(facing)).brightness(normal)
 }
 
 /// Light ordinary and house-remapped colours equally, preserving alpha.
@@ -247,8 +286,7 @@ mod tests {
             surface_normals(&limb)[corner],
             normalize([0.5, 1., 2.]).unwrap(),
         );
-        // Normal ids and modes are not a geometry input; no proprietary
-        // lookup table is inferred from arbitrary byte values.
+        // The fallback gradient is independent of the stored direction.
         limb.normals_mode = 2;
         for v in &mut limb.voxels {
             v.normal = 0;
@@ -283,25 +321,14 @@ mod tests {
 
     #[test]
     fn light_is_fixed_while_facing_and_authored_pose_change() {
-        let axes = [
-            [1., 0., 0.],
-            [-1., 0., 0.],
-            [0., 1., 0.],
-            [0., -1., 0.],
-            [0., 0., 1.],
-            [0., 0., -1.],
-        ];
-        let shades: Vec<_> = axes
-            .into_iter()
-            .map(|normal| brightness(normal, &IDENTITY, 0))
-            .collect();
-        assert!(shades.iter().max() > shades.iter().min());
-        let side = brightness([0., 1., 0.], &IDENTITY, 0);
         let top = brightness([0., 0., 1.], &IDENTITY, 0);
-        // A half turn of the 32-step table flips a horizontal normal.
-        assert_eq!(brightness([0., -1., 0.], &IDENTITY, 128), side);
+        let left = brightness([0., 1., 0.], &IDENTITY, 0);
+        let away = brightness([0., -1., 0.], &IDENTITY, 0);
+        assert!(top > left && left > away);
+        assert_eq!(away, 199); // 78% ambient keeps unlit faces readable.
+        assert_eq!(brightness([0., -1., 0.], &IDENTITY, 128), left);
         let rotated = [[0., -1., 0., 0.], [1., 0., 0., 0.], [0., 0., 1., 0.]];
-        assert_eq!(brightness([1., 0., 0.], &rotated, 0), side);
+        assert_eq!(brightness([1., 0., 0.], &rotated, 0), left);
         for facing in [0, 32, 64, 128, 224, 255, u16::MAX] {
             assert_eq!(brightness([0., 0., 1.], &IDENTITY, facing), top);
             assert_eq!(
@@ -321,20 +348,13 @@ mod tests {
             colours[22] = row as u8;
         }
         let table = yr_formats::vpl::VoxelLightTable::parse(&bytes).unwrap();
-        let light = Lighting::new(&IDENTITY, 0);
+        let light = Lighting::new(&IDENTITY, super::super::Projection::new(0));
         assert_eq!(light.lit_index(22, [0.; 3], table), 8);
-        let rows = [
-            [1., 0., 0.],
-            [-1., 0., 0.],
-            [0., 1., 0.],
-            [0., -1., 0.],
-            [0., 0., 1.],
-            [0., 0., -1.],
-        ]
-        .map(|normal| light.lit_index(22, normal, table));
-        assert!(rows.iter().copied().max() > rows.iter().copied().min());
-        assert!(rows.iter().any(|row| *row > 8));
-        assert!(rows.iter().any(|row| *row < 8));
+        // At this heading the local Y axis points towards screen left.
+        assert!(light.lit_index(22, [0., 1., 0.], table) > 8);
+        assert_eq!(light.lit_index(22, [0., -1., 0.], table), 3);
+        assert!(light.lit_index(22, [0., 0., 1.], table) > 3);
+        assert_eq!(light.lit_index(22, [0., 0., -1.], table), 3);
     }
 
     #[test]
@@ -358,5 +378,34 @@ mod tests {
         assert_eq!(brightness([f32::NAN; 3], &IDENTITY, 0), 255);
         let extreme = IDENTITY.map(|row| row.map(|v| v * f32::MAX));
         close(posed_normal([1., 0., 0.], &extreme).unwrap(), [1., 0., 0.]);
+    }
+
+    #[test]
+    fn vehicle_normal_rows_follow_the_pose_and_reject_missing_directions() {
+        use crate::voxels::{Projection, VoxelStyle};
+        let style = VoxelStyle::Vehicle { shadow: None };
+        let light = Lighting::new(&IDENTITY, Projection::new(0));
+        let mut high = VehicleRows::new(&light, style, 4);
+        let mut low = VehicleRows::new(&light, style, 2);
+        assert_eq!(high.get(16), Some(2));
+        assert!(high.get(153).unwrap() > 15);
+        assert_eq!(low.get(2), Some(2));
+        assert!(low.get(19).unwrap() > 15);
+        assert_ne!(low.get(19), high.get(19));
+        for index in [241, 242, 243, 245, 255] {
+            assert_eq!(high.get(index), None);
+        }
+        assert!(high.get(244).is_some());
+        assert_eq!(low.get(36), None);
+        assert_eq!(VehicleRows::new(&light, style, 3).get(16), None);
+        assert_eq!(
+            VehicleRows::new(&light, VoxelStyle::Filtered, 4).get(16),
+            None
+        );
+        let invalid = Lighting::new(&[[0.; 4]; 3], Projection::new(0));
+        assert_eq!(VehicleRows::new(&invalid, style, 4).get(153), None);
+        let turned = [[-1., 0., 0., 7.], [0., -1., 0., 1.], [0., 0., 1., 5.]];
+        let rotated = Lighting::new(&turned, Projection::new(0));
+        assert_eq!(VehicleRows::new(&rotated, style, 4).get(153), Some(2));
     }
 }

@@ -5,6 +5,11 @@ use crate::session::StartOptions;
 use yr_formats::IniFile;
 
 pub(crate) const THUMB_WIDTH: i32 = 12;
+pub(crate) const POPUP_ROW_HEIGHT: i32 = 22;
+
+// The selector puts Cyan before Purple. MatchConfig stores the existing
+// colour IDs so an older save still shows its original team's colour.
+pub(crate) const COLOR_ORDER: [u8; COLOR_LABELS.len()] = [0, 1, 2, 3, 4, 6, 5, 7];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
@@ -16,6 +21,7 @@ pub enum Field {
     Start(usize),
     Team(usize),
     ShortGame,
+    McvRepacks,
     Speed,
     FreeForAll,
 }
@@ -31,6 +37,7 @@ impl Field {
             Self::Start(row) => (486, 59 + row as i32 * 26, 39, 25),
             Self::Team(row) => (546, 59 + row as i32 * 26, 39, 25),
             Self::ShortGame => (71, 286, 200, 18),
+            Self::McvRepacks => (71, 314, 200, 18),
             Self::Speed => (404, 284, 131, 24),
             Self::FreeForAll => (71, 397, 200, 18),
         }
@@ -55,6 +62,7 @@ pub struct Profile {
     pub min_units: u16,
     pub max_units: u16,
     pub units: u16,
+    pub mobile_start: bool,
 }
 impl Default for Profile {
     fn default() -> Self {
@@ -66,6 +74,7 @@ impl Default for Profile {
             min_units: 0,
             max_units: 10,
             units: 10,
+            mobile_start: false,
         }
     }
 }
@@ -82,6 +91,13 @@ impl Profile {
         let min_units = get("MinUnitCount", 0).clamp(0, 4096) as u16;
         let max_units = get("MaxUnitCount", 10).clamp(i64::from(min_units), 4096) as u16;
         Self {
+            mobile_start: ini
+                .value("General", "BaseUnit")
+                .is_some_and(|units| !units.trim().is_empty())
+                && ini
+                    .section("MultiplayerDialogSettings")
+                    .and_then(|s| s.get_bool("Bases"))
+                    != Some(false),
             min_credits,
             max_credits,
             credits: get("Money", default.credits).clamp(min_credits, max_credits),
@@ -96,11 +112,14 @@ impl Profile {
 #[derive(Debug, Clone, Default)]
 pub struct Setup {
     pub profile: Profile,
+    /// Explicit slider choices before applying the active map's limits.
     pub options: StartOptions,
     pub focus: Option<Field>,
     pub drag: Option<Drag>,
     pub touched: [bool; 2],
     pub config: MatchConfig,
+    pub battle_teams: Option<[u8; 2]>,
+    pub inactive_computer: Option<Participant>,
     pub popup: Option<Popup>,
     pub name_selected: bool,
     pub starts: [Option<(u16, u16)>; 8],
@@ -136,9 +155,19 @@ impl Setup {
 
     fn set_free_for_all(&mut self, enabled: bool) {
         if !enabled {
-            self.config.second_computer = None;
+            if let Some(computer) = self.config.second_computer.take() {
+                self.inactive_computer = Some(computer);
+            }
+            if let Some(teams) = self.battle_teams.take() {
+                for (player, team) in self.config.players.iter_mut().zip(teams) {
+                    player.team = team;
+                }
+            }
         } else if self.config.second_computer.is_none() {
-            let mut computer = MatchConfig::free_for_all().second_computer.unwrap();
+            let mut computer = self
+                .inactive_computer
+                .take()
+                .unwrap_or_else(|| MatchConfig::free_for_all().second_computer.unwrap());
             if self
                 .config
                 .players
@@ -149,6 +178,7 @@ impl Setup {
                     .find(|&color| self.config.players.iter().all(|p| p.color != color))
                     .expect("a third color is available");
             }
+            self.battle_teams = Some(self.config.players.each_ref().map(|player| player.team));
             for player in &mut self.config.players {
                 player.team = 0;
             }
@@ -159,20 +189,33 @@ impl Setup {
 
     pub fn value(&self, field: Field) -> i64 {
         match field {
-            Field::Credits => self.options.credits.unwrap_or(self.profile.credits),
-            Field::Units => i64::from(self.options.units.unwrap_or(self.profile.units)),
+            Field::Credits => self
+                .options
+                .credits
+                .unwrap_or(self.profile.credits)
+                .clamp(self.profile.min_credits, self.profile.max_credits),
+            Field::Units => i64::from(
+                self.options
+                    .units
+                    .unwrap_or(self.profile.units)
+                    .clamp(self.profile.min_units, self.profile.max_units),
+            ),
             Field::Name(_) => 0,
             Field::Country(row) => self
                 .participant(row)
                 .and_then(|p| Country::ALL.iter().position(|c| *c == p.country))
                 .unwrap_or(0) as i64,
-            Field::Color(row) => self.participant(row).map_or(0, |p| i64::from(p.color)),
+            Field::Color(row) => self
+                .participant(row)
+                .and_then(|p| COLOR_ORDER.iter().position(|&id| id == p.color))
+                .unwrap_or(0) as i64,
             Field::Start(row) => self
                 .participant(row)
                 .and_then(|p| p.start)
                 .map_or(0, |p| i64::from(p) + 1),
             Field::Team(row) => self.participant(row).map_or(0, |p| i64::from(p.team)),
             Field::ShortGame => i64::from(self.config.short_game),
+            Field::McvRepacks => i64::from(self.config.mcv_repacks),
             Field::FreeForAll => i64::from(self.config.second_computer.is_some()),
             Field::Speed => GameSpeed::ALL
                 .iter()
@@ -196,8 +239,8 @@ impl Setup {
             Field::Color(_) => (0, 7, 1),
             Field::Start(_) => (0, 8, 1),
             Field::Team(_) => (0, 4, 1),
-            Field::ShortGame | Field::FreeForAll => (0, 1, 1),
-            Field::Speed => (0, 2, 1),
+            Field::ShortGame | Field::McvRepacks | Field::FreeForAll => (0, 1, 1),
+            Field::Speed => (0, GameSpeed::ALL.len() as i64 - 1, 1),
             Field::Name(_) => (0, 0, 1),
         }
     }
@@ -210,13 +253,16 @@ impl Setup {
                 Field::Country(row) => {
                     self.participant_mut(row).unwrap().country = Country::ALL[value as usize]
                 }
-                Field::Color(row) => self.participant_mut(row).unwrap().color = value as u8,
+                Field::Color(row) => {
+                    self.participant_mut(row).unwrap().color = COLOR_ORDER[value as usize]
+                }
                 Field::Start(row) => {
                     self.participant_mut(row).unwrap().start =
                         (value != 0).then_some(value.saturating_sub(1) as u8)
                 }
                 Field::Team(row) => self.participant_mut(row).unwrap().team = value as u8,
                 Field::ShortGame => self.config.short_game = value != 0,
+                Field::McvRepacks => self.config.mcv_repacks = value != 0,
                 Field::FreeForAll => self.set_free_for_all(value != 0),
                 Field::Speed => self.config.speed = GameSpeed::ALL[value as usize],
                 _ => {}
@@ -227,6 +273,10 @@ impl Setup {
         let value = value.clamp(min, max);
         self.options.shared_forces = true;
         self.touched[usize::from(field == Field::Units)] = true;
+        // Unchanged input must preserve a choice that matches this map's default.
+        if value == self.value(field) {
+            return;
+        }
         match field {
             Field::Credits => {
                 self.options.credits = (value != self.profile.credits).then_some(value)
@@ -240,15 +290,7 @@ impl Setup {
     }
     pub fn update_profile(&mut self, profile: Profile) {
         self.profile = profile;
-        // A matching default on this map must not clear a previous choice.
-        self.options.credits = self
-            .options
-            .credits
-            .map(|credits| credits.clamp(profile.min_credits, profile.max_credits));
-        self.options.units = self
-            .options
-            .units
-            .map(|units| units.clamp(profile.min_units, profile.max_units));
+        self.config.mobile_start = profile.mobile_start;
         self.options.shared_forces |=
             self.options.credits.is_some() || self.options.units.is_some();
     }
@@ -314,11 +356,7 @@ impl Setup {
                     self.name_selected = true;
                     self.popup = None;
                 }
-                Field::ShortGame => {
-                    self.config.short_game = !self.config.short_game;
-                    self.popup = None;
-                }
-                Field::FreeForAll => {
+                Field::ShortGame | Field::McvRepacks | Field::FreeForAll => {
                     self.set(field, 1 - self.value(field));
                     self.popup = None;
                 }
@@ -393,7 +431,7 @@ impl Setup {
                 fields.push(Field::Team(row));
             }
         }
-        fields.extend([Field::ShortGame, Field::Speed]);
+        fields.extend([Field::ShortGame, Field::McvRepacks, Field::Speed]);
         fields
     }
 
@@ -409,7 +447,7 @@ impl Setup {
         self.starts = *starts;
         self.free_for_all_starts = free_for_all_starts;
         if !self.can_free_for_all() {
-            self.config.second_computer = None;
+            self.set_free_for_all(false);
         }
         self.reset_unavailable_starts();
     }
@@ -452,11 +490,11 @@ impl Setup {
             Field::Country(row) => self.participant(row).is_some() && index < Country::ALL.len(),
             Field::Color(row) => {
                 self.participant(row).is_some()
-                    && index < COLOR_LABELS.len()
+                    && index < COLOR_ORDER.len()
                     && (0..3)
                         .filter(|&i| i != row)
                         .filter_map(|i| self.participant(i))
-                        .all(|player| usize::from(player.color) != index)
+                        .all(|player| player.color != COLOR_ORDER[index])
             }
             Field::Start(row) => {
                 let starts = self.eligible_starts();
@@ -482,7 +520,7 @@ impl Setup {
                     && index <= 4
                     && (index == 0 || usize::from(self.config.players[1 - row].team) != index)
             }
-            Field::ShortGame => index < 2,
+            Field::ShortGame | Field::McvRepacks => index < 2,
             Field::FreeForAll => index < 2 && self.can_free_for_all(),
             Field::Speed => index < GameSpeed::ALL.len(),
             _ => false,
@@ -491,7 +529,10 @@ impl Setup {
     pub fn choices(&self, field: Field) -> Vec<String> {
         match field {
             Field::Country(_) => Country::ALL.iter().map(|c| c.name().to_owned()).collect(),
-            Field::Color(_) => COLOR_LABELS.iter().map(|s| (*s).to_owned()).collect(),
+            Field::Color(_) => COLOR_ORDER
+                .iter()
+                .map(|&id| COLOR_LABELS[usize::from(id)].to_owned())
+                .collect(),
             Field::Start(_) => std::iter::once("Auto".to_owned())
                 .chain((1..=8).map(|s| s.to_string()))
                 .collect(),
@@ -513,13 +554,18 @@ impl Setup {
             Field::Color(_) => 126,
             _ => 90,
         };
-        Some((x, y + h, w, self.choices(popup.field).len() as i32 * 22))
+        let rows = self.choices(popup.field).len() as i32;
+        Some((x, y + h, w, rows * POPUP_ROW_HEIGHT))
     }
     pub fn popup_hit(&mut self, point: Option<(i32, i32)>) {
         let Some(popup) = self.popup else { return };
         if let (Some((x, y)), Some((left, top, w, h))) = (point, self.popup_rect()) {
             if (left..left + w).contains(&x) && (top..top + h).contains(&y) {
-                self.set(popup.field, i64::from((y - top) / 22));
+                let index = ((y - top) / POPUP_ROW_HEIGHT) as usize;
+                if !self.available(popup.field, index) {
+                    return;
+                }
+                self.set(popup.field, index as i64);
             }
         }
         self.popup = None;
@@ -634,6 +680,43 @@ mod tests {
         assert!(setup.config.players.iter().all(|p| p.start.is_none()));
     }
     #[test]
+    fn restoring_the_second_computer_rechecks_color_and_aliased_start() {
+        let mut setup = Setup::default();
+        setup.set_starts(
+            &[
+                Some((10, 10)),
+                Some((11, 10)),
+                Some((12, 10)),
+                Some((12, 10)),
+                None,
+                None,
+                None,
+                None,
+            ],
+            [true, true, true, true, false, false, false, false],
+        );
+        setup.set(Field::FreeForAll, 1);
+        setup.set(Field::Country(2), 1);
+        setup.set(Field::Start(2), 3);
+        let old = setup.participant(2).unwrap().clone();
+        assert_eq!(old.start, Some(2));
+
+        setup.set(Field::FreeForAll, 0);
+        setup.set(Field::FreeForAll, 0);
+        setup.set(Field::Color(0), 2);
+        setup.set(Field::Start(0), 4);
+        setup.set(Field::FreeForAll, 1);
+
+        let restored = setup.participant(2).unwrap();
+        assert_eq!(restored.name, old.name);
+        assert_eq!(restored.country, old.country);
+        assert_eq!(restored.color, 0);
+        assert_eq!(restored.start, None);
+        assert_eq!(setup.participant(0).unwrap().start, Some(3));
+        assert!(setup.config.validate().is_ok());
+    }
+
+    #[test]
     fn rules_limits_dragging_and_overrides_remain_bounded() {
         let mut setup = Setup::default();
         setup.press(Field::Credits, 410);
@@ -663,13 +746,19 @@ mod tests {
             (hostile.min_units, hostile.max_units, hostile.units),
             (4096, 4096, 4096)
         );
+        setup.set(Field::Units, 2);
         setup.update_profile(Profile {
             min_credits: 6000,
             max_credits: 8000,
             credits: 7000,
+            min_units: 3,
+            units: 5,
             ..Profile::default()
         });
-        assert_eq!(setup.options.credits, Some(8000));
+        assert_eq!(setup.options.credits, Some(9900));
+        assert_eq!(setup.options.units, Some(2));
+        assert_eq!(setup.value(Field::Credits), 8000);
+        assert_eq!(setup.value(Field::Units), 3);
         assert_eq!(setup.hit((404, 314)), Some(Field::Credits));
         assert_eq!(setup.hit((484, 314)), None);
     }

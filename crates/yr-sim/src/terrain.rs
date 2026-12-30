@@ -6,8 +6,10 @@
 //! 9 water, 10 beach, 11 paved, 12 road, 13 clear, 14 rough, 15 cliff.
 //! Rarer values (tunnels, bridge pieces) fall back to clear for now.
 //!
-//! Speed percentages are a first approximation of the original terrain
-//! tables; they will be verified against the oracle in the parity issue.
+//! New skirmishes share the merged land rules across starts, movement
+//! and path search. Older snapshots retain their original costs.
+
+mod land;
 
 use crate::Fix;
 
@@ -117,13 +119,54 @@ pub struct TerrainGrid {
     width: usize,
     height: usize,
     cells: Vec<Cell>,
+    /// Earlier snapshots used a fixed rough cost and a single barracks exit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    infantry: Option<InfantryMovement>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    land: Option<land::LandMovement>,
     #[serde(skip)]
     fingerprint: std::cell::Cell<Option<u64>>,
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+struct InfantryMovement {
+    rough: Fix,
+}
+
 impl TerrainGrid {
+    pub(crate) fn reset_movement(&mut self) {
+        self.infantry = None;
+        self.land = None;
+        self.fingerprint.set(None);
+    }
+
+    pub(crate) fn set_rough_foot(&mut self, rough: Fix) {
+        if let Some(land) = &mut self.land {
+            land.set_rough_foot(rough);
+        } else {
+            self.infantry = Some(InfantryMovement { rough });
+        }
+        self.fingerprint.set(None);
+    }
+
+    pub(crate) fn uses_infantry_routes(&self) -> bool {
+        self.infantry.is_some() || self.land.is_some()
+    }
+
     pub(crate) fn validate_save(&self) -> Result<(), crate::save::SaveError> {
         use crate::save::require;
+        require(
+            self.infantry
+                .is_none_or(|i| (Fix::ZERO..=Fix::ONE).contains(&i.rough)),
+            "invalid infantry terrain speed",
+        )?;
+        require(
+            self.land
+                .as_ref()
+                .is_none_or(|land| self.infantry.is_none() && land.valid()),
+            "invalid land movement profile",
+        )?;
         let valid_axis = |origin: i32, size: usize| {
             origin >= 0 && size > 0 && size <= 65536 && i64::from(origin) + size as i64 <= 65536
         };
@@ -153,6 +196,8 @@ impl TerrainGrid {
             width,
             height,
             cells: vec![Cell::default(); width * height],
+            infantry: None,
+            land: None,
             fingerprint: std::cell::Cell::new(None),
         }
     }
@@ -219,11 +264,13 @@ impl TerrainGrid {
     /// Take one bail from a resource cell; clears the overlay at zero.
     /// Returns the overlay kind taken, if any remained.
     pub fn take_bail(&mut self, x: u16, y: u16) -> Option<Overlay> {
-        let c = self.cell_mut(x, y)?;
+        // An empty patch must not invalidate the cached terrain hash.
+        let c = self.cell(x, y)?;
         if c.resource == 0 || !matches!(c.overlay, Overlay::Ore | Overlay::Gem) {
             return None;
         }
         let kind = c.overlay;
+        let c = self.cell_mut(x, y)?;
         c.resource -= 1;
         if c.resource == 0 {
             c.overlay = Overlay::None;
@@ -311,6 +358,13 @@ impl TerrainGrid {
             h.write_u64(u64::from(c.building));
             h.write_u64(u64::from(c.resource));
         }
+        if let Some(infantry) = self.infantry {
+            h.write_u64(u64::from_be_bytes(*b"INFANTRY"));
+            h.write_i64(i64::from(infantry.rough.raw()));
+        }
+        if let Some(land) = &self.land {
+            land.hash(&mut h);
+        }
         let hash = h.finish();
         self.fingerprint.set(Some(hash));
         hash
@@ -320,44 +374,121 @@ impl TerrainGrid {
     /// Walls and buildings block all ground movement; flying ignores
     /// everything except buildings' airspace (allowed in this model).
     pub fn speed_factor(&self, loco: Loco, x: u16, y: u16) -> Option<Fix> {
+        self.route_speed(loco, x, y, || false)
+    }
+
+    pub(crate) fn route_speed(
+        &self,
+        loco: Loco,
+        x: u16,
+        y: u16,
+        ignore_building: impl FnOnce() -> bool,
+    ) -> Option<Fix> {
         let c = self.cell(x, y)?;
-        if c.building && loco != Loco::Fly {
+        if c.building && loco != Loco::Fly && !ignore_building() {
             return None;
         }
         if c.overlay == Overlay::Wall && loco != Loco::Fly {
             return None;
         }
-        speed_pct(c.ground, loco).map(|pct| Fix::from_raw(pct * 256 / 100))
+        self.ground_speed(c.ground, loco)
+    }
+
+    fn ground_speed(&self, ground: Ground, loco: Loco) -> Option<Fix> {
+        // A shoreline stays outside the land movement zone even with
+        // positive beach rates on the map.
+        if self.land.is_some() && ground == Ground::Beach && loco != Loco::Fly {
+            return None;
+        }
+        if let Some(speed) = self
+            .land
+            .as_ref()
+            .and_then(|l| l.surface(ground))
+            .and_then(|s| s.speed(loco))
+        {
+            return (speed > Fix::ZERO).then_some(speed);
+        }
+        if let (Some(infantry), Ground::Rough, Loco::Foot) = (self.infantry, ground, loco) {
+            return (infantry.rough > Fix::ZERO).then_some(infantry.rough);
+        }
+        speed_pct(ground, loco).map(|pct| Fix::from_raw(pct * 256 / 100))
     }
 
     pub fn passable(&self, loco: Loco, x: u16, y: u16) -> bool {
         self.speed_factor(loco, x, y).is_some()
     }
 
+    /// Check the terrain under a planned structure, before checking mobile occupants.
+    pub fn supports_foundation(&self, x: u16, y: u16, w: u16, h: u16) -> bool {
+        self.flat_area(x, y, w, h, |c| {
+            c.overlay == Overlay::None
+                && self.ground_speed(c.ground, Loco::Track).is_some()
+                && self
+                    .land
+                    .as_ref()
+                    .and_then(|l| l.surface(c.ground))
+                    .is_none_or(|s| s.buildable)
+        })
+    }
+
+    /// The vehicle itself must stand on a passable cell in a reserved yard.
+    /// The outer cells at its preferred waypoint can include deposits or
+    /// dry ground that prevents immediate deployment.
+    pub fn supports_mobile_start(&self, x: u16, y: u16, w: u16, h: u16) -> bool {
+        self.flat_area(x, y, w, h, |c| {
+            matches!(c.overlay, Overlay::None | Overlay::Ore | Overlay::Gem)
+                && (self.ground_speed(c.ground, Loco::Track).is_some()
+                    || self
+                        .land
+                        .as_ref()
+                        .and_then(|l| l.surface(c.ground))
+                        .is_some())
+        })
+    }
+
+    fn flat_area(&self, x: u16, y: u16, w: u16, h: u16, accepts: impl Fn(&Cell) -> bool) -> bool {
+        let (Some(x1), Some(y1), Some(origin)) =
+            (x.checked_add(w), y.checked_add(h), self.cell(x, y))
+        else {
+            return false;
+        };
+        w > 0
+            && h > 0
+            && (y..y1).all(|cy| {
+                (x..x1).all(|cx| {
+                    self.cell(cx, cy).is_some_and(|c| {
+                        c.ramp == 0 && c.height == origin.height && !c.building && accepts(c)
+                    })
+                })
+            })
+    }
+
     /// Whether `loco` could stand on `(x, y)` once structure occupancy is gone.
     /// Walls and ground class still apply. Used when a building packs into a vehicle.
     pub fn passable_ignoring_buildings(&self, loco: Loco, x: u16, y: u16) -> bool {
-        let Some(c) = self.cell(x, y) else {
-            return false;
-        };
-        if c.overlay == Overlay::Wall && loco != Loco::Fly {
-            return false;
-        }
-        speed_pct(c.ground, loco).is_some()
+        self.route_speed(loco, x, y, || true).is_some()
     }
 
     /// Can a ground unit step from `(x0, y0)` to adjacent `(x1, y1)`?
     /// Height steps over 1 level need a ramp on either side.
     pub fn can_step(&self, loco: Loco, x0: u16, y0: u16, x1: u16, y1: u16) -> bool {
-        if self.cell(x0, y0).is_none() || !self.passable(loco, x1, y1) {
-            return false;
-        }
-        if loco == Loco::Fly || loco == Loco::Ship {
-            return true;
-        }
+        self.passable(loco, x1, y1) && self.height_allows_step(loco, x0, y0, x1, y1)
+    }
+
+    pub(crate) fn height_allows_step(
+        &self,
+        loco: Loco,
+        x0: u16,
+        y0: u16,
+        x1: u16,
+        y1: u16,
+    ) -> bool {
         let (Some(a), Some(b)) = (self.cell(x0, y0), self.cell(x1, y1)) else {
             return false;
         };
+        if loco == Loco::Fly || loco == Loco::Ship {
+            return true;
+        }
         let dh = (i16::from(a.height) - i16::from(b.height)).abs();
         dh <= 1 || a.ramp != 0 || b.ramp != 0
     }
@@ -398,6 +529,21 @@ mod tests {
             tiles.push((2, y, 3, 15, 0));
         }
         TerrainGrid::from_tiles(0, 0, 3, 3, tiles.into_iter())
+    }
+
+    #[test]
+    fn only_a_successful_load_invalidates_the_terrain_hash() {
+        let mut g = TerrainGrid::new(0, 0, 2, 1);
+        g.set_resource(0, 0, Overlay::Gem, 1);
+        let full = g.hash();
+        assert_eq!(g.take_bail(1, 0), None);
+        assert_eq!(g.fingerprint.get(), Some(full));
+        assert_eq!(g.take_bail(0, 0), Some(Overlay::Gem));
+        assert_eq!(g.fingerprint.get(), None);
+        let empty = g.hash();
+        assert_ne!(full, empty);
+        assert_eq!(g.take_bail(0, 0), None);
+        assert_eq!(g.fingerprint.get(), Some(empty));
     }
 
     #[test]

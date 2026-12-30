@@ -1,8 +1,18 @@
 use super::*;
 use yr_app::menu::{Effect, Intent, Layout, Page};
 mod loading;
+use crate::keyboard_input::OPTIONS_ADJUSTMENT_KEYS;
 use crate::preferences_storage;
 pub(super) use loading::LoadKind;
+
+pub(super) const LIST_NAVIGATION_KEYS: &[KeyCode] = &[
+    KeyCode::ArrowDown,
+    KeyCode::ArrowUp,
+    KeyCode::PageDown,
+    KeyCode::PageUp,
+    KeyCode::Home,
+    KeyCode::End,
+];
 
 pub(super) enum LoadProgress {
     Status(yr_app::menu::LoadStatus),
@@ -15,7 +25,9 @@ pub(super) enum Prepared {
         map: yr_render::RenderedMap,
         map_name: String,
         save_path: Option<PathBuf>,
+        boundary_masks: Option<yr_render::BoundaryMasks>,
         sprites: Option<Box<std::cell::RefCell<yr_render::sprites::SpriteBank>>>,
+        audio: Result<Option<Box<yr_app::audio::PreparedMatchAudio>>, String>,
     },
     Preview(yr_app::frontend::Preview),
 }
@@ -62,7 +74,11 @@ impl App {
         self.view.dirty = true;
     }
     pub(super) fn reset_menu_clock(&mut self) {
+        if let Some(session) = &mut self.session {
+            session.animations.restart_interval();
+        }
         self.accum = Duration::ZERO;
+        self.order_elapsed = Duration::ZERO;
         self.last_tick = Instant::now();
         self.view.dirty = true;
     }
@@ -79,6 +95,7 @@ impl App {
         self.service_mode = ServiceMode::None;
     }
     pub(super) fn open_menu(&mut self, page: Page) {
+        self.object_hits = Default::default();
         self.clear_menu_input();
         if page != Page::Loading {
             if let Some(job) = &mut self.load_job {
@@ -123,25 +140,58 @@ impl App {
         Ok(())
     }
 
-    pub(super) fn advance_clock(&mut self, now: Instant) -> bool {
+    fn redraw_elapsed(&self, sample: Instant) -> Duration {
+        sample
+            .saturating_duration_since(self.last_tick)
+            .min(Duration::from_millis(250))
+    }
+
+    /// Finish the missed steps before routing an order. Reserve the current
+    /// display period for the redraw, including when the gap was capped.
+    pub(super) fn catch_up_before_order(&mut self, now: Instant) -> bool {
         if self.menu.visible() || self.session.is_none() {
-            self.last_tick = now;
+            return true;
+        }
+        let Some((sample, period)) = self.due_frame(now) else {
+            return true;
+        };
+        let elapsed = self.redraw_elapsed(sample).saturating_sub(period);
+        if sample > self.next_frame && elapsed > self.order_elapsed {
+            let delta = elapsed - self.order_elapsed;
+            self.order_elapsed = elapsed;
+            self.advance_match_time(delta);
+        }
+        // A result screen opened during catch-up must not receive the event.
+        !self.menu.visible()
+    }
+
+    pub(super) fn advance_clock(&mut self, now: Instant) -> bool {
+        let elapsed = self.redraw_elapsed(now).saturating_sub(self.order_elapsed);
+        self.order_elapsed = Duration::ZERO;
+        self.last_tick = now;
+        self.advance_match_time(elapsed)
+    }
+
+    fn advance_match_time(&mut self, elapsed: Duration) -> bool {
+        const ONE_TICK: Duration = Duration::from_secs(1);
+        let Some(session) = self.session.as_ref().filter(|_| !self.menu.visible()) else {
             self.accum = Duration::ZERO;
             return false;
-        }
-        self.accum += now.saturating_duration_since(self.last_tick);
-        self.last_tick = now;
+        };
+        self.accum += elapsed * session.match_config.speed.ticks_per_second();
         let mut stepped = false;
         while let Some(session) = &self.session {
             if session.outcome != Outcome::Ongoing {
                 self.open_menu(Page::Result(session.outcome == Outcome::Won));
                 break;
             }
-            let tick = session.match_config.speed.tick();
-            if self.accum < tick {
+            if self.accum < ONE_TICK {
                 break;
             }
-            self.accum -= tick;
+            if !stepped && !self.order_elapsed.is_zero() {
+                self.object_hits.get_mut().remember_anchors(session);
+            }
+            self.accum -= ONE_TICK;
             self.tick_session();
             stepped = true;
         }
@@ -205,21 +255,24 @@ impl App {
     }
 
     pub(super) fn menu_mouse(&mut self, state: ElementState, button: MouseButton) {
+        if !matches!(button, MouseButton::Left | MouseButton::Right) {
+            return;
+        }
         if state == ElementState::Pressed {
             self.menu.wheel_remainder = 0.0;
         }
         let size = self.camera_size();
         let layout = Layout::for_state(&self.menu, size.0, size.1);
         if self.menu.front && self.menu.page == Page::Skirmish && self.menu.setup.popup.is_some() {
-            if state == ElementState::Pressed {
-                if button == MouseButton::Left {
+            match (state, button) {
+                (ElementState::Pressed, MouseButton::Left) => {
                     self.menu.setup.popup_hit(layout.local(self.cursor));
-                } else {
-                    self.menu.setup.popup = None;
                 }
-                self.menu.pressed = None;
-                self.reset_menu_clock();
+                (ElementState::Pressed, MouseButton::Right) => self.menu.setup.popup = None,
+                _ => return,
             }
+            self.menu.pressed = None;
+            self.reset_menu_clock();
             return;
         }
         if button == MouseButton::Left {
@@ -230,6 +283,17 @@ impl App {
                     self.menu.name_selected = false;
                     self.menu.keyboard_focus = false;
                     self.menu.press_button(layout.hit(&self.menu, self.cursor));
+                    if self.menu.pressed.is_some() {
+                        match self.menu.page {
+                            Page::ChooseMap | Page::Load | Page::Delete => {
+                                self.suppress_held_menu_keys(LIST_NAVIGATION_KEYS);
+                            }
+                            Page::Loading | Page::Confirm(_) | Page::Message { .. } => {
+                                self.suppress_held_keys();
+                            }
+                            _ => {}
+                        }
+                    }
                     if self.menu.page == Page::Options {
                         if let Some(index) = self
                             .menu
@@ -267,8 +331,10 @@ impl App {
                                     self.menu.refresh_heading();
                                 }
                                 self.menu.maps.list_focus = true;
+                                self.suppress_held_menu_keys(LIST_NAVIGATION_KEYS);
                             } else if (515..535).contains(&point.0) && (127..472).contains(&point.1)
                             {
+                                self.suppress_held_menu_keys(LIST_NAVIGATION_KEYS);
                                 let (thumb_y, height) = self.menu.maps.thumb();
                                 if point.1 < 150 {
                                     self.menu.maps.scroll(-1);
@@ -287,6 +353,9 @@ impl App {
                     }
                     if let Some(index) = layout.slot(&self.menu, self.cursor) {
                         self.menu.select_slot(index);
+                        if matches!(self.menu.page, Page::Load | Page::Delete) {
+                            self.suppress_held_menu_keys(LIST_NAVIGATION_KEYS);
+                        }
                     }
                 }
                 ElementState::Released => {
@@ -305,70 +374,114 @@ impl App {
         self.reset_menu_clock();
     }
     pub(super) fn menu_key_code(&mut self, code: KeyCode, text: Option<&str>, repeat: bool) {
-        self.menu.wheel_remainder = 0.0;
-        self.menu.pressed = None;
-        self.menu.setup.drag = None;
-        self.menu.maps.drag = None;
-        self.menu.slider_drag = None;
-        let shortcut = self.control || self.super_key;
-        if self.menu.page == Page::Keyboard && self.menu.awaiting_key {
-            if !repeat && !shortcut && !self.alt_key && !self.shift {
-                if code == KeyCode::Escape {
-                    self.menu.awaiting_key = false;
-                } else {
-                    self.menu.proposed_key = yr_app::menu::options::AttackKey::from_code(code);
-                    self.menu.reserved_key = self.menu.proposed_key.is_none();
-                    self.menu.awaiting_key = false;
-                    if self.menu.proposed_key.is_some() {
-                        self.menu.focus = 1;
-                        self.menu.keyboard_focus = true;
-                    }
-                }
-            }
-            self.reset_menu_clock();
+        use yr_app::menu::Button;
+
+        let enter = matches!(code, KeyCode::Enter | KeyCode::NumpadEnter);
+        if enter && repeat {
             return;
         }
-        if self.menu.page == Page::Options {
-            if let Some((yr_app::menu::Button::Slider(field), _)) =
-                self.menu.buttons().get(self.menu.focus).copied()
-            {
-                let current = *self.menu.settings.value_mut(field);
-                let value = match code {
-                    KeyCode::ArrowLeft => Some(current.saturating_sub(1)),
-                    KeyCode::ArrowRight => Some(current.saturating_add(1).min(field.max())),
-                    KeyCode::Home => Some(0),
-                    KeyCode::End => Some(field.max()),
-                    _ => None,
-                };
-                if let Some(value) = value {
-                    if !shortcut && !self.alt_key {
-                        self.menu.keyboard_focus = true;
-                        self.set_option_slider(field, value);
-                    }
-                    return;
-                }
-            }
-        }
-        if self.menu.page == Page::Save && shortcut && code == KeyCode::KeyA {
-            self.menu.name_selected = true;
-            self.reset_menu_clock();
-            return;
-        }
-        let confirming = matches!(self.menu.page, Page::Confirm(_));
-        if confirming || matches!(self.menu.page, Page::Message { .. }) {
-            let delta = match code {
-                KeyCode::ArrowDown if !confirming => Some(1),
-                KeyCode::ArrowUp if !confirming => Some(-1),
+        let message = matches!(self.menu.page, Page::Message { .. });
+        let dialog_scroll = if message || matches!(self.menu.page, Page::Confirm(_)) {
+            match code {
+                KeyCode::ArrowDown if message => Some(1),
+                KeyCode::ArrowUp if message => Some(-1),
                 KeyCode::PageDown => Some(10),
                 KeyCode::PageUp => Some(-10),
                 KeyCode::Home => Some(i32::MIN),
                 KeyCode::End => Some(i32::MAX),
                 _ => None,
+            }
+        } else {
+            None
+        };
+        let held_dismissal = matches!(
+            (&self.menu.page, self.menu.pressed),
+            (Page::Loading | Page::Message { .. }, Some(Button::Back))
+                | (Page::Confirm(_), Some(Button::Decline))
+        );
+        // Unassigned keys leave a held dismissal active.
+        if held_dismissal
+            && !enter
+            && !matches!(code, KeyCode::Tab | KeyCode::ArrowUp | KeyCode::ArrowDown)
+            && (code != KeyCode::Escape || repeat)
+            && dialog_scroll.is_none()
+        {
+            self.suppressed_keys.insert(code);
+            return;
+        }
+        let shortcut = self.control || self.super_key;
+        let options_slider = if self.menu.page == Page::Options {
+            match self.menu.buttons().get(self.menu.focus) {
+                Some((yr_app::menu::Button::Slider(field), _)) => Some(*field),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if options_slider.is_some()
+            && (shortcut || self.alt_key)
+            && OPTIONS_ADJUSTMENT_KEYS.contains(&code)
+        {
+            self.suppressed_keys.insert(code);
+            return;
+        }
+        let inert_drag_key = (enter || code == KeyCode::Space)
+            && match self.menu.page {
+                Page::Options => self.menu.slider_drag.is_some(),
+                Page::Skirmish if self.menu.front => self.menu.setup.drag.is_some(),
+                _ => false,
             };
-            if let Some(delta) = delta {
-                self.menu_scroll(delta);
+        if inert_drag_key {
+            self.reset_menu_clock();
+            return;
+        }
+        self.menu.wheel_remainder = 0.0;
+        self.menu.pressed = None;
+        self.menu.setup.drag = None;
+        self.menu.maps.drag = None;
+        self.menu.slider_drag = None;
+        if self.menu.page == Page::Keyboard && self.menu.awaiting_key {
+            self.suppressed_keys.insert(code);
+            if !repeat && !shortcut && !self.alt_key && !self.shift {
+                if code == KeyCode::Escape {
+                    self.escape_menu();
+                    return;
+                }
+                self.menu.proposed_key = yr_app::menu::options::AttackKey::from_code(code);
+                self.menu.reserved_key = self.menu.proposed_key.is_none();
+                self.menu.awaiting_key = false;
+                if self.menu.proposed_key.is_some() {
+                    self.menu.focus = 1;
+                    self.menu.keyboard_focus = true;
+                }
+            }
+            self.reset_menu_clock();
+            return;
+        }
+        if let Some(field) = options_slider {
+            let current = *self.menu.settings.value_mut(field);
+            let value = match code {
+                KeyCode::ArrowLeft => Some(current.saturating_sub(1)),
+                KeyCode::ArrowRight => Some(current.saturating_add(1).min(field.max())),
+                KeyCode::Home => Some(0),
+                KeyCode::End => Some(field.max()),
+                _ => None,
+            };
+            if let Some(value) = value {
+                self.menu.keyboard_focus = true;
+                self.set_option_slider(field, value);
                 return;
             }
+        }
+        if self.menu.page == Page::Save && shortcut && code == KeyCode::KeyA {
+            self.menu.name_selected = true;
+            self.suppressed_keys.insert(code);
+            self.reset_menu_clock();
+            return;
+        }
+        if let Some(delta) = dialog_scroll {
+            self.menu_scroll(delta);
+            return;
         }
         if self.menu.front && self.menu.page == Page::Skirmish {
             use yr_app::menu::setup::Field;
@@ -394,13 +507,14 @@ impl App {
             }
             if let Some(field) = self.menu.setup.focus {
                 if matches!(field, Field::Name(_)) {
-                    if matches!(code, KeyCode::Enter | KeyCode::NumpadEnter) && !repeat {
+                    if enter {
                         self.menu.navigate(1);
                         self.reset_menu_clock();
                         return;
                     }
                     if code == KeyCode::KeyA && shortcut {
                         self.menu.setup.name_selected = true;
+                        self.suppressed_keys.insert(code);
                         self.reset_menu_clock();
                         return;
                     }
@@ -415,12 +529,14 @@ impl App {
                         return;
                     }
                 }
-                if !field.slider()
-                    && !matches!(field, Field::Name(_))
+                if !matches!(field, Field::Name(_))
                     && matches!(code, KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space)
                     && !repeat
                 {
-                    self.menu.setup.press(field, field.rect().0);
+                    // Numeric sliders consume activation keys without changing their value.
+                    if !field.slider() {
+                        self.menu.setup.press(field, field.rect().0);
+                    }
                     self.reset_menu_clock();
                     return;
                 }
@@ -443,15 +559,11 @@ impl App {
             KeyCode::Escape if !repeat => {
                 self.escape_menu();
             }
-            KeyCode::ArrowDown
-            | KeyCode::ArrowUp
-            | KeyCode::PageDown
-            | KeyCode::PageUp
-            | KeyCode::Home
-            | KeyCode::End
-                if self.menu.page == Page::ChooseMap && self.menu.maps.list_focus =>
+            key if self.menu.page == Page::ChooseMap
+                && self.menu.maps.list_focus
+                && LIST_NAVIGATION_KEYS.contains(&key) =>
             {
-                let delta = match code {
+                let delta = match key {
                     KeyCode::ArrowDown => 1,
                     KeyCode::ArrowUp => -1,
                     KeyCode::PageDown => 18,
@@ -465,19 +577,19 @@ impl App {
                 self.poll_map_chooser();
             }
             KeyCode::Enter | KeyCode::NumpadEnter
-                if !repeat && self.menu.page == Page::ChooseMap && self.menu.maps.list_focus =>
+                if self.menu.page == Page::ChooseMap && self.menu.maps.list_focus =>
             {
-                self.activate_menu_button(yr_app::menu::Button::UseMap);
+                if self.menu.maps.error.is_some() {
+                    self.menu.maps.select(self.menu.maps.selected);
+                    self.poll_map_chooser();
+                } else {
+                    self.activate_menu_button(yr_app::menu::Button::UseMap);
+                }
             }
-            KeyCode::ArrowDown
-            | KeyCode::ArrowUp
-            | KeyCode::PageDown
-            | KeyCode::PageUp
-            | KeyCode::Home
-            | KeyCode::End
-                if matches!(self.menu.page, Page::Load | Page::Delete) =>
+            key if matches!(self.menu.page, Page::Load | Page::Delete)
+                && LIST_NAVIGATION_KEYS.contains(&key) =>
             {
-                let delta = match code {
+                let delta = match key {
                     KeyCode::ArrowDown => 1,
                     KeyCode::ArrowUp => -1,
                     KeyCode::PageDown => 10,
@@ -485,7 +597,7 @@ impl App {
                     KeyCode::Home => i32::MIN,
                     _ => i32::MAX,
                 };
-                if matches!(code, KeyCode::Home | KeyCode::End) {
+                if matches!(key, KeyCode::Home | KeyCode::End) {
                     self.menu.select_slot(0);
                 }
                 self.menu.navigate_slot(delta);
@@ -493,7 +605,7 @@ impl App {
             KeyCode::Tab => self.menu.navigate(if self.shift { -1 } else { 1 }),
             KeyCode::ArrowDown => self.menu.navigate(1),
             KeyCode::ArrowUp => self.menu.navigate(-1),
-            KeyCode::Enter | KeyCode::NumpadEnter if !repeat => {
+            KeyCode::Enter | KeyCode::NumpadEnter => {
                 if let Some((button, _)) = self.menu.buttons().get(self.menu.focus).copied() {
                     self.activate_menu_button(button);
                 }
@@ -556,11 +668,8 @@ impl App {
                     });
                     let Some(path) = selected.map(std::path::Path::to_path_buf) else {
                         // Never fall back from a stale selected identity to its display label.
-                        self.menu.name.clear();
-                        self.menu.selected = None;
-                        self.menu.message(
-                            "The selected save is no longer a regular file in this save folder. Select a save again or enter a new name.".into(),
-                            Page::Save,
+                        self.recover_stale_save(
+                            "The selected save is no longer a regular file in this save folder. Select a save again or enter a new name.",
                         );
                         self.reset_menu_clock();
                         return;
@@ -574,7 +683,7 @@ impl App {
                     if std::fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
                         self.menu.set(Page::Confirm(Intent::Save(path)));
                     } else {
-                        self.publish_menu_save(path, yr_app::snapshot::save_new);
+                        self.publish_menu_save(path, yr_app::snapshot::Publish::Create);
                     }
                 }
             }
@@ -592,12 +701,8 @@ impl App {
                 if std::fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
                     self.save_menu_path(path);
                 } else {
-                    // The catalog may have changed while the confirmation was open.
-                    let _ = self.prepare_save_menu(true);
-                    self.menu.name.clear();
-                    self.menu.message(
-                        "The overwrite target is no longer a regular file. Choose a save again or enter a new name.".into(),
-                        Page::Save,
+                    self.recover_stale_save(
+                        "The overwrite target is no longer a regular file. Choose a save again or enter a new name.",
                     );
                 }
             }
@@ -625,6 +730,16 @@ impl App {
             Effect::Zoom(delta) => {
                 self.menu.zoom =
                     (i32::from(self.menu.zoom) + i32::from(delta)).clamp(25, 400) as u16;
+                if self.menu.keyboard_focus
+                    && self
+                        .menu
+                        .buttons()
+                        .get(self.menu.focus)
+                        .is_some_and(|&(_, enabled)| !enabled)
+                {
+                    // The opposite zoom control is next to the disabled one.
+                    self.menu.navigate(if delta > 0 { -1 } else { 1 });
+                }
                 self.zoom_camera(f32::from(self.menu.zoom) / 100.0);
                 self.write_preferences();
             }
@@ -652,6 +767,14 @@ impl App {
             }
         }
         self.reset_menu_clock();
+    }
+    fn recover_stale_save(&mut self, message: &str) {
+        let message = match self.prepare_save_menu(true) {
+            Ok(()) => message.to_owned(),
+            Err(error) => format!("{message}\n\nCould not refresh saves: {error}"),
+        };
+        self.menu.name.clear();
+        self.menu.message(message, Page::Save);
     }
     fn delete_menu_path(&mut self, path: PathBuf) {
         let result = (|| {
@@ -696,18 +819,15 @@ impl App {
         self.menu.message(message, Page::Delete);
     }
     pub(super) fn save_menu_path(&mut self, path: PathBuf) {
-        self.publish_menu_save(path, yr_app::snapshot::save);
+        self.publish_menu_save(path, yr_app::snapshot::Publish::Replace);
     }
 
-    fn publish_menu_save(
-        &mut self,
-        path: PathBuf,
-        save: fn(&Session, &std::path::Path) -> Result<(), String>,
-    ) {
+    fn publish_menu_save(&mut self, path: PathBuf, publish: yr_app::snapshot::Publish) {
         let Some(session) = &self.session else {
             return;
         };
-        match save(session, &path) {
+        let sounds = self.audio.as_ref().map(|scene| scene.sound_history());
+        match yr_app::snapshot::save_with_audio(session, &path, publish, sounds) {
             Ok(()) => {
                 self.save_path = path;
                 if let Ok(slots) = yr_app::menu::slots(self.save_directory()) {
@@ -745,6 +865,13 @@ impl App {
                 self.view.dirty = true;
             }
         }
+        // Let mouse-up resolve Cancel before a completed load changes the page.
+        if !job.cancelled
+            && self.menu.page == Page::Loading
+            && self.menu.pressed == Some(yr_app::menu::Button::Back)
+        {
+            return;
+        }
         let result = match job.receiver.try_recv() {
             Ok(result) => result,
             Err(std::sync::mpsc::TryRecvError::Empty) => return,
@@ -776,29 +903,34 @@ impl App {
                 map,
                 map_name,
                 save_path,
+                boundary_masks,
                 sprites,
+                audio,
             }) => {
                 let restored = save_path.is_some();
                 let fresh_front_match = self.menu.front && !restored;
                 self.menu.front = false;
+                self.front_audio_load.cancel();
                 self.movie = None;
                 self.front_preview = None;
                 self.front_art = Default::default();
                 if let Some(path) = save_path {
                     self.save_path = path;
+                    self.menu.setup.options = session.start_options;
+                    self.menu.setup.battle_teams = None;
+                    self.menu.setup.inactive_computer = None;
                 } else if fresh_front_match {
                     self.save_path = self.save_directory().join("quicksave.oyrsave");
                 }
-                self.menu.setup.options = session.start_options;
                 self.menu.setup.config = session.match_config.clone();
-                self.session = Some(*session);
                 self.sidebar_view = Default::default();
+                self.terrain_frame = Default::default();
                 self.map = Some(map);
+                self.boundary_masks = boundary_masks;
                 self.menu.map_name = map_name.clone();
                 self.map_name = map_name;
                 self.sprites = sprites.map(|bank| *bank);
-                self.animations = Default::default();
-                self.effects = Default::default();
+                self.install_session(*session);
                 self.selected.clear();
                 self.groups = Default::default();
                 self.type_press = None;
@@ -810,30 +942,29 @@ impl App {
                 self.cancel_pointer_action();
                 self.announced = false;
                 if let Some(session) = &self.session {
-                    self.animations.update(&session.sim);
-                    let mut audio_scene = None;
-                    if self.window.is_some() {
-                        match yr_app::audio::AudioScene::live(
-                            &self.gamedir,
-                            &self.map_name,
-                            session,
-                        ) {
-                            Ok(audio) => audio_scene = Some(audio),
-                            Err(e) => {
-                                eprintln!("OpenYR: audio unavailable ({e}); continuing silently")
-                            }
+                    match audio.and_then(|audio| {
+                        audio
+                            .map(|audio| {
+                                audio.start(session, self.menu.settings.volume, self.menu.muted)
+                            })
+                            .transpose()
+                    }) {
+                        Ok(audio) => self.set_match_audio(audio),
+                        Err(error) => {
+                            eprintln!("OpenYR: audio unavailable ({error}); continuing silently");
+                            self.set_match_audio(None);
                         }
                     }
-                    self.set_match_audio(audio_scene);
                 }
                 self.center_match_view();
                 self.menu.set(Page::Closed);
                 if restored {
-                    self.order_feedback.loaded(
+                    let text = yr_app::interaction::loaded_feedback_text(
+                        self.session.as_ref().unwrap(),
                         &self.save_path,
-                        self.session.as_ref().unwrap().sim.tick(),
-                        Instant::now(),
+                        self.camera_size().0,
                     );
+                    self.order_feedback.loaded(text, Instant::now());
                 }
             }
             Err(e)

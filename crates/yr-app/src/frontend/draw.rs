@@ -1,6 +1,6 @@
 use super::{message, Art};
 use crate::{
-    menu::{Button, Layout, Page, State},
+    menu::{Button, Layout, LoadStage, Page, State, FRONT_FOLDER_PICKER_AVAILABLE},
     movie::Frame,
     sidebar::{art::Image, text::Typeface, Canvas},
 };
@@ -11,6 +11,7 @@ pub struct Scene<'a> {
     pub phase: u64,
     pub cursor: (f64, f64),
 }
+const LABEL_PADDING: i32 = 12;
 const YELLOW: [u8; 4] = [255, 255, 0, 255];
 const WHITE: [u8; 4] = [220, 232, 240, 255];
 pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'_>) {
@@ -26,6 +27,9 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
     if l.scale <= 0.0 {
         return;
     }
+    // A one-row underline can fall between sampled rows when scaled down.
+    let focus_extra_row = i32::from(l.scale < 1.0);
+    let focus_height = 1 + focus_extra_row;
     let mut pixels = vec![0; 800 * 600 * 4];
     let mut c = Canvas {
         frame: &mut pixels,
@@ -62,7 +66,13 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
     }
     if map_top {
         if let Some(map) = scene.preview {
-            map_preview(&mut c, map, &art.start_markers, s.page == Page::ChooseMap);
+            map_preview(
+                &mut c,
+                map,
+                &art.start_markers,
+                s.page == Page::ChooseMap,
+                l.scale,
+            );
         } else {
             c.rect((643, 37), (146, 114), [0, 0, 0, 255]);
         }
@@ -97,6 +107,11 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
     } else {
         (635, 163)
     };
+    let saved_list = matches!(s.page, Page::Load | Page::Delete);
+    let body_face = c.face;
+    if saved_list {
+        c.face = body_face.for_label(title, title_width - LABEL_PADDING);
+    }
     heading(
         &mut c,
         title_x,
@@ -105,24 +120,15 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
         title,
         s.heading_refreshed || matches!(s.page, Page::Options | Page::Keyboard),
     );
+    c.face = body_face;
     if s.page == Page::Skirmish {
-        super::setup::draw(&mut c, art, s, scene.preview);
+        super::setup::draw(&mut c, art, s, scene.preview, focus_extra_row);
     }
     if s.page == Page::ChooseMap {
-        chooser(&mut c, art, s);
+        chooser(&mut c, art, s, scene.preview);
     }
-    if matches!(s.page, Page::Load | Page::Delete) {
-        c.rect((38, 142), (556, 250), [0, 0, 0, 255]);
-        if s.slots.is_empty() {
-            c.text((48, 154), "No saved matches", WHITE, 48);
-        }
-        for (index, slot) in s.slots.iter().enumerate().skip(s.scroll).take(10) {
-            let y = 150 + (index - s.scroll) as i32 * 24;
-            if s.selected == Some(index) {
-                c.rect((40, y), (552, 23), [80, 24, 16, 255]);
-            }
-            c.text((48, y + 1), &fit(c.face, &slot.name, 526), WHITE, 48);
-        }
+    if saved_list {
+        crate::menu::draw_saved_list(&mut c, s, 556, 526, [80, 24, 16, 255]);
     }
     match &s.page {
         Page::Options => super::options::draw(&mut c, art, s),
@@ -135,12 +141,17 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
                 48,
             );
             c.text((32, 112), &format!("World zoom: {}%", s.zoom), WHITE, 48);
-            c.text(
-                (32, 160),
-                "Choose the game data folder through macOS.",
-                WHITE,
-                64,
-            );
+            let hint = if FRONT_FOLDER_PICKER_AVAILABLE {
+                "Choose the game data folder through macOS."
+            } else {
+                "Set OPENYR_GAMEDIR before launch to use another folder."
+            };
+            let face = c.face;
+            if face.width(hint) > 568 {
+                c.face = Typeface(None);
+            }
+            c.text((32, 160), hint, WHITE, 64);
+            c.face = face;
         }
         Page::Confirm(intent) => {
             let text = match intent {
@@ -157,21 +168,26 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
         Page::Exit => centered(&mut c, 0, 380, 632, "Exit OpenYR?", YELLOW),
         Page::Loading => {
             centered(&mut c, 0, 80, 632, "Loading", YELLOW);
-            let name = fit(c.face, &s.loading.name, 568);
-            centered(&mut c, 0, 124, 632, &name, WHITE);
-            centered(&mut c, 0, 168, 632, s.loading.stage.label(), YELLOW);
+            if let Some(name) = crate::loading::name_label(c.face, &s.loading.name, 568) {
+                c.text(
+                    (316 - c.face.width(&name) / 2, 124),
+                    &name,
+                    WHITE,
+                    usize::MAX,
+                );
+            }
+            let body_face = c.face;
+            let stage = s.loading.stage.label();
+            c.face = body_face.for_label(stage, 620);
+            centered(&mut c, 0, 168, 632, stage, YELLOW);
             // Indeterminate activity, not a fabricated percentage of work.
             let x = 64 + (scene.phase % 46) as i32 * 10;
             c.rect((32, 212), (568, 4), [40, 40, 48, 255]);
             c.rect((x, 212), (72, 4), YELLOW);
-            centered(
-                &mut c,
-                0,
-                248,
-                632,
-                "Escape or Back cancels loading.",
-                WHITE,
-            );
+            let hint = "Escape or Enter cancels loading.";
+            c.face = body_face.for_label(hint, 620);
+            centered(&mut c, 0, 248, 632, hint, WHITE);
+            c.face = body_face;
         }
         Page::Message { text, .. } => {
             let (first, rows, _) = message::viewport(c.face, text, s.message_scroll);
@@ -200,19 +216,14 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
             Page::ChooseMap => !s.maps.list_focus,
             _ => true,
         };
-    let mut moving = [false; 9];
-    if let Some(transition) = &s.transition {
-        for (row, active) in moving.iter_mut().enumerate() {
-            if let Some(image) = transition
-                .frame(row, scene.phase)
-                .and_then(|i| art.buttons.get(i))
-            {
-                c.image((644, 199 + row as i32 * 42), image);
-                *active = true;
-            }
-        }
-    }
-    for (index, (button, enabled)) in s.buttons().into_iter().enumerate() {
+    let mut moving: [Option<&Image>; 9] = std::array::from_fn(|row| {
+        s.transition
+            .as_ref()
+            .and_then(|transition| transition.frame(row, scene.phase))
+            .and_then(|i| art.buttons.get(i))
+    });
+    let buttons = s.buttons();
+    for (index, (button, enabled)) in buttons.iter().copied().enumerate() {
         let (x, y, w, h) = l.button(index, button);
         if matches!(
             button,
@@ -223,19 +234,21 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
                 | Button::ResetKeys
         ) {
             if button_focus && s.focus == index && enabled {
-                c.rect((x, y + h - 1), (w, 1), YELLOW);
+                c.rect((x, y + h - focus_height), (w, focus_height), YELLOW);
             }
             continue;
         }
-        if x == 644
-            && (199..=535).contains(&y)
-            && moving[((y - 199) / 42) as usize]
-            && s.pressed != Some(button)
-            && !(button_focus && s.focus == index)
-        {
-            continue;
+        let is_hovered = hovered == Some(button);
+        if x == 644 && (199..=535).contains(&y) {
+            let animation = &mut moving[((y - 199) / 42) as usize];
+            let show_button = is_hovered || (button_focus && s.focus == index);
+            if animation.is_some() && !show_button {
+                continue;
+            }
+            // The button's transparent pixels should expose the shell backing.
+            *animation = None;
         }
-        let phase = s.button_phase(button, scene.phase, hovered == Some(button));
+        let phase = s.button_phase(button, scene.phase, is_hovered);
         if let Some(im) = art
             .buttons
             .get(phase)
@@ -269,7 +282,9 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
             Button::Load => art.label("GUI:LoadGame", "Restore"),
             Button::Delete => art.label("GUI:DeleteGame", "Delete saved match"),
             Button::Quit => art.label("GUI:ExitGame", "Exit"),
-            Button::Back if s.page == Page::ChooseMap => art.label("GUI:Cancel", "Cancel"),
+            Button::Back if matches!(s.page, Page::ChooseMap | Page::Loading) => {
+                art.label("GUI:Cancel", "Cancel")
+            }
             Button::Back => art.label("GUI:Back", "Return"),
             Button::Mute => {
                 if s.muted {
@@ -291,11 +306,22 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
             Button::Decline => art.label("GUI:No", "Keep current"),
             _ => "",
         };
-        let text_y = y + (h - c.face.line_height() + 1) / 2;
+        const FOCUS_BOTTOM_INSET: i32 = 6;
+        let text_y = |face: Typeface<'_>| y + (h - face.line_height() + 1) / 2;
+        let body_face = c.face;
+        // Compact layouts move the top of the underline one row up.
+        let caption_end = y + h - FOCUS_BOTTOM_INSET - 1;
+        let caption_width = w - LABEL_PADDING;
+        c.face.0 = body_face.0.filter(|font| {
+            let height_fits = text_y(body_face) + font.lines as i32 <= caption_end;
+            let fallback_fits = Typeface(None).width(label) <= caption_width && label.is_ascii();
+            height_fits && (body_face.width(label) <= caption_width || !fallback_fits)
+        });
+        let caption_y = text_y(c.face);
         centered(
             &mut c,
             x - 2,
-            text_y,
+            caption_y,
             w,
             label,
             if enabled {
@@ -304,27 +330,61 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
                 [128, 128, 128, 255]
             },
         );
+        c.face = body_face;
         if button_focus && s.focus == index && enabled {
-            c.rect((x + 12, y + h - 6), (w - 24, 1), YELLOW);
+            c.rect(
+                (x + 12, y + h - FOCUS_BOTTOM_INSET - focus_extra_row),
+                (w - 24, focus_height),
+                YELLOW,
+            );
         }
     }
+    for (row, image) in moving.into_iter().enumerate() {
+        if let Some(image) = image {
+            c.image((644, 199 + row as i32 * 42), image);
+        }
+    }
+    const VERSION_Y: u32 = 581;
+    const STATUS_Y: u32 = 578;
+    const STATUS_WIDTH: i32 = 610;
     if !matches!(s.page, Page::Options | Page::Keyboard) {
-        centered(&mut c, 638, 581, 156, "OpenYR 0.1", YELLOW);
+        const VERSION: &str = "OpenYR 0.1";
+        const VERSION_WIDTH: i32 = 156;
+        let body_face = c.face;
+        c.face = body_face
+            .with_max_bitmap_rows((c.height - VERSION_Y) as i32)
+            .for_label(VERSION, VERSION_WIDTH - LABEL_PADDING);
+        centered(
+            &mut c,
+            638,
+            VERSION_Y as i32,
+            VERSION_WIDTH,
+            VERSION,
+            YELLOW,
+        );
+        c.face = body_face;
     }
     let message_status;
     let setup_status;
     let status = match &s.page {
-        Page::Options => match hovered {
-            Some(Button::Keyboard) => "Customize your keyboard game commands.",
-            Some(Button::Controls) => {
-                "Mute audio, change world zoom, toggle edge scrolling or choose game data."
+        Page::Options => {
+            let control = hovered.or_else(|| {
+                let &(button, enabled) = buttons.get(s.focus)?;
+                (button_focus && enabled).then_some(button)
+            });
+            match control {
+                Some(Button::Keyboard) => "Customize your keyboard game commands.",
+                Some(Button::Controls) if FRONT_FOLDER_PICKER_AVAILABLE => {
+                    "Mute audio, change world zoom, toggle edge scrolling or choose game data."
+                }
+                Some(Button::Controls) => "Mute audio, change world zoom or toggle edge scrolling.",
+                Some(Button::Slider(_)) => {
+                    "Drag to adjust. Use the Left and Right keys for single steps."
+                }
+                Some(Button::Back) => "Return to the Main Menu.",
+                _ => "",
             }
-            Some(Button::Slider(_)) => {
-                "Drag to adjust. Use the Left and Right keys for single steps."
-            }
-            Some(Button::Back) => "Return to the Main Menu.",
-            _ => "",
-        },
+        }
         Page::Keyboard if s.awaiting_key => "Press a letter for Attack Move. Escape cancels.",
         Page::Keyboard if s.reserved_key => {
             "Choose A, G, I, O, U or Y. Other shortcuts are reserved."
@@ -345,6 +405,21 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
             setup_status.as_str()
         }
         Page::Load | Page::Delete => "PgUp/PgDn page; Home/End jump; Esc returns.",
+        Page::ChooseMap
+            if !s.maps.list_focus && buttons.get(s.focus) == Some(&(Button::Back, true)) =>
+        {
+            "Enter or Escape cancels and keeps the current map."
+        }
+        Page::ChooseMap if s.maps.error.is_some() && s.maps.list_focus => {
+            "Enter retries the preview. Escape keeps the current map."
+        }
+        Page::ChooseMap
+            if s.maps.list_focus
+                && s.maps.selected < s.maps.entries.len()
+                && !buttons.contains(&(Button::UseMap, true)) =>
+        {
+            "Enter uses the map once ready. Escape keeps the current map."
+        }
         Page::ChooseMap => "Select a Battle map. Enter uses it; Escape keeps the current map.",
         Page::Loading => "Escape cancels and returns.",
         Page::Confirm(intent) => {
@@ -366,7 +441,16 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
         }
         _ => "Escape returns. Tab selects controls.",
     };
-    c.text((8, 578), &fit(c.face, status, 610), YELLOW, 100);
+    c.face = c.face.with_max_bitmap_rows((c.height - STATUS_Y) as i32);
+    if saved_list || s.page == Page::Loading {
+        c.face = c.face.for_label(status, STATUS_WIDTH);
+    }
+    c.text(
+        (8, STATUS_Y as i32),
+        &fit(c.face, status, STATUS_WIDTH),
+        YELLOW,
+        100,
+    );
     for y in 0..height {
         for x in 0..width {
             let at = ((y * width + x) * 4) as usize;
@@ -385,7 +469,12 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
         }
     }
 }
-fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
+fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option<&super::Preview>) {
+    use crate::menu::maps::{ROW_HEIGHT, VISIBLE};
+
+    const LIST_HEADING_Y: i32 = 98;
+    const LIST_TOP: i32 = 126;
+
     control_label(
         c,
         120,
@@ -394,10 +483,14 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
         art.label("GUI:SelectEngagement", "Select Engagement"),
         YELLOW,
     );
+    let body_face = c.face;
+    c.face.0 = body_face
+        .0
+        .filter(|font| font.lines <= (LIST_TOP - LIST_HEADING_Y) as u32);
     control_label(
         c,
         116,
-        98,
+        LIST_HEADING_Y,
         197,
         art.label("GUI:GameType", "Game Type"),
         YELLOW,
@@ -405,20 +498,21 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
     control_label(
         c,
         338,
-        98,
+        LIST_HEADING_Y,
         197,
         art.label("GUI:GameMap", "Game Map"),
         YELLOW,
     );
+    c.face = body_face;
     let edge = [160, 188, 192, 255];
     let shadow = [104, 120, 128, 255];
     for (x, w) in [(115, 199), (337, 199)] {
-        c.rect((x, 126), (w - 1, 1), edge);
-        c.rect((x, 126), (1, 346), edge);
+        c.rect((x, LIST_TOP), (w - 1, 1), edge);
+        c.rect((x, LIST_TOP), (1, 346), edge);
         c.rect((x + 1, 127), (w - 1, 1), shadow);
         c.rect((x + 1, 127), (1, 346), shadow);
         c.rect((x, 471), (w - 1, 1), edge);
-        c.rect((x + w - 2, 126), (1, 346), edge);
+        c.rect((x + w - 2, LIST_TOP), (1, 346), edge);
         c.rect((x + 1, 472), (w - 1, 1), shadow);
         c.rect((x + w - 1, 127), (1, 346), shadow);
     }
@@ -436,7 +530,19 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
         }
     }
     c.rect((514, 127), (1, 345), edge);
-    c.rect((117, 128), (195, 19), [255, 0, 0, 255]);
+    let retain_free_for_all = state.setup.config.second_computer.is_some()
+        && preview.is_none_or(|preview| {
+            crate::match_config::has_three_distinct_starts(std::array::from_fn(|index| {
+                preview.starts[index].filter(|_| preview.free_for_all_starts[index])
+            }))
+        });
+    let active_mode = usize::from(retain_free_for_all);
+    c.rect(
+        (117, 128 + active_mode as i32 * ROW_HEIGHT),
+        (195, ROW_HEIGHT),
+        [255, 0, 0, 255],
+    );
+    c.face.0 = body_face.0.filter(|font| font.lines <= ROW_HEIGHT as u32);
     for (row, (key, label)) in [
         ("GUI:Battle", "Battle"),
         ("GUI:FreeForAll", "Free For All"),
@@ -446,9 +552,9 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
     .enumerate()
     {
         c.text(
-            (119, 128 + row as i32 * 19),
-            art.label(key, label),
-            if row == 0 {
+            (119, 128 + row as i32 * ROW_HEIGHT),
+            &fit(c.face, art.label(key, label), 191),
+            if row == active_mode {
                 YELLOW
             } else {
                 [128, 128, 128, 255]
@@ -456,20 +562,25 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
             40,
         );
     }
+    let row_face = c.face;
     for (index, entry) in state
         .maps
         .entries
         .iter()
         .enumerate()
         .skip(state.maps.top)
-        .take(crate::menu::maps::VISIBLE)
+        .take(VISIBLE)
     {
-        let y = 128 + (index - state.maps.top) as i32 * 19;
+        let y = 128 + (index - state.maps.top) as i32 * ROW_HEIGHT;
         if index == state.maps.selected {
-            c.rect((339, y), (175, 19), [255, 0, 0, 255]);
+            c.rect((339, y), (175, ROW_HEIGHT), [255, 0, 0, 255]);
         }
-        c.text((341, y), &fit(c.face, &entry.title, 171), YELLOW, 128);
+        if let Some((face, title)) = fit_map_title(row_face, &entry.title, 171) {
+            c.face = face;
+            c.text((341, y), &title, YELLOW, usize::MAX);
+        }
     }
+    c.face = body_face;
     // The stock track uses the page backdrop inside this border.
     c.rect((515, 127), (1, 345), shadow);
     c.rect((534, 127), (1, 345), edge);
@@ -477,11 +588,11 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
     c.rect((515, 471), (20, 1), edge);
     let corner = [128, 156, 160, 255];
     for x in [115, 337] {
-        for point in [(x + 198, 126), (x + 197, 127), (x + 1, 471), (x, 472)] {
+        for point in [(x + 198, LIST_TOP), (x + 197, 127), (x + 1, 471), (x, 472)] {
             c.pixel(point.0, point.1, corner);
         }
     }
-    for point in [(515, 126), (514, 127), (515, 471)] {
+    for point in [(515, LIST_TOP), (514, 127), (515, 471)] {
         c.pixel(point.0, point.1, corner);
     }
     let (y, height) = state.maps.thumb();
@@ -512,15 +623,45 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
         c.rect((516, y), (18, height), edge);
         c.rect((517, y + 1), (16, height - 2), shadow);
     }
+    const PREVIEW_INFO_TOP: i32 = 492;
+    const PREVIEW_INFO_WIDTH: i32 = 419;
     if let Some(error) = &state.maps.error {
-        c.text((116, 492), &fit(c.face, error, 419), YELLOW, 128);
+        const BOTTOM: i32 = 568;
+        let body_face = c.face;
+        let fallback = Typeface(None);
+        let rows = |face| ((BOTTOM - PREVIEW_INFO_TOP) / message::line_step(face)) as usize;
+        let fits = |face| {
+            crate::menu::message::lines(face, error, PREVIEW_INFO_WIDTH)
+                .nth(rows(face))
+                .is_none()
+        };
+        if body_face.0.is_some() && !fits(body_face) && fits(fallback) {
+            c.face = fallback;
+        }
+        let step = message::line_step(c.face);
+        for (row, line) in crate::menu::message::lines(c.face, error, PREVIEW_INFO_WIDTH)
+            .take(rows(c.face))
+            .enumerate()
+        {
+            c.text(
+                (116, PREVIEW_INFO_TOP + row as i32 * step),
+                line,
+                YELLOW,
+                usize::MAX,
+            );
+        }
+        c.face = body_face;
     } else if state.maps.ready != Some(state.maps.selected) {
-        c.text((116, 492), "Loading map preview...", YELLOW, 80);
+        let label = LoadStage::Preview.label();
+        let body_face = c.face;
+        c.face = body_face.for_label(label, PREVIEW_INFO_WIDTH);
+        c.text((116, PREVIEW_INFO_TOP), label, YELLOW, 80);
+        c.face = body_face;
     }
 }
 
 fn control_label(c: &mut Canvas<'_>, x: i32, y: i32, w: i32, text: &str, color: [u8; 4]) {
-    let text = fit(c.face, text, w - 12);
+    let text = fit(c.face, text, w - LABEL_PADDING);
     c.text(
         (x + (w - c.face.width(&text) - 1) / 2, y),
         &text,
@@ -540,12 +681,23 @@ pub(super) fn fit(face: Typeface<'_>, text: &str, width: i32) -> String {
     }
     out
 }
+
+pub(super) fn fit_map_title<'a>(
+    face: Typeface<'a>,
+    title: &str,
+    width: i32,
+) -> Option<(Typeface<'a>, String)> {
+    [face, Typeface(None)]
+        .into_iter()
+        .find_map(|face| face.fit_suffix(title, width).map(|text| (face, text)))
+}
+
 fn centered(c: &mut Canvas<'_>, x: i32, y: i32, w: i32, text: &str, color: [u8; 4]) {
-    let text = fit(c.face, text, w - 12);
+    let text = fit(c.face, text, w - LABEL_PADDING);
     c.text((x + w / 2 - c.face.width(&text) / 2, y), &text, color, 160);
 }
 fn heading(c: &mut Canvas<'_>, x: i32, y: i32, w: i32, text: &str, refreshed: bool) {
-    let text = fit(c.face, text, w - 12);
+    let text = fit(c.face, text, w - LABEL_PADDING);
     let Some((tail, _)) = text.char_indices().next_back() else {
         return;
     };
@@ -562,6 +714,7 @@ fn map_preview(
     map: &super::Preview,
     markers: &[Option<Image>; 8],
     chooser: bool,
+    scale: f64,
 ) {
     // Public UI measurements and renderer samples: formats/front-preview.md.
     let (x, y, width, height) = if chooser {
@@ -582,13 +735,10 @@ fn map_preview(
     let (sw, sh) = (u64::from(map.width), u64::from(map.height));
     let (cw, ch) = (width as u64, height as u64);
     let (tw, th) = if sw * ch >= sh * cw {
-        (cw - 1, sh * cw / sw)
+        (cw - 1, super::visible_preview_span(sh * cw / sw, ch, scale))
     } else {
-        (sw * ch / sh, ch - 1)
+        (super::visible_preview_span(sw * ch / sh, cw, scale), ch - 1)
     };
-    if tw == 0 || th == 0 {
-        return;
-    }
     let mut image = Image {
         width: tw as u32,
         height: th as u32,

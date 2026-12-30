@@ -3,6 +3,2677 @@ use crate::menu::{Button, Effect, Layout, Page, State};
 use crate::retail_directory;
 
 #[test]
+fn front_controls_advertise_the_available_game_data_route() {
+    use crate::sidebar::{text::Typeface, Canvas};
+
+    let mac = cfg!(target_os = "macos");
+    let mut state = State {
+        front: true,
+        page: Page::Controls,
+        ..Default::default()
+    };
+    let buttons = state.buttons();
+    let index = buttons
+        .iter()
+        .position(|&(button, _)| button == Button::Folder)
+        .unwrap();
+    let enabled = buttons[index].1;
+    let mut reference = vec![0; 800 * 600 * 4];
+    Canvas {
+        frame: &mut reference,
+        width: 800,
+        height: 600,
+        face: Typeface(None),
+    }
+    .text(
+        (32, 160),
+        if mac {
+            "Choose the game data folder through macOS."
+        } else {
+            "Set OPENYR_GAMEDIR before launch to use another folder."
+        },
+        [216, 232, 240, 255],
+        64,
+    );
+
+    let mut mismatches = Vec::new();
+    for (width, height) in [(640, 480), (800, 600), (1280, 800)] {
+        let layout = Layout::for_state(&state, width, height);
+        let (x, y, w, h) = layout.button(index, Button::Folder);
+        let point = (
+            layout.origin.0 + f64::from(x + w / 2) * layout.scale,
+            layout.origin.1 + f64::from(y + h / 2) * layout.scale,
+        );
+        let cursor = (-1.0, -1.0);
+        let mut frame = vec![0; (width * height * 4) as usize];
+        draw(
+            &mut frame,
+            width,
+            height,
+            &Art::default(),
+            Scene {
+                state: &state,
+                movie: None,
+                preview: None,
+                phase: 0,
+                cursor,
+            },
+        );
+        let different = frame
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .enumerate()
+            .filter(|&(i, pixel)| {
+                let pos = ((i as u32 % width) as f64, (i as u32 / width) as f64);
+                layout.local(pos).is_some_and(|(x, y)| {
+                    (32..600).contains(&x)
+                        && (160..172).contains(&y)
+                        && ((pixel == &[216, 232, 240, 255])
+                            != (reference[((y * 800 + x) * 4) as usize] != 0))
+                })
+            })
+            .count();
+        let hit = layout.hit(&state, point);
+        println!("{width}x{height}: folder enabled={enabled}, hit={hit:?}, mismatched hint pixels={different}");
+        if enabled != mac || hit != mac.then_some(Button::Folder) || different != 0 {
+            mismatches.push((width, height, enabled, hit, different));
+        }
+        if width == 640 {
+            if let Some(out) = std::env::var_os("OPENYR_FOLDER_ROUTE_PROOF") {
+                let out = std::path::PathBuf::from(out);
+                std::fs::create_dir_all(&out).unwrap();
+                std::fs::write(
+                    out.join("front-controls.png"),
+                    yr_render::png::encode_rgba(width, height, &frame),
+                )
+                .unwrap();
+            }
+        }
+    }
+    assert!(mismatches.is_empty(), "{mismatches:?}");
+    state.focus = index - 1;
+    state.navigate(1);
+    assert_eq!(
+        state.buttons()[state.focus].0,
+        if mac { Button::Folder } else { Button::Back }
+    );
+    let effect = state.activate(Button::Folder);
+    assert_eq!(matches!(effect, Effect::ChooseFolder), mac);
+    assert_eq!(state.page, Page::Controls);
+}
+
+#[test]
+fn battle_preview_errors_use_a_face_that_fits_both_reasons() {
+    let mut state = State {
+        front: true,
+        page: Page::ChooseMap,
+        ..Default::default()
+    };
+    state.maps.error = Some(
+        "Could not render terrain: unknown theater UNKNOWN. Invalid map thumbnail (bad value in PreviewPack)".into(),
+    );
+    let tall = authored_menu_font(32);
+    let fallback_art = Art::default();
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |state: &State, art: &Art| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let changed = |a: &[u8], b: &[u8]| {
+            let a = a.as_chunks::<4>().0;
+            let b = b.as_chunks::<4>().0;
+            (edge(492)..edge(568))
+                .map(|y| {
+                    let row = y * width as usize;
+                    let span = row + edge(116)..row + edge(535);
+                    a[span.clone()]
+                        .iter()
+                        .zip(&b[span])
+                        .filter(|(a, b)| a != b)
+                        .count()
+                })
+                .sum::<usize>()
+        };
+        let mut short = state.clone();
+        short.maps.error = Some("Unknown theater".into());
+        assert!(changed(&render(&short, &tall), &render(&short, &fallback_art)) > 0);
+        let visible = render(&state, &tall);
+        if let Some(out) =
+            std::env::var_os("OPENYR_CHOOSER_ERROR_FONT_PROOF").filter(|_| width == 800)
+        {
+            std::fs::write(
+                std::path::PathBuf::from(out).join("chooser-errors.png"),
+                yr_render::png::encode_rgba(width, height, &visible),
+            )
+            .unwrap();
+        }
+        let pixels = changed(&visible, &render(&state, &fallback_art));
+        println!("Battle chooser {width}x{height}, phase 0: {pixels} diagnostic pixels differ from fallback");
+        differences.push(pixels);
+    }
+    assert_eq!(
+        differences, [0; 2],
+        "the fallback fits both failure reasons"
+    );
+}
+
+#[test]
+fn front_shell_hover_reveals_buttons_during_transitions() {
+    use crate::{menu::ShellTransition, sidebar::art::Image};
+
+    let mut state = State {
+        front: true,
+        page: Page::Main,
+        ..Default::default()
+    };
+    let old_rows = state.shell_rows();
+    state.set(Page::Options);
+    let transition = ShellTransition::new(0, old_rows, state.shell_rows());
+    let art = Art {
+        buttons: (0..17)
+            .map(|phase| {
+                let color = match phase {
+                    2 => [96, 24, 8, 255],
+                    3 => [160, 40, 8, 255],
+                    4 => [208, 60, 8, 255],
+                    _ => [32 + phase * 8, 60, 72, 255],
+                };
+                Image {
+                    width: 156,
+                    height: 42,
+                    pixels: color.repeat(156 * 42),
+                }
+            })
+            .collect(),
+        ..Art::default()
+    };
+    let mut mismatches = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let point = |x, y| (f64::from(x) * layout.scale, f64::from(y) * layout.scale);
+        let keyboard = point(660, 210);
+        let network = point(660, 252);
+        assert_eq!(layout.hit(&state, keyboard), Some(Button::Keyboard));
+        assert_eq!(layout.hit(&state, network), None);
+        let render = |state: &State, phase, cursor| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                &art,
+                Scene {
+                    state,
+                    movie: None,
+                    preview: None,
+                    phase,
+                    cursor,
+                },
+            );
+            frame
+        };
+        let same_row = |a: &[u8], b: &[u8], y| {
+            (edge(y)..edge(y + 42)).all(|row| {
+                let start = (row * width as usize + edge(644)) * 4;
+                let end = (row * width as usize + edge(800)) * 4;
+                a[start..end] == b[start..end]
+            })
+        };
+        let normal_hover = render(&state, 0, keyboard);
+        let mut moving = state.clone();
+        moving.transition = Some(transition.clone());
+        for phase in [0, 6, 11] {
+            let idle = render(&moving, phase, (-1.0, -1.0));
+            let hovered = render(&moving, phase, keyboard);
+            let disabled = render(&moving, phase, network);
+            assert!(!same_row(&idle, &normal_hover, 199));
+            assert!(same_row(&hovered, &idle, 325), "outgoing row keeps moving");
+            assert!(same_row(&disabled, &idle, 241), "disabled row keeps moving");
+            if let Some(out) =
+                std::env::var_os("OPENYR_SHELL_HOVER_PROOF").filter(|_| width == 800 && phase == 6)
+            {
+                std::fs::write(
+                    std::path::PathBuf::from(out).join("shell-hover.png"),
+                    yr_render::png::encode_rgba(width, height, &hovered),
+                )
+                .unwrap();
+            }
+            let matches = same_row(&hovered, &normal_hover, 199);
+            println!(
+                "{width}x{height}, phase {phase}: moving Keyboard matches normal hover {matches}"
+            );
+            if !matches {
+                mismatches.push((width, height, phase));
+            }
+        }
+        assert!(same_row(&render(&moving, 12, keyboard), &normal_hover, 199));
+    }
+    assert!(
+        mismatches.is_empty(),
+        "missing hover feedback: {mismatches:?}"
+    );
+}
+
+#[test]
+fn front_shell_active_buttons_use_the_backdrop_during_transitions() {
+    use crate::{menu::ShellTransition, sidebar::art::Image};
+
+    let mut state = State {
+        front: true,
+        page: Page::Main,
+        ..Default::default()
+    };
+    let old_rows = state.shell_rows();
+    state.set(Page::Options);
+    let transition = ShellTransition::new(0, old_rows, state.shell_rows());
+    let art = Art {
+        buttons: (0..17)
+            .map(|phase| {
+                let color = match phase {
+                    2 => [96, 24, 8, 255],
+                    3 => [160, 40, 8, 255],
+                    4 => [208, 60, 8, 255],
+                    _ => [48, 128, 160, 255],
+                };
+                let pixels = (0..156 * 42)
+                    .flat_map(|index| {
+                        let (x, y) = (index % 156, index / 156);
+                        if phase <= 4 && !((8..148).contains(&x) && (5..37).contains(&y)) {
+                            [0; 4]
+                        } else {
+                            color
+                        }
+                    })
+                    .collect();
+                Image {
+                    width: 156,
+                    height: 42,
+                    pixels,
+                }
+            })
+            .collect(),
+        button_back: Some(Image {
+            width: 168,
+            height: 42,
+            pixels: [16, 24, 32, 255].repeat(168 * 42),
+        }),
+        ..Art::default()
+    };
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let hover = (660.0 * layout.scale, 210.0 * layout.scale);
+        let off = (-1.0, -1.0);
+        assert_eq!(layout.hit(&state, hover), Some(Button::Keyboard));
+        for (cursor, pressed, keyboard_focus) in [
+            (hover, None, false),
+            (hover, Some(Button::Keyboard), false),
+            (off, None, true),
+        ] {
+            let render = |animated: bool| {
+                let mut state = state.clone();
+                state.pressed = pressed;
+                state.keyboard_focus = keyboard_focus;
+                state.transition = animated.then(|| transition.clone());
+                let mut frame = vec![0; (width * height * 4) as usize];
+                draw(
+                    &mut frame,
+                    width,
+                    height,
+                    &art,
+                    Scene {
+                        state: &state,
+                        movie: None,
+                        preview: None,
+                        phase: 6,
+                        cursor,
+                    },
+                );
+                frame
+            };
+            let animated = render(true);
+            let steady = render(false);
+            let row = (edge(199)..edge(241)).flat_map(|y| {
+                let start = y * width as usize;
+                start + edge(644)..start + edge(800)
+            });
+            let changed = row
+                .filter(|&i| animated[i * 4..i * 4 + 4] != steady[i * 4..i * 4 + 4])
+                .count();
+            println!("{width}x{height}, pressed={pressed:?}, focus={keyboard_focus}: {changed} differed from the steady button");
+            differences.push(changed);
+            if let Some(out) = std::env::var_os("OPENYR_SHELL_TRANSPARENCY_PROOF")
+                .filter(|_| width == 800 && cursor == hover && pressed.is_none())
+            {
+                std::fs::write(
+                    std::path::PathBuf::from(out).join("shell-transparency.png"),
+                    yr_render::png::encode_rgba(width, height, &animated),
+                )
+                .unwrap();
+            }
+        }
+    }
+    assert_eq!(
+        differences, [0; 6],
+        "the moving frame shows through the button"
+    );
+}
+
+#[test]
+fn front_shell_button_captions_clear_the_focus_underline() {
+    let tall = authored_menu_font(32);
+    let fitting = authored_menu_font(29);
+    let fallback_art = Art::default();
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let state = State {
+            front: true,
+            page: Page::Main,
+            keyboard_focus: true,
+            focus: 0,
+            ..Default::default()
+        };
+        let layout = Layout::for_state(&state, width, height);
+        assert_eq!(state.buttons()[0], (Button::SinglePlayer, true));
+        let (x, y, w, h) = layout.button(0, Button::SinglePlayer);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let render = |art: &Art, keyboard_focus| {
+            let mut state = state.clone();
+            state.keyboard_focus = keyboard_focus;
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let changed = |a: &[u8], b: &[u8], top, bottom| {
+            let a = a.as_chunks::<4>().0;
+            let b = b.as_chunks::<4>().0;
+            (edge(top)..edge(bottom))
+                .map(|row| {
+                    let start = row * width as usize;
+                    let span = start + edge(x)..start + edge(x + w);
+                    a[span.clone()]
+                        .iter()
+                        .zip(&b[span])
+                        .filter(|(a, b)| a != b)
+                        .count()
+                })
+                .sum::<usize>()
+        };
+        let fallback = render(&fallback_art, false);
+        let visible = render(&tall, false);
+        let fits = render(&fitting, false);
+        let cue_top = y + h - 7;
+        assert!(changed(&fits, &fallback, y, cue_top) > 0);
+        assert_eq!(changed(&fits, &fallback, cue_top, y + h), 0);
+        assert_eq!(changed(&fits, &render(&fitting, true), y, cue_top), 0);
+        let focused = render(&tall, true);
+        assert!(changed(&visible, &focused, cue_top, y + h) > 0);
+
+        if let Some(out) =
+            std::env::var_os("OPENYR_SHELL_BUTTON_CAPTION_PROOF").filter(|_| width == 800)
+        {
+            std::fs::write(
+                std::path::PathBuf::from(out).join("shell-buttons.png"),
+                yr_render::png::encode_rgba(width, height, &focused),
+            )
+            .unwrap();
+        }
+        let caption = changed(&visible, &fallback, y, cue_top);
+        let strip = changed(&visible, &fallback, cue_top, y + h);
+        println!("{width}x{height} Solo play: {caption} caption and {strip} underline-strip pixels differ from fallback");
+        differences.push((caption, strip));
+    }
+    assert_eq!(
+        differences,
+        [(0, 0); 2],
+        "tall button text reaches the focus strip"
+    );
+}
+
+#[test]
+fn front_shell_keeps_full_captions_when_a_wide_font_would_clip_them() {
+    use crate::sidebar::text::Typeface;
+
+    let assets = authored_font_assets_with_width(8, 32);
+    let wide = Art::load(&assets);
+    let fallback = Art::default();
+    let face = Typeface(wide.font.as_ref());
+    assert!(face.width("Confirm") > 144);
+    assert!(face.width("Keep current") > 144);
+    assert!(face.width("Exit") <= 144);
+
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let mut state = State {
+            front: true,
+            page: Page::Main,
+            keyboard_focus: true,
+            focus: 5,
+            ..Default::default()
+        };
+        let render = |art: &Art, state: &State| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let changed = |a: &[u8], b: &[u8], state: &State, index, button| {
+            let layout = Layout::for_state(state, width, height);
+            let (x, y, w, h) = layout.button(index, button);
+            let edge = |at| (f64::from(at) * layout.scale).ceil() as usize;
+            (edge(y)..edge(y + h))
+                .flat_map(|row| {
+                    let start = row * width as usize;
+                    start + edge(x)..start + edge(x + w)
+                })
+                .filter(|&i| a[i * 4..i * 4 + 4] != b[i * 4..i * 4 + 4])
+                .count()
+        };
+        assert!(
+            changed(
+                &render(&wide, &state),
+                &render(&fallback, &state),
+                &state,
+                5,
+                Button::Quit,
+            ) > 0,
+            "a fitting Exit caption should use the supplied bitmap"
+        );
+
+        state.set(Page::Exit);
+        state.keyboard_focus = true;
+        let visible = render(&wide, &state);
+        let expected = render(&fallback, &state);
+        let confirm = changed(&visible, &expected, &state, 0, Button::Accept);
+        let keep = changed(&visible, &expected, &state, 1, Button::Decline);
+        println!("{width}x{height}, Exit phase 0: {confirm} Confirm and {keep} Keep current pixels differ from the full captions");
+        differences.push((confirm, keep));
+
+        if let Some(out) = std::env::var_os("OPENYR_WIDE_SHELL_PROOF").filter(|_| width == 640) {
+            let out = std::path::PathBuf::from(out);
+            std::fs::write(out.join("GAME.FNT"), assets.read("GAME.FNT").unwrap()).unwrap();
+            std::fs::write(
+                out.join("exit.png"),
+                yr_render::png::encode_rgba(width, height, &visible),
+            )
+            .unwrap();
+        }
+    }
+    assert_eq!(differences, [(0, 0); 2], "Exit captions were clipped");
+}
+
+#[test]
+fn wide_bitmap_fonts_keep_map_titles_visible_in_chooser_and_setup() {
+    use crate::menu::maps::{MapChoice, ROW_HEIGHT};
+
+    let names = [
+        ("NORTH.MAP", "Border Crossing Allied Training Annex North"),
+        ("SOUTH.MAP", "Border Crossing Allied Training Annex South"),
+        ("HQ.MAP", "HQ"),
+    ];
+    let assets = authored_font_assets_with_width(8, 64);
+    let wide = Art::load(&assets);
+    let fallback = Art::default();
+    let mut state = State {
+        front: true,
+        page: Page::ChooseMap,
+        ..Default::default()
+    };
+    state.maps.entries = names
+        .iter()
+        .map(|&(asset, title)| MapChoice {
+            asset: asset.into(),
+            title: title.into(),
+        })
+        .collect();
+    state.maps.ready = Some(0);
+    let mut mismatches = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let mut state = state.clone();
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at| (f64::from(at) * layout.scale).ceil() as usize;
+        let render = |art: &Art, state: &State| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let label_pixels = |frame: &[u8], (x, y, w, h)| {
+            (edge(y)..edge(y + h))
+                .flat_map(|row| {
+                    let start = row * width as usize;
+                    start + edge(x)..start + edge(x + w)
+                })
+                .map(|i| frame[i * 4..i * 4 + 4] == [248, 252, 0, 255])
+                .collect::<Vec<_>>()
+        };
+        let changed = |visible: &[bool], expected: &[bool]| {
+            assert!(expected.iter().any(|&ink| ink), "reference title is blank");
+            visible.iter().zip(expected).filter(|(a, b)| a != b).count()
+        };
+        let chooser = render(&wide, &state);
+        let reference = render(&fallback, &state);
+        let proof = std::env::var_os("OPENYR_WIDE_MAP_TITLES_PROOF")
+            .filter(|_| width == 640)
+            .map(std::path::PathBuf::from);
+        for (row, (asset, _)) in names.into_iter().enumerate() {
+            let rect = (341, 128 + row as i32 * ROW_HEIGHT, 171, ROW_HEIGHT);
+            let actual = label_pixels(&chooser, rect);
+            let expected = label_pixels(&reference, rect);
+            let diff = changed(&actual, &expected);
+            println!(
+                "{width}x{height} chooser {asset}: {diff} caption pixels differ from fallback"
+            );
+            if row == 2 {
+                assert!(
+                    diff > 0 && actual.iter().any(|&ink| ink),
+                    "HQ should keep its bitmap"
+                );
+            } else {
+                mismatches.push(diff);
+            }
+        }
+
+        state.set(Page::Skirmish);
+        let mut expected_labels = Vec::new();
+        for (asset, _) in names.into_iter().take(2) {
+            state.map_name = asset.into();
+            let visible = render(&wide, &state);
+            let rect = (650, 189, 136, 22);
+            let expected = label_pixels(&render(&fallback, &state), rect);
+            let diff = changed(&label_pixels(&visible, rect), &expected);
+            println!("{width}x{height} setup {asset}: {diff} caption pixels differ from fallback");
+            mismatches.push(diff);
+            expected_labels.push(expected);
+            if let Some(out) = proof.as_ref().filter(|_| asset == "SOUTH.MAP") {
+                std::fs::write(
+                    out.join("setup.png"),
+                    yr_render::png::encode_rgba(width, height, &visible),
+                )
+                .unwrap();
+            }
+        }
+        assert_ne!(expected_labels[0], expected_labels[1]);
+
+        if let Some(out) = proof {
+            std::fs::write(out.join("GAME.FNT"), assets.read("GAME.FNT").unwrap()).unwrap();
+            std::fs::write(
+                out.join("chooser.png"),
+                yr_render::png::encode_rgba(width, height, &chooser),
+            )
+            .unwrap();
+        }
+    }
+    assert_eq!(mismatches, [0; 8], "wide bitmap left map captions blank");
+}
+
+#[test]
+fn wide_front_fonts_keep_preview_loading_messages_readable() {
+    use crate::menu::{maps::MapChoice, LoadStage};
+
+    let assets = authored_font_assets_with_width(8, 64);
+    let wide = Art::load(&assets);
+    let narrow = authored_menu_font(8);
+    let fallback = Art::default();
+    let mut state = State {
+        front: true,
+        page: Page::Loading,
+        ..Default::default()
+    };
+    state.loading.name = "HQ".into();
+    state.loading.stage = LoadStage::Preview;
+    state.maps.entries.push(MapChoice {
+        asset: "HQ.MAP".into(),
+        title: "HQ".into(),
+    });
+
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        for (page, regions, filename) in [
+            (
+                Page::Loading,
+                &[
+                    ("stage", (0, 168, 632, 32)),
+                    ("cancellation hint", (0, 248, 632, 32)),
+                    ("footer", (0, 578, 620, 22)),
+                ][..],
+                "loading.png",
+            ),
+            (
+                Page::ChooseMap,
+                &[("chooser progress", (0, 492, 800, 32))][..],
+                "chooser.png",
+            ),
+        ] {
+            state.set(page);
+            let layout = Layout::for_state(&state, width, height);
+            let edge = |at| (f64::from(at) * layout.scale).ceil() as usize;
+            let render = |art: &Art| {
+                let mut frame = vec![0; (width * height * 4) as usize];
+                draw(
+                    &mut frame,
+                    width,
+                    height,
+                    art,
+                    Scene {
+                        state: &state,
+                        movie: None,
+                        preview: None,
+                        phase: 0,
+                        cursor: (-1.0, -1.0),
+                    },
+                );
+                frame
+            };
+            let visible = render(&wide);
+            let expected = render(&fallback);
+            let fitting = render(&narrow);
+            let changed = |a: &[u8], b: &[u8], (x, y, w, h)| {
+                (edge(y)..edge(y + h))
+                    .flat_map(|row| {
+                        let start = row * width as usize;
+                        start + edge(x)..start + edge(x + w)
+                    })
+                    .filter(|&i| a[i * 4..i * 4 + 4] != b[i * 4..i * 4 + 4])
+                    .count()
+            };
+            for &(label, rect) in regions {
+                assert!(
+                    changed(&fitting, &expected, rect) > 0,
+                    "{label} lost its fitting bitmap"
+                );
+                let pixels = changed(&visible, &expected, rect);
+                println!("{width}x{height} {label} at phase 0: {pixels} pixels differ from the complete message");
+                differences.push(pixels);
+            }
+            if let Some(out) =
+                std::env::var_os("OPENYR_WIDE_PREVIEW_MESSAGES_PROOF").filter(|_| width == 640)
+            {
+                let out = std::path::PathBuf::from(out);
+                std::fs::write(out.join("GAME.FNT"), assets.read("GAME.FNT").unwrap()).unwrap();
+                std::fs::write(
+                    out.join(filename),
+                    yr_render::png::encode_rgba(width, height, &visible),
+                )
+                .unwrap();
+            }
+        }
+    }
+    assert_eq!(
+        differences, [0; 8],
+        "preview messages were clipped or overflowed"
+    );
+}
+
+#[test]
+fn front_preview_labels_cancellation_for_mouse_and_keyboard() {
+    use crate::menu::LoadStage;
+    use crate::sidebar::{text::Typeface, Canvas};
+    use yr_formats::{CsfEntry, CsfFile};
+
+    let face = Typeface(None);
+    let hint = "Escape or Enter cancels loading.";
+    let mut expected_hint = vec![0; 800 * 600 * 4];
+    Canvas {
+        frame: &mut expected_hint,
+        width: 800,
+        height: 600,
+        face,
+    }
+    .text(
+        (316 - face.width(hint) / 2, 248),
+        hint,
+        [216, 232, 240, 255],
+        64,
+    );
+    let authored = Art {
+        strings: Some(CsfFile {
+            version: 3,
+            entries: [("GUI:Back", "Go back"), ("GUI:Cancel", "Stop preview")]
+                .into_iter()
+                .map(|(key, value)| CsfEntry {
+                    label: key.into(),
+                    value: Some(value.into()),
+                    sound: None,
+                })
+                .collect(),
+        }),
+        ..Art::default()
+    };
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        for (localization, art) in [("fallback", &Art::default()), ("authored", &authored)] {
+            let render = |page| {
+                let mut state = State {
+                    front: true,
+                    page,
+                    ..Default::default()
+                };
+                state.loading.stage = LoadStage::Preview;
+                let mut frame = vec![0; (width * height * 4) as usize];
+                draw(
+                    &mut frame,
+                    width,
+                    height,
+                    art,
+                    Scene {
+                        state: &state,
+                        movie: None,
+                        preview: None,
+                        phase: 0,
+                        cursor: (-1.0, -1.0),
+                    },
+                );
+                (frame, state)
+            };
+            let (visible, state) = render(Page::Loading);
+            let (chooser, _) = render(Page::ChooseMap);
+            let layout = Layout::for_state(&state, width, height);
+            let (bx, by, bw, bh) = layout.button(0, Button::Back);
+            let point = (
+                layout.origin.0 + f64::from(bx + bw / 2) * layout.scale,
+                layout.origin.1 + f64::from(by + bh / 2) * layout.scale,
+            );
+            assert_eq!(layout.hit(&state, point), Some(Button::Back));
+            assert_eq!(state.clone().activate(Button::Back), Effect::CancelLoad);
+            assert_eq!(state.clone().escape(), Effect::CancelLoad);
+            let mut button_differences = 0;
+            let mut hint_differences = 0;
+            for (i, (actual, reference)) in visible
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(chooser.as_chunks::<4>().0)
+                .enumerate()
+            {
+                let point = (f64::from(i as u32 % width), f64::from(i as u32 / width));
+                let Some((x, y)) = layout.local(point) else {
+                    continue;
+                };
+                if (bx..bx + bw).contains(&x) && (by..by + bh).contains(&y) {
+                    button_differences += usize::from(actual != reference);
+                }
+                if (0..632).contains(&x) && (248..268).contains(&y) {
+                    let at = ((y * 800 + x) * 4) as usize;
+                    let ink = expected_hint[at + 3] != 0;
+                    hint_differences += usize::from((actual == &[216, 232, 240, 255]) != ink);
+                }
+            }
+            println!("{width}x{height} {localization}: {button_differences} Cancel label and {hint_differences} keyboard hint pixels differ");
+            differences.push((button_differences, hint_differences));
+            if let Some(out) = std::env::var_os("OPENYR_PREVIEW_CANCEL_LABEL_PROOF")
+                .filter(|_| width == 640 && localization == "fallback")
+            {
+                let out = std::path::PathBuf::from(out);
+                std::fs::write(
+                    out.join("preview.png"),
+                    yr_render::png::encode_rgba(width, height, &visible),
+                )
+                .unwrap();
+                let (single_player, _) = render(Page::SinglePlayer);
+                std::fs::write(
+                    out.join("single-player.png"),
+                    yr_render::png::encode_rgba(width, height, &single_player),
+                )
+                .unwrap();
+            }
+        }
+    }
+    assert_eq!(differences, [(0, 0); 4]);
+}
+
+#[test]
+fn battle_chooser_highlights_the_resulting_skirmish_mode() {
+    use crate::menu::{maps::MapChoice, setup::Field};
+
+    let mut starts = [None; 8];
+    starts[..3].copy_from_slice(&[Some((2, 2)), Some((8, 8)), Some((12, 12))]);
+    let compatible = Preview {
+        width: 1,
+        height: 1,
+        rgba: vec![64, 128, 64, 255],
+        authored: true,
+        setup: Default::default(),
+        starts,
+        free_for_all_starts: [true; 8],
+        map_rect: (0, 0, 20, 20),
+        local_rect: (0, 0, 20, 20),
+        generated_start_pixels: [None; 8],
+    };
+    let mut blocked = compatible.free_for_all_starts;
+    blocked[2] = false;
+    let blocked = Preview {
+        free_for_all_starts: blocked,
+        rgba: compatible.rgba.clone(),
+        ..compatible
+    };
+    let mut aliases = starts;
+    aliases[2] = aliases[0];
+    let aliased = Preview {
+        starts: aliases,
+        rgba: compatible.rgba.clone(),
+        ..compatible
+    };
+
+    let mut state = State {
+        front: true,
+        page: Page::ChooseMap,
+        ..Default::default()
+    };
+    state.maps.entries.push(MapChoice {
+        asset: "AUTHOR.MAP".into(),
+        title: "Authored map".into(),
+    });
+    state.setup.set_starts(&starts, [true; 8]);
+    let art = Art::default();
+    let mut mismatches = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        for (label, current, preview, expected) in [
+            ("Battle on a compatible map", 0, Some(&compatible), 0),
+            ("Free For All while loading", 1, None, 1),
+            ("Free For All on a compatible map", 1, Some(&compatible), 1),
+            ("Free For All with a blocked start", 1, Some(&blocked), 0),
+            ("Free For All with aliased starts", 1, Some(&aliased), 0),
+        ] {
+            state.setup.set(Field::FreeForAll, current);
+            state.maps.ready = preview.map(|_| 0);
+            let mut resulting_setup = state.setup.clone();
+            if let Some(preview) = preview {
+                resulting_setup.set_starts(&preview.starts, preview.free_for_all_starts);
+            }
+            assert_eq!(resulting_setup.value(Field::FreeForAll), expected as i64);
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                &art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            let selected: Vec<_> = [137, 156, 175]
+                .into_iter()
+                .enumerate()
+                .filter_map(|(row, y)| {
+                    let start = (edge(y) * width as usize + edge(300)) * 4;
+                    (frame[start..start + 4] == [248, 0, 0, 255]).then_some(row)
+                })
+                .collect();
+            println!("{width}x{height}, {label}: highlighted {selected:?}, expected [{expected}]");
+            if selected != [expected] {
+                mismatches.push((width, height, label));
+            }
+            if let Some(out) = std::env::var_os("OPENYR_CHOOSER_MODE_PROOF").filter(|_| {
+                width == 800 && current == 1 && label == "Free For All on a compatible map"
+            }) {
+                std::fs::write(
+                    std::path::PathBuf::from(out).join("chooser-mode.png"),
+                    yr_render::png::encode_rgba(width, height, &frame),
+                )
+                .unwrap();
+            }
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "incorrect mode highlights: {mismatches:?}"
+    );
+}
+
+#[test]
+fn battle_chooser_headings_clear_both_list_borders() {
+    let state = State {
+        front: true,
+        page: Page::ChooseMap,
+        ..Default::default()
+    };
+    let tall = authored_menu_font(32);
+    let fitting = authored_menu_font(28);
+    let fallback_art = Art::default();
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |art: &Art| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let fallback = render(&fallback_art);
+        let changed = |frame: &[u8], (left, top, right, bottom)| {
+            let pixels = frame.as_chunks::<4>().0;
+            let reference = fallback.as_chunks::<4>().0;
+            (edge(top)..edge(bottom))
+                .map(|y| {
+                    let row = y * width as usize;
+                    let span = row + edge(left)..row + edge(right);
+                    pixels[span.clone()]
+                        .iter()
+                        .zip(&reference[span])
+                        .filter(|(a, b)| a != b)
+                        .count()
+                })
+                .sum::<usize>()
+        };
+        let visible = render(&tall);
+        let fits = render(&fitting);
+        assert!(
+            changed(&visible, (120, 33, 508, 65)) > 0,
+            "the Select Engagement heading keeps the tall font"
+        );
+        if let Some(out) =
+            std::env::var_os("OPENYR_CHOOSER_HEADING_HEIGHT_PROOF").filter(|_| width == 800)
+        {
+            std::fs::write(
+                std::path::PathBuf::from(out).join("chooser-headings.png"),
+                yr_render::png::encode_rgba(width, height, &visible),
+            )
+            .unwrap();
+        }
+        for (left, right) in [(115, 314), (337, 536)] {
+            assert!(
+                changed(&fits, (left, 98, right, 126)) > 0,
+                "the fitting bitmap stays visible"
+            );
+            assert_eq!(
+                changed(&fits, (left, 126, right, 134)),
+                0,
+                "the fitting bitmap clears the list"
+            );
+            let headings = changed(&visible, (left, 98, right, 126));
+            let border = changed(&visible, (left, 126, right, 134));
+            println!(
+                "Battle chooser {width}x{height}, list at x={left}: {headings} heading and {border} list pixels differ from fallback"
+            );
+            differences.push((headings, border));
+        }
+    }
+    assert_eq!(differences, [(0, 0); 4], "tall headings exceed their rows");
+}
+
+#[test]
+fn skirmish_headings_stay_inside_their_columns() {
+    use yr_formats::{CsfEntry, CsfFile};
+
+    let state = State {
+        front: true,
+        page: Page::Skirmish,
+        ..Default::default()
+    };
+    let headings = [
+        ("GUI:Players", "Player participant or computer name", 28),
+        ("GUI:Side", "Country and faction selection", 16),
+        ("GUI:Color", "Player color", 7),
+        ("GUI:StartPosition", "Starting position", 6),
+        ("GUI:Team", "Selected team", 10),
+    ];
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |fit: bool| {
+            let art = Art {
+                strings: Some(CsfFile {
+                    version: 3,
+                    entries: headings
+                        .into_iter()
+                        .map(|(label, value, columns)| CsfEntry {
+                            label: label.into(),
+                            value: Some(if fit {
+                                value.chars().take(columns).collect()
+                            } else {
+                                value.into()
+                            }),
+                            sound: None,
+                        })
+                        .collect(),
+                }),
+                ..Art::default()
+            };
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                &art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let visible = render(false);
+        if width == 800 {
+            if let Some(out) = std::env::var_os("OPENYR_SETUP_HEADINGS_PROOF") {
+                let out = std::path::PathBuf::from(out);
+                std::fs::create_dir_all(&out).unwrap();
+                std::fs::write(
+                    out.join("skirmish.png"),
+                    yr_render::png::encode_rgba(width, height, &visible),
+                )
+                .unwrap();
+            }
+        }
+        assert!(
+            visible == render(true),
+            "{width}x{height} headings must fit independently"
+        );
+    }
+}
+
+#[test]
+fn skirmish_country_and_color_choices_stay_readable() {
+    use crate::menu::setup::{Field, POPUP_ROW_HEIGHT};
+
+    let colors = [
+        [224, 192, 16],
+        [216, 48, 40],
+        [48, 100, 224],
+        [48, 176, 64],
+        [224, 128, 24],
+        [144, 48, 176],
+        [16, 180, 180],
+        [224, 72, 144],
+    ];
+    let mut wide = Art::load(&authored_font_assets_with_width(8, 64));
+    wide.colors = colors;
+    let mut fitting = authored_menu_font(8);
+    fitting.colors = colors;
+    let fallback = Art {
+        colors,
+        ..Art::default()
+    };
+    let proof = std::env::var_os("OPENYR_SKIRMISH_CHOICES_PROOF");
+    let mut mismatches = Vec::new();
+
+    for (width, height) in [(800, 600), (640, 480)] {
+        for (name, field) in [("Country", Field::Country(0)), ("Color", Field::Color(0))] {
+            let mut state = State {
+                front: true,
+                page: Page::Skirmish,
+                keyboard_focus: true,
+                ..Default::default()
+            };
+            state.setup.press(field, field.rect().0);
+            let (left, top, popup_width, popup_height) = state.setup.popup_rect().unwrap();
+            let layout = Layout::for_state(&state, width, height);
+            let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+            let stride = width as usize * 4;
+            let render_popup = |art: &Art| {
+                let mut frame = vec![0; stride * height as usize];
+                draw(
+                    &mut frame,
+                    width,
+                    height,
+                    art,
+                    Scene {
+                        state: &state,
+                        movie: None,
+                        preview: None,
+                        phase: 0,
+                        cursor: (-1.0, -1.0),
+                    },
+                );
+                (edge(top)..edge(top + popup_height))
+                    .flat_map(|y| {
+                        let row = y * stride;
+                        frame[row + edge(left) * 4..row + edge(left + popup_width) * 4]
+                            .iter()
+                            .copied()
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let actual = render_popup(&wide);
+            let expected = render_popup(&fallback);
+            assert!(render_popup(&fitting) != expected, "fitting {name} glyphs");
+            let different = actual
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(expected.as_chunks::<4>().0)
+                .filter(|(a, b)| a != b)
+                .count();
+            println!("{width}x{height} {name}: {different} popup pixels differ");
+            if different != 0 {
+                mismatches.push((width, height, name, different));
+            }
+
+            if let Some(path) = proof.as_ref().filter(|_| width == 800 && name == "Color") {
+                std::fs::write(
+                    path,
+                    yr_render::png::encode_rgba(popup_width as u32, popup_height as u32, &actual),
+                )
+                .unwrap();
+            }
+
+            if field == Field::Color(0) {
+                assert!(!state.setup.available(field, 1));
+                state
+                    .setup
+                    .popup_hit(Some((left + 10, top + POPUP_ROW_HEIGHT + 10)));
+                assert_eq!(state.setup.popup.unwrap().selected, 0);
+                assert_eq!(state.setup.value(field), 0);
+            }
+            assert!(state.setup.available(field, 3));
+            let chosen = layout.local((
+                (f64::from(left) + 10.5) * layout.scale,
+                (f64::from(top + 3 * POPUP_ROW_HEIGHT) + 10.5) * layout.scale,
+            ));
+            state.setup.popup_hit(chosen);
+            assert_eq!(state.setup.value(field), 3);
+            assert!(state.setup.popup.is_none());
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "wide popup labels were clipped: {mismatches:?}"
+    );
+}
+
+#[test]
+fn skirmish_participant_arrows_keep_to_their_fields() {
+    use crate::menu::setup::{Field, POPUP_ROW_HEIGHT};
+
+    let wide = Art::load(&authored_font_assets_with_width(8, 64));
+    let fitting = authored_menu_font(12);
+    let proof = std::env::var_os("OPENYR_PARTICIPANT_ARROW_PROOF");
+    let mut mismatches = Vec::new();
+
+    for (width, height) in [(800, 600), (640, 480)] {
+        let mut state = State {
+            front: true,
+            page: Page::Skirmish,
+            keyboard_focus: true,
+            ..Default::default()
+        };
+        state.setup.focus = Some(Field::Country(0));
+        let layout = Layout::for_state(&state, width, height);
+        let render = |art: &Art| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let actual = render(&wide);
+        let expected = render(&Art {
+            colors: wide.colors,
+            ..Art::default()
+        });
+        let fitting = render(&fitting);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let stride = width as usize * 4;
+        let count_differences = |a: &[u8], b: &[u8], y, left, right| {
+            (edge(y + 4)..edge(y + 21))
+                .map(|row| {
+                    let range = row * stride + edge(left) * 4..row * stride + edge(right) * 4;
+                    a[range.clone()]
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .zip(b[range].as_chunks::<4>().0)
+                        .filter(|(a, b)| a != b)
+                        .count()
+                })
+                .sum::<usize>()
+        };
+
+        if let Some(out) = proof.as_ref().filter(|_| width == 800) {
+            const CROP_WIDTH: u32 = 220;
+            const CROP_HEIGHT: u32 = 60;
+            let crop: Vec<_> = (54..54 + CROP_HEIGHT as usize)
+                .flat_map(|y| {
+                    let start = y * stride + 282 * 4;
+                    actual[start..start + CROP_WIDTH as usize * 4]
+                        .iter()
+                        .copied()
+                })
+                .collect();
+            std::fs::write(
+                out,
+                yr_render::png::encode_rgba(CROP_WIDTH, CROP_HEIGHT, &crop),
+            )
+            .unwrap();
+        }
+
+        for row in 0..2 {
+            let (_, y, _, _) = Field::Country(row).rect();
+            let country = count_differences(&actual, &expected, y, 395, 423);
+            let color = count_differences(&actual, &expected, y, 453, 486);
+            assert!(count_differences(&fitting, &expected, y, 395, 423) > 0);
+            assert!(count_differences(&fitting, &expected, y, 453, 486) > 0);
+
+            let swatch = edge(y + 12) * stride + edge(433) * 4;
+            let player = state.setup.participant(row).unwrap();
+            let [r, g, b] = wide.colors[usize::from(player.color)];
+            assert_eq!(actual[swatch..swatch + 4], [r & 248, g & 252, b & 248, 255]);
+            if row == 0 {
+                let focus_y = y + 23 - i32::from(layout.scale < 1.0);
+                let focus = edge(focus_y) * stride + edge(291) * 4;
+                assert_eq!(actual[focus..focus + 4], [248, 252, 0, 255]);
+            }
+
+            println!("{width}x{height} row {row}: {country} Country and {color} Color arrow pixels differ");
+            if country != 0 || color != 0 {
+                mismatches.push((width, height, row, country, color));
+            }
+
+            for (field, arrow_x) in [(Field::Country(row), 399.5), (Field::Color(row), 457.5)] {
+                let at = layout
+                    .local((arrow_x * layout.scale, (f64::from(y) + 10.5) * layout.scale))
+                    .unwrap();
+                assert_eq!(state.setup.hit(at), Some(field));
+                state.setup.press(field, at.0);
+                assert_eq!(state.setup.focus, Some(field));
+
+                let (left, top, _, _) = state.setup.popup_rect().unwrap();
+                let choice = 3 + row;
+                assert!(state.setup.available(field, choice));
+                state
+                    .setup
+                    .popup_hit(Some((left + 8, top + choice as i32 * POPUP_ROW_HEIGHT + 8)));
+                assert_eq!(state.setup.value(field), choice as i64);
+                assert!(state.setup.popup.is_none());
+            }
+        }
+    }
+
+    assert!(
+        mismatches.is_empty(),
+        "wide participant arrows exceeded their bounds: {mismatches:?}"
+    );
+}
+
+#[test]
+fn skirmish_speed_text_fits_the_selector_and_popup() {
+    use crate::{match_config::GameSpeed, menu::setup::Field};
+
+    let wide = Art::load(&authored_font_assets_with_width(8, 64));
+    let fitting = authored_menu_font(8);
+    let fallback = Art::default();
+    let proof = std::env::var_os("OPENYR_SETUP_SPEED_PROOF").map(std::path::PathBuf::from);
+    let mut mismatches = Vec::new();
+
+    for (width, height) in [(800, 600), (640, 480)] {
+        let mut state = State {
+            front: true,
+            page: Page::Skirmish,
+            keyboard_focus: true,
+            ..Default::default()
+        };
+        let layout = Layout::for_state(&state, width, height);
+        let render = |art: &Art, state: &State| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let difference = |actual: &[u8], expected: &[u8], ((left, top), (right, bottom))| {
+            let edge = |n: i32| (f64::from(n) * layout.scale).ceil() as usize;
+            let stride = width as usize * 4;
+            (edge(top)..edge(bottom))
+                .map(|y| {
+                    let range = y * stride + edge(left) * 4..y * stride + edge(right) * 4;
+                    actual[range.clone()]
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .zip(expected[range].as_chunks::<4>().0)
+                        .filter(|(a, b)| a != b)
+                        .count()
+                })
+                .sum::<usize>()
+        };
+        let selector = ((404, 284), (632, 308));
+        let (x, y) = (526, 292);
+
+        for speed in GameSpeed::ALL {
+            state.setup.config.speed = speed;
+            state.setup.focus = Some(Field::Speed);
+            let actual = render(&wide, &state);
+            let control = render(&fallback, &state);
+            let selector_diff = difference(&actual, &control, selector);
+            assert!(difference(&render(&fitting, &state), &control, selector) > 0);
+
+            assert_eq!(state.setup.hit((x, y)), Some(Field::Speed));
+            state.setup.press(Field::Speed, x);
+            let (left, top, w, h) = state.setup.popup_rect().unwrap();
+            let popup = ((left, top), (left + w, top + h));
+            let expanded = render(&wide, &state);
+            let control = render(&fallback, &state);
+            let popup_diff = difference(&expanded, &control, popup);
+            assert!(difference(&render(&fitting, &state), &control, popup) > 0);
+
+            if let Some(out) = proof
+                .as_ref()
+                .filter(|_| width == 800 && speed == GameSpeed::VeryFast)
+            {
+                for (name, frame) in [("selector", actual), ("choices", expanded)] {
+                    std::fs::write(
+                        out.join(format!("{name}.png")),
+                        yr_render::png::encode_rgba(width, height, &frame),
+                    )
+                    .unwrap();
+                }
+            }
+            println!(
+                "{width}x{height} {}: {selector_diff} selector and {popup_diff} popup pixels differ from the fitting reference",
+                speed.label()
+            );
+            if selector_diff != 0 || popup_diff != 0 {
+                mismatches.push((width, height, speed, selector_diff, popup_diff));
+            }
+
+            state.setup.popup_hit(Some((left + 8, top + 8)));
+            assert_eq!(state.setup.config.speed, GameSpeed::Slow);
+            assert!(state.setup.popup.is_none());
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "wide speed text was clipped: {mismatches:?}"
+    );
+}
+
+#[test]
+fn skirmish_setting_captions_fit_their_columns() {
+    use yr_formats::{CsfEntry, CsfFile};
+
+    let mut state = State {
+        front: true,
+        page: Page::Skirmish,
+        ..Default::default()
+    };
+    let mut starts = [None; 8];
+    starts[..3].copy_from_slice(&[Some((10, 10)), Some((20, 20)), Some((30, 30))]);
+    state.setup.set_starts(
+        &starts,
+        [true, true, true, false, false, false, false, false],
+    );
+    let captions = [
+        ("GUI:ShortGame", 21),
+        ("GUI:MCVRepacks", 21),
+        ("GUI:CratesAppear", 21),
+        ("GUI:Superweapons", 21),
+        ("GUI:BuildOffAlly", 37),
+        ("GUI:GameSpeed", 12),
+        ("GUI:Credits", 12),
+        ("GUI:UnitCount", 12),
+        ("GUI:FreeForAll", 21),
+    ];
+    let mut overflow = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |short: bool| {
+            let art = Art {
+                strings: Some(CsfFile {
+                    version: 3,
+                    entries: captions
+                        .into_iter()
+                        .map(|(label, limit)| CsfEntry {
+                            label: label.into(),
+                            value: Some("W".repeat(if short { limit } else { 44 })),
+                            sound: None,
+                        })
+                        .collect(),
+                }),
+                ..Art::default()
+            };
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                &art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let visible = render(false);
+        let expected = render(true);
+        if width == 800 {
+            if let Some(out) = std::env::var_os("OPENYR_SETUP_CAPTION_PROOF") {
+                std::fs::write(
+                    std::path::PathBuf::from(out).join("skirmish.png"),
+                    yr_render::png::encode_rgba(width, height, &visible),
+                )
+                .unwrap();
+            }
+        }
+        let differing_pixels = visible
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(expected.as_chunks::<4>().0)
+            .filter(|(a, b)| a != b)
+            .count();
+        println!("{width}x{height} Skirmish captions: {differing_pixels} differing pixels");
+        if differing_pixels != 0 {
+            overflow.push((width, height, differing_pixels));
+        }
+    }
+    assert!(
+        overflow.is_empty(),
+        "captions exceed their columns: {overflow:?}"
+    );
+}
+
+#[test]
+fn skirmish_headings_clear_the_participant_fields() {
+    let state = State {
+        front: true,
+        page: Page::Skirmish,
+        ..Default::default()
+    };
+    let tall = authored_menu_font(32);
+    let fitting = authored_menu_font(25);
+    let fallback_art = Art {
+        colors: tall.colors,
+        ..Art::default()
+    };
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |art: &Art| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let fallback = render(&fallback_art);
+        let changed = |frame: &[u8], top, bottom| {
+            let pixels = frame.as_chunks::<4>().0;
+            let reference = fallback.as_chunks::<4>().0;
+            (edge(top)..edge(bottom))
+                .map(|y| {
+                    let row = y * width as usize;
+                    let span = row + edge(59)..row + edge(632);
+                    pixels[span.clone()]
+                        .iter()
+                        .zip(&reference[span])
+                        .filter(|(a, b)| a != b)
+                        .count()
+                })
+                .sum::<usize>()
+        };
+        let visible = render(&tall);
+        let fits = render(&fitting);
+        assert!(changed(&fits, 34, 59) > 0, "fitting bitmap stays visible");
+        assert_eq!(changed(&fits, 59, 85), 0, "fitting bitmap clears fields");
+        if let Some(out) =
+            std::env::var_os("OPENYR_SKIRMISH_HEADING_HEIGHT_PROOF").filter(|_| width == 800)
+        {
+            std::fs::write(
+                std::path::PathBuf::from(out).join("skirmish-headings.png"),
+                yr_render::png::encode_rgba(width, height, &visible),
+            )
+            .unwrap();
+        }
+        let headings = changed(&visible, 34, 59);
+        let fields = changed(&visible, 59, 85);
+        println!("Skirmish {width}x{height}, phase 0: {headings} heading and {fields} field pixels differ from fallback");
+        differences.push((headings, fields));
+    }
+    assert_eq!(differences, [(0, 0); 2], "tall headings exceed their row");
+}
+
+#[test]
+fn skirmish_settings_keep_tall_glyphs_inside_their_rows() {
+    use crate::menu::setup::Field;
+
+    let tall = authored_menu_font(32);
+    let fitting = authored_menu_font(17);
+    let mut state = State {
+        front: true,
+        page: Page::Skirmish,
+        keyboard_focus: true,
+        ..Default::default()
+    };
+    state.setup.focus = Some(Field::Speed);
+    state.setup.set(Field::ShortGame, 1);
+    state.setup.set(Field::McvRepacks, 1);
+    let mut starts = [None; 8];
+    starts[..3].copy_from_slice(&[Some((10, 10)), Some((20, 20)), Some((30, 30))]);
+    state.setup.set_starts(
+        &starts,
+        [true, true, true, false, false, false, false, false],
+    );
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |art: &Art| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let changed = |a: &[u8], b: &[u8]| {
+            let a = a.as_chunks::<4>().0;
+            let b = b.as_chunks::<4>().0;
+            (edge(282)..edge(430))
+                .map(|y| {
+                    let row = y * width as usize;
+                    let range = row + edge(59)..row + edge(632);
+                    a[range.clone()]
+                        .iter()
+                        .zip(&b[range])
+                        .filter(|(a, b)| a != b)
+                        .count()
+                })
+                .sum::<usize>()
+        };
+        let visible = render(&tall);
+        let fallback = render(&Art::default());
+        let different = changed(&visible, &fallback);
+        assert!(changed(&render(&fitting), &fallback) > 0);
+        if let Some(out) =
+            std::env::var_os("OPENYR_SKIRMISH_SETTINGS_FONT_PROOF").filter(|_| width == 800)
+        {
+            std::fs::write(
+                std::path::PathBuf::from(out).join("skirmish-settings.png"),
+                yr_render::png::encode_rgba(width, height, &visible),
+            )
+            .unwrap();
+        }
+        println!("Skirmish {width}x{height}, phase 0: {different} settings pixels differ from the fitting fallback");
+        differences.push(different);
+    }
+    assert_eq!(
+        differences,
+        [0, 0],
+        "tall glyphs overflowed the Skirmish settings"
+    );
+}
+
+#[test]
+fn skirmish_country_popup_uses_the_field_translation() {
+    use crate::{
+        match_config::Country,
+        menu::setup::Field,
+        sidebar::{text::Typeface, Canvas},
+    };
+    use yr_formats::{CsfEntry, CsfFile};
+
+    let mut state = State {
+        front: true,
+        page: Page::Skirmish,
+        ..Default::default()
+    };
+    let field = Field::Country(0);
+    state.setup.press(field, field.rect().0);
+    state.setup.popup_move(2);
+    assert_eq!(
+        Country::ALL[state.setup.popup.unwrap().selected],
+        Country::France
+    );
+    let art = Art {
+        strings: Some(CsfFile {
+            version: 3,
+            entries: vec![CsfEntry {
+                label: "Name:French".into(),
+                value: Some("FRANCAIS".into()),
+                sound: None,
+            }],
+        }),
+        ..Art::default()
+    };
+    let render = |state: &State, art: &Art| {
+        let mut frame = vec![0; 800 * 600 * 4];
+        draw(
+            &mut frame,
+            800,
+            600,
+            art,
+            Scene {
+                state,
+                movie: None,
+                preview: None,
+                phase: 0,
+                cursor: (-1.0, -1.0),
+            },
+        );
+        frame
+    };
+    let visible = render(&state, &art);
+    if let Some(out) = std::env::var_os("OPENYR_COUNTRY_LABEL_PROOF") {
+        let out = std::path::PathBuf::from(out);
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(
+            out.join("country-popup.png"),
+            yr_render::png::encode_rgba(800, 600, &visible),
+        )
+        .unwrap();
+    }
+
+    let mut expected = render(&state, &Art::default());
+    let mut canvas = Canvas {
+        frame: &mut expected,
+        width: 800,
+        height: 600,
+        face: Typeface(None),
+    };
+    canvas.rect((291, 131), (64, 8), [64, 24, 16, 255]);
+    canvas.text((291, 131), "FRANCAIS", [248, 252, 0, 255], 8);
+    assert!(
+        visible == expected,
+        "only the translated country row should change"
+    );
+
+    state.setup.popup_accept();
+    assert_eq!(state.setup.participant(0).unwrap().country, Country::France);
+    let closed = render(&state, &art);
+    let fallback = render(&state, &Art::default());
+    assert!(
+        closed != fallback,
+        "the closed field uses the same translation"
+    );
+}
+
+fn authored_menu_font(rows: u32) -> Art {
+    Art::load(&authored_font_assets(rows))
+}
+
+#[test]
+fn front_footer_fits_status_and_version_to_their_own_rows() {
+    let state = State {
+        front: true,
+        page: Page::Skirmish,
+        ..Default::default()
+    };
+    let tall = authored_menu_font(32);
+    let status_only = authored_menu_font(22);
+    let both = authored_menu_font(19);
+    let mut results = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |art: &Art| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let fallback = render(&Art::default());
+        let changed = |frame: &[u8], (left, right)| {
+            let a = frame.as_chunks::<4>().0;
+            let b = fallback.as_chunks::<4>().0;
+            (edge(578)..height as usize)
+                .map(|y| {
+                    let row = y * width as usize;
+                    let range = row + edge(left)..row + edge(right);
+                    a[range.clone()]
+                        .iter()
+                        .zip(&b[range])
+                        .filter(|(a, b)| a != b)
+                        .count()
+                })
+                .sum::<usize>()
+        };
+        let compare = |frame: &[u8]| (changed(frame, (0, 632)), changed(frame, (632, 800)));
+        let visible = render(&tall);
+        let clipped = compare(&visible);
+        let status_fits = compare(&render(&status_only));
+        let both_fit = compare(&render(&both));
+        if let Some(out) = std::env::var_os("OPENYR_FOOTER_FONT_PROOF").filter(|_| width == 800) {
+            std::fs::write(
+                std::path::PathBuf::from(out).join("front-footer.png"),
+                yr_render::png::encode_rgba(width, height, &visible),
+            )
+            .unwrap();
+        }
+        println!("Front footer {width}x{height}, phase 0, changed status/version pixels: 32 rows {clipped:?}, 22 rows {status_fits:?}, 19 rows {both_fit:?}");
+        results.push((clipped, status_fits, both_fit));
+    }
+    for (clipped, status_fits, both_fit) in results {
+        assert_eq!(clipped, (0, 0), "tall glyphs clipped at the front footer");
+        assert!(status_fits.0 > 0);
+        assert_eq!(status_fits.1, 0);
+        assert!(both_fit.0 > 0 && both_fit.1 > 0);
+    }
+}
+
+fn authored_font_assets(rows: u32) -> yr_assets::AssetFs {
+    authored_font_assets_with_width(rows, 8)
+}
+
+fn authored_font_assets_with_width(rows: u32, width: u8) -> yr_assets::AssetFs {
+    use font8x8::{UnicodeFonts, BASIC_FONTS};
+
+    let stride = u32::from(width).div_ceil(8);
+    let mut data = b"fonT".to_vec();
+    for field in [
+        u32::from(width),
+        stride,
+        rows,
+        rows + 1,
+        95,
+        rows * stride + 1,
+    ] {
+        data.extend(field.to_le_bytes());
+    }
+    data.resize(28 + 2 * 65536, 0);
+    for (index, byte) in (b' '..=b'~').enumerate() {
+        let at = 28 + usize::from(byte) * 2;
+        data[at..at + 2].copy_from_slice(&(index as u16 + 1).to_le_bytes());
+        let bitmap = BASIC_FONTS.get(char::from(byte)).unwrap();
+        data.push(width);
+        for row in 0..rows as usize {
+            let bits = bitmap[row * 8 / rows as usize];
+            let mut scaled = 0u64;
+            for x in 0..width {
+                if bits & (1 << (u32::from(x) * 8 / u32::from(width))) != 0 {
+                    scaled |= 1 << (63 - x);
+                }
+            }
+            data.extend_from_slice(&scaled.to_be_bytes()[..stride as usize]);
+        }
+    }
+    yr_assets::AssetFs::from_files(vec![("GAME.FNT".into(), data)])
+}
+
+#[test]
+fn in_match_fixed_text_fields_fit_tall_bitmaps() {
+    let tall = authored_font_assets(32);
+    let fitting = authored_font_assets(19);
+    let fallback = crate::menu::Art::default();
+    let tall_art = crate::menu::Art::load(&tall);
+    let fitting_art = crate::menu::Art::load(&fitting);
+    let mut mismatches = Vec::new();
+    for (width, height) in [(640, 480), (800, 600), (1280, 800)] {
+        let layout = Layout::new(width, height);
+        let world = layout.width as i32 - 168;
+        let h = layout.height as i32;
+        let count = |a: &[u8], b: &[u8], (x, y, w, h): (i32, i32, i32, i32)| {
+            let x = x as usize + layout.origin.0 as usize;
+            let y = y as usize + layout.origin.1 as usize;
+            (y..y + h as usize)
+                .map(|row| {
+                    let left = (row * width as usize + x) * 4;
+                    let end = left + w as usize * 4;
+                    a[left..end]
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .zip(b[left..end].as_chunks::<4>().0)
+                        .filter(|(a, b)| a != b)
+                        .count()
+                })
+                .sum::<usize>()
+        };
+        for (page, region) in [
+            (Page::Pause, (world + 23, 228, 125, h - 228)),
+            (Page::Pause, (0, h - 24, world, 24)),
+            (Page::Save, (38, 414, world - 76, 40)),
+            (Page::Controls, (40, 72, world - 80, 64)),
+        ] {
+            let state = State {
+                page: page.clone(),
+                name: "Authored checkpoint".into(),
+                name_selected: true,
+                music_track: Some("Authored track".into()),
+                ..Default::default()
+            };
+            let render = |art: &crate::menu::Art| {
+                let mut frame = vec![0; (width * height * 4) as usize];
+                crate::menu::draw(&mut frame, width, height, art, &state, (-1.0, -1.0));
+                frame
+            };
+            let expected = render(&fallback);
+            let actual = render(&tall_art);
+            let pixels = count(&actual, &expected, region);
+            println!(
+                "{width}x{height} {page:?} at y={}: {pixels} pixels differ from fallback",
+                region.1
+            );
+            if pixels != 0 {
+                mismatches.push((width, height, page.clone(), region.1, pixels));
+            }
+            let fitted = render(&fitting_art);
+            assert!(count(&fitted, &expected, region) > 0);
+            if width == 640 && page == Page::Pause && region.1 == 228 {
+                if let Some(out) = std::env::var_os("OPENYR_PAUSE_FONT_PROOF") {
+                    let out = std::path::PathBuf::from(out);
+                    std::fs::create_dir_all(&out).unwrap();
+                    std::fs::write(
+                        out.join("pause.png"),
+                        yr_render::png::encode_rgba(width, height, &actual),
+                    )
+                    .unwrap();
+                    std::fs::write(
+                        out.join("pause-fitting.png"),
+                        yr_render::png::encode_rgba(width, height, &fitted),
+                    )
+                    .unwrap();
+                    std::fs::write(out.join("GAME.FNT"), tall.read("GAME.FNT").unwrap()).unwrap();
+                }
+            }
+        }
+    }
+    assert!(mismatches.is_empty(), "{mismatches:?}");
+}
+
+#[test]
+fn skirmish_popup_keeps_tall_glyphs_inside_their_rows() {
+    use crate::menu::setup::Field;
+
+    let tall = authored_menu_font(24);
+    let fitting = authored_menu_font(18);
+    assert_eq!(tall.font.as_ref().unwrap().lines, 24);
+    assert_eq!(fitting.font.as_ref().unwrap().lines, 18);
+
+    let mut state = State {
+        front: true,
+        page: Page::Skirmish,
+        ..Default::default()
+    };
+    let field = Field::Country(0);
+    state.setup.press(field, field.rect().0);
+    state.setup.popup_move(2);
+    let (x, y, w, h) = state.setup.popup_rect().unwrap();
+
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |art: &Art| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let same_popup = |a: &[u8], b: &[u8]| {
+            (edge(y)..edge(y + h)).all(|row| {
+                let start = row * width as usize;
+                let span = (start + edge(x)) * 4..(start + edge(x + w)) * 4;
+                a[span.clone()] == b[span]
+            })
+        };
+        let visible = render(&tall);
+        let fallback = render(&Art::default());
+        if let Some(out) = std::env::var_os("OPENYR_POPUP_FONT_PROOF") {
+            let out = std::path::PathBuf::from(out);
+            std::fs::create_dir_all(&out).unwrap();
+            std::fs::write(
+                out.join(format!("{width}x{height}.png")),
+                yr_render::png::encode_rgba(width, height, &visible),
+            )
+            .unwrap();
+        }
+        assert!(
+            same_popup(&visible, &fallback),
+            "{width}x{height} tall popup"
+        );
+        assert!(
+            !same_popup(&render(&fitting), &fallback),
+            "{width}x{height} fitting popup"
+        );
+        let headings = ..edge(y - 25) * width as usize * 4;
+        assert_ne!(&visible[headings], &fallback[headings]);
+    }
+}
+
+#[test]
+fn skirmish_participant_rows_fit_labels_and_keep_focus_visible() {
+    use crate::menu::setup::Field;
+    use yr_assets::AssetFs;
+
+    let tall = authored_menu_font(24);
+    let fitting = authored_menu_font(17);
+    let fallback = Art::load(&AssetFs::from_files(Vec::new()));
+    assert_eq!(tall.font.as_ref().unwrap().lines, 24);
+    assert_eq!(fitting.font.as_ref().unwrap().lines, 17);
+
+    let mut state = State {
+        front: true,
+        keyboard_focus: true,
+        page: Page::Skirmish,
+        ..Default::default()
+    };
+    state.setup.focus = Some(Field::Name(1));
+
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |art: &Art| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let same_participants = |a: &[u8], b: &[u8]| {
+            (edge(59)..edge(115)).all(|row| {
+                let start = row * width as usize;
+                let span = (start + edge(59)) * 4..(start + edge(585)) * 4;
+                a[span.clone()] == b[span]
+            })
+        };
+        let visible = render(&tall);
+        let plain = render(&fallback);
+        if let Some(out) = std::env::var_os("OPENYR_PARTICIPANT_FONT_PROOF") {
+            let out = std::path::PathBuf::from(out);
+            std::fs::create_dir_all(&out).unwrap();
+            std::fs::write(
+                out.join(format!("{width}x{height}.png")),
+                yr_render::png::encode_rgba(width, height, &visible),
+            )
+            .unwrap();
+        }
+        assert!(
+            same_participants(&visible, &plain),
+            "{width}x{height} tall participant fields"
+        );
+        assert!(
+            !same_participants(&render(&fitting), &plain),
+            "{width}x{height} fitting participant fields"
+        );
+        let headings = ..edge(59) * width as usize * 4;
+        assert_ne!(&visible[headings], &plain[headings]);
+    }
+}
+
+#[test]
+fn chooser_labels_stay_inside_their_rows_and_columns() {
+    use crate::menu::maps::{MapChoice, VISIBLE};
+    use yr_formats::{CsfEntry, CsfFile};
+
+    let labels = [
+        ("GUI:Battle", "Battle Tournament Qualifier Matches"),
+        ("GUI:FreeForAll", "Free For All Tournament Qualifier"),
+        ("GUI:TeamGame", "Team Alliance Tournament Qualifier"),
+    ];
+    let with_labels = |mut art: Art, columns: usize| {
+        art.strings = Some(CsfFile {
+            version: 3,
+            entries: labels
+                .into_iter()
+                .map(|(label, value)| CsfEntry {
+                    label: label.into(),
+                    value: Some(value.chars().take(columns).collect()),
+                    sound: None,
+                })
+                .collect(),
+        });
+        art
+    };
+    let tall = with_labels(authored_menu_font(24), usize::MAX);
+    let fitting = with_labels(authored_menu_font(19), usize::MAX);
+    let fitting_short = with_labels(authored_menu_font(19), 21);
+    let fallback = with_labels(Art::default(), 23);
+    let mut state = State {
+        front: true,
+        page: Page::ChooseMap,
+        ..Default::default()
+    };
+    state.maps.entries = (1..=VISIBLE)
+        .map(|i| MapChoice {
+            asset: format!("M{i}.MAP"),
+            title: format!("Practice Ground {i:02}"),
+        })
+        .collect();
+    state.maps.selected = VISIBLE - 1;
+    state.maps.ready = Some(VISIBLE - 1);
+
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |art: &Art| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let same_lists = |a: &[u8], b: &[u8]| {
+            (edge(128)..edge(480)).all(|row| {
+                let start = row * width as usize;
+                let span = (start + edge(117)) * 4..(start + edge(515)) * 4;
+                a[span.clone()] == b[span]
+            })
+        };
+        let tall_frame = render(&tall);
+        let fitting_frame = render(&fitting);
+        let fallback_frame = render(&fallback);
+        if let Some(out) = std::env::var_os("OPENYR_CHOOSER_LABEL_PROOF") {
+            let out = std::path::PathBuf::from(out);
+            std::fs::create_dir_all(&out).unwrap();
+            for (name, frame) in [("tall", &tall_frame), ("fitting", &fitting_frame)] {
+                std::fs::write(
+                    out.join(format!("{name}-{width}x{height}.png")),
+                    yr_render::png::encode_rgba(width, height, frame),
+                )
+                .unwrap();
+            }
+        }
+        assert!(
+            same_lists(&tall_frame, &fallback_frame),
+            "{width}x{height} tall glyphs stay in both lists"
+        );
+        assert!(
+            same_lists(&fitting_frame, &render(&fitting_short)),
+            "{width}x{height} mode labels fit their column"
+        );
+        assert!(
+            !same_lists(&fitting_frame, &fallback_frame),
+            "{width}x{height} fitting glyphs keep the bitmap font"
+        );
+    }
+}
+
+#[test]
+fn saved_list_fonts_stay_inside_their_clickable_rows() {
+    use crate::menu::Slot;
+
+    let tall = authored_font_assets(32);
+    let fitting = authored_font_assets(22);
+    let front_art = [Art::default(), Art::load(&tall), Art::load(&fitting)];
+    let pause_art = [
+        crate::menu::Art::default(),
+        crate::menu::Art::load(&tall),
+        crate::menu::Art::load(&fitting),
+    ];
+    let mut state = State {
+        slots: (1..=12)
+            .map(|index| Slot {
+                name: format!("Campaign {index:02}"),
+                path: format!("Campaign {index:02}.oyrsave").into(),
+            })
+            .collect(),
+        scroll: 2,
+        selected: Some(11),
+        ..State::default()
+    };
+    let mut overflowing = Vec::new();
+    for front in [true, false] {
+        state.front = front;
+        for page in [Page::Load, Page::Delete, Page::Save] {
+            if front && page == Page::Save {
+                continue;
+            }
+            state.page = page;
+            for (width, height) in [(800, 600), (640, 480)] {
+                let render = |font: usize| {
+                    let mut frame = vec![0; (width * height * 4) as usize];
+                    let cursor = (-1.0, -1.0);
+                    if front {
+                        draw(
+                            &mut frame,
+                            width,
+                            height,
+                            &front_art[font],
+                            Scene {
+                                state: &state,
+                                movie: None,
+                                preview: None,
+                                phase: 0,
+                                cursor,
+                            },
+                        );
+                    } else {
+                        crate::menu::draw(
+                            &mut frame,
+                            width,
+                            height,
+                            &pause_art[font],
+                            &state,
+                            cursor,
+                        );
+                    }
+                    frame
+                };
+                let layout = Layout::for_state(&state, width, height);
+                let edge =
+                    |at: i32, origin: f64| (origin + f64::from(at) * layout.scale).ceil() as usize;
+                let same_list = |a: &[u8], b: &[u8]| {
+                    let left = edge(38, layout.origin.0);
+                    let right = edge(layout.width as i32 - 206, layout.origin.0);
+                    (edge(142, layout.origin.1)..edge(400, layout.origin.1)).all(|row| {
+                        let row = row * width as usize;
+                        let span = (row + left) * 4..(row + right) * 4;
+                        a[span.clone()] == b[span]
+                    })
+                };
+                let compact = render(0);
+                let oversized = render(1);
+                let fitted = render(2);
+                if !same_list(&oversized, &compact) {
+                    overflowing.push((front, state.page.clone(), width, height));
+                }
+                assert!(
+                    !same_list(&fitted, &compact),
+                    "fitting bitmap face is visible"
+                );
+                for (local_y, index) in [
+                    (149.0, None),
+                    (150.5, Some(2)),
+                    (389.0, Some(11)),
+                    (391.0, None),
+                ] {
+                    assert_eq!(
+                        layout.slot(
+                            &state,
+                            (
+                                layout.origin.0 + 50.0 * layout.scale,
+                                layout.origin.1 + local_y * layout.scale,
+                            )
+                        ),
+                        index,
+                    );
+                }
+                if width == 800 && state.page == Page::Load {
+                    if let Some(out) = std::env::var_os("OPENYR_SAVED_FONT_PROOF") {
+                        let out = std::path::PathBuf::from(out);
+                        let skin = if front { "front" } else { "pause" };
+                        std::fs::create_dir_all(&out).unwrap();
+                        std::fs::write(
+                            out.join(format!("{skin}.png")),
+                            yr_render::png::encode_rgba(width, height, &oversized),
+                        )
+                        .unwrap();
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        overflowing.is_empty(),
+        "oversized labels in {overflowing:?}"
+    );
+    println!("Both saved-match list skins bound 32-pixel glyphs to the 24-pixel rows. A fitting 22-pixel font stays visible and first/last row hits match their labels.");
+}
+
+#[test]
+fn empty_saved_lists_keep_the_full_notice_inside_the_panel() {
+    let wide = authored_font_assets_with_width(8, 64);
+    let fitting = authored_font_assets(8);
+    let front_art = [Art::default(), Art::load(&wide), Art::load(&fitting)];
+    let pause_art = [
+        crate::menu::Art::default(),
+        crate::menu::Art::load(&wide),
+        crate::menu::Art::load(&fitting),
+    ];
+    assert_eq!(
+        crate::sidebar::text::Typeface(front_art[1].font.as_ref()).width("No saved matches"),
+        1039
+    );
+    let proof = std::env::var_os("OPENYR_EMPTY_SAVED_LIST_PROOF").map(std::path::PathBuf::from);
+    if let Some(out) = &proof {
+        std::fs::create_dir_all(out).unwrap();
+        std::fs::write(out.join("GAME.FNT"), wide.read("GAME.FNT").unwrap()).unwrap();
+    }
+
+    let mut overflowing = Vec::new();
+    for (front, page) in [
+        (true, Page::Load),
+        (true, Page::Delete),
+        (false, Page::Load),
+        (false, Page::Delete),
+        (false, Page::Save),
+    ] {
+        let state = State {
+            front,
+            page,
+            ..State::default()
+        };
+        for (width, height) in [(640, 480), (800, 600)] {
+            let render = |font: usize| {
+                let mut frame = vec![0; (width * height * 4) as usize];
+                let cursor = (-1.0, -1.0);
+                if front {
+                    draw(
+                        &mut frame,
+                        width,
+                        height,
+                        &front_art[font],
+                        Scene {
+                            state: &state,
+                            movie: None,
+                            preview: None,
+                            phase: 0,
+                            cursor,
+                        },
+                    );
+                } else {
+                    crate::menu::draw(&mut frame, width, height, &pause_art[font], &state, cursor);
+                }
+                frame
+            };
+            let layout = Layout::for_state(&state, width, height);
+            let edge = |y: f64| (layout.origin.1 + y * layout.scale).ceil() as usize;
+            let row_bytes = width as usize * 4;
+            let strip = edge(154.0) * row_bytes..edge(162.0) * row_bytes;
+            let fallback = render(0);
+            let oversized = render(1);
+            let fitted = render(2);
+            let different_pixels = oversized[strip.clone()]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(fallback[strip.clone()].as_chunks::<4>().0)
+                .filter(|(a, b)| a != b)
+                .count();
+            let skin = if front { "front" } else { "pause" };
+            println!(
+                "{skin} {:?} {width}x{height}: {different_pixels} notice-band pixels differ from fallback",
+                state.page
+            );
+            if different_pixels != 0 {
+                overflowing.push((skin, state.page.clone(), width, height));
+            }
+            assert_ne!(fitted[strip.clone()], fallback[strip]);
+
+            if let Some(out) = proof.as_ref().filter(|_| front && width == 640) {
+                let name = if state.page == Page::Load {
+                    "load"
+                } else {
+                    "delete"
+                };
+                std::fs::write(
+                    out.join(format!("{name}.png")),
+                    yr_render::png::encode_rgba(width, height, &oversized),
+                )
+                .unwrap();
+            }
+        }
+    }
+    assert!(
+        overflowing.is_empty(),
+        "oversized notices in {overflowing:?}"
+    );
+}
+
+#[test]
+fn front_saved_headings_keep_the_full_title_and_refresh_colour() {
+    for (page, title) in [
+        (Page::Load, "Saved matches"),
+        (Page::Delete, "Delete saved match"),
+    ] {
+        for refreshed in [false, true] {
+            check_saved_label(page.clone(), SavedLabel::Heading(title, refreshed));
+        }
+    }
+}
+
+#[test]
+fn front_saved_shortcuts_keep_the_full_keyboard_hint() {
+    for page in [Page::Load, Page::Delete] {
+        check_saved_label(page, SavedLabel::Shortcuts);
+    }
+}
+
+#[test]
+fn front_saved_version_keeps_the_full_number_with_wide_glyphs() {
+    for page in [Page::Load, Page::Delete] {
+        check_saved_label(page, SavedLabel::Version);
+    }
+}
+
+#[test]
+fn front_saved_localised_titles_need_a_complete_fallback() {
+    use crate::sidebar::text::Typeface;
+
+    let art = Art::load(&authored_font_assets_with_width(8, 64));
+    let face = Typeface(art.font.as_ref());
+    assert!(face.for_label("Parties sauvegardées", 151).0.is_some());
+    assert!(face.for_label("保存したゲーム", 151).0.is_some());
+    assert!(face.for_label("Parties sauvées", 151).0.is_none());
+}
+
+enum SavedLabel {
+    Heading(&'static str, bool),
+    Shortcuts,
+    Version,
+}
+
+fn check_saved_label(page: Page, field: SavedLabel) {
+    use crate::sidebar::{text::Typeface, Canvas};
+
+    let (label, top, region, available) = match field {
+        SavedLabel::Heading(title, _) => (title, 9, 632..800, 151),
+        SavedLabel::Version => ("OpenYR 0.1", 581, 632..800, 144),
+        SavedLabel::Shortcuts => (
+            "PgUp/PgDn page; Home/End jump; Esc returns.",
+            578,
+            0..632,
+            610,
+        ),
+    };
+    let state = State {
+        front: true,
+        page,
+        heading_refreshed: matches!(field, SavedLabel::Heading(_, true)),
+        ..State::default()
+    };
+    let initial = matches!(field, SavedLabel::Heading(_, false));
+    let proof = std::env::var_os("OPENYR_SAVED_LABEL_PROOF")
+        .filter(|_| initial)
+        .map(std::path::PathBuf::from);
+    if let Some(dir) = &proof {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    // At eight columns only the longer Delete heading needs a different face.
+    for columns in [7, 8, 64] {
+        let art = Art::load(&authored_font_assets_with_width(8, columns));
+        let font = art.font.as_ref().unwrap();
+        let measured = (i32::from(columns) + 1) * label.chars().count() as i32 - 1;
+        let face = Typeface((measured <= available).then_some(font));
+
+        // Paint the complete label without the front shell's fitting or clipping.
+        let mut reference = vec![0; 800 * 600 * 4];
+        let mut canvas = Canvas {
+            frame: &mut reference,
+            width: 800,
+            height: 600,
+            face,
+        };
+        canvas.rect((0, top), (800, 8), [8, 12, 16, 255]);
+        let x = match field {
+            SavedLabel::Heading(..) => 635 + (163 - face.width(label)) / 2,
+            SavedLabel::Shortcuts => 8,
+            SavedLabel::Version => 716 - face.width(label) / 2,
+        };
+        canvas.text((x, top), label, [248, 252, 0, 255], usize::MAX);
+        if initial {
+            let last = &label[label.char_indices().next_back().unwrap().0..];
+            let right = x + face.width(label);
+            canvas.text(
+                (right - face.width(last), top),
+                last,
+                [248, 252, 24, 255],
+                1,
+            );
+        }
+
+        for (width, height) in [(640, 480), (800, 600)] {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                &art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            let layout = Layout::for_state(&state, width, height);
+            let mut different = 0;
+            for (i, pixel) in frame.as_chunks::<4>().0.iter().enumerate() {
+                let pos = (f64::from(i as u32 % width), f64::from(i as u32 / width));
+                let (x, y) = layout.local(pos).unwrap();
+                if (top..top + 8).contains(&y) && region.contains(&x) {
+                    let offset = ((y * 800 + x) * 4) as usize;
+                    different += usize::from(pixel != &reference[offset..offset + 4]);
+                }
+            }
+            if let Some(dir) = &proof {
+                std::fs::write(
+                    dir.join(format!("{:?}-{width}-{columns}.png", state.page)),
+                    yr_render::png::encode_rgba(width, height, &frame),
+                )
+                .unwrap();
+            }
+            assert_eq!(
+                different, 0,
+                "{label}, {columns} columns at {width}x{height}, initial={initial}"
+            );
+        }
+    }
+}
+
+#[test]
+fn skirmish_credit_well_shows_all_digits_of_the_largest_allowed_value() {
+    use crate::menu::setup::{Field, Profile};
+    use font8x8::{UnicodeFonts, BASIC_FONTS};
+
+    let mut state = State {
+        front: true,
+        page: Page::Skirmish,
+        ..State::default()
+    };
+    state
+        .setup
+        .update_profile(Profile::from_ini(&yr_formats::IniFile::parse(
+            "[MultiplayerDialogSettings]\nMaxMoney=1000000000\nMoney=1000000000",
+        )));
+    assert_eq!(state.setup.value(Field::Credits), 1_000_000_000);
+    assert_eq!(state.setup.hit((482, 325)), Some(Field::Credits));
+    assert_eq!(state.setup.hit((485, 325)), None);
+
+    let glyphs: Vec<_> = "1000000000"
+        .chars()
+        .map(|digit| BASIC_FONTS.get(digit).unwrap())
+        .collect();
+    let mut mismatches = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let mut frame = vec![0; (width * height * 4) as usize];
+        draw(
+            &mut frame,
+            width,
+            height,
+            &Art::default(),
+            Scene {
+                state: &state,
+                movie: None,
+                preview: None,
+                phase: 0,
+                cursor: (-1.0, -1.0),
+            },
+        );
+        if let Some(out) = std::env::var_os("OPENYR_WIDE_CREDITS_PROOF") {
+            let out = std::path::PathBuf::from(out);
+            std::fs::create_dir_all(&out).unwrap();
+            std::fs::write(
+                out.join(format!("{width}x{height}.png")),
+                yr_render::png::encode_rgba(width, height, &frame),
+            )
+            .unwrap();
+        }
+        let layout = Layout::for_state(&state, width, height);
+        let mut different = 0;
+        let mut visible = 0;
+        for (index, pixel) in frame.as_chunks::<4>().0.iter().enumerate() {
+            let point = (
+                (index % width as usize) as f64,
+                (index / width as usize) as f64,
+            );
+            let Some((x, y)) = layout.local(point) else {
+                continue;
+            };
+            if !(404..565).contains(&x) || !(316..324).contains(&y) {
+                continue;
+            }
+            let expected = if x >= 485 {
+                let dx = (x - 485) as usize;
+                glyphs[dx / 8][(y - 316) as usize] & (1 << (dx % 8)) != 0
+            } else {
+                false
+            };
+            visible += usize::from(expected);
+            if (*pixel == [248, 252, 0, 255]) != expected {
+                different += 1;
+            }
+        }
+        assert!(visible > 100, "all ten digits must be sampled");
+        if different != 0 {
+            mismatches.push((width, height, different));
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "credits ink outside its intended well {mismatches:?}"
+    );
+    println!("The widened well displays all ten digits at 800x600 and 640x480. Oversized glyphs use the fallback face in the standard well, and the track hit area is unchanged.");
+}
+
+#[test]
 fn preview_finishing_cancels_authored_color_conversion() {
     let mut rgb = [10, 20, 30].repeat(4096);
     rgb.extend([40, 50, 60]);
@@ -74,7 +2745,7 @@ fn retail_chooser_backdrop_matches_original_unobstructed_pixels() {
         front: true,
         ..State::default()
     };
-    state.maps.entries = crate::menu::maps::catalog(&fs);
+    state.maps.entries = crate::menu::maps::catalog(&fs).unwrap();
     state.maps.ready = Some(0);
     state.set(Page::ChooseMap);
     let mut frame = vec![0; 800 * 600 * 4];
@@ -995,7 +3666,7 @@ fn retail_battle_catalog_previews_every_available_map() {
         return;
     }
     let fs = yr_assets::AssetFs::open(&directory).unwrap();
-    let entries = crate::menu::maps::catalog(&fs);
+    let entries = crate::menu::maps::catalog(&fs).unwrap();
     assert_eq!(entries.len(), 91);
     for entry in entries {
         let preview = load_preview(directory.to_str().unwrap(), &entry.asset, 1)
@@ -1432,6 +4103,91 @@ fn skirmish_preview_caption_follows_the_active_mode() {
 }
 
 #[test]
+fn skirmish_preview_captions_keep_tall_glyphs_apart() {
+    let mut state = State {
+        front: true,
+        page: Page::Skirmish,
+        map_name: "NORTH.MAP".into(),
+        ..Default::default()
+    };
+    state.maps.entries.push(crate::menu::maps::MapChoice {
+        asset: state.map_name.clone(),
+        title: "Community Skirmish North Pass".into(),
+    });
+    let preview = Preview {
+        width: 2,
+        height: 1,
+        rgba: vec![64, 128, 96, 255, 96, 160, 112, 255],
+        authored: true,
+        setup: Default::default(),
+        starts: [None; 8],
+        free_for_all_starts: [false; 8],
+        map_rect: (0, 0, 0, 0),
+        local_rect: (0, 0, 0, 0),
+        generated_start_pixels: [None; 8],
+    };
+    let tall = authored_menu_font(32);
+    let fitting = authored_menu_font(22);
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |art: &Art| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: Some(&preview),
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let differing_pixels = |a: &[u8], b: &[u8]| {
+            let a = a.as_chunks::<4>().0;
+            let b = b.as_chunks::<4>().0;
+            (edge(167)..edge(221))
+                .map(|y| {
+                    let row = y * width as usize;
+                    let range = row + edge(650)..row + edge(786);
+                    a[range.clone()]
+                        .iter()
+                        .zip(&b[range])
+                        .filter(|(a, b)| a != b)
+                        .count()
+                })
+                .sum::<usize>()
+        };
+        let actual = render(&tall);
+        let fallback = render(&Art::default());
+        let different = differing_pixels(&actual, &fallback);
+        assert!(differing_pixels(&render(&fitting), &fallback) > 0);
+        if let Some(out) =
+            std::env::var_os("OPENYR_PREVIEW_CAPTION_FONT_PROOF").filter(|_| width == 800)
+        {
+            std::fs::write(
+                std::path::PathBuf::from(out).join("skirmish-preview.png"),
+                yr_render::png::encode_rgba(width, height, &actual),
+            )
+            .unwrap();
+        }
+        println!("Skirmish {width}x{height}, phase 0: {different} preview caption pixels differ from the fitting fallback");
+        differences.push(different);
+    }
+    assert_eq!(
+        differences,
+        [0, 0],
+        "tall Skirmish preview captions overlap"
+    );
+}
+
+#[test]
 fn compact_skirmish_fields_show_complete_start_and_team_labels() {
     use crate::{
         menu::setup::Field,
@@ -1514,6 +4270,584 @@ fn compact_skirmish_fields_show_complete_start_and_team_labels() {
 }
 
 #[test]
+fn options_checkbox_captions_stay_inside_their_rows() {
+    use yr_formats::{CsfEntry, CsfFile};
+
+    let state = State {
+        front: true,
+        page: Page::Options,
+        keyboard_focus: true,
+        focus: 3,
+        ..Default::default()
+    };
+    assert_eq!(state.buttons()[3], (Button::Tooltips, true));
+    let long = "Show extra tooltips on the battlefield";
+    let clipped: String = long.chars().take(21).collect();
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |rows: Option<u32>, label: &str| {
+            let mut art = rows.map_or_else(Art::default, authored_menu_font);
+            art.strings = Some(CsfFile {
+                version: 3,
+                entries: vec![CsfEntry {
+                    label: "GUI:Tooltips".into(),
+                    value: Some(label.into()),
+                    sound: None,
+                }],
+            });
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                &art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let changed = |a: &[u8], b: &[u8], (left, top, right, bottom)| {
+            (edge(top)..edge(bottom))
+                .flat_map(|y| {
+                    let row = y * width as usize;
+                    row + edge(left)..row + edge(right)
+                })
+                .filter(|&i| a[i * 4..i * 4 + 4] != b[i * 4..i * 4 + 4])
+                .count()
+        };
+        let visible = render(None, long);
+        if let Some(out) =
+            std::env::var_os("OPENYR_OPTIONS_CHECKBOX_PROOF").filter(|_| width == 800)
+        {
+            std::fs::write(
+                std::path::PathBuf::from(out).join("options-checkbox.png"),
+                yr_render::png::encode_rgba(width, height, &visible),
+            )
+            .unwrap();
+        }
+        let wide = changed(&visible, &render(None, &clipped), (140, 306, 632, 330));
+        let fallback = render(None, "Tooltips");
+        let tall = changed(
+            &render(Some(32), "Tooltips"),
+            &fallback,
+            (140, 306, 336, 386),
+        );
+        let fitting = render(Some(16), "Tooltips");
+        assert!(changed(&fitting, &fallback, (166, 306, 336, 322)) > 0);
+        assert_eq!(changed(&fitting, &fallback, (140, 322, 336, 330)), 0);
+        println!("{width}x{height} Options checkboxes: {wide} long-label and {tall} tall-font pixels differ");
+        differences.push((wide, tall));
+    }
+    assert_eq!(differences, [(0, 0); 2], "checkbox text exceeds the row");
+}
+
+#[test]
+fn options_scroll_caption_clears_the_speed_and_slider() {
+    use yr_formats::{CsfEntry, CsfFile};
+
+    let mut state = State {
+        front: true,
+        page: Page::Options,
+        ..Default::default()
+    };
+    state.settings.scroll = 3;
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |label: &str, rows: Option<u32>| {
+            let mut art = rows.map_or_else(Art::default, authored_menu_font);
+            art.strings = Some(CsfFile {
+                version: 3,
+                entries: vec![CsfEntry {
+                    label: "GUI:ScrollRate".into(),
+                    value: Some(label.into()),
+                    sound: None,
+                }],
+            });
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                &art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let changed = |a: &[u8], b: &[u8], (left, top, right, bottom)| {
+            let a = a.as_chunks::<4>().0;
+            let b = b.as_chunks::<4>().0;
+            (edge(top)..edge(bottom))
+                .map(|y| {
+                    let row = y * width as usize;
+                    let span = row + edge(left)..row + edge(right);
+                    a[span.clone()]
+                        .iter()
+                        .zip(&b[span])
+                        .filter(|(a, b)| a != b)
+                        .count()
+                })
+                .sum::<usize>()
+        };
+        let visible = render("Scrolling camera responsiveness", None);
+        let expected = render("Scrolling camera", None);
+        let fitting = render("Scroll Rate", Some(22));
+        let fallback = render("Scroll Rate", None);
+        assert!(
+            changed(&fitting, &fallback, (357, 306, 538, 328)) > 0,
+            "a fitting bitmap stays visible"
+        );
+        assert_eq!(changed(&fitting, &fallback, (355, 328, 540, 354)), 0);
+        if let Some(out) =
+            std::env::var_os("OPENYR_OPTIONS_SCROLL_CAPTION_PROOF").filter(|_| width == 800)
+        {
+            std::fs::write(
+                std::path::PathBuf::from(out).join("options-scroll.png"),
+                yr_render::png::encode_rgba(width, height, &visible),
+            )
+            .unwrap();
+        }
+        let wide = changed(&visible, &expected, (350, 306, 632, 330));
+        let tall = changed(
+            &render("Scroll Rate", Some(32)),
+            &fallback,
+            (355, 306, 540, 354),
+        );
+        println!("{width}x{height} Scroll Rate: {wide} overlong-caption and {tall} tall-font pixels differ from the fitting reference");
+        differences.push((wide, tall));
+    }
+    assert_eq!(
+        differences,
+        [(0, 0); 2],
+        "the captions fit above the slider"
+    );
+}
+
+#[test]
+fn options_volume_captions_fit_their_controls() {
+    use yr_formats::{CsfEntry, CsfFile};
+
+    let mut state = State {
+        front: true,
+        page: Page::Options,
+        ..Default::default()
+    };
+    state.settings.volume = [0, 7, 7];
+    let captions = [
+        ("GUI:MusicVolume", "Music volume adjustment"),
+        ("GUI:SoundVolume", "Sound effects level"),
+        ("GUI:VoiceVolume", "Voice playback level"),
+    ];
+    let mut overflow = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |columns| {
+            let art = Art {
+                strings: Some(CsfFile {
+                    version: 3,
+                    entries: captions
+                        .into_iter()
+                        .map(|(label, caption)| CsfEntry {
+                            label: label.into(),
+                            value: Some(caption.chars().take(columns).collect()),
+                            sound: None,
+                        })
+                        .collect(),
+                }),
+                ..Art::default()
+            };
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                &art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let visible = render(usize::MAX);
+        // The authored fallback advances eight pixels per character.
+        let expected = render(16);
+        if width == 800 {
+            if let Some(out) = std::env::var_os("OPENYR_OPTIONS_VOLUME_CAPTION_PROOF") {
+                std::fs::write(
+                    std::path::PathBuf::from(out).join("options.png"),
+                    yr_render::png::encode_rgba(width, height, &visible),
+                )
+                .unwrap();
+            }
+        }
+        let differing_pixels = visible
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(expected.as_chunks::<4>().0)
+            .filter(|(a, b)| a != b)
+            .count();
+        println!("{width}x{height} Options volume row: {differing_pixels} differing pixels");
+        if differing_pixels != 0 {
+            overflow.push((width, height, differing_pixels));
+        }
+    }
+    assert!(
+        overflow.is_empty(),
+        "volume captions exceed their controls: {overflow:?}"
+    );
+}
+
+#[test]
+fn options_volume_captions_clear_slider_borders() {
+    let state = State {
+        front: true,
+        page: Page::Options,
+        ..Default::default()
+    };
+    let tall = authored_menu_font(32);
+    let fitting = authored_menu_font(23);
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |art: &Art| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let fallback = render(&Art::default());
+        let changed = |frame: &[u8], top, bottom| {
+            let a = frame.as_chunks::<4>().0;
+            let b = fallback.as_chunks::<4>().0;
+            (edge(top)..edge(bottom))
+                .map(|y| {
+                    let row = y * width as usize;
+                    let range = row + edge(121)..row + edge(547);
+                    a[range.clone()]
+                        .iter()
+                        .zip(&b[range])
+                        .filter(|(a, b)| a != b)
+                        .count()
+                })
+                .sum::<usize>()
+        };
+        let visible = render(&tall);
+        let fitting = render(&fitting);
+        assert!(changed(&fitting, 445, 468) > 0, "fitting font");
+        assert_eq!(changed(&fitting, 468, 495), 0, "fitting borders");
+        if let Some(out) =
+            std::env::var_os("OPENYR_OPTIONS_VOLUME_HEIGHT_PROOF").filter(|_| width == 800)
+        {
+            std::fs::write(
+                std::path::PathBuf::from(out).join("options-volume.png"),
+                yr_render::png::encode_rgba(width, height, &visible),
+            )
+            .unwrap();
+        }
+        let caption = changed(&visible, 445, 468);
+        let sliders = changed(&visible, 468, 495);
+        println!("Options {width}x{height}, phase 0: {caption} caption and {sliders} slider pixels differ from the fitting fallback");
+        differences.push((caption, sliders));
+    }
+    assert_eq!(
+        differences,
+        [(0, 0), (0, 0)],
+        "tall volume captions overflowed their rows"
+    );
+}
+
+#[test]
+fn localized_keyboard_action_captions_fit_the_buttons() {
+    use crate::menu::options::AttackKey;
+    use yr_formats::{CsfEntry, CsfFile};
+
+    let state = State {
+        front: true,
+        page: Page::Keyboard,
+        keyboard_focus: true,
+        focus: 1,
+        proposed_key: Some(AttackKey::U),
+        ..Default::default()
+    };
+    let captions = [
+        (
+            "GUI:Assign",
+            "Assign this keyboard shortcut to the selected command",
+        ),
+        (
+            "GUI:ResetAll",
+            "Reset all keyboard shortcuts to their default values",
+        ),
+    ];
+    let mut overflows = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        for (bitmap, fitting_columns) in [(false, 15), (true, 13)] {
+            let render = |columns| {
+                let mut art = if bitmap {
+                    authored_menu_font(8)
+                } else {
+                    Art::default()
+                };
+                art.strings = Some(CsfFile {
+                    version: 3,
+                    entries: captions
+                        .into_iter()
+                        .map(|(label, text)| CsfEntry {
+                            label: label.into(),
+                            value: Some(text.chars().take(columns).collect()),
+                            sound: None,
+                        })
+                        .collect(),
+                });
+                let mut frame = vec![0; (width * height * 4) as usize];
+                draw(
+                    &mut frame,
+                    width,
+                    height,
+                    &art,
+                    Scene {
+                        state: &state,
+                        movie: None,
+                        preview: None,
+                        phase: 0,
+                        cursor: (-1.0, -1.0),
+                    },
+                );
+                frame
+            };
+            let visible = render(usize::MAX);
+            // The 122-pixel interior fits 15 fallback columns or 13 bitmap columns.
+            let expected = render(fitting_columns);
+            if let Some(out) = std::env::var_os("OPENYR_KEYBOARD_LABEL_WIDTH_PROOF")
+                .filter(|_| width == 800 && bitmap)
+            {
+                std::fs::write(
+                    std::path::PathBuf::from(out).join("keyboard-labels.png"),
+                    yr_render::png::encode_rgba(width, height, &visible),
+                )
+                .unwrap();
+            }
+            let pixels = visible
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(expected.as_chunks::<4>().0)
+                .filter(|(a, b)| a != b)
+                .count();
+            println!("Keyboard {width}x{height}, bitmap={bitmap}, phase 0: {pixels} pixels differ from the fitting labels");
+            overflows.push(pixels);
+        }
+    }
+    assert_eq!(overflows, [0; 4], "translated Keyboard captions overflowed");
+}
+
+#[test]
+fn keyboard_hotkey_prompt_clears_the_focus_underline() {
+    use crate::menu::options::AttackKey;
+    use yr_formats::{CsfEntry, CsfFile};
+
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        for (awaiting_key, proposed_key) in
+            [(false, None), (true, None), (false, Some(AttackKey::G))]
+        {
+            let state = State {
+                front: true,
+                page: Page::Keyboard,
+                awaiting_key,
+                proposed_key,
+                keyboard_focus: true,
+                focus: 0,
+                ..Default::default()
+            };
+            let render = |rows: Option<u32>, keyboard_focus| {
+                let mut art = rows.map_or_else(Art::default, authored_menu_font);
+                // Isolate the prompt from the heading above the editor.
+                art.strings = Some(CsfFile {
+                    version: 3,
+                    entries: vec![CsfEntry {
+                        label: "GUI:PressShortcut".into(),
+                        value: Some(String::new()),
+                        sound: None,
+                    }],
+                });
+                let mut state = state.clone();
+                state.keyboard_focus = keyboard_focus;
+                let mut frame = vec![0; (width * height * 4) as usize];
+                draw(
+                    &mut frame,
+                    width,
+                    height,
+                    &art,
+                    Scene {
+                        state: &state,
+                        movie: None,
+                        preview: None,
+                        phase: 0,
+                        cursor: (-1.0, -1.0),
+                    },
+                );
+                frame
+            };
+            let layout = Layout::for_state(&state, width, height);
+            assert_eq!(state.buttons()[0], (Button::NewKey, true));
+            let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+            let changed = |a: &[u8], b: &[u8], top, bottom| {
+                let a = a.as_chunks::<4>().0;
+                let b = b.as_chunks::<4>().0;
+                (edge(top)..edge(bottom))
+                    .map(|y| {
+                        let row = y * width as usize;
+                        let span = row + edge(94)..row + edge(285);
+                        a[span.clone()]
+                            .iter()
+                            .zip(&b[span])
+                            .filter(|(a, b)| a != b)
+                            .count()
+                    })
+                    .sum::<usize>()
+            };
+            let fallback = render(None, true);
+            let visible = render(Some(32), true);
+            let fitting = render(Some(20), true);
+            assert!(changed(&fitting, &fallback, 400, 420) > 0);
+            assert_eq!(changed(&fitting, &fallback, 420, 432), 0);
+            assert!(changed(&fitting, &render(Some(20), false), 420, 422) > 0);
+            if let Some(out) = std::env::var_os("OPENYR_HOTKEY_PROMPT_PROOF")
+                .filter(|_| width == 800 && awaiting_key)
+            {
+                std::fs::write(
+                    std::path::PathBuf::from(out).join("hotkey-prompt.png"),
+                    yr_render::png::encode_rgba(width, height, &visible),
+                )
+                .unwrap();
+            }
+            let prompt = changed(&visible, &fallback, 400, 420);
+            let strip = changed(&visible, &fallback, 420, 432);
+            println!("{width}x{height}, awaiting={awaiting_key}, proposed={proposed_key:?}: {prompt} prompt and {strip} lower pixels differ from fallback");
+            differences.push((prompt, strip));
+        }
+    }
+    assert_eq!(
+        differences,
+        [(0, 0); 6],
+        "the tall prompt enters the underline"
+    );
+}
+
+#[test]
+fn keyboard_action_captions_clear_the_focus_underline() {
+    use crate::menu::options::AttackKey;
+
+    let tall = authored_menu_font(32);
+    let fitting = authored_menu_font(20);
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        for button in [Button::AssignKey, Button::ResetKeys] {
+            let mut state = State {
+                front: true,
+                page: Page::Keyboard,
+                keyboard_focus: true,
+                proposed_key: Some(AttackKey::G),
+                ..Default::default()
+            };
+            state.focus = state
+                .buttons()
+                .iter()
+                .position(|entry| *entry == (button, true))
+                .unwrap();
+            let layout = Layout::for_state(&state, width, height);
+            let (x, y, w, h) = layout.button(state.focus, button);
+            let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+            let render = |art: &Art| {
+                let mut frame = vec![0; (width * height * 4) as usize];
+                draw(
+                    &mut frame,
+                    width,
+                    height,
+                    art,
+                    Scene {
+                        state: &state,
+                        movie: None,
+                        preview: None,
+                        phase: 0,
+                        cursor: (-1.0, -1.0),
+                    },
+                );
+                frame
+            };
+            let fallback = render(&Art::default());
+            let changed = |frame: &[u8], top, bottom| {
+                let a = frame.as_chunks::<4>().0;
+                let b = fallback.as_chunks::<4>().0;
+                (edge(top)..edge(bottom))
+                    .map(|py| {
+                        let row = py * width as usize;
+                        let range = row + edge(x)..row + edge(x + w);
+                        a[range.clone()]
+                            .iter()
+                            .zip(&b[range])
+                            .filter(|(a, b)| a != b)
+                            .count()
+                    })
+                    .sum::<usize>()
+            };
+            let visible = render(&tall);
+            let fitting_frame = render(&fitting);
+            let underline_y = y + h - if width < 800 { 2 } else { 1 };
+            let cue = (edge(underline_y) * width as usize + edge(x + 4)) * 4;
+            assert_eq!(visible[cue..cue + 4], [248, 252, 0, 255]);
+            assert!(changed(&fitting_frame, y + 3, underline_y) > 0);
+            assert_eq!(changed(&fitting_frame, underline_y, y + 35), 0);
+            if let Some(out) = std::env::var_os("OPENYR_KEYBOARD_ACTION_CAPTION_PROOF")
+                .filter(|_| width == 800 && button == Button::AssignKey)
+            {
+                std::fs::write(
+                    std::path::PathBuf::from(out).join("keyboard-actions.png"),
+                    yr_render::png::encode_rgba(width, height, &visible),
+                )
+                .unwrap();
+            }
+            let caption = changed(&visible, y + 3, underline_y);
+            let underneath = changed(&visible, underline_y, y + 35);
+            println!("Keyboard {width}x{height}, {button:?}, phase 0: {caption} caption and {underneath} underline or lower pixels differ from fallback");
+            differences.push((caption, underneath));
+        }
+    }
+    assert_eq!(differences, [(0, 0); 4], "tall action captions overflowed");
+}
+
+#[test]
 fn retail_options_and_keyboard_match_original_menu_regions() {
     let dir = retail_directory();
     if !dir.is_dir() {
@@ -1576,4 +4910,106 @@ fn retail_options_and_keyboard_match_original_menu_regions() {
             assert_eq!(hash, expected, "{:?} at ({x},{y},{w},{h})", state.page);
         }
     }
+}
+
+#[test]
+fn team_colours_follow_skirmish_order_without_reassigning_save_ids() {
+    use crate::menu::setup::Field;
+    let art = Art::load(&yr_assets::AssetFs::from_files(vec![(
+        "RULESMD.INI".into(),
+        b"[Colors]\nGold=43,239,255\nDarkRed=0,230,255\nDarkBlue=153,214,212\n\
+        DarkGreen=81,200,210\nOrange=25,230,255\nPurple=201,201,189\n\
+        DarkSky=131,200,230\nMagenta=221,102,255\n"
+            .to_vec(),
+    )]));
+    let custom = Art::load(&yr_assets::AssetFs::from_files(vec![(
+        "RULESMD.INI".into(),
+        b"[Colors]\nGold=0,0,80\nDarkBlue=0,0,35\n".to_vec(),
+    )]));
+    assert_eq!(custom.colors[0], [80; 3]);
+    assert_eq!(custom.colors[2], [35; 3]);
+    let mut state = State {
+        front: true,
+        page: Page::Skirmish,
+        ..Default::default()
+    };
+    let render = |state: &State| {
+        let mut frame = vec![0; 800 * 600 * 4];
+        draw(
+            &mut frame,
+            800,
+            600,
+            &art,
+            Scene {
+                state,
+                movie: None,
+                preview: None,
+                phase: 0,
+                cursor: (-1.0, -1.0),
+            },
+        );
+        frame
+    };
+    let field = Field::Color(0);
+    let other = Field::Color(1);
+    assert_eq!(
+        state.setup.choices(field),
+        ["Yellow", "Red", "Blue", "Green", "Orange", "Cyan", "Purple", "Pink"]
+    );
+    // Sample the same point as the eight original selector captures.
+    for (slot, expected) in [
+        [216, 224, 8],
+        [248, 24, 24],
+        [40, 116, 224],
+        [56, 208, 40],
+        [248, 160, 24],
+        [48, 212, 224],
+        [144, 40, 184],
+        [248, 152, 232],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        state.setup.config.players[1].color = if slot == 1 { 0 } else { 1 };
+        state.setup.set(field, slot as i64);
+        let frame = render(&state);
+        let at = (70 * 800 + 436) * 4;
+        assert_eq!(frame[at..at + 3], expected, "slot {slot}");
+    }
+    state.setup.config.players[0].color = 5;
+    state.setup.press(field, 436);
+    assert_eq!(state.setup.popup.unwrap().selected, 6);
+    assert!(!state.setup.available(other, 6));
+    assert!(state.setup.available(other, 5));
+    // Selector swatches use the menu compositor's unexpanded RGB565 values.
+    let cyan = [48, 212, 224];
+    let purple = [144, 40, 184];
+    for (row, swatch) in [(6, purple), (5, cyan)] {
+        let frame = render(&state);
+        let pixel = |x: usize, y: usize| &frame[(800 * y + x) * 4..(800 * y + x) * 4 + 3];
+        assert_eq!(pixel(436, 70), swatch);
+        let (x, y, _, _) = state.setup.popup_rect().unwrap();
+        assert_eq!(pixel(x as usize + 10, y as usize + 5 * 22 + 10), cyan);
+        assert_eq!(pixel(x as usize + 10, y as usize + 6 * 22 + 10), purple);
+        assert_eq!(state.setup.popup.unwrap().selected, row);
+        if let Some(dir) = std::env::var_os("OPENYR_TEAM_PROOF") {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                std::path::PathBuf::from(dir).join(format!("selector-{row}.png")),
+                yr_render::png::encode_rgba(800, 600, &frame),
+            )
+            .unwrap();
+        }
+        if row == 6 {
+            state.setup.popup_move(-1);
+            state.setup.popup_accept();
+            assert_eq!(state.setup.config.players[0].color, 6);
+            assert!(!state.setup.available(other, 5));
+            assert!(state.setup.available(other, 6));
+            state.setup.press(field, 436);
+        }
+    }
+    let (x, y, _, _) = state.setup.popup_rect().unwrap();
+    state.setup.popup_hit(Some((x + 10, y + 6 * 22 + 8)));
+    assert_eq!(state.setup.config.players[0].color, 5);
 }

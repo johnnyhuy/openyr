@@ -259,10 +259,16 @@ fn routing_records_selection_orders_combat_production_and_result_without_changin
         &session,
         &[
             Event::Fired {
+                follow_up: false,
+                secondary: false,
+                mode: None,
                 shooter: gi,
                 target: gi,
             },
             Event::Fired {
+                follow_up: false,
+                secondary: false,
+                mode: None,
                 shooter: other_gi,
                 target: gi,
             },
@@ -270,14 +276,21 @@ fn routing_records_selection_orders_combat_production_and_result_without_changin
                 id: first.id,
                 kind: first.kind,
                 deployed_from: None,
+                yard_id: None,
+                vehicle_id: None,
             },
             Event::Placed {
                 id: second.id,
                 kind: second.kind,
                 deployed_from: None,
+                yard_id: None,
+                vehicle_id: None,
             },
-            Event::RepairCompleted { id: first.id },
+            Event::RepairStarted { id: first.id },
+            Event::RepairCancelled { id: first.id },
+            Event::RepairStarted { id: second.id },
             Event::RepairCompleted { id: second.id },
+            Event::EngineerRepaired { id: first.id },
             Event::Produced { id: gi, kind: 0 },
             Event::Produced {
                 id: other_gi,
@@ -340,7 +353,9 @@ fn routing_records_selection_orders_combat_production_and_result_without_changin
     for (tick, bus, event, expected) in [
         (shot_tick, "Effect", "GIAttack", 2),
         (shot_tick, "Effect", "PlaceBuilding", 2),
-        (shot_tick, "Effect", "BuildingRepaired", 2),
+        (shot_tick, "Effect", "MenuClick", 3),
+        (shot_tick, "Eva", "EVA_Repairing", 1),
+        (shot_tick, "Effect", "BuildingRepaired", 1),
         (plant_tick, "Effect", "PowerPlantDie", 1),
         (plant_tick, "Eva", "EVA_UnitLost", 0),
         (death_tick, "Effect", "GIDie", 2),
@@ -356,7 +371,10 @@ fn routing_records_selection_orders_combat_production_and_result_without_changin
     }
     let bytes = std::fs::read(out.join("audio.wav")).unwrap();
     let pcm = yr_formats::audio::decode_wav(&bytes).unwrap();
-    assert_eq!(pcm.samples.len(), 44100 / 15 * 2 * 4);
+    assert_eq!(
+        pcm.samples.len(),
+        44100 / session.match_config.speed.ticks_per_second() as usize * 2 * 4
+    );
     assert!(pcm.samples.iter().any(|&s| s != 0));
     std::fs::remove_dir_all(out).unwrap();
 }

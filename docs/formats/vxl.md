@@ -31,7 +31,7 @@ limb tailer (92 bytes) x limb_count
   f32 transform[12]     row-major 3x4 (rotation | translation)
   f32 min_bounds[3], max_bounds[3]
   u8  size_x, size_y, size_z
-  u8  normals_mode      2 = TS normal table (36), 4 = RA2 table (244)
+  u8  normals_mode      2 and 4 select separate direction indices per limb
 ```
 
 Columns are indexed `x + y * size_x`. A start offset of `-1` means an empty
@@ -86,7 +86,7 @@ that identity is what `mix-dump scan` uses to recognise HVAs.
   (the trailing duplicate count). The decoder enforces this.
 - Limb counts: 213 single-limb, plus 2/3/4-limb models and one 13-limb model.
 - Normals mode 2 (TS table) appears on 133 limbs, mode 4 on 113, so RA2 still
-  ships TS-era voxels. The renderer needs both normal tables.
+  ships TS-era voxels. Even one assembled vehicle can use both modes.
 - `HTNK.VXL`: one limb `DUMMY01`, 46x34x12 grid, 4,816 voxels, scale 1/12,
   remap 16..31. `HTNK.HVA`: one frame, identity transform.
 - HVA name fields leak Westwood's asset tree: `HTNK.HVA` holds
@@ -125,27 +125,18 @@ Independent centering previously overlaid the rotor limbs on the fuselage.
 
 The current sampling policy is
 `local = min + (voxel_index + 0.5) * (max - min) / grid_size`, followed by
-`rotation * local + translation`. The camera is the retail view matrix
-(a pure rotation, one pixel per model unit). A heading is rounded to one
-of 32 steps before that rotation, which is the voxel draw's only facing.
-Parts share the camera. The hull, turret and barrel each yaw about Z by
-their own step, so the turret spins on the hull. Depth sorts the parts
-together. It keeps the authored origin as
+`rotation * local + translation`. The fixed orthographic camera uses a
+45-degree azimuth and 30-degree elevation, one pixel per model unit, and
+compares all parts using camera depth. It keeps the authored origin as
 the ground anchor instead of normalizing every facing to 60 pixels wide.
 Live canvases grow around that origin, capped at 512x512 before allocation;
-subpixel coverage fills projection gaps (see #342 below). All six sampled retail models
+the body sampling rule depends on the object type. All six sampled retail models
 (MTNK, HTNK, CMIN, ROBO, SHAD, ZEP) fit without clipped body pixels at eight
 facings and match the map renderer at the same ground anchor.
 
-Voxel-centre sampling, camera calibration and sample coverage remain
-presentation approximations pending Wine crops. Retail normal tables/VPL lighting
-and voxel shadows remain follow-ups. Live vehicles yaw the hull and the turret by the sim's 256-step heading,
-not by an 8-way octant. A tracked vehicle with `ROT` turns the hull onto
-the waypoint before it drives. A turret turns faster, toward the target,
-and the shot waits until that heading is close. The barrel then slides
-back for a few ticks. The slide distance
-is a presentation kick: retail barrels such as `MTNKBARL` have a single rest
-pose, so the kick is not an HVA frame. No parser layout changed in this slice.
+See the later measurements of [body coverage](#vehicle-body-coverage),
+[direction indices](#vehicle-surface-directions) and [ground shadows](#vehicle-ground-shadows).
+Independent turret facing remains open. No parser layout changed in this slice.
 
 ## HVA playback (#78)
 
@@ -158,9 +149,8 @@ objects keep frame zero. Movement and firing do not restart the voxel
 clock; a loaded match resumes its phase from the saved absolute tick.
 
 The two-tick cadence at 15 ticks/s is a presentation choice, not verified
-retail timing. Wine comparison remains in #6. Turret aiming follows the
-sim heading. Interpolation, airborne height and deployment-state selection
-are not added here.
+retail timing. Wine comparison remains in #6. No interpolation, turret
+aiming, airborne height or deployment-state selection is added here.
 
 The installed `RA2.MIX/LOCAL.MIX/SHAD.HVA` is 360 bytes: two frames and
 three limbs named `CYLINDER18`, `CYLINDER09` and `DUMMY01`. In frame one,
@@ -188,11 +178,9 @@ checked by `retail_voxel_cache_uses_resolved_poses_and_stays_bounded`.
 
 ## Geometry-derived lighting (#82)
 
-The shared map/live voxel renderer now shades palette and house colours
-under one light fixed above and to the left in camera space. This is a
-clean-room presentation approximation. It does not decode the retail
-indexed normal tables, apply VPL lookups or claim Wine parity. No original
-normal vectors or executable code were copied into the renderer.
+This was the first shared shading path. It still supplies the fallback for
+unknown direction indices and RGB shading without a supported light table.
+See [vehicle surface directions](#vehicle-surface-directions) for the indexed path.
 
 When a model loads, each limb builds a sparse occupancy set from its
 decoded voxels. For each voxel, the negative density gradient over the
@@ -236,9 +224,12 @@ This slice originally set the house ramp to 60-100% of the selected base
 colour. It also set the provisional geometry lighting to
 `0.78 + 0.22 * max(dot(normal, light), 0)` to reduce dark/light contrast.
 
-Voxel points now cover a 1.5-pixel square on a half-pixel sample grid instead
-of a hard integer 2x2 stamp. Four samples resolve each native output pixel,
-averaging covered colors and retaining fractional edge coverage. Sorting and
+The filtered path covers a 1.5-pixel square on a half-pixel grid. Four samples
+determine coverage at each output pixel. Vehicles now use [solid body
+pixels](#vehicle-body-coverage).
+Unit pixels take the last covered colour in row-major order (#941). This
+keeps one surface shade where adjacent materials meet. Ownerless effects
+still average the covered colours. Sorting and
 HVA/model transforms remain unchanged. Supersampling allocates only a visible
 model footprint capped at 512x512 output pixels (four samples each), never a
 supersampled terrain raster. Invalid frames and offscreen/extreme coordinates
@@ -267,30 +258,73 @@ The six retail unit palettes (`UNITTEM`, `UNITSNO`, `UNITURB`, `UNITDES`,
 ramp made the highest indices the brightest, reversing the highlights and
 shadows drawn into the sprites.
 
-OpenYR now takes the value of the source palette entry and uses it to shade
-each channel of the selected house colour. The base RGB comes from the
-rules' HSV entry for every team, including `Gold` for Yellow. For retail
-palettes the source value is the expanded red channel. SHP buildings and
-infantry and VXL vehicles share this tinting step. Voxel lighting then runs
-on the tinted pixels.
+Without a voxel light table, the renderer scales the house colour by
+the value of the source palette entry. With the table, a vehicle uses
+the [team ramp](shp.md#team-colours) after resolving its surface index.
 
-The source palettes establish the shade order and range. The proportional
-RGB blend is an inference from those assets. Original in-match colour
-conversion and voxel lighting remain uncalibrated against a fresh retail
-capture.
+### Indexed vehicle colours
 
-## Static map unit heading agreement (#350)
+Compare the same 848 body positions across the [ten vehicle sites](map.md#local-vehicle-light).
+For each position and channel, try a constant six-bit source value,
+scale by the measured light level times 0.03844, truncate and reduce
+to RGB565. A single source per channel fits 767 positions across all
+ten observations. The other 81 positions are Yellow markings. Those
+can be explained by eight-bit channel values before lighting.
 
-Map unit VXL jobs now pass the normalized heading through the live renderer's
-screen-octant projection and voxel rotation adapter. They share eight screen
-directions instead of the old direct raw-angle path. An authored asymmetric
-vehicle with a differently colored nose checks opposite headings, body pixels
-and ground anchors against live SpriteBank decoding. Static voxel buildings
-retain their earlier raw-angle path. Supplied model front axes and the original
-map compass convention remain uncalibrated here; no retail/original runtime
-comparison ran for this change. Supported map VXL bodies now leave match
-backgrounds for live composition in #351 (`map.md`), retaining position,
-direction and original-house remap across movement/load and removal.
+The five observed team colours are closest to entries 16, 23, 25, 26
+and 27. For entry 25 the vehicle observations constrain the unlit
+colour to (118, 119, 12). Adjusting the common value and saturation
+coefficients to 0.4658 and 0.9641 gives (118, 119, 11) while retaining
+the previous four-team office and yard measurements. At level 37 this
+is one blue step too low on 32 pixels at each of two sites.
+
+Given the closest entry, the shared ramp matches 746 of 810 team samples.
+This isolates colour conversion. The renderer must also select the right
+surface and lighting row. See [vehicle surface directions](#vehicle-surface-directions).
+
+### Vehicle comparison on The Alamo
+
+A private Blue skirmish capture gave the following results at heading 0.
+At each anchor, compare only fully opaque OpenYR body pixels with the
+same screen positions in the original. The mean is the absolute difference
+per channel on a scale of 0 to 255.
+
+| Model | Anchor | Exact RGB matches | Opaque pixels | Mean difference |
+| --- | --- | ---: | ---: | ---: |
+| MTNK | 211, 531 | 123 | 836 | 38.69 |
+| AMCV | 329, 591 | 158 | 1,943 | 27.83 |
+
+The native vehicle frames were byte-identical before and after #534.
+These measurements include differences in geometry and surface lighting.
+They cannot isolate rounding in the voxel house colours. See the later
+[direction comparison](#vehicle-surface-directions) for Yellow vehicles.
+
+## Unit headings on the map and in a match (#350, #881)
+
+A unit heading runs clockwise from cell -Y in 256 steps. The model's +X
+axis starts at heading 64 and the voxel camera adds 32. Both draw paths
+therefore pass `(heading - 96) mod 256` to the camera. The sprite cache
+keeps the heading byte alongside each part's HVA frame, house colour and local light level.
+Static buildings keep their own rotation. Sprite sheets still use octants.
+
+Rounding to a screen octant before rotating the model made a heading of 64
+point down the screen at 45 degrees. A step along cell +X projects to 30
+pixels right and 15 down. The direct rotation gives that 2:1 slope.
+
+Before omitting a model from the map background, OpenYR bounds the initial
+pose once, including all parts and the ground anchor. The ground diagonal of
+that box bounds its width at any angle. Half the diagonal plus the projected
+vertical span bounds the height. Six pixels cover the raster border and
+rounding. This conservative check can leave unusually large custom art
+baked into the map. Later HVA poses still have the 512 pixel per-side cap.
+
+The asymmetric fixture in `map_facing_tests.rs` matched direct projection
+and the ground anchor at 8 of 256 headings before the change and all 256
+after it. A separate axis test checks the isometric projection at every
+heading. The installed MTNK, HTNK, CMIN and SHAD models each gave 14
+distinct samples including 255, 0 and 1. These checks cover the headings
+OpenYR supplies. Original turn duration, compass conventions and individual
+model front axes still need independent observations.
 
 ## Shared voxel projection setup (#434)
 
@@ -308,8 +342,8 @@ brightness bytes over 346 normals and eight poses, including translation,
 rotation, reflection/shear, singular, extreme finite and nonfinite inputs.
 Authored and six retail model checks compare distinct resolved poses at eight
 facings, ownerless and two house rasters, sprite dimensions, anchors and complete
-RGBA bytes. These checks preserve the current native appearance; original
-normal-table/VPL lighting and animation calibration remain open.
+RGBA bytes. These checks cover the geometry fallback. The indexed vehicle path
+has its own tests in #945.
 
 ```sh
 cargo test -p yr-render shared_voxel_setup -- --nocapture
@@ -323,9 +357,48 @@ Model loading/normal construction, sorting, rasterization, sprite caching and
 whole-frame throughput are outside the measurement. It has no CI timing limit;
 results depend on the compiler and machine. Terminal proof records both paths.
 
+## Passenger appearance (#1104)
+
+Two private offline skirmishes showed the FV with different upper parts
+after an E1 or an engineer boarded. The engineer's part stayed visible
+without selection and through two changes of direction. Unloading restored
+the empty appearance. The second test changed the starting infantry in a
+private copy of the map.
+
+The installed FV has `Gunner=yes` and `TurretCount=4`. Its rules pair
+fields by name. The passenger's `IFVMode` matches the value of a
+`*TurretWeapon` field. The matching `*TurretIndex` gives the visual
+index. For example, mode 1 selects index 2 and mode 2 selects index 1.
+The index is independent of the order of the names in the file.
+
+| Passenger | Mode | Visual index | Upper part |
+| --- | ---: | ---: | --- |
+| Empty | | 0 | FVTUR |
+| E1 or E2 | 2 | 1 | FVTUR1 |
+| ENGINEER | 1 | 2 | FVTUR2 |
+| GGI | 16 | 3 | FVTUR3 |
+
+Each listed part has a VXL and a matching HVA in this installation.
+Additional numbered files do not extend the declared range. The E2 and
+GGI rows are rules and renderer checks. The offline observations cover
+E1 and ENGINEER.
+
+OpenYR uses the first passenger already aboard. A reservation leaves the
+vehicle unchanged. The renderer applies map overrides, uses the vehicle's
+image name and keeps the same ground anchor and body shadow. An unknown
+mode uses the normal index. Missing or unusable numbered geometry falls
+back to the ordinary parts. HTK has no such mode switch.
+
+Run `cargo test --release -p yr-render --lib passenger_appearance` with
+`OPENYR_GAMEDIR` set to check all four poses over eight headings, shared
+variants, shadows and eviction. The app test uses an authored delivery van
+to check the clickable silhouette, loading a save and driving with either
+passenger. Independent rotation of the upper part remains unverified.
+
 ## Retained unit models (#437)
 
-Live unit model history retains at most 128 positive or negative type records
+Live unit model history keys each model by type and visual index.
+It retains at most 128 positive or negative records
 and 128 MiB of model heap capacities. FIFO hits do not refresh order; ASCII
 case normalization continues to identify a type. The byte count includes the
 parts vector, VXL limb vectors and names, voxel vectors, computed normal
@@ -386,8 +459,292 @@ palette are 32 rows of 256 output indices. For source index 20, rows
 88, 80 and 15. The first example stays within the house ramp throughout.
 
 The map and live vehicle paths look up the lit index before resolving
-the theater unit palette and house colour. The native light samples
-rows 5 through 18 from the geometry-derived surface direction. Ambiguous
-normals use row 8. This range is a presentation choice. Original normal
-directions and light levels still need an in-game comparison. Missing or
-unsupported tables retain the existing RGB shading.
+the theatre unit palette and house colour. For the geometry fallback,
+OpenYR estimates the light direction from the normalised vector (-5, 2, 4) in camera space. For
+a non-negative diffuse term d, the row is round(3 + 20d). Ambiguous
+normals use row 8. Missing or unsupported tables retain RGB shading.
+
+This fit uses a local XMP29U2 capture with DarkBlue units. Compare
+opaque sprite pixels at fixed ground anchors, excluding partial edges,
+shadows and terrain. At heading 0, mean absolute channel error on
+a Grizzly (MTNK, image GTNK) fell from 42.90 to 38.69 across 836
+pixels. On an Allied MCV it fell from 32.11 to 27.83 across 1,943.
+These numbers include the [class lighting change](map.md#mobile-unit-lighting).
+The same four additional Grizzly positions improved individually.
+Vehicle highlights, tracks and ground shadows still differ. The light
+direction and row range are estimates from this scene.
+
+## Vehicle ground shadows
+
+On XMP29U2, the in-game screenshot key captured the same ground before
+and after moving two vehicles. The camera stayed fixed. In each crop,
+count changed pixels where the new colour is the old colour divided by
+two and truncated to RGB565. Reverse the comparison when the vehicle
+leaves the crop. The two captures must have the same visibility and no
+selection marks at the sampled positions.
+
+Align each sprite to the reference body by maximising overlapping opaque
+pixels within a few pixels of its centre. Hold that alignment fixed when
+comparing shadows. The counts below record the original #943 result
+with filtered vehicle bodies. They include only visible shadow pixels.
+The last column counts reference shadow positions occupied by an OpenYR
+body pixel, including fractional edges.
+
+| Rules ID | Heading | Reference | OpenYR | Shared | Under body |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| MTNK | 0 | 116 | 104 | 96 | 15 |
+| MTNK | 32 | 97 | 79 | 79 | 6 |
+| MTNK | 96 | 128 | 109 | 88 | 36 |
+| AMCV | 0 | 385 | 271 | 267 | 70 |
+| AMCV | 64 | 98 | 97 | 52 | 40 |
+| Total | | 824 | 660 | 582 | 167 |
+
+For a posed model point (x, y, z), project (x, y, 0) through the unit
+camera to (u, v). The estimated ground pixel relative to the anchor is
+(floor(u + z / 4) + 1, floor(v)). The lateral shift stays in screen
+space as the model turns. These five poses informed the fit. They are
+not independent validation. In particular, the construction vehicle at
+heading 64 has a similar count but only 52 shared pixels. A one-pixel
+alignment difference can change a long edge. See #973.
+
+The renderer uses the first limb of the main image unless the art
+specifies a zero-based ShadowIndex. The installed SHAD and SCHP art
+specifies 2. The rules set NoShadow on types including SQD. Invalid
+indices suppress the shadow. Separate attachments and ownerless effects
+do not contribute. Sprite alpha 128 marks ground only. Previews with
+vehicle shadows use two bits per pixel to track prior objects and vehicle
+coverage. This keeps scenery-only overlaps unchanged. Both paths halve
+the destination RGB channels once and preserve alpha. The native frame
+keeps eight-bit channels.
+
+## Vehicle body coverage
+
+In an offline XMP29U2 match two standing Yellow MTNKs at the same heading
+had identical RGB565 colours at all 848 body pixels. After they moved,
+the exposed ground differed between the two sites at 838 positions.
+That includes 135 of the 140 body pixels that touch the background along
+a horizontal or vertical edge. This supports opaque body pixels. At a
+third site the same outline was darker. Local light is tracked in #976.
+
+Use the [ground comparison](#vehicle-ground-shadows) above. Changed
+pixels outside the half-bright shadow form the reference body. Register
+the old sprite by maximising the number of matching opaque pixels, then
+keep that origin for both versions. Score each position where exactly
+one mask contains a body pixel. The opaque score ignores fractional
+pixels. The full score counts them as part of the outline. Neither
+score includes the shadow marker.
+
+For the five poses above, test a common offset on both axes in steps
+of 1/16 pixel. Flooring projected centres gives 467 mismatches, rounding
+gives 301 and flooring after adding 3/8 gives 263. That first solid-pixel rule kept
+the frontmost sample per pixel in depth order. The later [sampling
+change](#vehicle-surface-sampling) retains depth order and adjusts the
+offset for the whole vehicle, even with shadows disabled. The projection, model origin,
+canvas bounds and shadow calculation stay fixed.
+
+The eight other headings came from a separate offline match. The counts
+below compare the filtered path to solid pixels at the original alignment.
+
+| Poses | Reference body | Opaque pixels | Fractional pixels | Opaque mismatches | Full mismatches | Shadow positions under body |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Five used for fit | 6420 | 6472 to 6467 | 549 to 0 | 332 to 263 | 675 to 263 | 167 to 41 |
+| Eight reserved | 11921 | 12024 to 11973 | 808 to 0 | 569 to 556 | 1069 to 556 | 242 to 69 |
+
+| Reserved model | Heading | Old opaque mismatches | Old fractional pixels | Old full mismatches | Solid mismatches |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| MTNK | 128 | 64 | 87 | 125 | 66 |
+| MTNK | 160 | 116 | 64 | 166 | 113 |
+| MTNK | 192 | 135 | 100 | 179 | 124 |
+| AMCV | 32 | 58 | 94 | 132 | 36 |
+| AMCV | 96 | 15 | 72 | 77 | 18 |
+| AMCV | 128 | 83 | 139 | 154 | 70 |
+| AMCV | 160 | 93 | 154 | 137 | 124 |
+| AMCV | 224 | 5 | 98 | 99 | 5 |
+
+Weighting each pixel by the absolute difference in opacity gives 794.2
+to 556 pixels on the reserved set. AMCV at 160 gets worse on this
+measure (108.7 to 124). Searching two pixels either side of each anchor
+favours a one-pixel shift left for that pose alone (124 to 72). The
+renderer makes no heading-specific shift.
+
+Across those eight poses, shared shadow pixels rise from 1087 to 1254
+of 1509. Extra shadow pixels also rise from 285 to 383. AMCV at heading
+128 accounts for 126 of the extras. See #977 for that projection error.
+
+## Vehicle surface directions
+
+For #945, group the renderer's own [surface gradients](#geometry-derived-lighting-82)
+by limb mode and voxel direction index. Resolve vehicle and aircraft images
+from the rules. Include turret and barrel files once each. Exclude GTNK,
+MCV, HTNK and their attachments from this step. Across 107 other limbs,
+sum the unit gradients, ignoring zero vectors. Require at least 256 samples,
+normalise each sum and round each component to hundredths. The following
+test repeats the calculation from an unmodified installation.
+
+```sh
+cargo test -p yr-render --locked --release --lib reproduce_vehicle_normal_estimates -- --ignored --nocapture
+```
+
+This gives 36 estimated directions for mode 2 (0 to 35) and 242 for mode 4
+(0 to 240 and 244). Mode 4 index 255 had only 110 samples. Unknown codes
+and modes retain the per-voxel gradient. These are statistical estimates.
+No executable or external vector table was used.
+
+For vehicles with a supported light table, transform each direction by
+the limb pose's inverse transpose and normalise it. Rotate with the model
+and camera. For camera components x, y and z, select the nearest row to
+`1 - 15x + 6y + 17z`, clamped to 2 through 31. The coefficients and lower
+limit were fitted on the first five views below. Cache a row only within
+the current limb and pose. Model parts can differ even at the same heading.
+For example, HTNK uses mode 2 for its body and turret and mode 4 for its
+barrel. Missing light tables keep the previous RGB shading.
+
+### Direction changes at fixed geometry
+
+On XMP29U2 at (69, 24), use Gold at tick 0 and every eighth heading byte.
+Change nonzero direction indices to zero and zero to one in memory.
+Count changes to the lit palette index before rasterisation, then count
+changed opaque pixels. The test compares each unmodified assembly with
+the live sprite bank. It checks position, depth, crop, anchor, opacity and
+shadow bytes independently of the colour counts.
+
+| Model | Lit indices changed | Body pixels changed |
+| --- | ---: | ---: |
+| MTNK resolved to GTNK, body only | 83,280 / 144,256 | 18,303 / 24,231 |
+| GTNK assembled | 98,281 / 173,984 | 19,125 / 25,957 |
+| MCV assembled | 388,143 / 675,808 | 48,876 / 62,257 |
+| HTNK assembled | 129,120 / 207,104 | 26,218 / 32,835 |
+
+### Colour comparison
+
+Reuse the [body coverage](#vehicle-body-coverage) anchors and masks.
+Compare the Yellow team sprites at each cell with the private XMP29U2
+captures. Truncate RGB to 5, 6 and 5 bits before scoring the common
+opaque pixels. Error is the mean absolute channel difference on a 0 to
+255 scale. The baseline is 285e75d. The outline and shadow bytes matched
+the baseline for all 13 views.
+
+| Views | Common pixels | Error before | Error after | Exact before | Exact after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Five used for the fit | 6,312 | 38.40 | 28.99 | 1,120 | 1,702 |
+| Eight other headings | 11,669 | 41.30 | 30.60 | 1,510 | 2,488 |
+
+Error fell in each view. MTNK at heading 96 went from 40.16 to 36.00
+but lost 14 exact matches (114 to 100 of 647). At the ten parked positions
+on [two maps](map.md#local-vehicle-light), mean channel error fell from
+43.69 to 33.12. This includes an overlapping view from the fit.
+
+Trying every light row for the visible source index could reproduce
+14,389 of 17,981 reference colours. Allowing any source index projected
+to that pixel raised the count to 16,671. Some of those samples lie behind
+the visible surface. This bounds the possible gain from changing sample
+selection without establishing which voxel should win (#981).
+
+## Vehicle surface sampling
+
+On the [13 vehicle views](#colour-comparison) from #945, reversing depth
+order raised mean channel error from 30.03 to 71.95. Rounding depth to
+half-unit steps left the number of unreachable colours unchanged. Keep
+full depth precision. The nearest sample wins each vehicle pixel. Compare
+depths with `f32::total_cmp` and accept an equal depth so the later part
+wins an exact tie. This gives the same result as a stable back-to-front
+sort. Filtered sprites still sort before painting overlapping samples.
+An authored panel rotates a quarter turn over a base and moves along the
+camera ray. The base wins when the panel is behind it. The panel wins at
+equal depth and in front. The test checks identical coverage at all three
+poses and compares the raster with the live sprite.
+
+### Sampling rule
+
+Changing where a projected point lands in a pixel can change which
+surfaces compete for that pixel. A fixed offset of 3/8 left repeated
+errors near the ends of long bodies. Rounding the projected body centre
+to the nearest pixel increased outline mismatches. The following
+bounded correction is an empirical fit to the available views.
+
+Transform the midpoint of the first body limb's bounds with its current
+pose. At each eighth-turn, project that point to (x, y). The horizontal
+target t is the absolute product of the camera rotation's sine and cosine,
+zero on a diagonal and one half on an axis. For distance d, take the signed
+remainder r from the nearest integer. Limit the correction to a quarter
+pixel and taper it to zero when the neighbouring samples are equally close.
+
+```text
+r = d - round(d)
+limit = min(1/4, 1 - 2 * abs(r))
+adjust(d) = clamp(r, -limit, limit)
+horizontal = max(0, 3/16 + adjust(t - 3/16 - x))
+vertical = 1/2 + adjust(3/16 - 1/2 - y)
+```
+
+Interpolate the two offsets between adjacent eighth-turns, including
+the wrap to zero. Add them just before flooring the body pixel. All
+parts share the offsets. Positions, normals and shadows still use the
+full heading byte. A missing or invalid first limb retains 3/8 on both
+axes. Bounds and anchors are computed before sampling.
+
+### Fixed ground anchors
+
+Use the same Yellow XMP29U2 crops and ground positions as in #945.
+For each point, try all 32 light rows on the winning source index,
+then apply the team ramp, cell light and RGB565 truncation. Count a
+colour as unreachable if no row matches. Separately, compare the
+renderer-selected colour with the reference. Restrict both measures
+to the same opaque pixels in the reference, 90c586e and the new build.
+Both groups informed the choice of offset. The second group tests
+additional headings, including positions where the change loses detail.
+
+| Views | Shared pixels | Unreachable before / after | Exact before / after | Mean channel error before / after |
+| --- | ---: | ---: | ---: | ---: |
+| First five | 6,301 | 1,262 / 1,194 | 1,699 / 1,753 | 29.00 / 28.14 |
+| Eight additional | 11,660 | 2,326 / 2,183 | 2,485 / 2,560 | 30.60 / 28.96 |
+| All | 17,961 | 3,588 / 3,377 | 4,184 / 4,313 | 30.04 / 28.67 |
+
+AMCV at heading 160 improved from 39.26 to 31.30 per channel. At
+heading 32 it regressed from 28.45 to 30.87. Scoring each build against
+the reference on its own common pixels gives 3,592 unreachable colours
+out of 17,981 before and 3,399 out of 18,096 after.
+
+Across all 13 masks, outline mismatches fell from 819 to 664. The
+unchanged ground projection had 1,977 visible shadow matches, up from
+1,960 as body coverage changed. Extra shadow pixels fell from 486 to
+427 and missing pixels from 373 to 356 (#977).
+
+### Stationary turn check
+
+On XMP29U2, draw the Gold team at (69, 24) at tick zero with each of
+the 256 headings. Record dimensions and anchors, then average the
+coordinates of all opaque pixels relative to the anchor. Take the
+largest Euclidean distance between successive centres, including
+the step from heading 255 to 0. All 1,536 crops and anchors matched
+90c586e. The largest step across the set fell from 0.510 to 0.458 pixels.
+Individual peaks rose on three models. An asymmetric silhouette also
+moves the centre during a turn, so these figures alone cannot establish
+visible jitter (#983).
+
+| Model | Previous peak in pixels | New peak in pixels |
+| --- | ---: | ---: |
+| AMCV | 0.428 | 0.339 |
+| CMIN | 0.332 | 0.381 |
+| FV | 0.307 | 0.289 |
+| HARV | 0.419 | 0.458 |
+| HTNK | 0.347 | 0.441 |
+| MTNK | 0.510 | 0.409 |
+
+### Tracking the same surface through a turn
+
+Track a hull point by its position in the model's voxel list. Keep points
+visible at all four headings on both the fixed 3/8 grid and the current
+grid. At headings 223 to 226 on HTNK this left 180 points. Before rounding,
+154 moved left and 26 moved right at every step. After rounding, different
+groups crossed a pixel boundary at each step.
+
+| Headings | Moved left | Stayed in column | Moved right |
+| --- | ---: | ---: | ---: |
+| 223 to 224 | 0 | 160 | 20 |
+| 224 to 225 | 146 | 34 | 0 |
+| 225 to 226 | 4 | 164 | 12 |
+
+The mean horizontal step changed sign twice even though none of the 180
+points reversed. These are OpenYR measurements at tick zero. Comparing
+slow turns with independent observations remains open in #983.

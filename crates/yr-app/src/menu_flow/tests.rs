@@ -463,7 +463,8 @@ fn retail_pause_recovery_scrolling_keeps_the_match_and_routes_inputs() {
     for size in [(640, 480), (800, 600), (1280, 800)] {
         app.frame_size = size;
         app.menu.message(diagnostic.clone(), Page::Save);
-        app.pointer_moved((100.0, 100.0));
+        // The wide layout has a 128-pixel margin on either side.
+        app.pointer_moved((f64::from(size.0) / 2., f64::from(size.1) / 2.));
         capture_recovery(&app, "first");
         app.menu_key_code(KeyCode::ArrowDown, None, false);
         assert_eq!(app.menu.message_scroll, 1);
@@ -517,6 +518,40 @@ fn capture_recovery(app: &App, name: &str) {
         ),
     )
     .unwrap();
+}
+
+#[test]
+fn pause_button_release_requires_reentry_after_dragging_out() {
+    for size in [(320, 240), (800, 600), (WIN_W, WIN_H)] {
+        let mut app = new_app(String::new(), String::new(), 1);
+        app.resize_window(size, 1.0).unwrap();
+        app.open_menu(Page::Pause);
+
+        let layout = Layout::for_state(&app.menu, size.0, size.1);
+        let (x, y, _, _) = layout.button(0, Button::Controls);
+        let inside = (
+            layout.origin.0 + f64::from(x + 8) * layout.scale,
+            layout.origin.1 + f64::from(y + 8) * layout.scale,
+        );
+        let outside = (inside.0 - 20.0, inside.1);
+
+        app.pointer_moved(inside);
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        app.pointer_moved(outside);
+        assert_eq!(app.menu.pressed, Some(Button::Controls));
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        assert_eq!(app.menu.page, Page::Pause);
+        assert!(app.menu.pressed.is_none());
+
+        app.pointer_moved(inside);
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        app.pointer_moved(outside);
+        app.pointer_moved(inside);
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        assert_eq!(app.menu.page, Page::Controls);
+        assert!(app.menu.pressed.is_none());
+        assert!(app.pending.is_empty());
+    }
 }
 
 #[test]
@@ -590,6 +625,170 @@ fn battle_loading_cancel_shows_hover_and_press_until_pointer_leaves() {
             println!("{size:?}, front={front}: hover and press differ, release outside preserves loading, fresh click returns to {back:?}");
         }
     }
+}
+
+#[test]
+fn skirmish_slider_enter_does_not_start_loading() {
+    use yr_app::menu::setup::Field;
+
+    let dir = Scratch::new();
+    let mut app = new_app(dir.0.to_string_lossy().into_owned(), "TEST.MAP".into(), 1);
+    app.resize_window((800, 600), 1.0).unwrap();
+    app.menu.front = true;
+    app.open_menu(Page::Skirmish);
+    let press = |app: &mut App, code| {
+        for state in [ElementState::Pressed, ElementState::Released] {
+            app.keyboard_input(PhysicalKey::Code(code), state, None, false, false);
+        }
+    };
+    for (field, proof_name) in [
+        (Field::Credits, "enter-keeps-credits"),
+        (Field::Units, "enter-keeps-unit-count"),
+    ] {
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.menu.setup.focus, Some(field));
+        press(&mut app, KeyCode::Home);
+        press(&mut app, KeyCode::ArrowRight);
+        let (min, _, step) = app.menu.setup.range(field);
+        assert_eq!(app.menu.setup.value(field), min + step);
+        for key in [KeyCode::Enter, KeyCode::NumpadEnter] {
+            press(&mut app, key);
+            assert_eq!(app.menu.page, Page::Skirmish, "{key:?} on {field:?}");
+            assert_eq!(app.menu.setup.focus, Some(field));
+            assert_eq!(app.menu.setup.value(field), min + step);
+            assert!(app.load_job.is_none());
+        }
+        capture_recovery(&app, proof_name);
+    }
+    for _ in 1..app.menu.setup.active_fields().len() {
+        press(&mut app, KeyCode::Tab);
+    }
+    assert!(app.menu.setup.focus.is_none());
+    assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::Start);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.menu.page, Page::Loading);
+    assert!(app.load_job.as_ref().is_some_and(|job| !job.cancelled));
+    capture_recovery(&app, "enter-starts-focused-match");
+    press(&mut app, KeyCode::Escape);
+    assert_eq!(app.menu.page, Page::Skirmish);
+    assert!(app.load_job.as_ref().is_some_and(|job| job.cancelled));
+    println!("Enter and keypad Enter leave both Skirmish sliders in place. Focused Start still opens a cancellable load.");
+}
+
+#[test]
+fn front_keyboard_focus_underlines_survive_compact_scaling() {
+    use yr_app::menu::{options::Slider, setup::Field};
+
+    for (size, page, tabs, proof_name) in [
+        ((644, 483), Page::Main, 1, "main-focus"),
+        ((641, 482), Page::Options, 6, "sound-focus"),
+        ((641, 482), Page::Skirmish, 1, "credits-focus"),
+        ((800, 600), Page::Main, 1, "main-focus"),
+        ((800, 600), Page::Options, 6, "sound-focus"),
+        ((800, 600), Page::Skirmish, 1, "credits-focus"),
+    ] {
+        let mut app = new_app(String::new(), "TEST.MAP".into(), 1);
+        app.resize_window(size, 1.0).unwrap();
+        app.menu.front = true;
+        app.open_menu(page.clone());
+        let render = |app: &App| {
+            let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
+            app.compose(&mut frame, size.0, size.1);
+            frame
+        };
+        let idle = render(&app);
+        let tab = PhysicalKey::Code(KeyCode::Tab);
+        for _ in 0..tabs {
+            app.keyboard_input(tab, ElementState::Pressed, None, false, false);
+            app.keyboard_input(tab, ElementState::Released, None, false, false);
+        }
+        assert!(app.menu.keyboard_focus);
+        match page {
+            Page::Main => assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::SinglePlayer),
+            Page::Options => assert_eq!(
+                app.menu.buttons()[app.menu.focus].0,
+                Button::Slider(Slider::Sound)
+            ),
+            Page::Skirmish => assert_eq!(app.menu.setup.focus, Some(Field::Credits)),
+            _ => unreachable!(),
+        }
+        let focused = render(&app);
+        let row_bytes = size.0 as usize * 4;
+        let layout = Layout::for_state(&app.menu, size.0, size.1);
+        let footer_top = (layout.origin.1 + 578.0 * layout.scale).ceil() as usize;
+        let changed_rows = focused
+            .chunks_exact(row_bytes)
+            .zip(idle.chunks_exact(row_bytes))
+            .take(footer_top)
+            .filter(|(after, before)| after != before)
+            .count();
+        let max_rows = if size == (800, 600) { 1 } else { 2 };
+        assert!(
+            (1..=max_rows).contains(&changed_rows),
+            "{page:?} focus changed {changed_rows} rows at {size:?}"
+        );
+        if size != (800, 600) {
+            capture_recovery(&app, proof_name);
+        }
+        println!("{page:?} shows its focus underline at {size:?}");
+    }
+}
+
+#[test]
+fn battle_cancel_keyboard_focus_stays_visible_on_scaled_loading_screens() {
+    for size in [(643, 484), (640, 480), (800, 600)] {
+        for (front, back) in [(true, Page::Skirmish), (false, Page::Pause)] {
+            let mut app = new_app(String::new(), "TEST.MAP".into(), 1);
+            app.resize_window(size, 1.0).unwrap();
+            app.menu.front = front;
+            app.menu.loading.battle = true;
+            app.menu.loading.name = "Test map".into();
+            app.menu.loading.map_name = "TEST.MAP".into();
+            let (job, sender, _) = LoadJob::channel(back.clone());
+            app.load_job = Some(job);
+            app.open_menu(Page::Loading);
+            let press = |app: &mut App, code| {
+                for state in [ElementState::Pressed, ElementState::Released] {
+                    app.keyboard_input(PhysicalKey::Code(code), state, None, false, false);
+                }
+            };
+            let render = |app: &App| {
+                let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
+                app.compose(&mut frame, size.0, size.1);
+                frame
+            };
+            let idle = render(&app);
+            press(&mut app, KeyCode::Tab);
+            assert!(app.menu.keyboard_focus);
+            assert_eq!(app.menu.page, Page::Loading);
+            assert!(!app.load_job.as_ref().unwrap().cancelled);
+            assert!(
+                render(&app) != idle,
+                "Cancel has no visible focus cue at {size:?}, front={front}"
+            );
+            if size == (643, 484) {
+                let image = if front {
+                    "cancel-focus-front"
+                } else {
+                    "cancel-focus-pause"
+                };
+                capture_recovery(&app, image);
+            }
+            let cancel = if front {
+                KeyCode::Enter
+            } else {
+                KeyCode::NumpadEnter
+            };
+            press(&mut app, cancel);
+            assert_eq!(app.menu.page, back);
+            assert!(app.load_job.as_ref().unwrap().cancelled);
+            sender.send(Err("cancelled fixture".into())).unwrap();
+            app.poll_menu_load();
+            assert_eq!(app.menu.page, back);
+            assert!(app.load_job.is_none());
+        }
+    }
+    println!("Tab shows Cancel focus at three framebuffer sizes. Enter cancels the front load and keypad Enter cancels the pause load.");
 }
 
 #[test]
@@ -1121,7 +1320,7 @@ fn retail_menu_pause_save_overwrite_async_load_cancel_restart_and_results() {
     click(&mut app, Button::Back);
     click(&mut app, Button::Resume);
     assert_eq!(app.accum, Duration::ZERO);
-    app.advance_clock(app.last_tick + yr_app::match_config::GameSpeed::Normal.tick());
+    app.advance_clock(app.last_tick + app.session.as_ref().unwrap().match_config.speed.tick());
     assert_eq!(
         app.session.as_ref().unwrap().sim.tick(),
         2,
@@ -1284,6 +1483,81 @@ fn name_shortcuts_replace_clear_bound_and_reset_in_save_and_both_player_fields()
             assert!(!app.menu.name_selected && !app.menu.setup.name_selected);
             app.menu.set(Page::Pause);
             assert!(!app.menu.name_selected && !app.menu.setup.name_selected);
+        }
+    }
+}
+
+#[test]
+fn name_select_all_does_not_type_after_modifier_release() {
+    use winit::keyboard::ModifiersState;
+    use yr_app::menu::setup::Field;
+
+    let scratch = Scratch::new();
+    let save = scratch.0.join("Original checkpoint.oyrsave");
+    let original_bytes = b"existing checkpoint";
+    std::fs::write(&save, original_bytes).unwrap();
+    let a = PhysicalKey::Code(KeyCode::KeyA);
+
+    for page in [Page::Save, Page::Skirmish] {
+        let front = page == Page::Skirmish;
+        for row in 0..=usize::from(front) {
+            for modifier in [ModifiersState::CONTROL, ModifiersState::SUPER] {
+                let mut app = new_app(String::new(), String::new(), 1);
+                app.resize_window((800, 600), 1.0).unwrap();
+                app.save_path = scratch.0.join("quicksave.oyrsave");
+                app.menu.front = front;
+                app.open_menu(page.clone());
+
+                let layout = Layout::for_state(&app.menu, 800, 600);
+                let (x, y) = if front {
+                    let (x, y, _, _) = Field::Name(row).rect();
+                    (x + 8, y + 8)
+                } else {
+                    (48, 158)
+                };
+                app.pointer_moved((
+                    layout.origin.0 + f64::from(x) * layout.scale,
+                    layout.origin.1 + f64::from(y) * layout.scale,
+                ));
+                app.pointer_button(ElementState::Pressed, MouseButton::Left);
+                app.pointer_button(ElementState::Released, MouseButton::Left);
+
+                let name = |app: &App| {
+                    if front {
+                        app.menu.setup.config.players[row].name.clone()
+                    } else {
+                        app.menu.name.clone()
+                    }
+                };
+                let original = name(&app);
+                assert!(!original.is_empty());
+                if !front {
+                    assert_eq!(app.menu.selected_save_path(), Some(save.as_path()));
+                }
+                app.modifiers_changed(modifier);
+                app.keyboard_input(a, ElementState::Pressed, Some("a"), false, false);
+                app.modifiers_changed(ModifiersState::empty());
+                app.keyboard_input(a, ElementState::Pressed, Some("a"), true, false);
+                if row == 0 && modifier == ModifiersState::CONTROL {
+                    let editor = if front { "skirmish" } else { "save" };
+                    capture_recovery(&app, &format!("name-repeat-{editor}"));
+                }
+                assert_eq!(name(&app), original);
+                if front {
+                    assert!(app.menu.setup.name_selected);
+                } else {
+                    assert!(app.menu.name_selected);
+                    assert_eq!(app.menu.selected_save_path(), Some(save.as_path()));
+                }
+
+                app.keyboard_input(a, ElementState::Released, None, false, false);
+                app.keyboard_input(a, ElementState::Pressed, Some("a"), false, false);
+                assert_eq!(name(&app), "a", "fresh typing replaces the selection");
+                if !front {
+                    assert_eq!(app.menu.selected_save_path(), None);
+                }
+                assert_eq!(std::fs::read(&save).unwrap(), original_bytes);
+            }
         }
     }
 }

@@ -31,6 +31,7 @@ fn battlefield_contacts_follow_current_sight_through_scouting_and_restore() {
         ("01-scouting", CellKnowledge::Visible),
         ("02-explored", CellKnowledge::Explored),
         ("03-restored", CellKnowledge::Explored),
+        ("04-fog-enabled", CellKnowledge::Explored),
     ] {
         let session = app.session.as_mut().unwrap();
         match phase {
@@ -53,14 +54,17 @@ fn battlefield_contacts_follow_current_sight_through_scouting_and_restore() {
             "02-explored" => session.sim.step(&[Command::Remove { id: scout }]),
             "03-restored" => {
                 let saved = yr_app::snapshot::encode(session).unwrap();
-                let mut restored = super::session();
+                let mut restored =
+                    super::session_with_rules("", "[MultiplayerDialogSettings]\nFogOfWar=no");
                 yr_app::snapshot::restore(&mut restored, &saved).unwrap();
                 assert_eq!(yr_app::snapshot::encode(&restored).unwrap(), saved);
                 *session = restored;
             }
+            "04-fog-enabled" => session.explored_terrain_fog = true,
             _ => (),
         }
-        let visible = knowledge == CellKnowledge::Visible;
+        let visible = matches!(phase, "01-scouting" | "03-restored");
+        assert_eq!(session.explored_terrain_fog, phase != "03-restored");
         assert_eq!(
             session.sim.cell_knowledge(OWNER_PLAYER, 8, 4),
             Some(knowledge)
@@ -73,8 +77,9 @@ fn battlefield_contacts_follow_current_sight_through_scouting_and_restore() {
             session.sim.cell_knowledge(OWNER_PLAYER, 9, 5),
             Some(CellKnowledge::Unexplored)
         );
+        assert_eq!(ServiceMode::Repair.target(session, (9, 5)), None);
         assert_eq!(
-            ServiceMode::Repair.target(session, (9, 5)),
+            ServiceMode::Repair.target(session, (8, 5)),
             visible.then_some(building),
         );
         let saved = yr_app::snapshot::encode(session).unwrap();
@@ -134,6 +139,9 @@ fn battlefield_contacts_follow_current_sight_through_scouting_and_restore() {
         app.pending.clear();
 
         point_cell(&mut app, (9.5, 5.5), size);
+        assert!(app.hover_target(size).is_none());
+        assert_ne!(app.cursor_kind(size), Kind::Attack);
+        point_cell(&mut app, (8.5, 5.5), size);
         assert_eq!(
             app.hover_target(size).map(|target| target.id),
             visible.then_some(building)
@@ -146,3 +154,67 @@ fn battlefield_contacts_follow_current_sight_through_scouting_and_restore() {
         eprintln!("{phase}: {knowledge:?}, contact/target marker visible = {visible}");
     }
 }
+
+#[test]
+fn opening_sight_hides_contacts_and_orders_one_cell_past_the_edge() {
+    let size = (800, 500);
+    let (mut app, own, _) = scene(size);
+    let s = app.session.as_mut().unwrap();
+    s.sim.set_ai(None);
+    let clear: Vec<_> = s
+        .sim
+        .buildings()
+        .iter()
+        .map(|b| Command::Destroy { id: b.id })
+        .collect();
+    s.sim.step(&clear);
+    let mut contacts = Vec::new();
+    for y in [5, 6] {
+        let id = s.sim.next_id_peek();
+        s.sim.step(&[
+            Command::Spawn {
+                kind: 0,
+                x: Fix::from_int(10),
+                y: Fix::from_int(y),
+                loco: Loco::Track,
+                speed: Fix::ZERO,
+                hp: 100,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id,
+                owner: OWNER_ENEMY,
+            },
+        ]);
+        contacts.push(id);
+    }
+    s.sim.enable_exploration_with_geometry(
+        vec![6; s.kinds.len()],
+        yr_sim::exploration::SightGeometry::Octagonal,
+    );
+    let bytes = yr_app::snapshot::encode(s).unwrap();
+    for restore in [false, true] {
+        if restore {
+            yr_app::snapshot::restore(app.session.as_mut().unwrap(), &bytes).unwrap();
+        }
+        for (i, &target) in contacts.iter().enumerate() {
+            point_at(&mut app, target, size);
+            let visible = i == 0;
+            assert_eq!(
+                app.hover_target(size).map(|t| t.id),
+                visible.then_some(target)
+            );
+            let action = app.world_action(app.cursor).unwrap();
+            assert_eq!(action.cursor == Kind::Attack, visible);
+            assert_eq!(
+                action
+                    .commands
+                    .contains(&Command::Attack { id: own, target }),
+                visible
+            );
+        }
+    }
+}
+
+mod routes;

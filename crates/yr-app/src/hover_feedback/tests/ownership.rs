@@ -1,10 +1,22 @@
 use super::*;
+use crate::menu_flow::Scratch as PreferenceDirectory;
 use yr_app::menu::Page;
 use yr_assets::AssetFs;
 use yr_formats::{IniFile, MapFile};
 
+mod boarding;
+mod construction;
+mod cursor_timing;
+mod engineer;
+mod garrison;
+mod idle_reload;
+mod mobile_opening;
 mod mobile_proc;
+mod mobile_status;
+mod primary;
+mod stance;
 mod terrain_shroud;
+mod unit_pixels;
 mod visibility;
 mod weapon_audio;
 
@@ -24,6 +36,14 @@ fn session_with_map_objects(objects: &str) -> Session {
 }
 
 fn session_with_rules(objects: &str, overrides: &str) -> Session {
+    session_with_files(objects, overrides, Vec::new())
+}
+
+fn session_with_files(
+    objects: &str,
+    overrides: &str,
+    mut files: Vec<(String, Vec<u8>)>,
+) -> Session {
     let buildings = ["GACNST", "GAPOWR", "GAREFN", "GAWEAP", "GAPILE"];
     let vehicles = ["AMCV", "CMIN", "MTNK"];
     let mut text = "[MultiplayerDialogSettings]\nUnitCount=0\n[General]\nRepairRate=0.01\nRepairPercent=0.2\nRepairStep=5\nRefundPercent=0.5\nBuildSpeed=0.001\n[BuildingTypes]\n".to_string();
@@ -37,10 +57,10 @@ fn session_with_rules(objects: &str, overrides: &str) -> Session {
     text.push_str("[InfantryTypes]\n0=E1\n");
     text.push_str("[AircraftTypes]\n0=ORCA\n");
     let mut art = String::new();
-    let mut files = vec![(
+    files.push((
         "TEMPERATMD.INI".into(),
         b"[TileSet0000]\nFileName=Clear\nTilesInSet=1\n".to_vec(),
-    )];
+    ));
     for id in buildings
         .iter()
         .chain(vehicles.iter())
@@ -109,6 +129,7 @@ fn scene(size: (u32, u32)) -> (App, u32, u32) {
         height: 1200,
         rgba: Vec::new(),
         terrain_coverage: None,
+        lighting: None,
         summary: "Synthetic ownership canvas".into(),
         origin_x: -600,
         origin_y: -200,
@@ -595,6 +616,10 @@ fn world_feedback_ownership_handles_net_zero_right_press_and_existing_routes() {
 // Actual shared compositor and native handler state; no cursor sheet is supplied.
 // The JSON reports Kind rather than claiming synthetic pixels are retail art.
 fn capture(app: &App, name: &str) {
+    capture_at(app, name, Instant::now());
+}
+
+fn capture_at(app: &App, name: &str, now: Instant) {
     let Some(directory) = std::env::var_os("OPENYR_WORLD_FEEDBACK_PROOF") else {
         return;
     };
@@ -602,7 +627,7 @@ fn capture(app: &App, name: &str) {
     std::fs::create_dir_all(&directory).unwrap();
     let size = app.camera_size();
     let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
-    app.compose(&mut frame, size.0, size.1);
+    app.compose_at(&mut frame, size.0, size.1, now);
     std::fs::write(
         directory.join(format!("{name}.png")),
         yr_render::png::encode_rgba(size.0, size.1, &frame),
@@ -665,26 +690,6 @@ fn world_feedback_ownership_keeps_committed_targets_and_clears_on_focus_loss() {
     );
 }
 
-struct PreferenceDirectory(PathBuf);
-impl PreferenceDirectory {
-    fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "openyr-preferences-modal-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-}
-impl Drop for PreferenceDirectory {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 fn press_key(app: &mut App, code: KeyCode) {
     key(app, code, ElementState::Pressed);
     key(app, code, ElementState::Released);
@@ -909,6 +914,7 @@ mod sidebar_ownership;
 mod sidebar_scroll;
 
 mod alt_world;
+mod sidebar_opening;
 mod sidebar_overrides;
 
 mod menu_desktop_enter;

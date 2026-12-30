@@ -84,22 +84,9 @@ impl Feedback {
         });
     }
 
-    pub(super) fn loaded(&mut self, path: &std::path::Path, tick: u64, now: Instant) {
-        let name: String = path
-            .file_stem()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .chars()
-            .filter(|ch| !ch.is_control())
-            .take(48)
-            .collect();
-        let name = if name.trim().is_empty() {
-            "match"
-        } else {
-            name.trim()
-        };
+    pub(super) fn loaded(&mut self, text: String, now: Instant) {
         self.0 = Some(Notice {
-            text: format!("Match loaded (tick {tick}): {name}"),
+            text,
             marker: None,
             at: now,
         });
@@ -125,17 +112,40 @@ impl Feedback {
     }
 
     fn record(&mut self, kind: Kind, commands: &[Command], cell: (f32, f32), now: Instant) {
+        // The badge, rally line or change in posture shows the result.
+        if matches!(
+            commands,
+            [Command::SetPrimary { .. } | Command::SetRally { .. } | Command::SetStance { .. }]
+        ) {
+            self.clear();
+            return;
+        }
         let target = commands.first().and_then(|command| match *command {
             Command::Move { x, y, .. } | Command::AttackMove { x, y, .. } => Some(Target::Ground(
                 x.raw() as f32 / 256.0,
                 y.raw() as f32 / 256.0,
             )),
-            Command::Attack { target, .. } => Some(Target::Entity(target)),
+            Command::HarvestAt { cell: (x, y), .. }
+            | Command::Undeploy {
+                destination: Some((x, y)),
+                ..
+            } => Some(Target::Ground(f32::from(x) + 0.5, f32::from(y) + 0.5)),
+            Command::Attack { target, .. }
+            | Command::RepairVehicle { target, .. }
+            | Command::Board {
+                carrier: target, ..
+            } => Some(Target::Entity(target)),
             _ => None,
         });
         let (text, marker) = if commands.is_empty() {
             (
-                "No selected unit can act here".into(),
+                match kind {
+                    Kind::NoRepair | Kind::NoVehicleRepair => "Cannot repair here",
+                    Kind::NoEnter => "Cannot enter here",
+                    Kind::NoDeploy => "Cannot deploy here",
+                    _ => "No selected unit can act here",
+                }
+                .into(),
                 Some((
                     Target::Ground(cell.0.floor() + 0.5, cell.1.floor() + 0.5),
                     ENEMY_COL,
@@ -146,10 +156,36 @@ impl Feedback {
                 Kind::Attack => ("Attack", ENEMY_COL),
                 Kind::AttackMove => ("Attack-move", [255, 220, 64, 255]),
                 Kind::Harvest => ("Harvest", PLAYER_COL),
+                Kind::Deploy => ("Deploy", PLAYER_COL),
+                Kind::EngineerRepair
+                    if matches!(commands.first(), Some(Command::RepairVehicle { .. })) =>
+                {
+                    ("Repair vehicle", PLAYER_COL)
+                }
+                Kind::EngineerRepair => ("Repair building", PLAYER_COL),
+                Kind::Enter if matches!(commands.first(), Some(Command::Engineer { .. })) => {
+                    ("Capture building", PLAYER_COL)
+                }
+                Kind::Enter if matches!(commands.first(), Some(Command::Board { .. })) => {
+                    ("Board transport", PLAYER_COL)
+                }
+                Kind::Enter => ("Enter building", PLAYER_COL),
+                Kind::Blocked
+                    if matches!(commands.first(), Some(Command::EnterBuilding { .. })) =>
+                {
+                    ("Approach building", PLAYER_COL)
+                }
+                Kind::Evacuate => ("Evacuate", PLAYER_COL),
                 _ => ("Move", PLAYER_COL),
             };
             (
-                order_text(name, commands.len()),
+                if matches!(commands, [Command::Unload { .. }]) {
+                    "Unload ordered".into()
+                } else if kind == Kind::Evacuate {
+                    "Evacuation ordered".into()
+                } else {
+                    order_text(name, commands.len())
+                },
                 target.map(|target| (target, color)),
             )
         };
@@ -324,6 +360,17 @@ impl App {
         }
     }
 
+    pub(super) fn is_unit_order_key(&self, code: KeyCode) -> bool {
+        !self.super_key
+            && !self.alt_key
+            && match code {
+                KeyCode::KeyS => true,
+                KeyCode::KeyH => self.control && !self.shift,
+                KeyCode::KeyD => !self.control && !self.shift,
+                _ => false,
+            }
+    }
+
     /// Shared with the live keyboard handler. Repeats and inactive matches do nothing.
     pub(super) fn unit_order_key(
         &mut self,
@@ -340,10 +387,7 @@ impl App {
             return true;
         }
         // Bare H belongs to base navigation; Ctrl+H retains the native order.
-        if code == KeyCode::KeyH && (!self.control || self.shift || self.super_key) {
-            return true;
-        }
-        if code == KeyCode::KeyD && (self.control || self.shift) {
+        if !self.is_unit_order_key(code) {
             return true;
         }
         let Some(session) = &self.session else {
@@ -352,8 +396,30 @@ impl App {
         if session.outcome != Outcome::Ongoing {
             return true;
         }
+        if code == KeyCode::KeyS {
+            let before = self.pending.len();
+            self.pending.retain(|cmd| match cmd {
+                Command::Undeploy { id, .. } => !self.selected.contains(id),
+                _ => true,
+            });
+            if self.pending.len() != before {
+                self.order_feedback.clear();
+                self.view.dirty = true;
+                if !session
+                    .sim
+                    .buildings()
+                    .iter()
+                    .any(|b| b.packing.is_some() && self.selected.contains(&b.id))
+                {
+                    return true;
+                }
+            }
+        }
         let harvest = code == KeyCode::KeyH;
         let mut blocked_deployment = false;
+        let mut changing_stance = false;
+        let mut blocked_evacuation = false;
+        let mut blocked_unload = false;
         let mut commands: Vec<_> = session
             .sim
             .units()
@@ -367,7 +433,13 @@ impl App {
             .filter_map(|u| match code {
                 KeyCode::KeyH => Some(Command::Harvest { id: u.id }),
                 KeyCode::KeyD => {
+                    if !session.sim.passengers(u.id).is_empty() {
+                        let can_unload = session.sim.can_unload(u);
+                        blocked_unload |= !can_unload;
+                        return can_unload.then_some(Command::Unload { id: u.id });
+                    }
                     let command = session.deploy(u.id);
+                    changing_stance |= command.is_none() && u.infantry_phase().is_some();
                     blocked_deployment |= command.is_none()
                         && u.loco == yr_sim::terrain::Loco::Track
                         && session.supports_deployment(u.kind);
@@ -376,19 +448,37 @@ impl App {
                 _ => Some(Command::Stop { id: u.id }),
             })
             .collect();
+        if code == KeyCode::KeyS {
+            commands.extend(
+                session
+                    .sim
+                    .buildings()
+                    .iter()
+                    .filter(|b| {
+                        self.selected.contains(&b.id)
+                            && (b.packing.is_some() || session.sim.can_evacuate(b) || b.rally.is_some()
+                                || self.pending.iter().any(|cmd| matches!(cmd, Command::SetRally { id, .. } if *id == b.id)))
+                    })
+                    .map(|b| Command::Stop { id: b.id }),
+            );
+        }
         if code == KeyCode::KeyD {
-            let packed: Vec<_> = session
+            for b in session
                 .sim
                 .buildings()
                 .iter()
-                .filter(|building| {
-                    building.owner == yr_sim::OWNER_PLAYER
-                        && building.hp > 0
-                        && self.selected.contains(&building.id)
-                })
-                .filter_map(|building| session.undeploy(building.id))
-                .collect();
-            commands.extend(packed);
+                .filter(|b| self.selected.contains(&b.id) && b.hp > 0)
+            {
+                if !session.sim.occupants(b.id).is_empty() {
+                    if session.sim.can_evacuate(b) {
+                        commands.push(Command::Evacuate { building: b.id });
+                    } else {
+                        blocked_evacuation = true;
+                    }
+                } else if b.owner == yr_sim::OWNER_PLAYER {
+                    commands.extend(session.undeploy(b.id));
+                }
+            }
         }
         let text = if commands.is_empty() {
             if blocked_deployment && !self.menu.muted {
@@ -398,10 +488,15 @@ impl App {
             }
             match code {
                 KeyCode::KeyH => "Select a harvester to harvest",
+                KeyCode::KeyD if blocked_unload => "No space to unload",
+                KeyCode::KeyD if blocked_evacuation => "Cannot evacuate this building",
+                KeyCode::KeyD if changing_stance => "Infantry already changing position",
                 KeyCode::KeyD => "No selected vehicle can deploy here",
                 _ => "Select a unit to stop",
             }
             .into()
+        } else if matches!(commands.as_slice(), [Command::Evacuate { .. }]) {
+            "Evacuation ordered".into()
         } else {
             if code == KeyCode::KeyS && !self.menu.muted {
                 if let Some(audio) = &mut self.audio {
@@ -410,6 +505,9 @@ impl App {
             }
             let order = match code {
                 KeyCode::KeyH => "Harvest",
+                KeyCode::KeyD if commands.iter().all(|c| matches!(c, Command::Unload { .. })) => {
+                    "Unload"
+                }
                 KeyCode::KeyD => "Deploy",
                 _ => "Stop",
             };
@@ -420,11 +518,19 @@ impl App {
         self.placing = None;
         self.service_mode = ServiceMode::None;
         self.attack_move = false;
-        self.order_feedback.0 = Some(Notice {
-            text,
-            marker: None,
-            at: now,
-        });
+        if !commands.is_empty()
+            && commands
+                .iter()
+                .all(|c| matches!(c, Command::SetStance { .. }))
+        {
+            self.order_feedback.clear();
+        } else {
+            self.order_feedback.0 = Some(Notice {
+                text,
+                marker: None,
+                at: now,
+            });
+        }
         self.pending.extend(commands);
         self.view.dirty = true;
         true
@@ -439,15 +545,14 @@ impl App {
         };
         let cell = match target {
             Target::Ground(x, y) => Some((x, y)),
-            Target::Entity(id) => yr_app::visibility::target_position(&session.sim, id)
-                .map(|(x, y)| (x.raw() as f32 / 256.0, y.raw() as f32 / 256.0)),
+            Target::Entity(id) => session
+                .sight()
+                .contact(id)
+                .map(|target| target.displayed_position(&session.animations)),
         };
         let Some(cell) = cell else { return };
         let (x, y) = yr_app::interaction::ground_point(map, session.sim.terrain(), cell);
-        let (x, y) = (
-            (x - self.view.cam_x) * self.view.zoom,
-            (y - self.view.cam_y) * self.view.zoom,
-        );
+        let (x, y) = self.camera.screen_point(&self.view, (x, y));
         if !x.is_finite()
             || !y.is_finite()
             || x < -16.0
@@ -457,9 +562,65 @@ impl App {
         {
             return;
         }
-        draw_diamond(frame, size.0, size.1, x, y, 14.0, [0, 0, 0, 255]);
+        draw_diamond(frame, size, (x, y), 14.0, [0, 0, 0, 255], None);
         draw_diamond_outline(frame, size.0, size.1, x, y, 12.0, color);
         draw_diamond_outline(frame, size.0, size.1, x, y, 8.0, color);
+    }
+}
+
+/// Clip work to the visible major axis. Dashes keep their phase when the camera pans.
+pub(super) fn draw_rally_line(
+    frame: &mut [u8],
+    size: (u32, u32),
+    from: (f32, f32),
+    to: (f32, f32),
+    tick: u64,
+) {
+    // Bound intermediate products even for invalid camera coordinates.
+    if ![from.0, from.1, to.0, to.1]
+        .iter()
+        .all(|v| v.abs() <= 1.0e9)
+    {
+        return;
+    }
+    let width = size.0.saturating_sub(SIDEBAR_W);
+    let (x, y) = (from.0.round() as i64, from.1.round() as i64);
+    let (dx, dy) = (to.0.round() as i64 - x, to.1.round() as i64 - y);
+    let steep = dy.abs() > dx.abs();
+    let (start, delta, limit) = if steep {
+        (y, dy, size.1)
+    } else {
+        (x, dx, width)
+    };
+    if delta == 0 || limit == 0 {
+        return;
+    }
+    let low = start.min(start + delta).max(0);
+    let high = start.max(start + delta).min(i64::from(limit) - 1);
+    for axis in low..=high {
+        let step = (axis - start).abs();
+        if (step - (tick % 8) as i64).rem_euclid(8) >= 5 {
+            continue;
+        }
+        let along = |d: i64| (d * step + d.signum() * (delta.abs() / 2)) / delta.abs();
+        let (px, py) = (x + along(dx), y + along(dy));
+        for offset in 0..3 {
+            let (cx, cy) = if steep {
+                (px + offset, py)
+            } else {
+                (px, py + offset)
+            };
+            if !(0..i64::from(width)).contains(&cx) || !(0..i64::from(size.1)).contains(&cy) {
+                continue;
+            }
+            let index = (cy as usize * size.0 as usize + cx as usize) * 4;
+            let colour = if offset == 2 {
+                [0, 0, 0, 255]
+            } else {
+                [240, 248, 64, 255]
+            };
+            frame[index..index + 4].copy_from_slice(&colour);
+        }
     }
 }
 

@@ -28,6 +28,13 @@ make malformed artwork appear valid. Missing literal/run bytes still return
 behavior. Trailing encoded bytes after a complete image retain the existing
 policy and are not part of this check.
 
+OpenYR limits the visible image to 16,777,216 pixels and the decoded stream
+including scanline padding to 48 MiB (#871). Both checks precede allocation,
+and the RLE input must still be long enough for the declared stream.
+Exceeding either budget returns `PcxError::ImageTooLarge`. These are native
+limits for memory use. Authored tests check a complete image at the pixel
+limit, one extra row and a narrow RGB image with padded scanlines.
+
 Authored tests cover all 3,969 combinations of final run length and remaining
 capacity from 1 through 63, exact indexed/RGB image lengths, cross-row/plane
 padding and truncated pairs. Loading-screen tests omit an overflowing optional

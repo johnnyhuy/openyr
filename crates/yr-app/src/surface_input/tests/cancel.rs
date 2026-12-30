@@ -63,6 +63,7 @@ fn world_right_gesture_owns_conflicting_left_presses_until_release() {
                 height: 2000,
                 rgba: Vec::new(),
                 terrain_coverage: None,
+                lighting: None,
                 summary: String::new(),
                 origin_x: 0,
                 origin_y: 0,
@@ -138,6 +139,7 @@ fn right_cancellation_removes_the_rubber_band_and_stale_left_release_stays_inert
             .take(640 * 480 * 4)
             .collect(),
         terrain_coverage: None,
+        lighting: None,
         summary: "Synthetic gesture canvas".into(),
         origin_x: 0,
         origin_y: 0,

@@ -83,7 +83,14 @@ impl App {
                 .map(|u| u.id)
                 .collect()
         } else {
-            let visible: BTreeSet<_> = bounds.ids(map, &session.sim, &self.view).collect();
+            let visible: BTreeSet<_> = bounds
+                .ids(
+                    map,
+                    &session.sim,
+                    self.input_projection(),
+                    self.object_hits.borrow().positions(self, session),
+                )
+                .collect();
             session
                 .sim
                 .units()
@@ -97,8 +104,11 @@ impl App {
                 .map(|u| u.id)
                 .collect()
         };
-        let changed = self.selected != selected;
+        if let Some(audio) = &mut self.audio {
+            audio.select_added(session, selected.difference(&self.selected).copied());
+        }
         self.selected = selected;
+        self.groups.reset_selection_order();
         self.type_press = (!types.is_empty()).then(|| (now, types, self.selected.clone()));
         self.groups.interrupt();
         self.cancel_pointer_action();
@@ -106,9 +116,6 @@ impl App {
         self.service_mode = ServiceMode::None;
         self.attack_move = false;
         self.order_feedback.type_selection(self.selected.len(), now);
-        if changed && !self.selected.is_empty() {
-            self.selection_audio();
-        }
         self.view.dirty = true;
         true
     }

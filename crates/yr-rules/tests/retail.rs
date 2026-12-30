@@ -74,6 +74,54 @@ fn registries_match_type_lists() {
 }
 
 #[test]
+fn elite_slots_resolve_the_installed_weapon_and_projectile_chains() {
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = AssetFs::open(&dir).unwrap();
+    let ini = fs.read_ini("RULESMD.INI").unwrap();
+    let rules = Rules::load(&ini, &fs.read_ini("ARTMD.INI").unwrap());
+    let mut numbered = 0;
+    let mut occupied = 0;
+    for t in rules.technos() {
+        let section = ini.section(&t.id);
+        let read = |key: &str| section.and_then(|s| s.get(key));
+        assert_eq!(t.elite_occupy_weapon.as_deref(), read("EliteOccupyWeapon"));
+        for i in 0..64 {
+            assert_eq!(
+                t.elite_weapons.get(&i).map(String::as_str),
+                read(&format!("EliteWeapon{}", i + 1)),
+                "{} slot {}",
+                t.id,
+                i + 1
+            );
+        }
+        numbered += t.elite_weapons.len();
+        occupied += usize::from(t.elite_occupy_weapon.is_some());
+        let ids = t.all_weapons();
+        for id in t.elite_weapons.values().chain(&t.elite_occupy_weapon) {
+            assert_eq!(ids.iter().filter(|w| w.eq_ignore_ascii_case(id)).count(), 1);
+            let weapon = rules.weapons.get(id).unwrap();
+            assert!(weapon.defined);
+            let projectile = weapon.projectile.as_deref().unwrap();
+            let warhead = weapon.warhead.as_deref().unwrap();
+            assert!(rules.projectiles.get(projectile).unwrap().defined);
+            assert!(rules.warheads.get(warhead).unwrap().defined);
+        }
+    }
+    assert_eq!((numbered, occupied), (30, 3));
+    assert_eq!((rules.weapons.len(), rules.projectiles.len()), (204, 39));
+    let fv = rules.techno("FV").unwrap();
+    assert_eq!(fv.elite_weapons.len(), 17);
+    assert_eq!(fv.weapons[&0], "HoverMissile");
+    assert_eq!(fv.elite_weapons[&0], "HoverMissileE");
+    assert_eq!(fv.elite_weapons[&16], fv.weapons[&16]);
+    let beam = rules.weapons.get("SuperComet").unwrap();
+    assert_eq!(beam.projectile.as_deref(), Some("SuperCometP"));
+}
+
+#[test]
 fn rhino_tank_known_answers() {
     let Some(r) = retail() else {
         eprintln!("skip: retail install not present");

@@ -5,7 +5,7 @@ use yr_app::{
     snapshot,
 };
 use yr_sim::terrain::{Loco, Overlay};
-use yr_sim::{Command, Fix, OWNER_ENEMY, OWNER_PLAYER};
+use yr_sim::{Command, Event, Fix, OWNER_ENEMY, OWNER_PLAYER};
 
 mod retail_support;
 use retail_support::retail_directory;
@@ -154,17 +154,63 @@ fn configured_match_reload_retains_identity_rules_colors_and_determinism() {
 }
 
 #[test]
-fn yuri_skirmish_produces_an_initiate_orders_it_and_reloads() {
+fn yuri_skirmish_resumes_ore_production_and_orders_through_match_result() {
     let Some(dir) = install() else { return };
     let mut config = MatchConfig::default();
     config.players[0].name = "Yuri".into();
     config.players[0].country = Country::Yuri;
     config.players[0].color = 1;
+    config.players[0].start = Some(1);
     config.players[1].country = Country::America;
     config.players[1].color = 2;
+    config.players[1].start = Some(0);
+    config.short_game = true;
     let mut session =
         session::load_with_config(&dir, "EB1.MMX", 7, StartOptions::default(), config.clone())
             .unwrap();
+    // The earlier layout fills every walkable entrance with starting units.
+    let previous = session::load_with_map_and_rules(
+        &dir,
+        "EB1.MMX",
+        7,
+        StartOptions::default(),
+        config.clone(),
+        session::MatchRules::InstantTurns,
+        &|| false,
+    )
+    .unwrap()
+    .session;
+    let free_entrance = |s: &session::Session| {
+        let b = s
+            .sim
+            .buildings()
+            .iter()
+            .find(|b| b.owner == OWNER_PLAYER && b.slaves.is_some())
+            .unwrap();
+        let (x, y) = b.cell;
+        let (w, h) = b.size;
+        (y - 1..=y + h).any(|cy| {
+            (x - 1..=x + w).any(|cx| {
+                s.sim.terrain().unwrap().passable(Loco::Foot, cx, cy)
+                    && !s.sim.units().iter().any(|u| {
+                        u.loco != Loco::Fly
+                            && u.master().is_none()
+                            && (u.x.to_int_floor(), u.y.to_int_floor())
+                                == (i32::from(cx), i32::from(cy))
+                    })
+            })
+        })
+    };
+    assert!(!free_entrance(&previous));
+    assert!(free_entrance(&session));
+    let path = std::env::temp_dir().join(format!("openyr-instant-{}.oyr", std::process::id()));
+    snapshot::save(&previous, &path).unwrap();
+    let restored = snapshot::load(&dir, "EB1.MMX", &path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(
+        snapshot::encode(&restored).unwrap(),
+        snapshot::encode(&previous).unwrap()
+    );
     for id in Country::Yuri.side().buildings() {
         assert!(
             session
@@ -191,58 +237,140 @@ fn yuri_skirmish_produces_an_initiate_orders_it_and_reloads() {
         .position(|b| b.id == "INIT")
         .expect("INIT is buildable");
     assert!(session.prerequisites_met(slot));
-    let before = session
-        .sim
-        .units()
-        .iter()
-        .filter(|u| u.owner == OWNER_PLAYER && session.kinds[usize::from(u.kind)] == "INIT")
-        .count();
-    let command = session.produce(slot).unwrap();
-    session.step(std::slice::from_ref(&command));
-    for _ in 0..400 {
-        session.step(&[]);
-        if session
+    let player_unit = |session: &session::Session, id| {
+        session
             .sim
             .units()
             .iter()
-            .filter(|u| u.owner == OWNER_PLAYER && session.kinds[usize::from(u.kind)] == "INIT")
-            .count()
-            > before
+            .find(|u| u.id == id && u.owner == OWNER_PLAYER)
+            .map(|u| (u.x, u.y))
+    };
+    let command = session.produce(slot).unwrap();
+    let produced_initiate = |session: &session::Session, event| match event {
+        Event::Produced { id, kind }
+            if usize::from(kind) == slot && player_unit(session, id).is_some() =>
         {
+            Some(id)
+        }
+        _ => None,
+    };
+    session.step(&[command]);
+    let initiate = (0..400)
+        .find_map(|_| {
+            session.step(&[]);
+            session
+                .sim
+                .drain_events()
+                .into_iter()
+                .find_map(|event| produced_initiate(&session, event))
+        })
+        .expect("first Initiate produced");
+    let (x, y) = player_unit(&session, initiate).unwrap();
+    let destination = (x + Fix::from_int(3), y);
+    session.step(&[
+        command,
+        Command::Move {
+            id: initiate,
+            x: destination.0,
+            y: destination.1,
+        },
+    ]);
+    session.sim.drain_events();
+    let checkpoint = session.sim.tick();
+    assert_eq!(session.slot_status(slot).0, 1);
+    let path = std::env::temp_dir().join(format!("openyr-yuri-{}.oyr", std::process::id()));
+    snapshot::save(&session, &path).unwrap();
+    let mut loaded = snapshot::load(&dir, "EB1.MMX", &path).unwrap();
+    let saved = std::fs::read(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert!(snapshot::encode(&loaded).unwrap() == saved);
+    assert_eq!(loaded.match_config, config);
+    assert!(loaded
+        .sim
+        .units()
+        .iter()
+        .any(|u| { u.id == initiate && u.owner == OWNER_PLAYER && u.target == Some(destination) }));
+    assert_eq!(loaded.slot_status(slot), session.slot_status(slot));
+
+    let saved_position = player_unit(&loaded, initiate).unwrap();
+    let mut moved = false;
+    let mut produced = None;
+    let mut delivery = None;
+    for _ in 0..2000 {
+        session.step(&[]);
+        loaded.step(&[]);
+        let events = session.sim.drain_events();
+        assert_eq!(
+            loaded.sim.drain_events(),
+            events,
+            "tick {}",
+            session.sim.tick()
+        );
+        moved |= player_unit(&loaded, initiate).is_some_and(|position| position != saved_position);
+        for event in events {
+            if produced_initiate(&session, event).is_some() {
+                produced.get_or_insert(session.sim.tick());
+            }
+            if let Event::Unloaded { id, value, .. } = event {
+                if value > 0
+                    && session
+                        .sim
+                        .units()
+                        .iter()
+                        .any(|u| u.id == id && u.owner == OWNER_PLAYER && u.master().is_some())
+                {
+                    delivery.get_or_insert((session.sim.tick(), value));
+                }
+            }
+        }
+        if moved && delivery.is_some() && produced.is_some() {
             break;
         }
     }
-    let initiate = session
-        .sim
-        .units()
-        .iter()
-        .find(|u| u.owner == OWNER_PLAYER && session.kinds[usize::from(u.kind)] == "INIT")
-        .expect("produced initiate")
-        .id;
-    let start = session
-        .sim
-        .units()
-        .iter()
-        .find(|u| u.id == initiate)
-        .unwrap();
-    session.step(&[yr_sim::Command::Move {
-        id: initiate,
-        x: start.x + yr_sim::Fix::from_int(3),
-        y: start.y,
-    }]);
-    let path = std::env::temp_dir().join(format!("openyr-yuri-{}.oyr", std::process::id()));
-    snapshot::save(&session, &path).unwrap();
-    let loaded = snapshot::load(&dir, "EB1.MMX", &path).unwrap();
-    std::fs::remove_file(&path).unwrap();
-    assert_eq!(loaded.match_config, config);
-    assert!(loaded.sim.units().iter().any(|u| {
-        u.id == initiate && u.owner == OWNER_PLAYER && loaded.kinds[usize::from(u.kind)] == "INIT"
-    }));
-    assert!(loaded
+    let (ore_tick, ore_value) = delivery.expect("a Yuri slave delivered ore after reload");
+    let production_tick = produced.expect("the queued Initiate finished after reload");
+    assert_eq!(session.slot_status(slot).0, 0);
+    assert!(moved, "the restored Initiate resumed its move");
+    assert_eq!(session.outcome, Outcome::Ongoing);
+    assert!(snapshot::encode(&loaded).unwrap() == snapshot::encode(&session).unwrap());
+
+    // Short Game stays active until the last mobile yard is gone too.
+    let buildings: Vec<_> = session
         .sim
         .buildings()
         .iter()
-        .any(|b| { b.owner == OWNER_PLAYER && loaded.kinds[usize::from(b.kind)] == "YACNST" }));
+        .filter(|building| building.owner == OWNER_PLAYER)
+        .map(|building| (building.id, building.kind))
+        .collect();
+    for (id, kind) in buildings {
+        let order = session.sell(id).or_else(|| session.undeploy(id));
+        let order =
+            order.unwrap_or_else(|| panic!("cannot clear {}", session.kinds[usize::from(kind)]));
+        session.step(&[order]);
+        loaded.step(&[order]);
+    }
+    assert_eq!(session.outcome, Outcome::Ongoing);
+    assert_eq!(loaded.outcome, Outcome::Ongoing);
+    let destroy = destroy_vehicles(&session, OWNER_PLAYER, "PCV");
+    session.step(&destroy);
+    loaded.step(&destroy);
+    assert!(session.sim.units().iter().any(|u| u.owner == OWNER_PLAYER));
+    assert_eq!(session.outcome, Outcome::Lost);
+    assert_eq!(loaded.outcome, Outcome::Lost);
+    let result = snapshot::encode(&session).unwrap();
+    assert!(snapshot::encode(&loaded).unwrap() == result);
+    println!(
+        "Yuri checkpoint tick {checkpoint} with a move and queued Initiate. Production finished at tick {production_tick}. Ore delivered at tick {ore_tick} for {ore_value} credits. Both runs ended {:?} at tick {} with hash {:016x} and identical save bytes.",
+        session.outcome,
+        session.sim.tick(),
+        session.sim.state_hash()
+    );
+    if let Some(directory) = std::env::var_os("OPENYR_YURI_PROOF") {
+        let directory = std::path::PathBuf::from(directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(directory.join("yuri-checkpoint.oyrsave"), saved).unwrap();
+        std::fs::write(directory.join("yuri-result.oyrsave"), result).unwrap();
+    }
 }
 
 #[test]
@@ -337,10 +465,7 @@ fn yuri_construction_vehicle_deploys_into_its_yard_and_reloads() {
     }
     let (x, y) = site.expect("clear 4x4 for a Yuri yard");
     let id = session.sim.next_id_peek();
-    let vehicle = (
-        i32::from(x) + i32::from(width) / 2,
-        i32::from(y) + i32::from(height) / 2,
-    );
+    let vehicle = (i32::from(x) + 1, i32::from(y) + 1);
     session.step(&[
         Command::Spawn {
             kind: pcv_kind,
@@ -817,8 +942,20 @@ fn footprint_open(session: &session::Session, x: u16, y: u16, w: u16, h: u16) ->
     })
 }
 
+fn destroy_vehicles(s: &session::Session, owner: u8, kind: &str) -> Vec<Command> {
+    let orders: Vec<_> = s
+        .sim
+        .units()
+        .iter()
+        .filter(|u| u.owner == owner && s.kinds[usize::from(u.kind)] == kind)
+        .map(|u| Command::Destroy { id: u.id })
+        .collect();
+    assert!(!orders.is_empty());
+    orders
+}
+
 #[test]
-fn auto_start_avoids_explicit_opponent_and_short_game_counts_structures() {
+fn auto_start_avoids_explicit_opponent_and_short_game_counts_mobile_yards() {
     let Some(dir) = install() else { return };
     let mut config = MatchConfig::default();
     config.players[1].start = Some(0);
@@ -845,6 +982,9 @@ fn auto_start_avoids_explicit_opponent_and_short_game_counts_structures() {
     assert_eq!(session.outcome, Outcome::Ongoing);
     session.match_config.short_game = true;
     session.step(&[]);
+    assert_eq!(session.outcome, Outcome::Ongoing);
+    session.step(&destroy_vehicles(&session, OWNER_ENEMY, "AMCV"));
+    assert!(session.sim.units().iter().any(|u| u.owner == OWNER_ENEMY));
     assert_eq!(session.outcome, Outcome::Won);
     assert!(session
         .sim

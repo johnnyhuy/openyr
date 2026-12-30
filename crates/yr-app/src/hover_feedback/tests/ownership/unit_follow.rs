@@ -46,15 +46,11 @@ fn assert_centered(app: &App, id: u32, size: (u32, u32)) {
     };
     let expected = (
         clamp(
-            x - (size.0 - SIDEBAR_W) as f32 / (2.0 * app.view.zoom),
+            x - ((size.0 - SIDEBAR_W) / 2) as f32 / app.view.zoom,
             map.width,
             size.0 - SIDEBAR_W,
         ),
-        clamp(
-            y - size.1 as f32 / (2.0 * app.view.zoom),
-            map.height,
-            size.1,
-        ),
+        clamp(y - (size.1 / 2) as f32 / app.view.zoom, map.height, size.1),
     );
     assert!(
         (app.view.cam_x - expected.0).abs() < 0.01 && (app.view.cam_y - expected.1).abs() < 0.01
@@ -63,8 +59,8 @@ fn assert_centered(app: &App, id: u32, size: (u32, u32)) {
 
 #[test]
 fn unit_follow_tracks_moving_subcell_ground_positions_without_changing_saved_state() {
-    for size in [(640, 480), (800, 600), (1280, 800)] {
-        for zoom in [0.25, 1.0, 4.0] {
+    for size in [(640, 480), (800, 600), (805, 601), (1280, 800)] {
+        for zoom in [0.25, 1.0, 1.5, 4.0] {
             let (mut app, own, enemy) = canvas(size);
             app.view.zoom = zoom;
             // A flat elevated grid permits movement while checking ground lift.
@@ -138,7 +134,7 @@ fn unit_follow_tracks_moving_subcell_ground_positions_without_changing_saved_sta
             assert!(!app.view.dirty);
         }
     }
-    println!("Nine layout/zoom sequences follow authoritative moving subcell ground anchors through thirteen redraw updates, with terrain lift, raster/oversized bounds and exact Session/selection/zoom/pending-order preservation.");
+    println!("Sixteen layout/zoom sequences follow authoritative moving subcell ground anchors through thirteen redraw updates, with terrain lift, raster/oversized bounds and exact Session/selection/zoom/pending-order preservation.");
 }
 
 #[test]

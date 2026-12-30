@@ -96,7 +96,7 @@ def run_helper(name, args, phase):
     start = time.monotonic_ns()
     with stdout.open("wb") as output, stderr.open("wb") as errors:
         result = subprocess.run(command, cwd=args.prefix / "drive_c/openyr-oracle", env=env,
-                                stdout=output, stderr=errors)
+                                stdout=output, stderr=errors, check=False)
     result.stdout, result.stderr = stdout.read_bytes(), stderr.read_bytes()
     receipt = {"phase": phase, "command": command, "started_utc": started,
                "elapsed_ms": (time.monotonic_ns() - start) / 1e6,

@@ -10,12 +10,22 @@
 //! this rasteriser is the correctness reference.
 
 mod anim_clock;
+mod boundary;
+pub use boundary::{
+    boundary_edge, boundary_mask_pixel, boundary_sample, load_boundary_masks,
+    prepare_boundary_masks, shade_toward_black, BoundaryEdge, BoundaryMasks, BoundarySample,
+    BoundarySheet,
+};
 mod buildings;
 pub mod depth;
 mod effects;
-pub use effects::DamageSmokeSpec;
+pub use effects::{DamageSmokeSpec, ImpactList, SmokeProfile};
+mod lighting;
+pub use lighting::MapLighting;
+mod colours;
 pub mod png;
 mod projectiles;
+pub use colours::named_color;
 pub use projectiles::{LineTrail, ProjectileTrailer};
 #[cfg(test)]
 mod map_facing_tests;
@@ -23,8 +33,10 @@ mod map_facing_tests;
 #[path = "../tests/retail_support/mod.rs"]
 mod retail_support;
 pub mod sprites;
+mod terrain_art;
+pub use terrain_art::TerrainArt;
 mod voxels;
-pub use voxels::BARREL_RECOIL_TICKS;
+pub use voxels::{firing_offset, tilted_firing_offset};
 
 use std::collections::HashMap;
 #[cfg(test)]
@@ -32,6 +44,7 @@ use std::fs;
 use yr_assets::{AssetFs, Theater};
 use yr_formats::{IniFile, MapFile, Palette, ShpFile, TileSetIndex, TmpFile};
 use yr_rules::Rules;
+use yr_sim::terrain::Overlay;
 
 /// A rendered map: `width` x `height` RGBA8 pixels plus a summary line.
 pub struct RenderedMap {
@@ -40,6 +53,8 @@ pub struct RenderedMap {
     pub rgba: Vec<u8>,
     /// Last opaque terrain tile at each sampled background pixel.
     pub terrain_coverage: Option<TerrainCoverage>,
+    /// World light for transient effects. The map and cached bodies are already lit.
+    pub lighting: Option<Box<MapLighting>>,
     pub summary: String,
     /// Iso origin: map pixel `(0, 0)` is cell-space `(-origin_x, -origin_y)`
     /// before downscaling. Kept so the app can map sim cells <-> pixels.
@@ -54,15 +69,54 @@ pub struct RenderedMap {
 pub struct TerrainCoverage {
     owners: Vec<u32>,
     cells: Vec<(u16, u16)>,
+    // Include projecting tile pixels and scenery, even if overpainted later.
+    bounds: Vec<[std::ops::Range<i32>; 2]>,
     /// Baked overlay or terrain-object cell at each sampled pixel. Zero means
     /// the sample is still the ground tile, or a later non-scenery bake.
     scenery: Vec<u32>,
     /// Terrain colour sampled before overlays and scenery. An unexplored
     /// object reveals this colour, with any later partial voxel coverage.
     ground: Vec<u8>,
+    // A zero entry means there is no unblended diamond sample.
+    ground_indices: Vec<u8>,
+    ground_palette: Box<Palette>,
+    tile_lights: Vec<lighting::GroundLight>,
+    // Same-level flat neighbours in painter order. Ramps have no shared row.
+    upper_slots: Vec<Option<[u32; 2]>>,
+    /// Height of each cell, in the same order as `cells`.
+    levels: Vec<u8>,
+    /// Deposit-only scenery slots, separate from the ground and any drill.
+    deposits: Vec<(u32, Overlay)>,
 }
 
 impl TerrainCoverage {
+    fn add_cell(&mut self, cell: (u16, u16)) -> u32 {
+        self.cells.push(cell);
+        self.bounds.push([0..0, 0..0]);
+        self.cells.len() as u32
+    }
+
+    fn include_sample(&mut self, slot: u32, x: usize, y: usize) {
+        let Some(index) = slot.checked_sub(1) else {
+            return;
+        };
+        // The raster allocation limit keeps both coordinates below i32::MAX.
+        for (extent, pos) in self.bounds[index as usize]
+            .iter_mut()
+            .zip([x as i32, y as i32])
+        {
+            if extent.end == 0 || pos < extent.start {
+                extent.start = pos;
+            }
+            extent.end = extent.end.max(pos + 1);
+        }
+    }
+
+    /// Conservative column and row ranges in the same order as `cells()`.
+    pub fn sample_bounds(&self) -> &[[std::ops::Range<i32>; 2]] {
+        &self.bounds
+    }
+
     pub fn owners(&self) -> &[u32] {
         &self.owners
     }
@@ -77,6 +131,59 @@ impl TerrainCoverage {
 
     pub fn ground(&self) -> &[u8] {
         &self.ground
+    }
+
+    /// The upper left and right ground slots for a tile. Zero means there
+    /// is no flat neighbour at the same height on that side.
+    pub fn upper_ground_slots(&self, slot: usize) -> [u32; 2] {
+        slot.checked_sub(1)
+            .and_then(|i| self.upper_slots.get(i))
+            .copied()
+            .flatten()
+            .unwrap_or_default()
+    }
+
+    /// Projecting pixels and baked scenery have their own coverage.
+    pub fn is_bare_ground(&self, pixel: usize, colour: [u8; 4]) -> bool {
+        self.ground_indices
+            .get(pixel)
+            .is_some_and(|&entry| entry != 0)
+            && self.scenery[pixel] == 0
+            && self.ground.as_chunks::<4>().0[pixel] == colour
+    }
+
+    /// Apply a partial shroud to the source palette on untouched terrain.
+    /// Foreground artwork and projecting pixels use the composited colour.
+    pub fn shrouded_ground(&self, pixel: usize, colour: [u8; 4], index: u8) -> Option<[u8; 4]> {
+        let entry = *self.ground_indices.get(pixel)?;
+        if entry == 0
+            || !(1..127).contains(&index)
+            || self.ground.as_chunks::<4>().0[pixel] != colour
+        {
+            return None;
+        }
+        let tile = (self.owners[pixel] as usize).checked_sub(1)?;
+        Some(
+            self.tile_lights
+                .get(tile)?
+                .shade(self.ground_palette.rgba(entry), index),
+        )
+    }
+
+    /// Scenery slots whose resource has been exhausted in this match.
+    pub fn depleted_slots<'a>(
+        &'a self,
+        grid: &'a yr_sim::TerrainGrid,
+    ) -> impl Iterator<Item = usize> + 'a {
+        self.deposits.iter().filter_map(move |&(slot, kind)| {
+            let (x, y) = self.cells[slot as usize - 1];
+            let cell = grid.cell(x, y)?;
+            (cell.resource == 0 || cell.overlay != kind).then_some(slot as usize)
+        })
+    }
+
+    pub fn levels(&self) -> &[u8] {
+        &self.levels
     }
 }
 
@@ -119,6 +226,12 @@ const HALF_W: i32 = 30;
 const HALF_H: i32 = 15;
 const LEVEL_H: i32 = 15;
 mod raster_bounds;
+
+fn darken_ground(rgba: &mut [u8], pixel: usize) {
+    for channel in &mut rgba[pixel * 4..pixel * 4 + 3] {
+        *channel /= 2;
+    }
+}
 
 fn cell_screen(x: u16, y: u16, level: u8) -> (i32, i32) {
     (
@@ -258,26 +371,24 @@ pub fn render_parsed_map_with_cancel(
         .read_ini_with_cancel("ARTMD.INI", cancelled)?
         .ok_or("artmd.ini not found")?;
     let rules = Rules::load_with_cancel(&rules_ini, &art_ini, cancelled)?;
+    let houses = colours::HouseRamps::from_rules(&rules_ini);
+    let mut lights = lighting::ObjectLights::for_map(map, &rules_ini, cancelled)?;
+    let mut ground = lighting::GroundPalettes::new(map, &pal, &lights)?;
     let infantry = sprites::load_infantry_sequences(vfs, &rules, &art_ini, cancelled)?;
     check_render_cancel(cancelled)?;
     let live_units = if include_map_objects {
         Default::default()
     } else {
-        sprites::map_unit_kinds(vfs, &rules, &infantry, &unit_pal, map, cancelled)?
+        sprites::map_unit_kinds(vfs, &rules, &infantry, map, cancelled)?
     };
     let overlay_types = type_list(&rules_ini, "OverlayTypes");
 
-    // Load every template the map references (clear cells use tile 0).
-    let mut tmps: HashMap<u32, Option<TmpFile>> = HashMap::new();
-    for t in &map.tiles {
-        check_render_cancel(cancelled)?;
-        let id = t.tile.unwrap_or(0);
-        tmps.entry(id).or_insert_with(|| {
-            let name = index.file_for(id)?;
-            TmpFile::parse(vfs.read(name)?).ok()
-        });
-    }
-    let missing = tmps.values().filter(|t| t.is_none()).count();
+    let art = TerrainArt::load(vfs, &index, &map.tiles, cancelled)?;
+    let missing = art
+        .templates
+        .values()
+        .filter(|choices| choices.is_empty())
+        .count();
 
     // Canvas bounds over diamonds and extras.
     let (mut x0, mut y0, mut x1, mut y1) = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
@@ -289,10 +400,7 @@ pub fn render_parsed_map_with_cancel(
     };
     for t in &map.tiles {
         check_render_cancel(cancelled)?;
-        let Some(Some(tmp)) = tmps.get(&t.tile.unwrap_or(0)) else {
-            continue;
-        };
-        let Some(tile) = tmp.tiles.get(t.subtile as usize).and_then(Option::as_ref) else {
+        let Some((_, tile)) = art.at(*t) else {
             continue;
         };
         let (cx, cy) = cell_screen(t.x, t.y, t.level);
@@ -335,11 +443,23 @@ pub fn render_parsed_map_with_cancel(
             .try_reserve_exact(bytes)
             .map_err(|e| format!("cannot allocate terrain colours: {e}"))?;
         ground.resize(bytes, 0);
+        let mut ground_indices = Vec::new();
+        ground_indices
+            .try_reserve_exact(pixels)
+            .map_err(|e| format!("cannot allocate terrain palette indices: {e}"))?;
+        ground_indices.resize(pixels, 0);
         Some(TerrainCoverage {
+            ground_indices,
+            ground_palette: Box::new(pal.clone()),
+            tile_lights: Vec::with_capacity(map.tiles.len()),
+            upper_slots: Vec::with_capacity(map.tiles.len()),
             owners,
             cells: Vec::with_capacity(map.tiles.len()),
+            bounds: Vec::with_capacity(map.tiles.len()),
             scenery,
             ground,
+            levels: Vec::with_capacity(map.tiles.len()),
+            deposits: Vec::new(),
         })
     } else {
         None
@@ -357,32 +477,50 @@ pub fn render_parsed_map_with_cancel(
     let mut cell_slots: HashMap<(u16, u16), u32> = HashMap::new();
     for t in sorted {
         check_render_cancel(cancelled)?;
-        let Some(Some(tmp)) = tmps.get(&t.tile.unwrap_or(0)) else {
-            continue;
-        };
-        let Some(tile) = tmp.tiles.get(t.subtile as usize).and_then(Option::as_ref) else {
+        let Some((tmp, tile)) = art.at(*t) else {
             continue;
         };
         let (cx, cy) = cell_screen(t.x, t.y, t.level);
         let (dx, dy) = (cx - HALF_W - x0, cy - y0);
+        let (ground_palette, tile_light) = ground.for_tile(*t, cancelled)?;
         let slot = terrain_coverage.as_mut().map_or(0, |coverage| {
-            coverage.cells.push((t.x, t.y));
-            let slot = coverage.cells.len() as u32;
+            // Both upper cells precede this one in painter order.
+            let upper = (tile.ramp_type == 0).then(|| {
+                [
+                    t.x.checked_sub(1).map(|x| (x, t.y)),
+                    t.y.checked_sub(1).map(|y| (t.x, y)),
+                ]
+                .map(|cell| {
+                    cell.and_then(|cell| cell_slots.get(&cell).copied())
+                        .filter(|&slot| {
+                            let i = slot as usize - 1;
+                            coverage.levels[i] == t.level && coverage.upper_slots[i].is_some()
+                        })
+                        .unwrap_or(0)
+                })
+            });
+            coverage.upper_slots.push(upper);
+            coverage.tile_lights.push(tile_light);
+            let slot = coverage.add_cell((t.x, t.y));
+            coverage.levels.push(t.level);
             cell_slots.insert((t.x, t.y), slot);
             slot
         });
-        let mut put = |x: i64, y: i64, index: u8| {
+        let mut put = |x: i64, y: i64, index: u8, diamond: bool| {
             if index == 0 || x < 0 || y < 0 || x as usize >= w || y as usize >= h {
                 return;
             }
             let (x, y) = (x as usize, y as usize);
             let at = (y * w + x) * 4;
-            rgba[at..at + 4].copy_from_slice(&pal.rgba(index));
+            rgba[at..at + 4].copy_from_slice(&ground_palette[usize::from(index)]);
             if let Some(coverage) = terrain_coverage
                 .as_mut()
                 .filter(|_| x.is_multiple_of(stride) && y.is_multiple_of(stride))
             {
-                coverage.owners[y / stride * ow + x / stride] = slot;
+                let pixel = y / stride * ow + x / stride;
+                coverage.owners[pixel] = slot;
+                coverage.include_sample(slot, x / stride, y / stride);
+                coverage.ground_indices[pixel] = if diamond { index } else { 0 };
             }
         };
         let mut src = tile.pixels.iter();
@@ -393,6 +531,7 @@ pub fn render_parsed_map_with_cancel(
                     i64::from(dx) + (xs + ddx) as i64,
                     i64::from(dy) + row as i64,
                     index,
+                    true,
                 );
             }
         }
@@ -407,6 +546,7 @@ pub fn render_parsed_map_with_cancel(
                     ox + (p % e.width as usize) as i64,
                     oy + (p / e.width as usize) as i64,
                     index,
+                    false,
                 );
             }
         }
@@ -432,6 +572,12 @@ pub fn render_parsed_map_with_cancel(
             .or_insert_with(|| vfs.read(name).map(<[u8]>::to_vec))
             .is_some()
     };
+    enum OverlayArt {
+        Ordinary,
+        CustomResource,
+        Drill,
+        Deposit(Overlay),
+    }
     struct Job {
         key: u32,
         cx: i32,
@@ -439,12 +585,12 @@ pub fn render_parsed_map_with_cancel(
         file: Option<String>,
         frame: usize,
         unit: bool,
-        /// Ore/gems: drawn with the theater object palette.
-        tiberium: bool,
+        kind: Option<yr_rules::TechnoKind>,
+        overlay: OverlayArt,
         marker: Option<[u8; 4]>,
         shadow: bool,
         remap: Option<[u8; 3]>,
-        voxel: Option<(String, u16)>,
+        voxel: Option<(String, u16, voxels::VoxelStyle)>,
         cell: (u16, u16),
         /// Overlay or terrain object. Its pixels keep that cell for shroud.
         scenery: bool,
@@ -467,7 +613,8 @@ pub fn render_parsed_map_with_cancel(
             file,
             frame,
             unit,
-            tiberium: false,
+            kind: None,
+            overlay: OverlayArt::Ordinary,
             marker,
             shadow: false,
             remap: None,
@@ -487,23 +634,34 @@ pub fn render_parsed_map_with_cancel(
             continue;
         };
         let (image, theater_art, _) = art_image(&art_ini, kind);
-        let file = art_file(&image, theater_art, theater);
+        let x = (i % 512) as u16;
+        let y = (i / 512) as u16;
+        let mut file = art_file(&image, theater_art, theater);
+        let resource = rules_ini
+            .section(kind)
+            .and_then(|s| s.get_bool("Tiberium"))
+            .unwrap_or(false);
+        let overlay = if !resource {
+            OverlayArt::Ordinary
+        } else if let Some((variant, deposit)) = deposit_variant(&image, x, y)
+            .filter(|_| theater_art && image.eq_ignore_ascii_case(kind))
+        {
+            let alternative = art_file(&variant, true, theater);
+            if load_shp(vfs, &alternative, &mut shps) {
+                file = alternative;
+            }
+            OverlayArt::Deposit(deposit)
+        } else {
+            OverlayArt::CustomResource
+        };
         if load_shp(vfs, &file, &mut shps) {
             let frame = usize::from(map.overlay_data[i]);
-            cell_job(
-                &mut jobs,
-                (i % 512) as u16,
-                (i / 512) as u16,
-                Some(file),
-                frame,
-                false,
-                None,
-            );
+            cell_job(&mut jobs, x, y, Some(file), frame, false, None);
             let job = jobs.last_mut().unwrap();
-            job.tiberium = rules_ini
-                .section(kind)
-                .and_then(|s| s.get_bool("Tiberium"))
-                .unwrap_or(false);
+            if matches!(overlay, OverlayArt::Deposit(_)) {
+                job.cy -= 12;
+            }
+            job.overlay = overlay;
             job.scenery = true;
         }
     }
@@ -519,6 +677,16 @@ pub fn render_parsed_map_with_cancel(
                 .unwrap_or(false);
             cell_job(&mut jobs, *x, *y, Some(file), 0, ore_drill, None);
             let job = jobs.last_mut().unwrap();
+            if ore_drill
+                && theater_art
+                && image.eq_ignore_ascii_case(kind)
+                && ["TIBTRE01", "TIBTRE02", "TIBTRE03"]
+                    .iter()
+                    .any(|id| kind.eq_ignore_ascii_case(id))
+            {
+                job.overlay = OverlayArt::Drill;
+                job.cy -= 16;
+            }
             job.shadow = true;
             job.key = key;
             job.scenery = true;
@@ -547,9 +715,13 @@ pub fn render_parsed_map_with_cancel(
                 let facing = if techno.is_some_and(|t| t.kind == yr_rules::TechnoKind::Building) {
                     obj.facing.unwrap_or(0)
                 } else {
-                    u16::from(obj.initial_facing())
+                    voxels::unit_rotation(obj.initial_facing())
                 };
-                job.voxel = Some((image.to_ascii_uppercase(), facing));
+                job.kind = techno.map(|t| t.kind);
+                let style = techno.map_or(voxels::VoxelStyle::Filtered, |t| {
+                    voxels::VoxelStyle::for_type(t, &rules_ini, &art_ini)
+                });
+                job.voxel = Some((image.to_ascii_uppercase(), facing, style));
                 job.remap = Some(house_color(&rules_ini, &obj.owner));
                 return;
             }
@@ -581,12 +753,13 @@ pub fn render_parsed_map_with_cancel(
                     let (cx, top) = cell_screen(obj.x, obj.y, level);
                     jobs.push(Job {
                         key: u32::from(obj.x) + u32::from(obj.y) + u32::from(fx) + u32::from(fy),
-                        cx: cx + (i32::from(fx) - i32::from(fy)) * HALF_H,
-                        cy: top + HALF_H + (i32::from(fx) + i32::from(fy) - 2) * HALF_H / 2,
+                        cx,
+                        cy: top,
                         file: Some(file),
                         frame: 0,
                         unit: true,
-                        tiberium: false,
+                        kind: Some(yr_rules::TechnoKind::Building),
+                        overlay: OverlayArt::Ordinary,
                         marker: None,
                         shadow: true,
                         remap: Some(house_color(&rules_ini, &obj.owner)),
@@ -612,12 +785,14 @@ pub fn render_parsed_map_with_cancel(
         ) {
             let file = art_file(&image, art.map(|a| a.theater).unwrap_or(false), theater);
             cell_job(jobs, obj.x, obj.y, Some(file), 0, true, None);
-            jobs.last_mut().unwrap().frame = sprites::standing_frame(
+            let job = jobs.last_mut().unwrap();
+            job.kind = techno.map(|t| t.kind);
+            job.frame = sprites::standing_frame(
                 infantry.get(&obj.kind.to_ascii_uppercase()),
                 obj.initial_facing(),
             );
-            jobs.last_mut().unwrap().shadow = true;
-            jobs.last_mut().unwrap().remap = Some(house_color(&rules_ini, &obj.owner));
+            job.shadow = true;
+            job.remap = Some(house_color(&rules_ini, &obj.owner));
         } else {
             markers += 1;
             cell_job(jobs, obj.x, obj.y, None, 0, true, Some([0, 200, 255, 255]));
@@ -629,6 +804,7 @@ pub fn render_parsed_map_with_cancel(
     for obj in map
         .structures
         .iter()
+        .filter(|obj| !hidden_structure(&rules_ini, obj))
         .filter(|obj| {
             include_map_objects
                 || live_building_art(vfs, &rules, &art_ini, &obj.kind, theater).is_none()
@@ -643,10 +819,31 @@ pub fn render_parsed_map_with_cancel(
     let drawn_jobs = jobs.iter().filter(|j| j.file.is_some()).count();
     let voxel_light = voxels::light_table(vfs);
     jobs.sort_by_key(|j| j.key);
+    let mut objects = voxels::VehicleCoverage::default();
+    if jobs.iter().any(|j| {
+        j.voxel
+            .as_ref()
+            .is_some_and(|(_, _, style)| style.shadow_limb().is_some())
+    }) {
+        objects.reserve(w * h)?;
+    }
     for job in &jobs {
         check_render_cancel(cancelled)?;
         let (cx, cy) = (job.cx - x0, job.cy - y0);
-        if let Some((image, facing)) = &job.voxel {
+        let drill_light = matches!(job.overlay, OverlayArt::Drill)
+            .then(|| lighting::drill_light(&map.ini, lights.building_level(job.cell)));
+        let light = match job.kind {
+            Some(yr_rules::TechnoKind::Building) if job.voxel.is_none() => {
+                let level = lights.building_level(job.cell);
+                lights.building(level)
+            }
+            Some(kind) => {
+                let level = lights.vehicle_level(kind, job.cell);
+                lights.at_level(kind, level)
+            }
+            None => lights.world.as_deref(),
+        };
+        if let Some((image, facing, style)) = &job.voxel {
             if let Some(Some(model)) = vxl_cache.get(image) {
                 voxels::draw_voxel(
                     &mut rgba,
@@ -656,10 +853,17 @@ pub fn render_parsed_map_with_cancel(
                     cy,
                     model,
                     *facing,
-                    &unit_pal,
-                    job.remap,
-                    voxel_light,
+                    voxels::VoxelPaint::plain(&unit_pal, job.remap, *style).with_lighting(
+                        voxel_light,
+                        light,
+                        &houses,
+                    ),
                     |x, y, source| {
+                        if job.kind == Some(yr_rules::TechnoKind::Vehicle) {
+                            objects.vehicle_body(y * w + x);
+                        } else {
+                            objects.other_body(y * w + x);
+                        }
                         let Some(coverage) = terrain_coverage.as_mut() else {
                             return;
                         };
@@ -671,22 +875,45 @@ pub fn render_parsed_map_with_cancel(
                             return;
                         }
                         let at = pixel * 4;
+                        coverage.ground_indices[pixel] = 0;
                         voxels::blend_pixel(&mut coverage.ground[at..at + 4], source);
                         if source[3] == 255 {
                             coverage.scenery[pixel] = 0;
                         }
                     },
                 );
+                for [dx, dy] in model.shadow_pixels(*facing, &[], style.shadow_limb()) {
+                    let (x, y) = (
+                        cx.saturating_add(dx) as usize,
+                        cy.saturating_add(dy) as usize,
+                    );
+                    if x < w && y < h && objects.vehicle_shadow(y * w + x) {
+                        darken_ground(&mut rgba, y * w + x);
+                        if let Some(coverage) = terrain_coverage.as_mut() {
+                            if x.is_multiple_of(stride) && y.is_multiple_of(stride) {
+                                let pixel = y / stride * ow + x / stride;
+                                coverage.ground_indices[pixel] = 0;
+                                darken_ground(&mut coverage.ground, pixel);
+                            }
+                        }
+                    }
+                }
             }
             continue;
         }
         let scene_slot = if !job.scenery {
             0
+        } else if let (OverlayArt::Deposit(kind), Some(coverage)) =
+            (&job.overlay, terrain_coverage.as_mut())
+        {
+            // Sharing the ground slot would black out the entire tile on depletion.
+            let slot = coverage.add_cell(job.cell);
+            coverage.deposits.push((slot, *kind));
+            slot
         } else if let Some(&slot) = cell_slots.get(&job.cell) {
             slot
         } else if let Some(coverage) = terrain_coverage.as_mut() {
-            coverage.cells.push(job.cell);
-            let slot = coverage.cells.len() as u32;
+            let slot = coverage.add_cell(job.cell);
             cell_slots.insert(job.cell, slot);
             slot
         } else {
@@ -704,6 +931,7 @@ pub fn render_parsed_map_with_cancel(
                 return;
             }
             coverage.scenery[y / stride * ow + x / stride] = scene_slot;
+            coverage.include_sample(scene_slot, x / stride, y / stride);
         };
         if let Some(color) = job.marker {
             // Filled 60x30 diamond centred on the cell.
@@ -717,7 +945,8 @@ pub fn render_parsed_map_with_cancel(
                     let (x, y) = (cx - width / 2 + dx, cy - HALF_H + row);
                     if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h {
                         let at = (y as usize * w + x as usize) * 4;
-                        rgba[at..at + 4].copy_from_slice(&color);
+                        objects.other_body(at / 4);
+                        rgba[at..at + 4].copy_from_slice(&lighting::lit(light, color));
                         mark(x, y);
                     }
                 }
@@ -764,11 +993,13 @@ pub fn render_parsed_map_with_cancel(
                             ox + (p % shp.width as usize) as i32,
                             oy + (p / shp.width as usize) as i32,
                         );
-                        if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h {
-                            let at = (y as usize * w + x as usize) * 4;
-                            rgba[at] /= 2;
-                            rgba[at + 1] /= 2;
-                            rgba[at + 2] /= 2;
+                        if x >= 0
+                            && y >= 0
+                            && (x as usize) < w
+                            && (y as usize) < h
+                            && objects.other_shadow(y as usize * w + x as usize)
+                        {
+                            darken_ground(&mut rgba, y as usize * w + x as usize);
                             mark(x, y);
                         }
                     }
@@ -777,12 +1008,22 @@ pub fn render_parsed_map_with_cancel(
         }
         let palette = if job.unit {
             &unit_pal
-        } else if job.tiberium {
+        } else if matches!(
+            job.overlay,
+            OverlayArt::Deposit(_) | OverlayArt::CustomResource
+        ) {
             &theater_pal
         } else {
             &pal
         };
         let (ox, oy) = (cx - shp.width as i32 / 2, cy - shp.height as i32 / 2);
+        let light = match job.overlay {
+            OverlayArt::Deposit(_) => None,
+            OverlayArt::Drill => drill_light.as_ref(),
+            _ => light,
+        };
+        let colours =
+            colours::IndexedColours::new(palette, light, job.remap.map(|base| houses.shades(base)));
         for (p, &index) in canvas.iter().enumerate() {
             if p.is_multiple_of(4096) {
                 check_render_cancel(cancelled)?;
@@ -796,7 +1037,15 @@ pub fn render_parsed_map_with_cancel(
             );
             if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h {
                 let at = (y as usize * w + x as usize) * 4;
-                rgba[at..at + 4].copy_from_slice(&remap_rgba(palette, index, job.remap));
+                objects.other_body(at / 4);
+                let mut colour = colours.rgba(index);
+                if matches!(job.overlay, OverlayArt::Deposit(_) | OverlayArt::Drill) {
+                    // Native resource pixels keep the high RGB565 bits.
+                    colour[0] &= 0xf8;
+                    colour[1] &= 0xfc;
+                    colour[2] &= 0xf8;
+                }
+                rgba[at..at + 4].copy_from_slice(&colour);
                 mark(x, y);
             }
         }
@@ -817,12 +1066,14 @@ pub fn render_parsed_map_with_cancel(
         }
         out
     };
+    let lighting = lights.world;
     check_render_cancel(cancelled)?;
     Ok(RenderedMap {
         width: ow as u32,
         height: oh as u32,
         rgba,
         terrain_coverage,
+        lighting,
         origin_x: x0,
         origin_y: y0,
         scale,
@@ -830,9 +1081,16 @@ pub fn render_parsed_map_with_cancel(
             "{map_name} ({}, {} tiles, {} templates, {missing} missing, {drawn_jobs} object SHPs, {markers} markers, {ow}x{oh} @ scale {scale})",
             map.theater,
             map.tiles.len(),
-            tmps.len()
+            art.templates.len()
         ),
     })
+}
+
+fn hidden_structure(rules: &IniFile, obj: &yr_formats::MapObject) -> bool {
+    rules
+        .section(&obj.kind)
+        .and_then(|s| s.get_bool("InvisibleInGame"))
+        == Some(true)
 }
 
 pub(crate) fn live_building_art(
@@ -846,14 +1104,7 @@ pub(crate) fn live_building_art(
         .techno(kind)
         .filter(|t| t.kind == yr_rules::TechnoKind::Building)?;
     let art = techno.art.as_ref()?;
-    buildings::BuildingArt::load(
-        vfs,
-        art_ini,
-        &techno.image,
-        &art.section,
-        theater,
-        art.foundation.unwrap_or((1, 1)),
-    )
+    buildings::BuildingArt::load(vfs, art_ini, &techno.image, &art.section, theater)
 }
 
 /// SHP names to try for building image `image`: NewTheater art swaps the
@@ -874,7 +1125,7 @@ pub fn building_shp_candidates(image: &str, theater: Theater) -> Vec<String> {
     candidates
 }
 
-/// Palette colour of `index`, with the house remap range (16..=31)
+/// Voxel palette colour of `index`, with the house remap range (16..=31)
 /// tinted by `remap` at the source entry's brightness.
 pub(crate) fn remap_rgba(pal: &Palette, index: u8, remap: Option<[u8; 3]>) -> [u8; 4] {
     let source = pal.rgba(index);
@@ -920,6 +1171,20 @@ fn art_image(art: &IniFile, kind: &str) -> (String, bool, bool) {
     (image, flag("Theater"), flag("NewTheater"))
 }
 
+// Flat resource fields name the first member of a twelve-image family.
+// Keep explicit images and other overlay families as authored.
+fn deposit_variant(image: &str, x: u16, y: u16) -> Option<(String, Overlay)> {
+    let (prefix, kind) = if image.eq_ignore_ascii_case("TIB01") {
+        ("TIB", Overlay::Ore)
+    } else if image.eq_ignore_ascii_case("GEM01") {
+        ("GEM", Overlay::Gem)
+    } else {
+        return None;
+    };
+    let number = 1 + u32::from(x) * u32::from(y) % 12;
+    Some((format!("{prefix}{number:02}"), kind))
+}
+
 fn art_file(image: &str, theater_art: bool, theater: Theater) -> String {
     if theater_art {
         format!(
@@ -941,39 +1206,6 @@ pub fn house_color(rules: &IniFile, owner: &str) -> [u8; 3] {
         .map(|v| v.split(';').next().unwrap_or(v).trim().to_string())
         .unwrap_or_else(|| "LightGrey".to_string());
     named_color(rules, &name)
-}
-
-/// RGB for a named entry in the retail rules palette.
-pub fn named_color(rules: &IniFile, name: &str) -> [u8; 3] {
-    let hsv = rules
-        .section("Colors")
-        .and_then(|s| s.get(name))
-        .and_then(|value| {
-            let mut parts = value.split(';').next()?.split(',');
-            let mut next = || parts.next()?.trim().parse::<u8>().ok().map(u32::from);
-            let value = (next()?, next()?, next()?);
-            parts.next().is_none().then_some(value)
-        });
-    let Some((hue, saturation, value)) = hsv else {
-        return [170; 3];
-    };
-    // Evaluate the HSV ramps as integer ratios. Float cancellation at the
-    // minimum component previously turned exact 20 into 19 (SovietLoad).
-    let phase = hue * 6;
-    let sector = phase / 255 % 6;
-    let fraction = phase % 255;
-    let low = value * (255 - saturation) / 255;
-    let rising = value * (65025 - saturation * (255 - fraction)) / 65025;
-    let falling = value * (65025 - saturation * fraction) / 65025;
-    let rgb = match sector {
-        0 => [value, rising, low],
-        1 => [falling, value, low],
-        2 => [low, value, rising],
-        3 => [low, falling, value],
-        4 => [rising, low, value],
-        _ => [value, low, falling],
-    };
-    rgb.map(|v| v as u8)
 }
 
 /// Build the sim terrain grid for a parsed map: TMP terrain types and
@@ -1071,7 +1303,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn house_tint_uses_the_source_palette_shades() {
+    fn voxel_house_tint_uses_the_source_palette_shades() {
         let mut palette = Palette::parse(&[17; 768]).unwrap();
         palette.entries[16] = (63, 0, 0);
         palette.entries[23] = (0, 0, 41);
@@ -1094,6 +1326,7 @@ mod tests {
             height: 100,
             rgba: Vec::new(),
             terrain_coverage: None,
+            lighting: None,
             summary: String::new(),
             origin_x: -90,
             origin_y: 50,
@@ -1121,6 +1354,7 @@ mod tests {
             height: 10,
             rgba: vec![0; 400],
             terrain_coverage: None,
+            lighting: None,
             summary: String::new(),
             origin_x: -90,
             origin_y: -200,

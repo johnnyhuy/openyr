@@ -105,6 +105,56 @@ fn loose_open_retains_unique_lookup_empty_file_and_directory_policies() {
     println!("Unique mixed-case files retain exact loose/read bytes; empty files and directories stay ignored.");
 }
 
+#[cfg(unix)]
+#[test]
+fn loose_mapping_checks_the_opened_entry_and_preserves_fallback() {
+    use super::map_nonempty_file;
+    use std::os::unix::fs::symlink;
+
+    let install = Install::new();
+    install.write("source.shp", b"loose source");
+    install.write("empty.shp", b"");
+    install.write(
+        "RA2MD.MIX",
+        &mix(&[
+            ("root-link.shp", b"root fallback"),
+            ("pack-link.shp", b"pack fallback"),
+        ]),
+    );
+    let pack = install.0.join("addons/fixture/assets");
+    fs::create_dir_all(&pack).unwrap();
+    fs::create_dir(install.0.join("directory.shp")).unwrap();
+    fs::write(pack.join("pack-regular.shp"), b"regular pack asset").unwrap();
+    symlink("source.shp", install.0.join("root-link.shp")).unwrap();
+    symlink("pack-regular.shp", pack.join("pack-link.shp")).unwrap();
+
+    for name in ["root-link.shp", "directory.shp", "empty.shp", "absent.shp"] {
+        assert!(
+            map_nonempty_file(&install.0.join(name)).unwrap().is_none(),
+            "{name}"
+        );
+    }
+    assert!(map_nonempty_file(&pack.join("pack-link.shp"))
+        .unwrap()
+        .is_none());
+    let direct = map_nonempty_file(&install.0.join("source.shp"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(&direct[..], b"loose source");
+
+    let assets = AssetFs::open(&install.0).unwrap();
+    for (name, content) in [
+        ("root-link.shp", b"root fallback".as_slice()),
+        ("pack-link.shp", b"pack fallback".as_slice()),
+        ("pack-regular.shp", b"regular pack asset".as_slice()),
+    ] {
+        assert_eq!(assets.read(name), Some(content));
+    }
+    assert_eq!(assets.locate("root-link.shp").unwrap().source, "RA2MD.MIX");
+    assert_eq!(assets.locate("pack-link.shp").unwrap().source, "RA2MD.MIX");
+    println!("Opened loose assets skip links, directories, empty files and vanished entries. Loose and add-on archive fallback retains the expected bytes.");
+}
+
 #[test]
 fn addon_assets_resolve_by_pack_order_and_restore_the_base_on_removal() {
     let dir = Install::new();

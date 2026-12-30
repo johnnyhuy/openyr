@@ -232,6 +232,202 @@ fn default_loading_art_keeps_player_name_and_progress_visible() {
 }
 
 #[test]
+fn long_loading_player_names_keep_the_suffix_and_brackets() {
+    let mut state = state();
+    let art = Art::default();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |state: &State| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(&mut frame, width, height, &art, state, None, (-1.0, -1.0));
+            frame
+        };
+        let mut previous = None;
+        for id in ['A', 'B'] {
+            state.loading.config.players[0].name = format!("Allied skirmish commander slot {id}");
+            assert!(state.loading.config.validate().is_ok());
+            let visible = render(&state);
+            if width == 800 {
+                if let Some(out) = std::env::var_os("OPENYR_LOADING_PLAYER_LABEL_PROOF") {
+                    let out = std::path::PathBuf::from(out);
+                    std::fs::create_dir_all(&out).unwrap();
+                    std::fs::write(
+                        out.join(format!("player-{id}.png")),
+                        yr_render::png::encode_rgba(width, height, &visible),
+                    )
+                    .unwrap();
+                }
+            }
+            // Reserve both delimiters in the 30-glyph fallback field.
+            state.loading.config.players[0].name = format!(".. skirmish commander slot {id}");
+            assert!(
+                visible == render(&state),
+                "{width}x{height} needs the name suffix and brackets"
+            );
+            if let Some(previous) = previous {
+                assert!(visible != previous, "the names must remain distinct");
+            }
+            previous = Some(visible);
+        }
+    }
+}
+
+#[test]
+fn progress_border_survives_compact_sampling() {
+    let art = Art::default();
+    let mut state = state();
+    let border = [168, 168, 168, 255];
+    let black = [0, 0, 0, 255];
+    let fill = [120, 120, 120, 255];
+    let proof = std::env::var_os("OPENYR_PROGRESS_BORDER_PROOF").map(std::path::PathBuf::from);
+    for (width, height) in [(800, 600), (640, 480), (713, 507)] {
+        let layout = Layout::for_state(&state, width, height);
+        let project =
+            |origin: f64, edge: i32| (origin + f64::from(edge) * layout.scale).ceil() as usize;
+        let x = |edge| project(layout.origin.0, edge);
+        let y = |edge| project(layout.origin.1, edge);
+        for (stage, filled) in [
+            (LoadStage::Terrain, 27),
+            (LoadStage::Session, 0),
+            (LoadStage::Artwork, 54),
+        ] {
+            state.loading.stage = stage;
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                &art,
+                &state,
+                Some(&tiny_preview()),
+                (-1.0, -1.0),
+            );
+            if let Some(dir) = proof.as_ref().filter(|_| stage == LoadStage::Terrain) {
+                std::fs::create_dir_all(dir).unwrap();
+                std::fs::write(
+                    dir.join(format!("{width}x{height}-terrain.png")),
+                    yr_render::png::encode_rgba(width, height, &frame),
+                )
+                .unwrap();
+            }
+            let pixel = |column, row| frame.as_chunks::<4>().0[row * width as usize + column];
+            for column in x(21)..x(107) {
+                assert_eq!(pixel(column, y(329)), border, "{width}x{height} top edge");
+                assert_eq!(
+                    pixel(column, y(340) - 1),
+                    border,
+                    "{width}x{height} bottom edge"
+                );
+            }
+            for row in y(329)..y(340) {
+                assert_eq!(pixel(x(21), row), border, "{width}x{height} left edge");
+                assert_eq!(
+                    pixel(x(107) - 1, row),
+                    border,
+                    "{width}x{height} right edge"
+                );
+            }
+            for column in x(23)..x(105) {
+                let expected = if column < x(23 + filled) { fill } else { black };
+                assert_eq!(
+                    pixel(column, y(331)),
+                    expected,
+                    "{width}x{height} {stage:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn loading_fonts_fit_the_cancel_control() {
+    use font8x8::{UnicodeFonts, BASIC_FONTS};
+
+    let font = |repeat: u32, glyph_width| {
+        let rows = 8 * repeat;
+        let mut data = b"fonT".to_vec();
+        for field in [8, 1, rows, rows + 1, 95, rows + 1] {
+            data.extend(field.to_le_bytes());
+        }
+        data.resize(28 + 2 * 65536, 0);
+        for (index, byte) in (b' '..=b'~').enumerate() {
+            let at = 28 + usize::from(byte) * 2;
+            data[at..at + 2].copy_from_slice(&(index as u16 + 1).to_le_bytes());
+            data.push(glyph_width);
+            for row in BASIC_FONTS.get(char::from(byte)).unwrap() {
+                data.extend(std::iter::repeat_n(row.reverse_bits(), repeat as usize));
+            }
+        }
+        Art::load(&AssetFs::from_files(vec![("GAME.FNT".into(), data)]))
+    };
+    let usable = font(2, 6);
+    let wide = font(2, 8);
+    let tall = font(3, 8);
+    let fallback = Art::load(&AssetFs::from_files(Vec::new()));
+    let mut state = state();
+    state.keyboard_focus = true;
+    assert_eq!(usable.font.as_ref().unwrap().lines, 16);
+    assert_eq!(wide.font.as_ref().unwrap().lines, 16);
+
+    for (width, height) in [(800, 600), (640, 480)] {
+        let layout = Layout::for_state(&state, width, height);
+        let (x, y, w, h) = layout.button(0, Button::Back);
+        let scale =
+            |origin: f64, edge: i32| (origin + f64::from(edge) * layout.scale).ceil() as usize;
+        let left = scale(layout.origin.0, x);
+        let right = scale(layout.origin.0, x + w);
+        let top = scale(layout.origin.1, y);
+        let bottom = scale(layout.origin.1, y + h);
+        let same_control = |a: &[u8], b: &[u8]| {
+            (top..bottom).all(|row| {
+                let start = row * width as usize;
+                let span = (start + left) * 4..(start + right) * 4;
+                a[span.clone()] == b[span]
+            })
+        };
+        let render = |name, art: &Art| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            let cursor = (
+                layout.origin.0 + 25.0 * layout.scale,
+                layout.origin.1 + 576.0 * layout.scale,
+            );
+            draw(&mut frame, width, height, art, &state, None, cursor);
+            if let Some(out) = std::env::var_os("OPENYR_LOADING_FONT_PROOF") {
+                let out = std::path::PathBuf::from(out);
+                std::fs::create_dir_all(&out).unwrap();
+                std::fs::write(
+                    out.join(format!("{width}x{height}-{name}.png")),
+                    yr_render::png::encode_rgba(width, height, &frame),
+                )
+                .unwrap();
+            }
+            frame
+        };
+        let oversize = render("oversize-font", &tall);
+        let stock_height = render("stock-height-font", &usable);
+        let wide_face = render("wide-font", &wide);
+        let default = render("fallback-font", &fallback);
+        assert!(
+            oversize == default,
+            "{width}x{height} must use fallback glyphs"
+        );
+        assert!(
+            !same_control(&stock_height, &default),
+            "{width}x{height} must use the fitting font"
+        );
+        assert!(
+            same_control(&wide_face, &default),
+            "{width}x{height} Cancel must use the full fallback label and underline"
+        );
+        let above_control = ..top * width as usize * 4;
+        assert!(
+            wide_face[above_control] != default[above_control],
+            "{width}x{height} must keep the wide font on other labels"
+        );
+    }
+    assert!(tall.font.is_none());
+}
+
+#[test]
 fn preview_keeps_its_aspect_ratio_and_invalid_art_stays_recoverable() {
     let art = Art::default();
     let state = state();
@@ -280,6 +476,140 @@ fn preview_keeps_its_aspect_ratio_and_invalid_art_stays_recoverable() {
     let mut wrong_size = vec![0, 0, 1, 0, 1, 0, 1, 0];
     wrong_size.resize(32, 0);
     assert!(decode_background(&wrong_size, &[0; 768]).is_none());
+}
+
+#[test]
+fn narrow_map_previews_remain_visible() {
+    let mut failures = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        for (page, front, (left, top, pane_width, pane_height)) in [
+            (Page::Skirmish, true, (644, 37, 145, 113)),
+            (Page::ChooseMap, true, (643, 37, 146, 114)),
+            (Page::Loading, true, PREVIEW),
+            (Page::Loading, false, PREVIEW),
+        ] {
+            let mut state = state();
+            state.page = page;
+            state.front = front;
+            let layout = Layout::for_state(&state, width, height);
+            let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+            for (sw, sh) in [(1, 640), (640, 1)] {
+                let mut map = tiny_preview();
+                map.width = sw;
+                map.height = sh;
+                map.rgba = [255, 0, 255, 255].repeat((sw * sh) as usize);
+                let mut frame = vec![0; (width * height * 4) as usize];
+                if state.page == Page::Loading {
+                    draw(
+                        &mut frame,
+                        width,
+                        height,
+                        &Art::default(),
+                        &state,
+                        Some(&map),
+                        (-1.0, -1.0),
+                    );
+                } else {
+                    crate::frontend::draw(
+                        &mut frame,
+                        width,
+                        height,
+                        &crate::frontend::Art::default(),
+                        crate::frontend::Scene {
+                            state: &state,
+                            movie: None,
+                            preview: Some(&map),
+                            phase: 0,
+                            cursor: (-1.0, -1.0),
+                        },
+                    );
+                }
+                if let Some(out) = std::env::var_os("OPENYR_NARROW_PREVIEW_PROOF")
+                    .filter(|_| width == 640 && state.page == Page::Loading && front && sh == 1)
+                {
+                    std::fs::write(
+                        std::path::PathBuf::from(out).join("narrow-preview.png"),
+                        yr_render::png::encode_rgba(width, height, &frame),
+                    )
+                    .unwrap();
+                }
+                let paint: Vec<_> = frame
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, pixel)| **pixel == [248, 0, 248, 255])
+                    .map(|(at, _)| (at % width as usize, at / width as usize))
+                    .collect();
+                let x_range = edge(left)..edge(left + pane_width);
+                let y_range = edge(top)..edge(top + pane_height);
+                assert!(paint
+                    .iter()
+                    .all(|(x, y)| x_range.contains(x) && y_range.contains(y)));
+                if let Some(&(x, y)) = paint.first() {
+                    let (minor_center, minor, major, major_expected) = if sw == 1 {
+                        (
+                            edge(left + pane_width / 2),
+                            x,
+                            paint.last().unwrap().1 - y + 1,
+                            y_range.len(),
+                        )
+                    } else {
+                        (
+                            edge(top + pane_height / 2),
+                            y,
+                            paint.last().unwrap().0 - x + 1,
+                            x_range.len(),
+                        )
+                    };
+                    assert!(minor.abs_diff(minor_center) <= 1);
+                    assert!(major.abs_diff(major_expected) <= 1);
+                    assert!((major..=2 * major).contains(&paint.len()));
+                } else {
+                    failures.push((width, height, format!("{:?}", state.page), front, sw, sh));
+                }
+                println!(
+                    "{:?}, front={front}, {width}x{height}, {sw}x{sh} source: {} visible pixels",
+                    state.page,
+                    paint.len()
+                );
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "valid thumbnails disappeared: {failures:?}"
+    );
+}
+
+#[test]
+fn loading_cancel_names_both_keyboard_shortcuts() {
+    let mut frame = vec![0; 800 * 600 * 4];
+    draw(
+        &mut frame,
+        800,
+        600,
+        &Art::default(),
+        &state(),
+        None,
+        (-1.0, -1.0),
+    );
+    let mut expected = [0; 144 * 8 * 4];
+    let mut canvas = Canvas {
+        frame: &mut expected,
+        width: 144,
+        height: 8,
+        face: Typeface(None),
+    };
+    canvas.rect((0, 0), (144, 8), [0, 8, 24, 255]);
+    canvas.text((0, 0), "Cancel (Esc/Enter)", FALLBACK_CAPTION, 18);
+    for (row, expected_row) in expected.as_chunks::<{ 144 * 4 }>().0.iter().enumerate() {
+        let start = ((573 + row) * 800 + 24) * 4;
+        assert!(
+            &frame[start..start + expected_row.len()] == expected_row,
+            "the loading Cancel label should show both shortcuts"
+        );
+    }
 }
 
 #[test]
@@ -469,6 +799,55 @@ fn retail_country_choices_preserve_each_source_map_and_selected_bar_color() {
 }
 
 #[test]
+fn long_loading_names_keep_the_distinguishing_suffix() {
+    let art = Art::default();
+    let mut state = state();
+    state.loading.map_name.clear();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |state: &State| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(&mut frame, width, height, &art, state, None, (-1.0, -1.0));
+            frame
+        };
+        let mut previous = None;
+        for id in ['A', 'B'] {
+            state.loading.name = format!("Evening checkpoint for an Allied skirmish {id}");
+            let visible = render(&state);
+            if width == 800 {
+                if let Some(out) = std::env::var_os("OPENYR_LOADING_NAME_PROOF") {
+                    let out = std::path::PathBuf::from(out);
+                    std::fs::create_dir_all(&out).unwrap();
+                    std::fs::write(
+                        out.join(format!("checkpoint-{id}.png")),
+                        yr_render::png::encode_rgba(width, height, &visible),
+                    )
+                    .unwrap();
+                }
+            }
+            // At eight pixels per fallback glyph, the caption fits 33 glyphs.
+            state.loading.name = format!("..kpoint for an Allied skirmish {id}");
+            let expected = render(&state);
+            assert!(
+                visible == expected,
+                "{width}x{height} checkpoint {id} must show its suffix"
+            );
+            if let Some(previous) = previous {
+                assert!(visible != previous, "checkpoint labels must differ");
+            }
+            previous = Some(visible);
+        }
+
+        state.loading.name = format!("{}A", "X".repeat(10_000));
+        let oversized = render(&state);
+        state.loading.name = format!("..{}A", "X".repeat(30));
+        assert!(
+            oversized == render(&state),
+            "retain the end of an oversized name"
+        );
+    }
+}
+
+#[test]
 fn unresolved_saved_identity_does_not_show_the_previous_country_or_names() {
     let mut art = Art::default();
     art.backgrounds.push((
@@ -545,6 +924,7 @@ fn retail_loading_glyph_masks_and_badge_match_public_original_capture() {
         "New Player",
         [58, 210, 41, 255],
         1,
+        1,
     );
     // Independent masks from CodeWeavers' 800x600 original-game PNG. Both
     // sides are normalized to RGB565 high bits; the source file stays external.
@@ -597,8 +977,66 @@ fn retail_loading_glyph_masks_and_badge_match_public_original_capture() {
 }
 
 #[test]
+fn loading_briefing_wraps_an_unbroken_translation() {
+    let state = state();
+    let render = |brief: String| {
+        let art = Art {
+            strings: Some(CsfFile {
+                version: 3,
+                entries: vec![yr_formats::CsfEntry {
+                    label: "LoadBrief:USA".into(),
+                    value: Some(brief),
+                    sound: None,
+                }],
+            }),
+            ..Art::default()
+        };
+        let mut frame = vec![0; 800 * 600 * 4];
+        draw(&mut frame, 800, 600, &art, &state, None, (-1.0, -1.0));
+        frame
+    };
+    let first = "A".repeat(50);
+    let second = "B".repeat(50);
+    let tail = format!("{} Begin here", "C".repeat(30));
+    let visible = render(format!("{first}{second}{tail}"));
+    if let Some(out) = std::env::var_os("OPENYR_BRIEF_WRAP_PROOF") {
+        let out = std::path::PathBuf::from(out);
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(
+            out.join("briefing.png"),
+            yr_render::png::encode_rgba(800, 600, &visible),
+        )
+        .unwrap();
+    }
+    let mut expected = render(String::new());
+    let mut canvas = Canvas {
+        frame: &mut expected,
+        width: 800,
+        height: 600,
+        face: Typeface(None),
+    };
+    for (row, line) in [&first, &second, &tail].into_iter().enumerate() {
+        canvas.text(
+            (20, 158 + row as i32 * 17),
+            line,
+            FALLBACK_CAPTION,
+            line.len(),
+        );
+    }
+    assert!(
+        visible == expected,
+        "all three rows must reach the loading frame"
+    );
+}
+
+#[test]
 fn long_briefs_missing_flags_and_client_progress_remain_bounded() {
     let face = Typeface(None);
+    assert_eq!(wrap(face, "One  two\nthree", 64), ["One two", "three"]);
+    assert_eq!(
+        wrap(face, "\u{e9}\u{e9}\u{e9}\u{e9} Go", 24),
+        ["\u{e9}\u{e9}\u{e9}", "\u{e9}", "Go"]
+    );
     let lines = wrap(face, &"word ".repeat(10_000), 100);
     assert!(lines.len() <= 4 && lines.iter().all(|s| face.width(s) <= 100));
     assert!(decode_flag(PcxImage {
@@ -614,7 +1052,7 @@ fn long_briefs_missing_flags_and_client_progress_remain_bounded() {
         height: 600,
         face,
     };
-    client(&mut canvas, None, "Player", [255, 0, 0, 255], i32::MAX);
+    client(&mut canvas, None, "Player", [255, 0, 0, 255], i32::MAX, 1);
     assert_eq!(
         &pixels[(331 * 800 + 104) * 4..(331 * 800 + 104) * 4 + 4],
         &[180, 0, 0, 255]

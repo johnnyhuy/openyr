@@ -43,13 +43,24 @@ fn health_pixels(app: &App, id: u32, size: (u32, u32)) -> (Vec<u8>, Vec<usize>) 
         (ground.1 - app.view.cam_y) * app.view.zoom,
     );
     let mut expected = vec![0; (size.0 * size.1 * 4) as usize];
-    crate::unit_status::draw_health(
-        &mut expected,
-        size,
-        (center.0, center.1 - (half.max(8.0) + 6.0) * 0.5 - 6.0),
-        half * 2.0,
-        fraction,
-    );
+    if let Some(b) = session.sim.buildings().iter().find(|b| b.id == id) {
+        session.draw_building_status(
+            &mut expected,
+            size,
+            b,
+            center,
+            app.view.zoom / map.scale.max(1) as f32,
+            false,
+        );
+    } else {
+        crate::unit_status::draw_health(
+            &mut expected,
+            size,
+            (center.0, center.1 - (half.max(8.0) + 6.0) * 0.5 - 6.0),
+            half * 2.0,
+            fraction,
+        );
+    }
     let indices = expected
         .as_chunks::<4>()
         .0
@@ -147,11 +158,11 @@ fn hover_health_shows_healthy_selection_attack_and_structure_previews() {
             }
         }
     }
-    println!("45 layout/zoom/target cases show exact existing health pips on resolved healthy hover targets and remove them on leave, preserving selection/camera/orders/Session bytes.");
+    println!("45 layout/zoom/target cases show unit pips and sloped building health bars on healthy hover targets and remove them on leave, preserving selection/camera/orders/Session bytes.");
 }
 
 #[test]
-fn hover_health_respects_input_ownership_and_keeps_prior_visibility() {
+fn hover_health_respects_input_ownership_and_hides_damage_on_leave() {
     let size = (640, 480);
     for guard in 0..13 {
         let (mut app, own, enemy) = canvas(size);
@@ -187,6 +198,7 @@ fn hover_health_respects_input_ownership_and_keeps_prior_visibility() {
         target: enemy,
     }]);
     point_at(&mut app, enemy, size);
+    assert_bar(&app, enemy, size, true);
     app.pointer_moved((app.cursor.0 + 90.0, app.cursor.1 + 90.0));
     assert!(app.current_attack_targets().contains(&enemy));
     assert_bar(&app, enemy, size, false);
@@ -206,10 +218,12 @@ fn hover_health_respects_input_ownership_and_keeps_prior_visibility() {
     bytes.extend(serde_json::to_vec(&json).unwrap());
     *sim = yr_sim::Sim::from_save_bytes(&bytes).unwrap();
     point_at(&mut app, enemy, size);
+    app.selected = [own].into();
+    assert_bar(&app, enemy, size, true);
     app.pointer_moved((app.cursor.0 + 90.0, app.cursor.1 + 90.0));
     assert!(app.hover_target(size).is_none());
-    assert_bar(&app, enemy, size, true);
-    println!("Thirteen ownership/modal/focus/selection guards suppress extra healthy bars; selected and damaged bars remain visible without hover.");
+    assert_bar(&app, enemy, size, false);
+    println!("A damaged target loses its bar when hover ends. Selection retains its own bar.");
 }
 
 fn capture(app: &App, size: (u32, u32), phase: &str, target: u32) {

@@ -67,10 +67,15 @@ codec from frame zero. Cancellation wakes the deadline wait and joins the
 worker; spurious wakeups do not advance the clock. Decoder errors become a
 recoverable menu message.
 
-Before codec construction, the native menu limits input to 16 MiB, each
-canvas dimension to 1024, frame count to 30,000 and rate to 1-60 fps. It accepts
-BIKi without audio/scaling/alpha flags. Other movie classes require a separate
-playback policy. Hostile header/index cases run without retail assets.
+The native menu checks the 16 MiB compressed input limit on the mounted
+slice before taking ownership of the clip (#854). It applies its 30,000-frame
+budget before the parser allocates the index. The inspection parser still
+supports the full frame range allowed by the input file. Before codec
+construction, the menu also limits each canvas dimension to 1024 and the
+rate to 1-60 fps. It accepts BIKi without audio/scaling/alpha flags. Other
+movie classes require a separate playback policy. Authored checks cover
+the frame budget, valid packet lookup at the limit and the front-menu
+recovery dialog for an oversized clip.
 
 `OPENYR_FRONT_PROOF` exports sampled source and native composite frames.
 Adding `OPENYR_FRONT_VIDEO=1` exports all 431 native compositions for a proof
@@ -79,11 +84,29 @@ recording. Keep every derived image/video outside git.
 
 ## Asynchronous movie-error recovery
 
-A front-menu decoder error enters its recovery dialog through the normal app
-modal transition (#288, #96). This retains the existing return-to-Main route,
+A front-menu decoder error that opens a new dialog uses the normal app
+modal transition (#288, #96). An error during Loading returns to Main,
 cancels active load work and drops its queued replacement. Late preview/load
 results and progress cannot dismiss the error or restart Loading. Held keys,
 modifiers and pointer tracking are cleared before acknowledgement.
+From Single Player, Return restores Single Player and cancels the held click
+so a fresh Load or Skirmish action is required (#1672).
+From the Exit confirmation, Return restores the prompt (#1676). A release
+from the interrupted Confirm click and repeats of the acknowledgement key
+leave the prompt open. Escape declines it, and a fresh Confirm action exits.
+The shared handler test exercises 640x480, 800x600 and 1280x800.
+If Skirmish setup is already open, Return resumes that setup with its edited
+values and prepared preview (#1661).
+From the Battle chooser, Return restores the selected row, list position
+and any ready preview (#1663). A fresh Use Map action commits the selection.
+From the front Load or Delete list, Return restores the selected save and
+scroll position (#1665). If the error interrupts confirmation, Return also
+restores that list and requires a fresh Load or Delete request (#1667).
+From front Options, Keyboard or Controls, Return resumes the same page with
+applied settings intact. An interrupted drag, click or key capture ends when
+the diagnostic opens (#1669).
+If a diagnostic is already visible, the decoder error appends to it and
+preserves its Return control and reading position (#1289).
 
 Asset-independent tests run the actual Movie decoder on the existing 56-byte
 synthetic malformed BIKi container, then deliver controlled load-channel success,

@@ -2,6 +2,7 @@
 
 use crate::sprites::Sprite;
 use std::collections::{HashMap, VecDeque};
+use std::num::NonZeroU64;
 use yr_assets::AssetFs;
 use yr_formats::{IniFile, IniSection, Palette, ShpFile};
 
@@ -21,30 +22,50 @@ pub(crate) fn damage_smoke_spec(
     hp: i64,
     max_hp: i64,
 ) -> Option<DamageSmokeSpec> {
-    let value = rules.value("AudioVisual", "ConditionYellow")?;
-    // Bound the whole part before the shared exact-decimal conversion.
-    let number = value
-        .trim()
-        .strip_suffix('%')
-        .unwrap_or(value.trim())
-        .trim();
-    let whole = number
-        .strip_prefix('+')
-        .unwrap_or(number)
-        .split('.')
-        .next()?;
-    if !whole.is_empty() && whole.parse::<u64>().ok()? > 100 {
+    let threshold = yr_rules::condition_yellow(rules)?;
+    if !emits(threshold, hp, max_hp) {
         return None;
     }
-    let threshold = yr_rules::Decimal::parse(value)?;
-    if threshold <= yr_rules::Decimal::ZERO
-        || threshold > yr_rules::Decimal::ONE
-        || hp <= 0
-        || max_hp <= 0
-        || i128::from(hp) * 1_000_000 > i128::from(max_hp) * i128::from(threshold.units())
-    {
-        return None;
+    smoke_system(rules, kind)
+}
+
+fn emits(threshold: yr_rules::Decimal, hp: i64, max_hp: i64) -> bool {
+    hp > 0
+        && max_hp > 0
+        && i128::from(hp) * 1_000_000 <= i128::from(max_hp) * i128::from(threshold.units())
+}
+
+/// Timing and emission rules for advancing a match without a sprite cache.
+pub struct SmokeProfile {
+    pub spec: DamageSmokeSpec,
+    threshold: yr_rules::Decimal,
+    frames: u64,
+    advance: u64,
+}
+
+impl SmokeProfile {
+    pub fn load(fs: &AssetFs, rules: &IniFile, kind: &str) -> Option<Self> {
+        let threshold = yr_rules::condition_yellow(rules)?;
+        let spec = smoke_system(rules, kind)?;
+        let clip = Clip::load_smoke(fs, rules, &spec.particle)?;
+        Some(Self {
+            spec,
+            threshold,
+            frames: (clip.end - clip.start) as u64,
+            advance: clip.delay.get(),
+        })
     }
+
+    pub fn emits(&self, hp: i64, max_hp: i64, tick: u64) -> bool {
+        tick.is_multiple_of(self.spec.interval) && emits(self.threshold, hp, max_hp)
+    }
+
+    pub fn alive(&self, age: u64) -> bool {
+        smoke_phase(age, self.advance) < self.frames
+    }
+}
+
+fn smoke_system(rules: &IniFile, kind: &str) -> Option<DamageSmokeSpec> {
     let systems: Vec<_> = rules
         .value(kind, "DamageParticleSystems")?
         .split(',')
@@ -78,25 +99,41 @@ pub(crate) fn damage_smoke_spec(
     })
 }
 
+/// An animation or its sound in each damage band. Keep missing entries
+/// in place so a silent or invalid band cannot shift the later ones.
+pub struct ImpactList<T>(Vec<Option<T>>);
+
+impl<T> ImpactList<T> {
+    pub fn load<'a>(
+        section: &'a IniSection,
+        mut resolve: impl FnMut(&'a str) -> Option<T>,
+    ) -> Option<Self> {
+        if section.get_bool("EMEffect") == Some(true) {
+            return None;
+        }
+        let mut entries = Vec::new();
+        for name in section.get("AnimList")?.split(',').map(str::trim) {
+            if entries.len() == 128 {
+                return None;
+            }
+            entries.push(if safe_name(name) { resolve(name) } else { None });
+        }
+        entries.iter().any(Option::is_some).then_some(Self(entries))
+    }
+
+    /// The delivered damage before armour selects a 25-point band.
+    pub fn get(&self, damage: i64) -> Option<&T> {
+        if damage <= 0 {
+            return None;
+        }
+        let index = usize::try_from(damage / 25).ok()?.min(self.0.len() - 1);
+        self.0[index].as_ref()
+    }
+}
+
 pub(crate) fn impact_name(section: &IniSection, damage: i64) -> Option<String> {
-    if damage <= 0 || section.get_bool("EMEffect") == Some(true) {
-        return None;
-    }
-    let names: Vec<_> = section
-        .get("AnimList")?
-        .split(',')
-        .map(str::trim)
-        .take(129)
-        .collect();
-    if names.is_empty() || names.len() > 128 {
-        return None;
-    }
-    // Retail lists increase with delivered damage. The documented 25-point
-    // bands ignore target armour and clamp to the final available entry.
-    let index = usize::try_from(damage / 25).ok()?.min(names.len() - 1);
-    names
-        .get(index)
-        .filter(|name| safe_name(name))
+    ImpactList::load(section, Some)?
+        .get(damage)
         .map(|name| name.to_string())
 }
 
@@ -107,15 +144,25 @@ struct Clip {
     loop_start: usize,
     loop_end: usize,
     loop_count: u64,
-    pace: Pace,
+    delay: NonZeroU64,
+    /// Smoke steps on the first behaviour tick and uses StateAIAdvance.
+    particle: bool,
     alpha: u8,
 }
 
-enum Pace {
-    /// Animation `Rate`. The delay is `900 / Rate` logic ticks.
-    Anim(u64),
-    /// Particle `StateAIAdvance`, still sampled with the provisional factor of 4.
-    Smoke(u64),
+/// Source-frame offset for an even particle stamp whose residue is 0.
+///
+/// Smoke behaviour at `0x62c344` steps when
+/// `(stamp + MaxEC - lifetime) % (StateAIAdvance + (stamp & 1))` is 0,
+/// then decrements the remaining life. An even stamp uses
+/// `StateAIAdvance` itself. Residue 0 steps on the first behaviour tick
+/// and again every `StateAIAdvance` ticks after that. Age 0 is the
+/// emission sample, before that tick.
+pub(crate) fn smoke_phase(age: u64, advance: u64) -> u64 {
+    age.checked_sub(1)
+        .and_then(|elapsed| elapsed.checked_div(advance))
+        .map(|steps| steps + 1)
+        .unwrap_or(0)
 }
 
 fn safe_name(name: &str) -> bool {
@@ -171,7 +218,7 @@ impl Clip {
         let loop_start = usize::try_from(number("LoopStart", start as u64)?).ok()?;
         let loop_end = usize::try_from(number("LoopEnd", end as u64)?).ok()?;
         let loop_count = number("LoopCount", 1)?;
-        let rate = number("Rate", 900)?;
+        let delay = crate::anim_clock::frame_delay(section.and_then(|s| s.get("Rate")))?;
         let translucent = section
             .and_then(|s| s.get_bool("Translucent"))
             .unwrap_or(false);
@@ -183,7 +230,6 @@ impl Clip {
             || loop_start >= loop_end
             || loop_end > end
             || !(1..=1024).contains(&loop_count)
-            || rate == 0
             || transparency > 100
         {
             return None;
@@ -195,15 +241,17 @@ impl Clip {
             loop_start,
             loop_end,
             loop_count,
-            pace: Pace::Anim(rate),
+            delay,
+            particle: false,
             alpha: (255 * (100 - transparency) / 100) as u8,
         })
     }
 
     fn frame(&self, ticks: u64) -> Option<usize> {
-        let phase = match self.pace {
-            Pace::Anim(rate) => u128::from(crate::anim_clock::frame_phase(ticks, rate)),
-            Pace::Smoke(advance) => u128::from(ticks) * 4 / u128::from(advance),
+        let phase = if self.particle {
+            u128::from(smoke_phase(ticks, self.delay.get()))
+        } else {
+            u128::from(ticks / self.delay)
         };
         let prefix = (self.loop_start - self.start) as u128;
         if phase < prefix {
@@ -262,7 +310,8 @@ impl Clip {
             loop_start: start,
             loop_end: end,
             loop_count: 1,
-            pace: Pace::Smoke(advance),
+            delay: NonZeroU64::new(advance)?,
+            particle: true,
             alpha: (255 * (100 - transparency) / 100) as u8,
         })
     }
@@ -311,6 +360,26 @@ impl Effects {
         let file = clip.file.clone();
         let alpha = clip.alpha;
         self.sprite(fs, name, frame, &file, alpha)
+    }
+
+    // The observed window has a bright core. Preserve the palette intensity
+    // unless the clip specifies an explicit transparency percentage.
+    pub fn window(
+        &mut self,
+        fs: &AssetFs,
+        art: &IniFile,
+        name: &str,
+        ticks: u64,
+    ) -> Option<&Sprite> {
+        let clip = self.clip(fs, art, name)?;
+        let frame = clip.frame(ticks)?;
+        let file = clip.file.clone();
+        let alpha = if art.value(name, "Translucency").is_some() {
+            clip.alpha
+        } else {
+            255
+        };
+        self.sprite(fs, &format!("window:{name}"), frame, &file, alpha)
     }
 
     fn smoke_clip(&mut self, fs: &AssetFs, rules: &IniFile, name: &str) -> Option<&Clip> {

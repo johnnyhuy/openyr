@@ -1,30 +1,39 @@
 //! Bounded world-segment rasterization for transient projectile line trails.
 
-use crate::{effects::Trail, interaction::ground_point};
+use crate::effects::Trail;
 use yr_render::RenderedMap;
-use yr_sim::TerrainGrid;
 
 pub struct View<'a> {
     pub size: (u32, u32),
     pub viewport_width: u32,
     pub map: &'a RenderedMap,
-    pub terrain: Option<&'a TerrainGrid>,
-    pub camera: (f32, f32, f32),
+    pub zoom: f32,
 }
 
 /// One native world pixel of additive color, scaled with the shared camera.
 /// Original raster width, blending and fade cadence remain uncalibrated.
-pub fn draw(frame: &mut [u8], trail: &Trail, tick: u64, view: View<'_>) {
+pub fn draw(
+    frame: &mut [u8],
+    trail: &Trail,
+    end: (f32, f32),
+    tick: u64,
+    view: View<'_>,
+    project: impl Fn(f32, f32) -> (f64, f64),
+) {
     let View {
         size,
         viewport_width,
         map,
-        terrain,
-        camera,
+        zoom,
     } = view;
     let Some(color) = trail.color(tick) else {
         return;
     };
+    let mut rgba = [color[0], color[1], color[2], 255];
+    if let Some(light) = map.lighting.as_deref() {
+        light.apply(&mut rgba);
+    }
+    let [r, g, b, _] = rgba;
     let (width, height) = size;
     if (width as usize)
         .checked_mul(height as usize)
@@ -33,23 +42,23 @@ pub fn draw(frame: &mut [u8], trail: &Trail, tick: u64, view: View<'_>) {
     {
         return;
     }
-    let (cam_x, cam_y, zoom) = camera;
-    let project = |p: (yr_sim::Fix, yr_sim::Fix)| {
-        let (x, y) = ground_point(
-            map,
-            terrain,
-            (p.0.raw() as f32 / 256.0, p.1.raw() as f32 / 256.0),
-        );
-        (f64::from((x - cam_x) * zoom), f64::from((y - cam_y) * zoom))
+    let scale = f64::from(zoom / map.scale.max(1) as f32);
+    let start = (
+        trail.from.0.raw() as f32 / 256.,
+        trail.from.1.raw() as f32 / 256.,
+    );
+    let endpoint = |(x, y), (dx, dy): (f32, f32)| {
+        let (x, y) = project(x, y);
+        (x + f64::from(dx) * scale, y + f64::from(dy) * scale)
     };
     raster(
         frame,
         size,
         viewport_width,
-        project(trail.from),
-        project(trail.to),
-        f64::from(zoom / map.scale.max(1) as f32),
-        color,
+        endpoint(start, trail.offsets[0]),
+        endpoint(end, trail.offsets[1]),
+        scale,
+        [r, g, b],
     );
 }
 

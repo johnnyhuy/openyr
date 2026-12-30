@@ -105,6 +105,61 @@ fn surface_change_between_press_and_release_cannot_activate_a_menu_control() {
 }
 
 #[test]
+fn unusable_resize_blocks_pointer_until_fresh_motion_after_restore() {
+    use yr_app::menu::Button;
+
+    for (unusable, scale) in [
+        ((0, 800), 1.0),
+        ((1280, 0), 1.0),
+        ((0, 0), 1.0),
+        ((1280, 800), f64::NAN),
+    ] {
+        let mut app = chooser();
+        let (width, height) = app.camera_size();
+        let layout = Layout::for_state(&app.menu, width, height);
+        let index = app
+            .menu
+            .buttons()
+            .iter()
+            .position(|b| b.0 == Button::Back)
+            .unwrap();
+        let (x, y, _, _) = layout.button(index, Button::Back);
+        let back = (
+            layout.origin.0 + f64::from(x + 10) * layout.scale,
+            layout.origin.1 + f64::from(y + 10) * layout.scale,
+        );
+        let wheel = MouseScrollDelta::LineDelta(0.0, -1.0);
+
+        app.pointer_moved(back);
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        assert_eq!(app.menu.pressed, Some(Button::Back));
+        app.resize_window(unusable, scale).unwrap();
+        assert_eq!(app.camera_size(), (width, height));
+        app.pointer_moved(back);
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        app.pointer_wheel(wheel);
+        assert_eq!(app.menu.maps.top, 4, "{unusable:?} at {scale}");
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        assert!(app.menu.pressed.is_none());
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        assert_eq!(app.menu.page, Page::ChooseMap);
+        assert!(!app.pointer.inside);
+
+        app.resize_window((width, height), 1.0).unwrap();
+        app.pointer_wheel(wheel);
+        assert_eq!(app.menu.maps.top, 4);
+        app.pointer_moved(back);
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        assert_eq!(app.menu.page, Page::ChooseMap);
+        app.pointer_wheel(wheel);
+        assert_eq!(app.menu.maps.top, 5);
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        assert_eq!(app.menu.page, Page::SinglePlayer);
+    }
+}
+
+#[test]
 fn menu_motion_keeps_the_first_match_pan_delta_local() {
     let mut app = new_app(String::new(), String::new(), 1);
     app.map = Some(yr_render::RenderedMap {
@@ -112,6 +167,7 @@ fn menu_motion_keeps_the_first_match_pan_delta_local() {
         height: 4000,
         rgba: Vec::new(),
         terrain_coverage: None,
+        lighting: None,
         summary: String::new(),
         origin_x: 0,
         origin_y: 0,
@@ -186,6 +242,93 @@ fn retail_pointer_guards_preserve_match_saves_and_valid_world_actions() {
 mod drag;
 
 mod cancel;
+
+#[test]
+fn menu_wheel_ignores_margins_inside_the_framebuffer() {
+    let mut differences = Vec::new();
+    for (width, height) in [(1280, 800), (700, 480)] {
+        for (name, front, page) in [
+            ("map chooser", true, Page::ChooseMap),
+            ("saved matches", false, Page::Load),
+            (
+                "pause recovery",
+                false,
+                Page::Message {
+                    text: "Diagnostic line\n".repeat(80),
+                    back: Box::new(Page::Save),
+                },
+            ),
+            (
+                "recovery message",
+                true,
+                Page::Message {
+                    text: "Diagnostic line\n".repeat(80),
+                    back: Box::new(Page::Main),
+                },
+            ),
+        ] {
+            let mut app = chooser();
+            app.resize_window((width, height), 1.0).unwrap();
+            app.menu.front = front;
+            app.menu.set(page);
+            app.menu.slots = (0..40)
+                .map(|i| yr_app::menu::Slot {
+                    name: format!("Match {i}"),
+                    path: PathBuf::from(format!("Match {i}.oyrsave")),
+                })
+                .collect();
+            app.menu.select_slot(2);
+            let size = app.camera_size();
+            assert_eq!(size, (width, height));
+            let layout = Layout::for_state(&app.menu, width, height);
+            let current = |app: &App| {
+                let top = match app.menu.page {
+                    Page::ChooseMap => app.menu.maps.top,
+                    Page::Load => app.menu.scroll,
+                    _ => app.menu.message_scroll,
+                };
+                (top, app.menu.wheel_remainder)
+            };
+            let middle = (f64::from(width) / 2.0, f64::from(height) / 2.0);
+            let margin = (layout.origin.0 - 1.0, middle.1);
+            assert!(layout.local(middle).is_some() && layout.local(margin).is_none());
+            let half_row = MouseScrollDelta::LineDelta(0.0, -0.5);
+            app.pointer_moved(middle);
+            let top = current(&app).0;
+            app.pointer_wheel(half_row);
+            assert_eq!(current(&app), (top, 0.5));
+            app.pointer_moved(margin);
+            assert!(app.pointer.active(size, app.cursor));
+            app.pointer_wheel(MouseScrollDelta::LineDelta(0.0, -2.25));
+            let after_margin = current(&app);
+
+            if let Some(out) = std::env::var_os("OPENYR_MENU_MARGIN_WHEEL_PROOF")
+                .filter(|_| width == 1280 && name == "map chooser")
+            {
+                let mut frame = vec![0; (width * height * 4) as usize];
+                app.compose(&mut frame, width, height);
+                std::fs::write(
+                    PathBuf::from(out).join("menu-margin-wheel.png"),
+                    yr_render::png::encode_rgba(width, height, &frame),
+                )
+                .unwrap();
+            }
+
+            app.pointer_moved(middle);
+            app.pointer_wheel(half_row);
+            let after_return = current(&app);
+            println!("{width}x{height} {name}: top began at {top}, margin {after_margin:?}, return {after_return:?}");
+            if after_margin != (top, 0.5) || after_return != (top + 1, 0.0) {
+                differences.push((width, height, name, after_margin, after_return));
+            }
+            assert_eq!(app.menu.selected, Some(2));
+        }
+    }
+    assert!(
+        differences.is_empty(),
+        "menu margins consumed wheel input: {differences:?}"
+    );
+}
 
 #[test]
 fn menu_wheel_accumulates_pixel_and_fractional_line_motion() {
@@ -348,6 +491,148 @@ fn skirmish_slider_drag_tracks_through_menu_margins() {
         assert!(app.menu.setup.drag.is_none());
         assert_eq!(app.menu.setup.value(Field::Credits), 5000);
         assert_eq!(app.menu.page, Page::Skirmish);
+    }
+}
+
+#[test]
+fn options_tab_continues_from_a_mouse_selected_slider() {
+    use yr_app::menu::{options::Slider, Button};
+
+    let slider = Button::Slider(Slider::Sound);
+    for size in [(640, 480), (800, 600), (WIN_W, WIN_H)] {
+        let mut app = new_app(String::new(), String::new(), 1);
+        app.resize_window(size, 1.0).unwrap();
+        app.menu.front = true;
+        app.menu.set(Page::Options);
+        let layout = Layout::for_state(&app.menu, size.0, size.1);
+        let focused = |app: &App| app.menu.buttons()[app.menu.focus].0;
+        let tab = |app: &mut App, shift| {
+            app.modifiers_changed(if shift {
+                winit::keyboard::ModifiersState::SHIFT
+            } else {
+                winit::keyboard::ModifiersState::empty()
+            });
+            let key = PhysicalKey::Code(KeyCode::Tab);
+            app.keyboard_input(key, ElementState::Pressed, None, false, false);
+            app.keyboard_input(key, ElementState::Released, None, false, false);
+        };
+
+        tab(&mut app, false);
+        assert_eq!(focused(&app), Button::Keyboard);
+        app.menu.set(Page::Options);
+        tab(&mut app, true);
+        assert_eq!(focused(&app), Button::Back);
+
+        let (_, y, _, _) = Slider::Sound.rect();
+        let grab_x = Slider::Sound.thumb(app.menu.settings.volume[1]) + 5;
+        let position = (
+            layout.origin.0 + (f64::from(grab_x) + 0.5) * layout.scale,
+            layout.origin.1 + (f64::from(y) + 10.5) * layout.scale,
+        );
+        for (shift, expected) in [(false, Slider::Voice), (true, Slider::Music)] {
+            app.modifiers_changed(winit::keyboard::ModifiersState::empty());
+            app.pointer_moved(position);
+            app.pointer_button(ElementState::Pressed, MouseButton::Left);
+            app.pointer_button(ElementState::Released, MouseButton::Left);
+            assert_eq!(focused(&app), slider);
+            assert!(!app.menu.keyboard_focus);
+            tab(&mut app, shift);
+            assert_eq!(
+                focused(&app),
+                Button::Slider(expected),
+                "{size:?}, Shift={shift}"
+            );
+            assert!(app.menu.keyboard_focus);
+            assert_eq!(app.menu.settings.volume, [10; 3]);
+            println!("{size:?}: click Sound, Shift={shift} Tab -> {expected:?}, volume unchanged");
+            if size == (800, 600) {
+                let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
+                app.compose(&mut frame, size.0, size.1);
+                let (x, y, _, height) = expected.rect();
+                let offset = ((y + height - 1) * size.0 as i32 + x + 4) as usize * 4;
+                // The front compositor presents yellow in RGB565.
+                assert_eq!(&frame[offset..offset + 4], &[248, 252, 0, 255]);
+                if let Some(dir) = std::env::var_os("OPENYR_OPTIONS_FOCUS_PROOF") {
+                    let dir = PathBuf::from(dir);
+                    std::fs::create_dir_all(&dir).unwrap();
+                    let name = if shift {
+                        "shift-tab-music"
+                    } else {
+                        "tab-voice"
+                    };
+                    std::fs::write(
+                        dir.join(format!("{name}.png")),
+                        yr_render::png::encode_rgba(size.0, size.1, &frame),
+                    )
+                    .unwrap();
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn options_keyboard_focus_shows_the_control_hint_without_hover() {
+    use yr_app::menu::{options::Slider, Button};
+
+    for size in [(640, 480), (800, 600), (WIN_W, WIN_H)] {
+        let mut app = new_app(String::new(), String::new(), 1);
+        app.resize_window(size, 1.0).unwrap();
+        app.menu.front = true;
+        app.open_menu(Page::Options);
+        let layout = Layout::for_state(&app.menu, size.0, size.1);
+        let render = |app: &App| {
+            let (w, h) = size;
+            let mut frame = vec![0; (w * h * 4) as usize];
+            app.compose(&mut frame, w, h);
+            frame
+        };
+        let status_start =
+            (layout.origin.1 + 578.0 * layout.scale).ceil() as usize * size.0 as usize * 4;
+        let cursor = |x, y| {
+            (
+                layout.origin.0 + x * layout.scale,
+                layout.origin.1 + y * layout.scale,
+            )
+        };
+        app.pointer_moved(cursor(50.5, 50.5));
+        let idle = render(&app);
+        for _ in 0..6 {
+            let tab = PhysicalKey::Code(KeyCode::Tab);
+            app.keyboard_input(tab, ElementState::Pressed, None, false, false);
+            app.keyboard_input(tab, ElementState::Released, None, false, false);
+        }
+        assert!(app.menu.keyboard_focus);
+        assert_eq!(
+            app.menu.buttons()[app.menu.focus].0,
+            Button::Slider(Slider::Sound)
+        );
+        let focused = render(&app);
+        assert!(
+            focused[status_start..] != idle[status_start..],
+            "{size:?}: focused Sound needs its hint"
+        );
+
+        let (x, y, _, _) = Slider::Sound.rect();
+        app.pointer_moved(cursor(f64::from(x + 8), f64::from(y + 8)));
+        assert!(render(&app)[status_start..] == focused[status_start..]);
+        app.pointer_moved(cursor(660.5, 210.5));
+        assert!(render(&app)[status_start..] != focused[status_start..]);
+        assert_eq!(app.menu.settings.volume, [10; 3]);
+
+        if size == (800, 600) {
+            if let Some(dir) = std::env::var_os("OPENYR_OPTIONS_FOCUS_PROOF") {
+                let dir = PathBuf::from(dir);
+                std::fs::create_dir_all(&dir).unwrap();
+                for (name, frame) in [("options-idle", idle), ("options-keyboard-hint", focused)] {
+                    std::fs::write(
+                        dir.join(format!("{name}.png")),
+                        yr_render::png::encode_rgba(size.0, size.1, &frame),
+                    )
+                    .unwrap();
+                }
+            }
+        }
     }
 }
 
@@ -558,7 +843,11 @@ fn menu_wheel_discards_partial_gestures_on_input_and_page_changes() {
                 app.focus_changed(true);
             }
             3 => app.menu_key_code(KeyCode::Tab, None, false),
-            4 => app.menu_mouse(ElementState::Pressed, MouseButton::Middle),
+            4 => {
+                app.pointer_moved((800.0, 600.0));
+                app.pointer_button(ElementState::Pressed, MouseButton::Left);
+                app.pointer_button(ElementState::Released, MouseButton::Left);
+            }
             _ => app.cancel_pointer_action(),
         }
         assert_eq!(app.menu.page, Page::ChooseMap);
@@ -669,6 +958,79 @@ fn dialog_wheel_reverses_immediately_at_both_text_edges() {
             );
         }
     }
+}
+
+#[test]
+fn auxiliary_menu_clicks_preserve_fractional_wheel_input() {
+    let mut interrupted = 0;
+    for size in [(WIN_W, WIN_H), (700, 480)] {
+        for (front, page) in [
+            (true, Page::ChooseMap),
+            (false, Page::Load),
+            (
+                true,
+                Page::Message {
+                    text: "Diagnostic line\n".repeat(80),
+                    back: Box::new(Page::Main),
+                },
+            ),
+        ] {
+            for button in [
+                MouseButton::Middle,
+                MouseButton::Back,
+                MouseButton::Forward,
+                MouseButton::Other(8),
+            ] {
+                let mut app = chooser();
+                app.resize_window(size, 1.0).unwrap();
+                app.menu.front = front;
+                app.menu.set(page.clone());
+                app.menu.slots = (0..12)
+                    .map(|i| yr_app::menu::Slot {
+                        name: format!("Match {i}"),
+                        path: PathBuf::from(format!("Match {i}.oyrsave")),
+                    })
+                    .collect();
+                app.menu.select_slot(2);
+                app.menu.maps.selected = 5;
+                let scroll = |app: &App| match app.menu.page {
+                    Page::ChooseMap => app.menu.maps.top,
+                    Page::Load => app.menu.scroll,
+                    _ => app.menu.message_scroll,
+                };
+                let top = scroll(&app);
+                let half =
+                    MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(0.0, -25.0));
+                app.pointer_moved((f64::from(size.0) / 2.0, f64::from(size.1) / 2.0));
+                app.pointer_wheel(half);
+                assert_eq!((scroll(&app), app.menu.wheel_remainder), (top, 0.5));
+
+                let record = size == (WIN_W, WIN_H)
+                    && page == Page::ChooseMap
+                    && button == MouseButton::Middle;
+                if record {
+                    menu_wheel_proof(&app, "aux-wheel-first-half");
+                }
+                app.pointer_button(ElementState::Pressed, button);
+                app.pointer_button(ElementState::Released, button);
+                let after_click = (scroll(&app), app.menu.wheel_remainder);
+                app.pointer_wheel(half);
+                let after_wheel = (scroll(&app), app.menu.wheel_remainder);
+                if record {
+                    menu_wheel_proof(&app, "aux-wheel-second-half");
+                    println!("Battle top {top}; middle click {after_click:?}; second half {after_wheel:?}");
+                }
+                if after_click != (top, 0.5) || after_wheel != (top + 1, 0.0) {
+                    interrupted += 1;
+                }
+                assert_eq!(app.menu.page, page);
+                assert_eq!(app.menu.maps.selected, 5);
+                assert_eq!(app.menu.selected, Some(2));
+                assert!(app.menu.pressed.is_none() && app.session.is_none());
+            }
+        }
+    }
+    assert_eq!(interrupted, 0, "auxiliary button interrupted wheel input");
 }
 
 fn menu_wheel_proof(app: &App, name: &str) {

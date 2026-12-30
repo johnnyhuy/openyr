@@ -7,8 +7,6 @@ fn product() -> Product {
         hp: 100,
         armor: 0,
         weapon: None,
-        rot: 0,
-        turret: false,
         role: Role::Combat,
     })
 }

@@ -15,14 +15,22 @@ positions outside the half-open framebuffer bounds make the pointer inactive.
 Pointer buttons and wheel events require both focus and an active in-frame
 position. Empty or nonfinite menu wheel deltas have no effect. Keyboard menu
 navigation remains available independently of pointer presence.
+The Attack Move hotkey prompt also survives pointer invalidation in a
+focused window. Losing window focus cancels the pending capture (#1311).
 
 Window resize, scale-factor changes and cursor enter/leave invalidate the old
 pointer position. Focus loss does the same and retains the existing cleanup of
 held keys and command modes. Invalidation clears button presses, selection and
-pan gestures, radar dragging, menu sliders/popups and map-list dragging. A
-release after invalidation cannot become an order or activate a control, even
-if a later valid movement lands on the old target. A new press is required.
+pan gestures, radar dragging, menu sliders/popups and map-list dragging. If
+invalidation closes a Skirmish dropdown, it also suppresses repeats from keys
+already held so they cannot edit the closed field (#1374). A release after
+invalidation cannot become an order or activate a control, even if a later
+valid movement lands on the old target. A new press is required.
 Selection, queued valid commands and the current match are preserved.
+
+Pressing an enabled button in a recovery or saved-match confirmation dialog
+suppresses repeats from keys already held (#1376). The click remains active
+until release, cancellation or fresh keyboard input.
 
 Fresh valid motion restores pointer ownership. The same `Presence::active`
 gate governs input and custom cursor eligibility; the system pointer remains
@@ -52,18 +60,45 @@ This verifies Linux resized-window routing and rendering. Shared invalidation-ha
 or pointer confinement. Those checks and original cursor cadence/hotspots remain
 open under #97/#98. The historical margin check above covers #223.
 
+## Linux software OpenGL
+
+Use a Linux X11 display with room for a 1280 x 800 client and the
+`xdotool` and ImageMagick commands. The check creates and resizes its own
+window, then moves the pointer to click Single Player. In the Cloud worker,
+start Xorg, the check and capture in the same task session.
+
+```sh
+python3 scripts/proof_build.py build --output .tmp/linux-gl-build
+python3 scripts/check_linux_gl.py --receipt .tmp/linux-gl-build/receipt.json --output .tmp/linux-gl-check
+```
+
+The check launches the verified engine with `WGPU_BACKEND=gl` and
+`LIBGL_ALWAYS_SOFTWARE=1`. It supplies two authored archives and a silent
+8 x 8 movie fixture. It captures the menu at 1280 x 800 and 960 x 640,
+compares all 480,000 pixels in the centered menu panel, then checks for a
+redraw on the resized Single Player screen. The output directory holds the
+three screenshots and engine log. To check another source revision, pass
+its clean checkout with `--repo` and supply that revision's receipt.
+
+The software check covers the adapter failure in #1651. A Linux GPU and
+retail assets require separate verification.
+
 ## Compact clients (#224)
 
 Resize and DPI events update both the physical surface and bounded logical
-framebuffer. Zero-sized minimized clients keep their last usable buffer;
-invalid scale factors do not allocate. Drawing, menu clicks and slider drags,
+framebuffer. A zero physical dimension or invalid scale retains the last
+usable buffer. Pointer events resume after a successful resize and fresh
+in-frame motion (#882). Drawing, menu clicks and slider drags,
 sidebar hits and camera centering share the actual framebuffer dimensions,
 including while the renderer temporarily owns the pixel buffer. Resize clears
 old gestures and preserves map zoom. Forced clients below the requested minimum
 remain bounded, but the supported usable minimum is 640x480 logical pixels.
 
 Tests cover fractional and doubled scales, extreme dimensions, minimization,
-menu activation/dragging and zoom preservation. Retail EB1 checks at 640x480,
+menu activation/dragging and zoom preservation. An authored map chooser test
+checks that an unusable resize cancels a held click, blocks subsequent mouse
+events and requires a fresh press to activate the Back button after restore.
+Retail EB1 checks at 640x480,
 1000x700 and 1280x800 traverse start/loading, select a sidebar category and an
 owned world unit, then pause/resume through the guarded pointer handlers.
 Complete match save bytes remain unchanged. Shared-compositor images document
@@ -136,6 +171,18 @@ A recovery message or confirmation clamps fractions to its measured
 wrapped-text range in the active skin (#535).
 A trackpad gesture can reverse immediately after reaching the first or last
 row, including when its final outward movement was less than a row.
+Wheel motion that moves or carries a fractional row in Battle, Load or Delete
+stops held list navigation (#1287). A repeat preserves the selected item and
+the partial scroll. An outward packet at the list boundary leaves ordinary
+repeats active. A fresh key press can navigate after scrolling.
+The centered menu canvas also bounds wheel input (#1546). A packet
+over the black margin inside the framebuffer leaves the list position
+and any partial row unchanged. Returning to the menu lets the next
+in-canvas packet complete that row. The front map chooser, pause Load
+list and front recovery dialog are checked at 1280x800 and 700x480.
+Middle, Back, Forward and other auxiliary mouse presses leave a partial
+wheel row intact (#1674). The next wheel packet can complete the row in
+Battle, the saved-match list or a scrollable message.
 A held map chooser scrollbar thumb owns scrolling until release or
 cancellation (#498). Wheel packets during the drag cannot move the list or
 carry fractional motion past release. Fresh wheel input then scrolls normally.
@@ -147,7 +194,7 @@ menu margins inside the active framebuffer (#671). A fresh press still needs
 a control hit, and motion outside the framebuffer clears the drag.
 
 Page transitions, pointer/focus/surface invalidation, keyboard input and a new
-menu pointer press discard the partial gesture. Scrolling does not change a
+left or right menu pointer press discard the partial gesture. Scrolling does not change a
 selected save path, editor name, list selection or confirmation target. The
 fraction is transient UI state; simulation and save encoding are unchanged.
 
@@ -177,6 +224,43 @@ sliders and map-thumb isolation at three sizes, and popup/synthetic-key behavior
 `OPENYR_KEYBOARD_TRACKING_PROOF=<directory>` exports actual fallback composer
 frames and state receipts without a Session or retail art. These tests do not
 establish physical Mac/Retina input delivery or original-game tracking parity.
+
+## Unit pixels and moving targets
+
+The last drawn unit or [building](formats/shp.md#building-pointer-targets-1068)
+owns each body pixel (#1097). The shared ID buffer follows the depth
+pass, including fractional movement and zoom. Shadows and transparent
+pixels leave the earlier body in place. Shroud clears covered IDs.
+Panning, zooming and resizing invalidate the old projection. The hit buffer
+records the same fractional camera origin as the draw pass (#1492). An authored
+pan across a sprite rounding boundary expires the previous body pixel before
+redraw, and the rebuilt buffer picks the shifted sprite.
+
+On a click or hover the resolver checks that the unit is still alive,
+visible and outside a building. On bare ground it keeps the nearest unit
+in that tile, measured in screen space. Shift still toggles a friendly
+unit. Attack-move over a friendly body, placement and service commands
+keep their ground or building destinations.
+
+On XMP29U2 the opening formation at seed 42 had six vehicles and five
+infantry. At 1280x800, the test compared every visible body pixel with
+the ground-only resolver. Every body pixel selected its displayed unit.
+The figures count pixel samples, not player clicks.
+
+| Zoom | Vehicle pixels | Infantry pixels | Misses with ground picking |
+| --- | ---: | ---: | ---: |
+| 0.5x | 1,502 | 348 | 856 |
+| 1x | 5,983 | 1,363 | 3,369 |
+| 2x | 23,932 | 5,452 | 13,350 |
+
+The hover brackets, health strip, current target and order marker use
+the same displayed position and terrain lift as the unit (#1098).
+In an authored walk, the old brackets and order marker jumped to the end
+of the step, five screen pixels ahead on each axis after rounding. The
+new feedback matched the expected pixels at the start, each quarter
+step and the end. A second walk checked 60 positions through entry and
+released the unit target on admission. These are OpenYR input tests.
+Physical pointer calibration and an original-game comparison remain open.
 
 ## Box selection stays in the world viewport
 
@@ -214,6 +298,13 @@ the unit renderer before height-aware projection (#280, #97). It no longer
 snaps moving or other subcell positions to the current cell center. A box over
 the drawn ground anchor can select the unit; an isolated box over the old
 cell-center anchor cannot. World-viewport clipping and owner filtering remain.
+
+Box selection also uses the renderer's fractional camera origin during and
+after a pan (#1490). In an authored case at 1.5x zoom, a unit's projected
+ground anchor crossed the box's right edge while the rounded camera coordinate
+stayed fixed. The box picked the unit once its anchor was inside and excluded
+it again after the pan reversed. The first T press uses this same projection
+when finding visible units of the selected types.
 
 Synthetic Sim tests cover 216 size/map-scale/zoom/height/position cases and eight
 actual movement ticks. Picking preserves complete post-tick Sim snapshot bytes
@@ -394,6 +485,17 @@ starting units and all choice fields. Rejected presses use the same repeat
 suppression as Enter and Space. Releasing only the modifier does not turn a
 held repeat into an adjustment; key-up or a fresh plain press restores the
 ordinary action. Name editors retain Option-produced text and Command+A.
+An Alt/Option or Command/Super press also interrupts an already-held
+adjustment (#1187). Releasing the modifier before the next repeat leaves
+that repeat suppressed.
+While dragging Credits or Unit Count, Control and its adjustment chords
+keep the thumb active (#1350). Menu values, dropdowns and name editors
+retain their usual keyboard routes outside the drag.
+Held Options and Skirmish thumbs also survive standalone Alt, Super,
+Control and Shift key events (#1352). The subsequent modifier-state update
+still controls chord rejection and repeat suppression. Authored input checks
+deliver both left and right modifier presses and exercise pointer motion and
+fresh keyboard adjustments at nominal and compact sizes.
 
 On the original handler, Alt+Left reduced credits from 10,000 to 9,900 and
 desktop arrows moved the country highlight in all 144 popup cases. Native

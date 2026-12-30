@@ -40,6 +40,8 @@ pub struct SkirmishAi {
     /// controller keeps its previous size. Absent on older saves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     attack_team: Option<Box<AttackTeam>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    opening: Option<Box<crate::YardOrder>>,
 }
 
 // A single controller keeps the existing JSON object shape. A local free-for-all
@@ -140,6 +142,7 @@ impl ComputerPlayers {
 impl SkirmishAi {
     pub(crate) fn project_legacy_setup(&mut self) {
         for build in &mut self.builds {
+            build.factory = build.factory.setup_host();
             build.product = build.product.without_weapon_source();
             build.unit_prerequisites.clear();
         }
@@ -151,6 +154,15 @@ impl SkirmishAi {
             self.owner != self.opponent && self.groups_sent < u64::MAX / 2,
             "invalid AI owners or group count",
         )?;
+        if let Some(orders) = &self.opening {
+            require(
+                !matches!(self.owner, OWNER_PLAYER | OWNER_NEUTRAL)
+                    && orders.building.role == Role::ConstructionYard
+                    && orders.vehicle != orders.yard,
+                "invalid computer opening yard",
+            )?;
+            crate::save::product(Product::Building(orders.building))?;
+        }
         if let Some(team) = &self.attack_team {
             team.validate()?;
         }
@@ -185,7 +197,17 @@ impl SkirmishAi {
             scout_sent: false,
             attackers: Vec::new(),
             attack_team: None,
+            opening: None,
         }
+    }
+
+    /// Issue the starting vehicle's deployment order on the first live tick.
+    pub fn set_opening_yard(&mut self, vehicle: u16, yard: u16, building: crate::BuildingSpec) {
+        self.opening = Some(Box::new(crate::YardOrder {
+            vehicle,
+            yard,
+            building,
+        }));
     }
 
     /// Replace any armed script. The team stays idle until its members exist.
@@ -257,6 +279,16 @@ impl SkirmishAi {
     }
 
     fn step(&mut self, sim: &mut Sim, other_rival: Option<u8>) {
+        if let Some(orders) = self.opening.take() {
+            if let Some(id) = sim
+                .units
+                .iter()
+                .find(|u| u.owner == self.owner && u.kind == orders.vehicle)
+                .map(|u| u.id)
+            {
+                sim.deploy(self.owner, id, orders.vehicle, orders.yard, orders.building);
+            }
+        }
         if !sim.tick.is_multiple_of(30) {
             return;
         }
@@ -265,19 +297,29 @@ impl SkirmishAi {
         let targets: Vec<_> = sim
             .buildings
             .iter()
-            .filter(|b| is_rival(b.owner))
-            .map(|b| (b.id, b.centre()))
+            .filter(|b| is_rival(sim.visible_controller(b, self.owner)))
+            .map(|b| (b.id, b.centre(), false))
             .chain(
                 sim.units
                     .iter()
                     .filter(|u| is_rival(u.owner))
-                    .map(|u| (u.id, (u.x, u.y))),
+                    .map(|u| (u.id, (u.x, u.y), u.loco == crate::terrain::Loco::Fly)),
             )
             .collect();
         if targets.is_empty() {
             return;
         }
         let base_alive = sim.buildings.iter().any(|b| b.owner == self.owner);
+        // A slow turn can cross the first decision tick. Keep the escorts
+        // at home until the yard exists or the order fails.
+        if !base_alive
+            && sim
+                .units
+                .iter()
+                .any(|u| u.owner == self.owner && u.deploying())
+        {
+            return;
+        }
         // Economy-lite is a fallback for a refinery without a real harvester.
         // A live owned harvester supplies the resource loop instead.
         if sim.tick.is_multiple_of(150)
@@ -294,6 +336,7 @@ impl SkirmishAi {
         }
         if base_alive {
             self.build(sim);
+            self.garrison_nearby(sim);
         }
         self.attackers
             .retain(|id| sim.units.iter().any(|u| u.id == *id));
@@ -305,6 +348,7 @@ impl SkirmishAi {
                     && u.role == Role::Combat
                     && u.weapon.is_some()
                     && u.loco == crate::terrain::Loco::Foot
+                    && !sim.garrisons.orders.contains_key(&u.id)
                     && !self.on_attack_team(u.id)
             }) {
                 self.attackers.push(u.id);
@@ -319,6 +363,7 @@ impl SkirmishAi {
                     && u.role == Role::Combat
                     && u.weapon.is_some()
                     && !self.attackers.contains(&u.id)
+                    && !sim.garrisons.orders.contains_key(&u.id)
                     && !self.on_attack_team(u.id)
             })
             .map(|u| u.id)
@@ -343,12 +388,21 @@ impl SkirmishAi {
             if u.target.is_some() || u.attack.is_some() || u.guard.is_some() {
                 continue;
             }
-            let nearest = targets.iter().min_by_key(|(target, (x, y))| {
-                let dx = i64::from(x.raw()) - i64::from(u.x.raw());
-                let dy = i64::from(y.raw()) - i64::from(u.y.raw());
-                (dx * dx + dy * dy, *target)
-            });
-            if let Some(&(_, (x, y))) = nearest {
+            let armament = sim.armament(u);
+            let reach = armament
+                .as_ref()
+                .map(|(mode, w)| sim.targeting(u, *mode, w));
+            let nearest = targets
+                .iter()
+                .filter(|(_, pos, air)| {
+                    reach.is_none_or(|check| check(*pos, *air).is_some_and(|r| !r.too_close))
+                })
+                .min_by_key(|(target, (x, y), _)| {
+                    let dx = i64::from(x.raw()) - i64::from(u.x.raw());
+                    let dy = i64::from(y.raw()) - i64::from(u.y.raw());
+                    (dx * dx + dy * dy, *target)
+                });
+            if let Some(&(_, (x, y), _)) = nearest {
                 // Attack-move preserves self-defence along the route. An
                 // idle unit near a building directly targets it to finish it.
                 let close = (i64::from(x.raw()) - i64::from(u.x.raw()))
@@ -357,7 +411,7 @@ impl SkirmishAi {
                     <= 6 * 256;
                 let u = sim.units.iter_mut().find(|u| u.id == id).unwrap();
                 if close {
-                    u.attack = nearest.map(|(id, _)| *id);
+                    u.attack = nearest.map(|(id, ..)| *id);
                 } else {
                     u.guard = Some((x, y));
                     u.target = Some((x, y));
@@ -367,13 +421,64 @@ impl SkirmishAi {
         }
     }
 
+    /// Commit at most one idle guard per decision. Only consider sites within
+    /// the guard's own sight and leave scouts and attack teams on their orders.
+    fn garrison_nearby(&self, sim: &mut Sim) {
+        let Some(sight) = sim
+            .exploration_sight()
+            .filter(|_| !sim.garrison_types().is_empty())
+        else {
+            return;
+        };
+        for (index, u) in sim.units.iter().enumerate() {
+            if u.owner != self.owner
+                || u.target.is_some()
+                || u.attack.is_some()
+                || u.guard.is_some()
+                || !sim.can_occupy(u)
+                || self.attackers.contains(&u.id)
+                || self.on_attack_team(u.id)
+            {
+                continue;
+            }
+            let Some(&radius) = sight.get(usize::from(u.kind)) else {
+                continue;
+            };
+            let mut sites: Vec<_> = sim
+                .buildings
+                .iter()
+                .filter_map(|b| {
+                    sim.garrison_capacity(b)?;
+                    let (x, y) = b.centre();
+                    let dx = i64::from(x.to_int_floor() - u.x.to_int_floor());
+                    let dy = i64::from(y.to_int_floor() - u.y.to_int_floor());
+                    let d = dx * dx + dy * dy;
+                    (d <= i64::from(radius).pow(2) && sim.sees_centre(b, self.owner))
+                        .then_some((d, b))
+                })
+                .collect();
+            sites.sort_unstable_by_key(|(d, b)| (*d, b.id));
+            if let Some((host, path)) = sites
+                .into_iter()
+                .find_map(|(_, b)| sim.entry_path(u, b).map(|path| (b.id, path)))
+            {
+                sim.start_entry(index, host, path);
+                return;
+            }
+        }
+    }
+
     fn build(&self, sim: &mut Sim) {
-        if let Some(order) = sim
-            .production_of(self.owner)
-            .iter()
-            .find(|o| o.factory == Factory::Building && o.done())
-            .copied()
-        {
+        // A blocked site on one page must not prevent placement from the other.
+        for factory in [Factory::Building, Factory::Defence] {
+            let Some(order) = sim
+                .production_of(self.owner)
+                .iter()
+                .find(|o| o.factory == factory && o.done())
+                .copied()
+            else {
+                continue;
+            };
             if let Product::Building(spec) = order.product {
                 // Bounded search in building id order, then rings, rows and
                 // columns. Use the same placement rules as the human player.
@@ -439,7 +544,7 @@ impl SkirmishAi {
                 }
                 continue;
             }
-            if factory != Factory::Building
+            if !factory.uses_yard()
                 && army
                     + sim
                         .production_of(self.owner)
@@ -453,7 +558,7 @@ impl SkirmishAi {
             let choice = self.builds.iter().find(|b| {
                 b.factory == factory
                     && self.allowed(sim, b)
-                    && (factory != Factory::Building
+                    && (!factory.uses_yard()
                         || !sim
                             .buildings
                             .iter()
@@ -502,6 +607,9 @@ impl SkirmishAi {
         h.write_u64(self.attackers.len() as u64);
         for &id in &self.attackers {
             h.write_u64(u64::from(id));
+        }
+        if let Some(orders) = &self.opening {
+            orders.hash(h);
         }
         h.write_u64(self.builds.len() as u64);
         for b in &self.builds {
@@ -963,7 +1071,9 @@ fn recruit(sim: &Sim, owner: u8, slots: &[TeamMember]) -> Option<Vec<u32>> {
     let mut pool: Vec<(u32, u16)> = sim
         .units
         .iter()
-        .filter(|unit| unit.owner == owner && unit.hp > 0)
+        .filter(|unit| {
+            unit.owner == owner && unit.hp > 0 && !sim.garrisons.orders.contains_key(&unit.id)
+        })
         .map(|unit| (unit.id, unit.kind))
         .collect();
     pool.sort_by_key(|unit| unit.0);
@@ -1031,8 +1141,7 @@ fn held_by_other(sim: &Sim, x: u16, y: u16, ids: &[u32]) -> bool {
         unit.hp > 0
             && unit.loco != crate::terrain::Loco::Fly
             && !ids.contains(&unit.id)
-            && unit.x.to_int_floor() == i32::from(x)
-            && unit.y.to_int_floor() == i32::from(y)
+            && unit.held_cell() == (i32::from(x), i32::from(y))
     })
 }
 
@@ -1188,22 +1297,43 @@ fn attack_quarry(
     }) else {
         return false;
     };
-    let Some(target) = nearest_quarry(sim, origin, argument, defense_kinds, is_rival) else {
-        return true;
-    };
+    let mut engaged = false;
     for id in ids {
-        let Some(unit) = sim.units.iter_mut().find(|unit| unit.id == *id) else {
+        let Ok(index) = sim.units.binary_search_by_key(id, |u| u.id) else {
             continue;
         };
+        // Keep the team's common origin and tie break. Different weapons
+        // may need different targets within the same objective.
+        let shooter = &sim.units[index];
+        let armament = sim
+            .target_rules
+            .get(shooter.kind)
+            .and_then(|_| sim.armament(shooter));
+        let reach = armament
+            .as_ref()
+            .map(|(mode, w)| sim.targeting(shooter, *mode, w));
+        let Some(target) = nearest_quarry(
+            sim,
+            origin,
+            argument,
+            defense_kinds,
+            &is_rival,
+            |pos, air| reach.is_none_or(|check| check(pos, air).is_some_and(|r| !r.too_close)),
+        ) else {
+            continue;
+        };
+        engaged = true;
+        let unit = &mut sim.units[index];
         if unit.attack == Some(target) {
             continue;
         }
+        unit.burst = None;
         unit.attack = Some(target);
         unit.guard = None;
         unit.target = None;
         unit.path.clear();
     }
-    false
+    !engaged
 }
 
 fn nearest_quarry(
@@ -1212,12 +1342,13 @@ fn nearest_quarry(
     argument: i64,
     defense_kinds: &[u16],
     is_rival: impl Fn(u8) -> bool,
+    accepts: impl Fn((crate::Fix, crate::Fix), bool) -> bool,
 ) -> Option<u32> {
     let mut best: Option<(i32, u32)> = None;
-    let consider = |best: &mut Option<(i32, u32)>, id: u32, x: i32, y: i32| {
+    let mut consider = |id: u32, x: i32, y: i32, aim, air| {
         let dist = (origin.0 - x).abs().max((origin.1 - y).abs());
-        if best.is_none_or(|(kept_dist, kept_id)| (dist, id) < (kept_dist, kept_id)) {
-            *best = Some((dist, id));
+        if best.is_none_or(|kept| (dist, id) < kept) && accepts(aim, air) {
+            best = Some((dist, id));
         }
     };
     for building in &sim.buildings {
@@ -1231,10 +1362,11 @@ fn nearest_quarry(
         };
         if matches {
             consider(
-                &mut best,
                 building.id,
                 i32::from(building.cell.0),
                 i32::from(building.cell.1),
+                building.centre(),
+                false,
             );
         }
     }
@@ -1244,10 +1376,11 @@ fn nearest_quarry(
                 continue;
             }
             consider(
-                &mut best,
                 unit.id,
                 unit.x.to_int_floor(),
                 unit.y.to_int_floor(),
+                (unit.x, unit.y),
+                unit.loco == crate::terrain::Loco::Fly,
             );
         }
     }
@@ -1261,6 +1394,59 @@ mod tests {
         terrain::Loco, BuildingSpec, Command, Fix, TerrainGrid, UnitSpec, WeaponSpec,
         OWNER_ENEMY as E, OWNER_PLAYER as P,
     };
+
+    #[test]
+    fn a_mixed_attack_team_chooses_an_eligible_target_for_each_member() {
+        use crate::{Command, WeaponSpec};
+        use yr_formats::IniFile;
+        let rules = yr_rules::Rules::load(
+            &IniFile::parse(
+                "[VehicleTypes]\n0=Guard\n1=Gun\n\
+        [Guard]\nPrimary=Sky\n[Gun]\nPrimary=Land\n\
+        [Sky]\nRange=2\nDamage=1\nROF=10\nWarhead=Hit\nProjectile=Seeker\n\
+        [Land]\nRange=2\nDamage=1\nROF=10\nWarhead=Hit\nProjectile=Slug\n\
+        [Hit]\n[Seeker]\nAA=yes\nAG=no\n[Slug]\nAA=no\nAG=yes",
+            ),
+            &IniFile::default(),
+        );
+        let mut sim = Sim::new(2);
+        sim.configure_target_rules(&["Guard".into(), "Gun".into()], &rules);
+        for (kind, x, loco, weapon) in [
+            (0, 0, Loco::Track, Some("Sky")),
+            (1, 1, Loco::Track, Some("Land")),
+            (1, 4, Loco::Foot, None),
+            (1, 6, Loco::Fly, None),
+        ] {
+            let id = sim.next_id_peek();
+            sim.step(&[
+                Command::Spawn {
+                    kind,
+                    x: Fix::from_int(x),
+                    y: Fix::ONE,
+                    loco,
+                    speed: Fix::ZERO,
+                    hp: 100,
+                    armor: 0,
+                    weapon: weapon.and_then(|w| WeaponSpec::trigger(&rules, w)),
+                },
+                Command::AssignOwner {
+                    id,
+                    owner: if id <= 2 { E } else { P },
+                },
+            ]);
+        }
+        assert!(!attack_quarry(&mut sim, &[1, 2], 1, &[], |owner| owner == P));
+        assert_eq!(sim.units[0].attack, Some(4));
+        assert_eq!(sim.units[1].attack, Some(3));
+        for unit in &mut sim.units {
+            unit.attack = None;
+        }
+        let mut ai = SkirmishAi::new(E, P, Vec::new());
+        sim.tick = 30;
+        ai.step(&mut sim, None);
+        assert_eq!(sim.units[0].attack, Some(4));
+        assert_eq!(sim.units[1].attack, Some(3));
+    }
 
     fn soldier(loco: Loco) -> UnitSpec {
         UnitSpec {
@@ -1276,8 +1462,6 @@ mod tests {
                 projectile_speed: Fix::ZERO,
                 verses: [yr_rules::Decimal::ONE; crate::combat::ARMOR_COUNT],
             }),
-            rot: 0,
-            turret: false,
             role: Role::Combat,
         }
     }
@@ -1295,6 +1479,66 @@ mod tests {
             free_unit: None,
             slaves: None,
         })
+    }
+
+    #[test]
+    fn mobile_opening_deploys_only_the_computers_vehicle_once_after_restore() {
+        let mut sim = Sim::new(7);
+        sim.set_terrain(TerrainGrid::new(0, 0, 20, 20));
+        let player = sim.spawn_owned(4, &soldier(Loco::Track), (4, 4), P);
+        let enemy = sim.spawn_owned(4, &soldier(Loco::Track), (12, 12), E);
+        let Product::Building(yard) = structure(Role::ConstructionYard, 0) else {
+            unreachable!()
+        };
+        let mut ai = SkirmishAi::new(E, P, Vec::new());
+        sim.set_ai(Some(ai.clone()));
+        let without_order = sim.state_hash();
+        ai.set_opening_yard(4, 5, yard);
+        sim.set_ai(Some(ai));
+        assert_ne!(sim.state_hash(), without_order);
+        assert!(!sim.can_deploy(enemy, 4, &yard));
+        let mut resumed = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+        for s in [&mut sim, &mut resumed] {
+            s.step(&[Command::Deploy {
+                id: enemy,
+                vehicle_kind: 4,
+                building_kind: 99,
+                building: yard,
+            }]);
+            assert_eq!(s.units().len(), 1);
+            assert_eq!(s.units()[0].id, player);
+            assert_eq!(s.buildings().len(), 1);
+            let b = &s.buildings()[0];
+            assert_eq!((b.owner, b.kind, b.cell), (E, 5, (12, 12)));
+            s.spawn_owned(4, &soldier(Loco::Track), (16, 16), E);
+            s.step(&[]);
+            assert_eq!(s.buildings().len(), 1);
+        }
+        assert_eq!(sim.save_bytes().unwrap(), resumed.save_bytes().unwrap());
+    }
+
+    #[test]
+    fn slow_yard_turn_keeps_escorts_home_until_placement() {
+        let mut sim = Sim::new(7);
+        sim.set_terrain(TerrainGrid::new(0, 0, 20, 20));
+        sim.spawn_owned(4, &soldier(Loco::Track), (4, 4), P);
+        let vehicle = sim.spawn_owned(4, &soldier(Loco::Track), (12, 12), E);
+        sim.spawn_owned(1, &soldier(Loco::Foot), (16, 16), E);
+        sim.set_field_timing(vec![0, 0, 0, 0, 3, 0]);
+        sim.enable_yard_turns([vehicle]);
+        let Product::Building(yard) = structure(Role::ConstructionYard, 0) else {
+            unreachable!()
+        };
+        let mut ai = SkirmishAi::new(E, P, Vec::new());
+        ai.set_opening_yard(4, 5, yard);
+        sim.set_ai(Some(ai));
+        for _ in 0..42 {
+            sim.step(&[]);
+            assert!(sim.buildings().is_empty());
+            assert_eq!(sim.ai().unwrap().groups_sent(), 0);
+        }
+        sim.step(&[]);
+        assert_eq!(sim.buildings()[0].owner, E);
     }
 
     #[test]
@@ -1470,6 +1714,39 @@ mod tests {
                 .progress,
             progress
         );
+    }
+
+    #[test]
+    fn yard_queues_place_a_ready_defence_while_a_structure_builds() {
+        let mut sim = scenario();
+        let mut ai = sim.ai().unwrap().clone();
+        let mut extra = ai
+            .builds
+            .iter()
+            .find(|b| b.factory == Factory::Building)
+            .unwrap()
+            .clone();
+        extra.kind = 29;
+        extra.factory = Factory::Defence;
+        extra.ticks = 2;
+        ai.builds.push(extra);
+        sim.set_ai(None);
+        let id = sim.buildings.iter().find(|b| b.kind == 10).unwrap().id;
+        sim.step(&[Command::Destroy { id }]);
+        ai.build(&mut sim);
+        for _ in 0..2 {
+            sim.step(&[]);
+        }
+        assert!(sim
+            .production_of(E)
+            .iter()
+            .any(|o| o.factory == Factory::Defence && o.done()));
+        ai.build(&mut sim);
+        assert!(sim.buildings.iter().any(|b| b.owner == E && b.kind == 29));
+        assert!(sim
+            .production_of(E)
+            .iter()
+            .any(|o| o.factory == Factory::Building && !o.done()));
     }
 
     #[test]

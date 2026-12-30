@@ -1,5 +1,4 @@
-//! Presentation RNG (SplitMix64). Pitch and sample choice use it.
-//! Simulation draws go through the retail Random2 streams in `native`.
+//! SplitMix64 for presentation and matches saved before Random2.
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]

@@ -2,15 +2,18 @@
 //! Audio never consumes the simulation RNG or changes a command/state hash.
 
 mod bank;
+mod front;
+mod history;
 pub mod mixer;
 mod output;
 
 pub use bank::SoundBank;
+pub use front::{FrontAudioLoad, PreparedFrontAudio};
+pub use history::SoundHistory;
 pub use output::LiveOutput;
 
-use crate::match_config::Side;
+use crate::match_config::{GameSpeed, Side};
 use crate::session::{Outcome, Session};
-use crate::visibility;
 use bank::{Cue, MatchTheme};
 use mixer::{Bus, Mixer};
 use std::collections::BTreeMap;
@@ -20,16 +23,85 @@ use yr_assets::AssetFs;
 use yr_rules::TechnoKind;
 use yr_sim::{Command, Event, Factory, OWNER_PLAYER};
 
-const CAPTURE_RATE: u32 = 44100;
+pub const CAPTURE_RATE: u32 = 44100;
 
 struct Entity {
     kind: String,
+    kind_index: u16,
     owner: u8,
     is_building: bool,
+    first_occupant_owner: Option<u8>,
     in_sight: bool,
+    motion: Option<Motion>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum MovementCue {
+    Depart,
+    Resume,
+}
+
+struct Motion {
+    position: (yr_sim::Fix, yr_sim::Fix),
+    facing: u8,
+    travelling: bool,
+    resuming: bool,
+    sound: Option<mixer::MovementSound>,
+    pan: mixer::MovementPan,
+}
+
+impl Motion {
+    fn observe(
+        &mut self,
+        u: &yr_sim::Unit,
+        visible: bool,
+        was_visible: bool,
+        engine_turn: bool,
+    ) -> Option<MovementCue> {
+        let position = (u.x, u.y);
+        let resuming = std::mem::take(&mut self.resuming);
+        let moved = self.position != position
+            || engine_turn
+            || u.steering()
+            || (u.deploying() && self.facing != u.facing);
+        // Keep a trip through a bend, but release it when blocked or stopped.
+        let turning = (u.target.is_some() || u.rollout_started()) && self.facing != u.facing;
+        let start = moved && !self.travelling;
+        self.travelling = moved || (self.travelling && turning);
+        self.position = position;
+        self.facing = u.facing;
+        if !visible || !self.travelling {
+            if let Some(sound) = self.sound.take() {
+                if visible && was_visible {
+                    sound.stop();
+                }
+            }
+            return None;
+        }
+        // A vehicle entering sight can resume a loop without replaying its start.
+        if !was_visible || resuming {
+            Some(MovementCue::Resume)
+        } else {
+            start.then_some(MovementCue::Depart)
+        }
+    }
 }
 
 impl Entity {
+    fn damage_sound<'a>(
+        &self,
+        rules: &'a yr_formats::IniFile,
+        crossed: bool,
+    ) -> Option<(&'a str, usize)> {
+        match (rules.value(&self.kind, "DamageSound"), crossed) {
+            // A rifle hit on the metal barricade started two independently
+            // pitched samples. A colour change suppressed both starts.
+            (Some(name), false) => Some((name, 2)),
+            (None, true) => Some((rules.value("AudioVisual", "BuildingDamageSound")?, 1)),
+            _ => None,
+        }
+    }
+
     fn death_sound<'a>(&self, rules: &'a yr_formats::IniFile) -> Option<&'a str> {
         match rules.value(&self.kind, "DieSound") {
             None if self.is_building => rules.value("AudioVisual", "BuildingDieSound"),
@@ -89,6 +161,72 @@ pub struct AudioScene {
     error: Option<String>,
 }
 
+/// The menu loader prepares the bank and opening tracks before the window
+/// accepts the match and starts playback.
+pub struct PreparedMatchAudio {
+    bank: SoundBank,
+    first: Option<(MatchTheme, Cue)>,
+    upcoming: Option<(MatchTheme, Cue)>,
+}
+
+impl PreparedMatchAudio {
+    pub fn prepare(
+        dir: &str,
+        map: &yr_formats::IniFile,
+        side: Side,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self, String> {
+        if cancelled() {
+            return Err("Loading cancelled".into());
+        }
+        // Audio resolves its samples against the base namespace, independent
+        // of the theater archive mounted for the battlefield.
+        let fs = AssetFs::open_with_cancel(Path::new(dir), cancelled).map_err(|e| e.to_string())?;
+        let rules = fs
+            .read_ini_with_cancel("RULESMD.INI", cancelled)?
+            .unwrap_or_default()
+            .merge_with_cancel(map, cancelled)
+            .map_err(|e| e.to_string())?;
+        if cancelled() {
+            return Err("Loading cancelled".into());
+        }
+        let bank = SoundBank::with_rules_and_cancel(fs, rules, side, cancelled)?;
+        let first = bank
+            .theme_after_with_cancel(None, cancelled)
+            .map_err(|_| "Loading cancelled")?;
+        let upcoming = first
+            .as_ref()
+            .map(|(track, _)| bank.theme_after_with_cancel(Some(track), cancelled))
+            .transpose()
+            .map_err(|_| "Loading cancelled")?
+            .flatten();
+        if cancelled() {
+            return Err("Loading cancelled".into());
+        }
+        Ok(Self {
+            bank,
+            first,
+            upcoming,
+        })
+    }
+
+    pub fn start(
+        self,
+        session: &Session,
+        levels: [u8; 3],
+        muted: bool,
+    ) -> Result<AudioScene, String> {
+        let output = LiveOutput::open()?;
+        output.set_volumes(levels);
+        output.set_muted(muted);
+        let mut scene = AudioScene::for_match(self.bank, session, Output::Live(output));
+        if let Some((track, cue)) = self.first {
+            scene.play_theme(session.sim.tick(), track, cue, self.upcoming);
+        }
+        Ok(scene)
+    }
+}
+
 impl AudioScene {
     pub fn live(dir: &str, map: &str, session: &Session) -> Result<Self, String> {
         Self::new(dir, map, session, Output::Live(LiveOutput::open()?))
@@ -104,18 +242,26 @@ impl AudioScene {
     }
 
     fn new(dir: &str, map: &str, session: &Session, output: Output) -> Result<Self, String> {
-        let mut scene = Self::empty(
-            dir,
-            map,
-            session.match_config.players[0].country.side(),
-            output,
-        )?;
-        scene.credits = session.sim.credits();
-        scene.radar_enabled = session.radar.enabled();
-        scene.low_power = session.sim.low_power();
-        scene.remember(session);
+        let fs = AssetFs::open(Path::new(dir)).map_err(|e| e.to_string())?;
+        let bank = SoundBank::new(fs, map, session.match_config.players[0].country.side());
+        let mut scene = Self::for_match(bank, session, output);
         scene.next_theme(session.sim.tick());
         Ok(scene)
+    }
+
+    fn for_match(bank: SoundBank, session: &Session, output: Output) -> Self {
+        let mut scene = Self::empty(bank, output);
+        scene.bank.history.clone_from(&session.sound_history);
+        scene.credits = session.displayed_credits();
+        scene.radar_enabled = session.radar.enabled();
+        scene.low_power = session.sim.low_power();
+        scene.remember(session, true, &[], &|_| 0.0);
+        scene
+    }
+
+    /// Capture choices at the save boundary, including commands between ticks.
+    pub fn sound_history(&self) -> &SoundHistory {
+        &self.bank.history
     }
 
     pub fn theme_name(&self) -> Option<&str> {
@@ -128,10 +274,20 @@ impl AudioScene {
         } else {
             self.bank.theme_after(None)
         };
-        let Some((track, mut cue)) = candidate else {
+        let Some((track, cue)) = candidate else {
             return false;
         };
         let upcoming = self.bank.theme_after(Some(&track));
+        self.play_theme(tick, track, cue, upcoming)
+    }
+
+    fn play_theme(
+        &mut self,
+        tick: u64,
+        track: MatchTheme,
+        mut cue: Cue,
+        upcoming: Option<(MatchTheme, Cue)>,
+    ) -> bool {
         let selection = self.theme_selection.wrapping_add(1).max(1);
         cue.playback.music_end = upcoming.as_ref().map(|_| selection);
         if !self.emit(tick, cue) {
@@ -175,14 +331,23 @@ impl AudioScene {
     }
 
     fn effect(&mut self, tick: u64, name: &str) {
-        if let Some(cue) = self.bank.cue(name, Bus::Effect) {
+        self.spatial_effect(tick, name, 0.0);
+    }
+
+    fn spatial_effect(&mut self, tick: u64, name: &str, pan: f32) {
+        if let Some(mut cue) = self.bank.cue(name, Bus::Effect) {
+            cue.playback.pan = pan;
             self.emit(tick, cue);
         }
     }
 
     fn audio_visual_effect(&mut self, tick: u64, key: &str) {
+        self.audio_visual_effect_at(tick, key, 0.0);
+    }
+
+    fn audio_visual_effect_at(&mut self, tick: u64, key: &str, pan: f32) {
         if let Some(name) = self.bank.rules.value("AudioVisual", key).map(str::to_owned) {
-            self.effect(tick, &name);
+            self.spatial_effect(tick, &name, pan);
         }
     }
 
@@ -207,18 +372,21 @@ impl AudioScene {
     }
 
     pub fn front_live(dir: &str) -> Result<Self, String> {
-        let mut scene = Self::empty(dir, "", Side::Allied, Output::Live(LiveOutput::open()?))?;
-        if let Some(theme) = scene.bank.menu_theme() {
-            println!("OpenYR: menu theme {}", theme.sample);
-            scene.emit(0, theme);
-        }
-        Ok(scene)
+        let assets = AssetFs::open(Path::new(dir)).map_err(|error| error.to_string())?;
+        Self::front_live_with_assets(assets, [10; 3], false)
     }
 
-    fn empty(dir: &str, map: &str, side: Side, output: Output) -> Result<Self, String> {
-        let fs = AssetFs::open(Path::new(dir)).map_err(|e| e.to_string())?;
-        let scene = Self {
-            bank: SoundBank::new(fs, map, side),
+    pub fn front_live_with_assets(
+        assets: AssetFs,
+        levels: [u8; 3],
+        muted: bool,
+    ) -> Result<Self, String> {
+        PreparedFrontAudio::prepare(assets).start(levels, muted)
+    }
+
+    fn empty(bank: SoundBank, output: Output) -> Self {
+        Self {
+            bank,
             match_theme: None,
             upcoming_theme: None,
             theme_selection: 0,
@@ -233,41 +401,142 @@ impl AudioScene {
             production_shortfall: false,
             outcome: Outcome::Ongoing,
             error: None,
-        };
-        Ok(scene)
+        }
     }
 
-    fn remember(&mut self, session: &Session) {
+    fn remember(
+        &mut self,
+        session: &Session,
+        initial: bool,
+        events: &[Event],
+        pan: &impl Fn(u32) -> f32,
+    ) {
         let sim = &session.sim;
-        let units = sim.units().iter().map(|u| {
-            (
-                u.id,
-                u.kind,
-                u.owner,
-                false,
-                visibility::unit_visible(sim, u),
-            )
-        });
-        let buildings = sim.buildings().iter().map(|b| {
-            (
-                b.id,
-                b.kind,
-                b.owner,
-                true,
-                visibility::building_visible(sim, b),
-            )
-        });
-        for (id, kind, owner, is_building, in_sight) in units.chain(buildings) {
-            if let Some(kind) = session.kinds.get(usize::from(kind)) {
-                self.entities.insert(
-                    id,
-                    Entity {
+        for u in sim.units() {
+            let Some(kind) = session.kinds.get(usize::from(u.kind)) else {
+                continue;
+            };
+            let visible = session.sight().unit(u);
+            let entry = self.entities.entry(u.id);
+            let entity = match entry {
+                std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+                std::collections::btree_map::Entry::Vacant(e) => {
+                    // Only the initial scene can resume a saved trip. A new
+                    // vehicle may already have an order while still turning.
+                    let resuming = initial
+                        && if u.rolling_out_of().is_some() {
+                            u.rollout_started()
+                        } else {
+                            u.target.is_some()
+                                || u.steering()
+                                || u.deploying()
+                                || sim.turning_to_unload(u.id)
+                        };
+                    let entity = e.insert(Entity {
                         kind: kind.clone(),
-                        owner,
-                        is_building,
-                        in_sight,
-                    },
-                );
+                        kind_index: u.kind,
+                        owner: u.owner,
+                        is_building: false,
+                        first_occupant_owner: None,
+                        in_sight: visible,
+                        motion: Some(Motion {
+                            position: (u.x, u.y),
+                            facing: u.facing,
+                            travelling: resuming,
+                            resuming,
+                            sound: None,
+                            pan: Default::default(),
+                        }),
+                    });
+                    // A packed yard can begin steering on its creation tick.
+                    if initial || !u.steering() {
+                        continue;
+                    }
+                    entity
+                }
+            };
+            entity.owner = u.owner;
+            let was_visible = std::mem::replace(&mut entity.in_sight, visible);
+            if let Some(motion) = &mut entity.motion {
+                let restoring = motion.resuming && was_visible;
+                // Pursuit and attack-move recalculate the heading each tick
+                // without latching a steering order. In-range aim has no route.
+                let driving = sim.uses_field_timing()
+                    && u.loco == yr_sim::terrain::Loco::Track
+                    && u.target.is_some()
+                    && u.rolling_out_of().is_none()
+                    && !u.disembarking();
+                let engine_turn = motion.facing != u.facing
+                    && (driving
+                        || sim.turning_to_unload(u.id)
+                        // An instant turn can finish on the passenger's exit tick.
+                        || events.iter().any(|event| {
+                            matches!(
+                                event,
+                                Event::Passenger { carrier, entered: false, .. } if *carrier == u.id
+                            )
+                        }));
+                if let Some(action) = motion.observe(u, visible, was_visible, engine_turn) {
+                    // Rebuilding an audible loop after loading must leave
+                    // the next sample and pitch for the next new event.
+                    let saved = restoring.then(|| self.bank.history.clone());
+                    let cue = self.bank.movement(kind, &mut motion.sound, action);
+                    if let Some(history) = saved {
+                        self.bank.history = history;
+                    }
+                    if let Some(mut cue) = cue {
+                        motion.pan.attach(&mut cue.playback.sequence);
+                        motion.pan.update(|| pan(u.id));
+                        self.emit(sim.tick(), cue);
+                        continue;
+                    }
+                }
+                if visible {
+                    motion.pan.update(|| pan(u.id));
+                }
+            }
+        }
+        for b in sim.buildings() {
+            let Some(kind) = session.kinds.get(usize::from(b.kind)) else {
+                continue;
+            };
+            // A shared bunker stays neutral even when a local unit enters it.
+            let first_owner = sim.occupants(b.id).first().map(|u| u.owner);
+            let in_sight = session.sight().building(b);
+            let previous = self.entities.insert(
+                b.id,
+                Entity {
+                    kind: kind.clone(),
+                    kind_index: b.kind,
+                    owner: b.owner,
+                    is_building: true,
+                    first_occupant_owner: first_owner,
+                    in_sight,
+                    motion: None,
+                },
+            );
+            // Seed the state on reload. Remember hidden arrivals too, so a
+            // scout revealing an occupied site cannot replay its entry cue.
+            if initial {
+                continue;
+            }
+            match (previous.and_then(|e| e.first_occupant_owner), first_owner) {
+                // Only the side opening the site hears entry. A later local
+                // arrival into a shared bunker does not open it again.
+                (None, Some(OWNER_PLAYER)) => {
+                    if in_sight {
+                        self.audio_visual_effect_at(
+                            sim.tick(),
+                            "BuildingGarrisonedSound",
+                            pan(b.id),
+                        );
+                    }
+                    self.event(sim.tick(), "EVA_StructureGarrisoned", Bus::Eva, 0);
+                }
+                (Some(OWNER_PLAYER), None) => {
+                    self.event(sim.tick(), "EVA_StructureAbandoned", Bus::Eva, 0);
+                }
+                _ => {}
             }
         }
     }
@@ -296,7 +565,7 @@ impl AudioScene {
         }
     }
 
-    fn voice(&mut self, tick: u64, id: u32, keys: &[&str]) {
+    fn voice(&mut self, tick: u64, id: u32, bus: Bus, keys: &[&str]) {
         let Some(entity) = self.entities.get(&id) else {
             return;
         };
@@ -308,7 +577,7 @@ impl AudioScene {
             .find_map(|key| self.bank.rules.value(&entity.kind, key))
             .map(str::to_owned);
         if let Some(name) = name {
-            self.event(tick, &name, Bus::Response, 3);
+            self.event(tick, &name, bus, 3);
         }
     }
 
@@ -318,22 +587,63 @@ impl AudioScene {
                 .get(id)
                 .is_some_and(|e| e.owner == OWNER_PLAYER)
         }) {
-            self.voice(session.sim.tick(), id, &["VoiceSelect"]);
+            self.voice(session.sim.tick(), id, Bus::Selection, &["VoiceSelect"]);
         }
     }
 
-    /// One acknowledgment per group order, with independent EVA queueing.
+    /// Limit each group of new selections before drawing random samples.
+    /// The mixer also accounts for voices already playing.
+    pub fn select_added(&mut self, session: &Session, added: impl IntoIterator<Item = u32>) {
+        let mut counts = BTreeMap::new();
+        let mut submitted = 0;
+        for id in added {
+            let Some(entity) = self.entities.get(&id).filter(|e| e.owner == OWNER_PLAYER) else {
+                continue;
+            };
+            let Some(name) = self.bank.rules.value(&entity.kind, "VoiceSelect") else {
+                continue;
+            };
+            if let Some(limit) = self.bank.effect_limit(name) {
+                let count = counts.entry(limit.event_index).or_insert(0);
+                if *count >= limit.max_voices {
+                    continue;
+                }
+                *count += 1;
+            }
+            let name = name.to_owned();
+            if let Some(cue) = self.bank.cue(&name, Bus::Selection) {
+                self.emit(session.sim.tick(), cue);
+                submitted += 1;
+                if submitted == mixer::MAX_VOICES {
+                    break;
+                }
+            }
+        }
+    }
+
+    /// One acknowledgement per group order, with independent EVA queueing.
     pub fn commands(&mut self, session: &Session, commands: &[Command]) {
         let tick = session.sim.tick();
         if let Some((id, keys)) = commands.iter().find_map(|cmd| match *cmd {
-            Command::Move { id, .. } => Some((id, &["VoiceMove"][..])),
-            Command::Harvest { id } => Some((id, &["VoiceHarvest", "VoiceMove"][..])),
+            Command::Engineer { id, .. } | Command::EnterBuilding { id, .. } => {
+                Some((id, &["VoiceCapture", "VoiceEnter", "VoiceMove"][..]))
+            }
+            Command::Board { id, .. } => Some((id, &["VoiceEnter", "VoiceMove"][..])),
+            Command::Move { id, .. } | Command::RepairVehicle { id, .. } => {
+                Some((id, &["VoiceMove"][..]))
+            }
+            Command::Harvest { id } | Command::HarvestAt { id, .. } => {
+                Some((id, &["VoiceHarvest", "VoiceMove"][..]))
+            }
+            Command::Attack { id, target } if session.sim.attack_uses_secondary(id, target) => {
+                Some((id, &["VoiceSecondaryWeaponAttack", "VoiceAttack"][..]))
+            }
             Command::Attack { id, .. } | Command::AttackMove { id, .. } => {
                 Some((id, &["VoiceAttack"][..]))
             }
             _ => None,
         }) {
-            self.voice(tick, id, keys);
+            self.voice(tick, id, Bus::Response, keys);
         }
         for cmd in commands {
             if let Command::Produce { factory, .. } = cmd {
@@ -357,10 +667,44 @@ impl AudioScene {
 
     /// Call after stepping and draining events, before the next sim tick.
     pub fn update(&mut self, session: &Session, events: &[Event]) {
-        self.remember(session);
+        self.update_with_pan(session, events, |_, _| 0.0);
+    }
+
+    /// Sample the host at playback time. A shot from inside a building
+    /// also supplies the occupant's firing slot.
+    pub fn update_with_pan(
+        &mut self,
+        session: &Session,
+        events: &[Event],
+        pan: impl Fn(u32, Option<u8>) -> f32,
+    ) {
+        self.update_spatial(session, events, &pan, |target, _, _| pan(target, None));
+    }
+
+    /// Use the recorded contact point even if the victim has already been removed.
+    pub fn update_spatial(
+        &mut self,
+        session: &Session,
+        events: &[Event],
+        pan: impl Fn(u32, Option<u8>) -> f32,
+        impact_pan: impl Fn(u32, yr_sim::Fix, yr_sim::Fix) -> f32,
+    ) {
+        self.remember(session, false, events, &|id| pan(id, None));
         let tick = session.sim.tick();
         for event in events {
             match *event {
+                // Each arrival has one Impact even if the blast causes many Hits.
+                Event::Impact {
+                    target,
+                    x,
+                    y,
+                    origin: Some(origin),
+                    ..
+                } if session.sight().point(x, y) => {
+                    if let Some(report) = session.particle_sources.impact_report(origin) {
+                        self.spatial_effect(tick, report, impact_pan(target, x, y));
+                    }
+                }
                 Event::Hit {
                     building_owner: Some(OWNER_PLAYER),
                     ..
@@ -378,38 +722,140 @@ impl AudioScene {
                         self.event(tick, "EVA_OreMinerUnderAttack", Bus::Eva, 0);
                     }
                 }
-                Event::BuildingDamaged { kind } => {
-                    let rules = &self.bank.rules;
-                    let sound = session
+                Event::Passenger {
+                    kind,
+                    entered,
+                    carrier,
+                } => {
+                    let key = if entered {
+                        "EnterTransportSound"
+                    } else {
+                        "LeaveTransportSound"
+                    };
+                    if let Some(name) = session
                         .kinds
                         .get(usize::from(kind))
-                        .and_then(|kind| rules.value(kind, "DamageSound"))
-                        .or_else(|| rules.value("AudioVisual", "BuildingDamageSound"));
-                    if let Some(name) = sound.map(str::to_owned) {
-                        self.effect(tick, &name);
+                        .and_then(|id| self.bank.rules.value(id, key))
+                        .map(str::to_owned)
+                    {
+                        self.spatial_effect(tick, &name, pan(carrier, None));
+                    }
+                }
+                Event::BuildingDamaged {
+                    target,
+                    before,
+                    after,
+                    max_hp,
+                } => {
+                    let Some(entity) = self.entities.get(&target).filter(|e| e.in_sight) else {
+                        continue;
+                    };
+                    let red = session.sim.condition_red().mul_int(max_hp);
+                    let yellow = self.bank.condition_yellow.mul_int(max_hp);
+                    let crossed = [red, yellow.max(red)]
+                        .into_iter()
+                        .any(|limit| before > limit && after <= limit);
+                    let Some((name, count)) = entity.damage_sound(&self.bank.rules, crossed) else {
+                        continue;
+                    };
+                    let name = name.to_owned();
+                    let balance = pan(target, None);
+                    for _ in 0..count {
+                        self.spatial_effect(tick, &name, balance);
                     }
                 }
                 Event::ProductionHeld => self.event(tick, "EVA_OnHold", Bus::Eva, 0),
                 Event::ProductionCancelled { .. } => self.event(tick, "EVA_Canceled", Bus::Eva, 0),
-                Event::RepairStarted { .. } => self.event(tick, "EVA_Repairing", Bus::Eva, 15),
-                Event::RepairCompleted { .. } => {
-                    self.audio_visual_effect(tick, "BuildingRepairedSound")
+                Event::BuildingCaptured { kind, .. } => {
+                    let name = session
+                        .kinds
+                        .get(usize::from(kind))
+                        .and_then(|id| self.bank.rules.value(id, "CaptureEvaEvent"))
+                        .unwrap_or("EVA_BuildingCaptured")
+                        .to_owned();
+                    self.event(tick, &name, Bus::Eva, 0);
+                }
+                Event::RepairStarted { id } | Event::RepairCancelled { id } => {
+                    self.audio_visual_effect_at(tick, "GenericClick", pan(id, None));
+                    if matches!(event, Event::RepairStarted { .. }) {
+                        self.event(tick, "EVA_Repairing", Bus::Eva, 15);
+                    }
+                }
+                Event::EngineerRepaired { id } => {
+                    self.audio_visual_effect_at(tick, "BuildingRepairedSound", pan(id, None))
                 }
                 Event::Sold { .. } => {
                     self.audio_visual_effect(tick, "SellSound");
                     self.event(tick, "EVA_StructureSold", Bus::Eva, 15);
                 }
-                Event::Fired { shooter, .. } => {
-                    let report = self
-                        .entities
-                        .get(&shooter)
-                        .filter(|e| e.in_sight)
-                        .and_then(|e| self.bank.rules.value(&e.kind, "Primary"))
-                        .and_then(|w| self.bank.rules.value(w, "Report"))
-                        .map(str::to_string);
-                    if let Some(report) = report {
+                Event::StanceChanged { id, deploying } => {
+                    let Some(entity) = self.entities.get(&id).filter(|e| e.in_sight) else {
+                        continue;
+                    };
+                    let key = if deploying {
+                        "DeploySound"
+                    } else {
+                        "UndeploySound"
+                    };
+                    if let Some(name) = self.bank.rules.value(&entity.kind, key).map(str::to_owned)
+                    {
+                        self.effect(tick, &name);
+                    }
+                }
+                Event::Fired { shooter, .. }
+                | Event::GarrisonFired {
+                    building: shooter, ..
+                } => {
+                    let Some(entity) = self.entities.get(&shooter).filter(|e| e.in_sight) else {
+                        continue;
+                    };
+                    let rules = &self.bank.rules;
+                    let weapon = if let Event::GarrisonFired { kind, .. } = *event {
+                        let Some(infantry) = session.kinds.get(usize::from(kind)) else {
+                            continue;
+                        };
+                        rules
+                            .value(infantry, "OccupyWeapon")
+                            .or_else(|| rules.value(infantry, "Primary"))
+                    } else if let Event::Fired {
+                        secondary: true, ..
+                    } = *event
+                    {
+                        rules.value(&entity.kind, "Secondary")
+                    } else if let Event::Fired {
+                        mode: Some(mode), ..
+                    } = *event
+                    {
+                        rules.value(&entity.kind, &format!("Weapon{}", u16::from(mode) + 1))
+                    } else {
+                        rules.value(&entity.kind, "Primary")
+                    };
+                    let missile = match *event {
+                        Event::Fired {
+                            mode: None,
+                            secondary,
+                            ..
+                        } if !entity.is_building => {
+                            session.sim.missile_source(entity.kind_index, secondary)
+                        }
+                        _ => None,
+                    };
+                    // An explicit Report, including a silent map override,
+                    // takes precedence over the missile's own launch cue.
+                    if let Some(report) = weapon
+                        .and_then(|w| rules.value(w, "Report"))
+                        .or_else(|| {
+                            missile.and_then(|id| session.particle_sources.launch_sound(id))
+                        })
+                        .map(str::to_owned)
+                    {
+                        let balance = match *event {
+                            Event::GarrisonFired { slot, .. } => pan(shooter, Some(slot)),
+                            _ if entity.is_building || missile.is_some() => pan(shooter, None),
+                            _ => 0.0,
+                        };
                         for name in report.split(',').map(str::trim) {
-                            self.effect(tick, name);
+                            self.spatial_effect(tick, name, balance);
                         }
                     }
                 }
@@ -437,7 +883,12 @@ impl AudioScene {
                 Event::Ready { .. } => {
                     self.event(tick, "EVA_ConstructionComplete", Bus::Eva, 15);
                 }
-                Event::Placed { deployed_from, .. } => {
+                Event::Placed {
+                    id, deployed_from, ..
+                } => {
+                    if !self.entities.get(&id).is_some_and(|entity| entity.in_sight) {
+                        continue;
+                    }
                     let sound = match deployed_from {
                         Some(kind) => session
                             .kinds
@@ -447,6 +898,16 @@ impl AudioScene {
                     };
                     if let Some(name) = sound.filter(|name| !name.is_empty()).map(str::to_owned) {
                         self.effect(tick, &name);
+                    }
+                }
+                Event::YardMoveOrdered { vehicle_kind } => {
+                    if let Some(name) = session
+                        .kinds
+                        .get(usize::from(vehicle_kind))
+                        .and_then(|kind| self.bank.rules.value(kind, "VoiceMove"))
+                        .map(str::to_owned)
+                    {
+                        self.event(tick, &name, Bus::Response, 3);
                     }
                 }
                 Event::Undeployed { building_kind, .. } => {
@@ -462,6 +923,7 @@ impl AudioScene {
                     let sound = self
                         .entities
                         .get(&id)
+                        .filter(|e| e.in_sight)
                         .and_then(|e| e.death_sound(&self.bank.rules))
                         .map(str::to_string);
                     if let Some(name) = sound {
@@ -478,7 +940,7 @@ impl AudioScene {
                 _ => {}
             }
         }
-        self.update_credits(tick, session.sim.credits());
+        self.update_credits(tick, session.displayed_credits());
         let radar_enabled = session.radar.enabled();
         if radar_enabled != self.radar_enabled {
             self.audio_visual_effect(tick, if radar_enabled { "RadarOn" } else { "RadarOff" });
@@ -505,13 +967,13 @@ impl AudioScene {
         }
         self.entities
             .retain(|id, _| session.sim.target_pos(*id).is_some());
-        if let Err(e) = self.record_tick(tick) {
+        if let Err(e) = self.record_tick(tick, session.match_config.speed) {
             self.error.get_or_insert(e.to_string());
         }
     }
 
-    fn record_tick(&mut self, tick: u64) -> std::io::Result<()> {
-        let mut remaining = CAPTURE_RATE / crate::session::TICKS_PER_SEC as u32;
+    fn record_tick(&mut self, tick: u64, speed: GameSpeed) -> std::io::Result<()> {
+        let mut remaining = CAPTURE_RATE / speed.ticks_per_second();
         while remaining > 0 {
             let Output::Capture(recorder) = &mut self.output else {
                 break;
@@ -553,6 +1015,14 @@ impl AudioScene {
         match &self.output {
             Output::Live(output) => output.frames_played(),
             Output::Capture(_) => 0,
+        }
+    }
+
+    /// Stereo frames written to the offline WAV, excluding its header.
+    pub fn captured_frames(&self) -> Option<u32> {
+        match &self.output {
+            Output::Capture(recorder) => Some(recorder.bytes / 4),
+            Output::Live(_) => None,
         }
     }
 

@@ -112,9 +112,12 @@ def main() -> None:
         print("Verified launcher argument forwarding, output redirection and log rotation.")
 
         bad_args = [str(root / "Missing game"), "--invalid-option"]
-        engine_error = subprocess.run([binary, *bad_args], cwd=root, env=env, text=True, capture_output=True)
+        engine_error = subprocess.run(
+            [binary, *bad_args], cwd=root, env=env, text=True, capture_output=True, check=False
+        )
         launch_error = subprocess.run(
-            [launcher, *bad_args], cwd=root, env=env | {"HOME": str(home)}, text=True, capture_output=True
+            [launcher, *bad_args], cwd=root, env=env | {"HOME": str(home)},
+            text=True, capture_output=True, check=False,
         )
         require(
             engine_error.returncode == launch_error.returncode == 1 and bool(engine_error.stderr),

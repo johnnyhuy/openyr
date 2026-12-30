@@ -16,13 +16,28 @@ MaxUnitCount from MultiplayerDialogSettings. This install gives credits
 The app bounds malformed limits and values before starting any allocation.
 Starting a match captures the displayed values, including clamped defaults.
 Switching maps keeps explicit slider choices even when they match the new
-map's defaults (#652). The new ranges still clamp those values. Sliders
-without an active override use each map's own defaults.
+map's defaults (#652). Tighter ranges clamp the displayed values and the
+values used to start a match. The explicit choices return on a compatible map
+(#1370). Sliders without an active override use each map's defaults. An endpoint
+key or thumb movement that leaves the displayed value unchanged preserves an
+existing choice (#1175). A deliberate value change replaces the override, and
+changing a value back to the current map's default clears it.
+Starting or restarting a match keeps the form's optional overrides separate
+from the session's resolved values (#1183). On return to Skirmish, an
+untouched slider still follows the selected map's default.
 
 Tab and Shift+Tab navigate the two sliders and enabled buttons. Arrows adjust
-one step; Home/End select endpoints. Mouse presses select a track value or
-begin a thumb drag. Grabbing a thumb retains its value. Focus loss, leaving a
-menu and mouse release clear drag state. Menu input does not reach the world.
+one step. Home and End select the endpoints.
+Moving focus stops held Skirmish adjustments (#1191). The next field
+requires a fresh adjustment press. Mouse presses select a track value or
+begin a thumb drag. Grabbing either thumb retains its value and stops prior
+held adjustments (#1275). Enter, keypad Enter and Space leave held thumbs
+active on both sliders (#1297). The pointer can still drag, and a fresh arrow
+press can adjust the value. While a thumb is held, Control with an arrow,
+Home or End leaves the thumb and value intact (#1350). Releasing Control
+keeps repeats of the rejected adjustment suppressed. Focus loss, leaving
+a menu and mouse release clear drag state. Menu input does not reach the
+world.
 Full track clicks and thumb drags reach the map's exact credit limits when
 the interval has a partial increment (#618). Interior motion retains its
 existing increment rounding. Authored rules exercise aligned and unaligned
@@ -36,6 +51,22 @@ document the observation interface, not the original control's internal code.
 The original returned the current scalar values but zero for its standard
 range queries. Home left Credits unchanged. Guarded clicks verified the
 endpoints and the 7400-credit/5-unit midpoint, then restored 10000 and 10.
+
+## Team selector
+
+I sampled the colour well at (436, 70) on the 800x600 setup page after
+selecting each named colour in an offline game. The original order is
+Yellow, Red, Blue, Green, Orange, Cyan, Purple, Pink. OpenYR stores Purple
+as ID 5 and Cyan as ID 6. The menu translates between rows and IDs when
+showing a selection, checking availability or choosing a colour (#970).
+Existing matches keep their team colours.
+
+The original well showed (216, 224, 8) for Yellow and (40, 116, 224)
+for Blue. These are unexpanded RGB565 channel values. The other six
+swatches matched the corresponding rules colours after conversion.
+The two observed substitutions apply only to the standard menu colours.
+Mods can still supply custom colours. The loading screen, radar and
+battlefield continue to read the rules (#971).
 
 ## Renderer measurements
 
@@ -55,6 +86,31 @@ separate from the selected value. The original midpoint puts the credit thumb
 at (436,314) and the unit thumb at (438,340). Values use GAME.FNT at the
 observed baseline and center. Bevels and track backing use the measured RGB565
 composition already verified for the chooser.
+
+The Credits well expands when a value needs more than the stock 48 pixels
+(#1372). The complete number remains readable through the supported
+1,000,000,000-credit limit. Tall or exceptionally wide digits use the
+fallback font. The track and thumb keep their measured positions and hit area.
+
+The speed selector fits the current value and arrow to separate widths.
+The four popup choices use the same measurement within their rows. If an
+installed bitmap is too wide, the built-in face keeps the full label
+readable. Fitting bitmap text keeps its original glyphs. Authored checks
+cover both 800x600 and 640x480 and select a speed using the same popup
+coordinates (#1726).
+
+Participant dropdown arrows fit within the interior of their fields
+(#1728). The Country and Color arrows use the built-in glyph when the
+installed one is too wide, and a fitting glyph keeps its own shape.
+Authored frames at 800x600 and 640x480 check the two visible participant
+rows, their color swatches, the focus line and the country and color
+selections opened at the arrow coordinates.
+
+Skirmish popup choices use the built-in face when the installed glyphs
+are too wide and the complete label fits that face (#1756). A fitting
+installed bitmap keeps its glyphs. Color labels measure the width left
+after the swatch. Authored checks compare Country and Color rows at
+800x600 and 640x480, including the unavailable color and row selection.
 
 When the thumb PCX is missing or invalid, the compositor draws a gray beveled
 thumb at the same position and size used to start a drag (#653). A valid
@@ -109,13 +165,314 @@ unavailable in the native form. This evidence establishes this 50x24 skin
 composition; other control sizes and game-speed behavior remain uncalibrated.
 Failed models and the original pre-fix differences remain in the proof bundle.
 
-## Session behavior
+## Mobile skirmish openings
 
-Starting-unit count now applies to both generated owners (#166). Zero yields
-no generated starting units; six yields six for each owner. The same credits
-reach both economies. The composition is still the documented Allied sandbox
-with prebuilt bases, not calibrated original MCV deployment or army selection.
-Original AI behavior, factions and full setup rules remain incomplete.
+Offline observations on The Alamo (`XMP29U2.MAP`, start 2, 10,000 credits,
+Short Game on) showed one construction vehicle, no buildings, no miner and
+an empty production panel before deployment (#935, #1000). The American
+start at zero kept playing with only its construction vehicle. These are
+escort counts from individual starts, excluding the construction vehicle.
+
+| Country | Unit slider | Vehicles | Infantry |
+| --- | ---: | ---: | ---: |
+| America | 0 | 0 | 0 |
+| America | 6 | 3 | 3 |
+| America | 10 | 5 | 5 |
+| Russia | 6 | 3 | 2 |
+| Russia | 10 | 4 | 12 |
+| Yuri | 10 | 5 | 5 |
+
+In the Allied run, moving infantry alongside the vehicle changed the deploy
+cursor to a red prohibition sign. D left the vehicle in place. A neighbouring
+vehicle blocked the Soviet start the same way (#693). After driving clear,
+the Allied second click and Soviet D each produced a primary yard at the
+new vehicle location, in the player's colour with a full health bar.
+Yuri deployed at the start. Each side gained its first power plant icon.
+The Soviet and Yuri defence tabs also became available. These observations
+cover undamaged vehicles. They do not measure warning latency, exact cell
+boundaries or damaged vehicle health conversion.
+
+A separate offline run varied start positions, sight and vehicle durability
+to observe the computer. It fielded a mobile vehicle, then a yard and power
+plant. OpenYR reserves each yard's rules footprint before placing escorts
+and issues the computer order on the first live tick. It uses the same
+placement checks as the player. The refinery supplies its configured miner
+or workers. Vehicle centres on clear ground were 120 pixels vertically
+or 240 horizontally from the start at the corners of the formation. OpenYR
+uses a four-cell ring. Outside the two Soviet samples the native split
+gives half the slider value to vehicles, rounded down, and the remainder to
+infantry. Computer timing and the general force selection algorithm remain
+unverified.
+
+### Infantry groups at the start
+
+I measured the centres of selected infantry health strips in private
+offline skirmishes on The Alamo, start 2 (#1002). Each row records the
+number of people sharing each occupied tile. I used the same strip row for
+every measurement, so the distance from a strip to the ground cancels out.
+
+| Side | Unit count | Clear ground | All eight starting points blocked |
+| --- | ---: | --- | --- |
+| Russia | 10 | Four trios in both runs | Twelve singles |
+| America | 10 | One trio and two singles | Five singles |
+| Yuri | 10 | One trio and one pair | Unchecked |
+| Russia | 6 | A pair, then two singles | Unchecked |
+| America | 6 | A pair and a single | Unchecked |
+
+All ten clear-ground trios had two strips on the same row, 30 pixels
+apart. The third was midway between them and seven pixels lower. In the
+three pairs, the higher strip was 15 pixels to either side of the lower
+one. For the blocked runs I placed one neutral barricade at each of the
+eight points on the four-cell ring. All 17 infantry positions fitted the
+same three offsets on distinct tiles next to a barricade.
+
+OpenYR uses these offsets from a tile centre. The fixed-point coordinates
+fit the relative screen positions. Internal coordinates remain unknown. The three positions together keep the group's centre on the
+tile centre.
+
+| Position | Offset in 1/256 of a tile | Rounded pixels at 1x |
+| --- | --- | --- |
+| Front | (40, 40) | (0, 5) |
+| Left | (-84, 44) | (-15, -2) |
+| Right | (44, -84) | (15, -2) |
+
+Each side reserves its yard, a tile per vehicle and a tile per infantry
+group before anyone uses spare ground. The last group can spread to unused
+points on the ring. When all eight points are blocked, displaced groups
+try the neighbours of their assigned point. If those are blocked too,
+they try the neighbours of their first free tile.
+
+### Which starting points fill first
+
+I compared another nine private starts on The Alamo with the seven
+clear starts above (#1070). The construction vehicle was at (65,20).
+Clockwise from the top of the screen, the eight points were (61,16),
+(65,16), (69,16), (69,20), (69,24), (65,24), (61,24) and (61,20).
+The partial obstruction used three neutral barricades at the top, lower
+right and left, leaving five points free.
+
+| Ground | Unit count | Starts | Observed positions |
+| --- | ---: | ---: | --- |
+| Clear | 6 | 5 | The three vehicles always occupied consecutive points. In one run the line crossed the top of the ring. |
+| Clear | 10 | 7 | The vehicles could form a single line, split into groups or alternate with infantry. All three Russian starts had four trios. |
+| Three blocked | 6 | 2 | Three vehicles and two occupied infantry points filled the five gaps. |
+| Three blocked | 10 | 2 | Four Russian vehicles and one trio filled the gaps. Nine infantry stood off the ring. Five American vehicles took all five gaps and the five infantry spread out. |
+
+In a six-unit Russian opening, two strips at (1001,425) and (1031,425)
+shared a row. A pair can therefore use the left and right slots together
+as well as the two combinations with the front slot.
+
+OpenYR rotates the three vehicles on a clear six-unit start and shuffles
+the remaining points. It shuffles the whole ring for denser starts and
+partial obstructions. Vehicles take passable points first, then infantry
+groups take the remaining ones. These choices reproduce the observed
+patterns. The captures do not establish the order of individual vehicles,
+the probability of each arrangement or the original random sequence.
+
+The Skirmish menu chooses a seed when it queues a new mobile match
+(#1072). Preview and explicit starts keep their existing seeds. A separate
+generator uses the match seed to place both sides without advancing the
+simulation. Restart reuses the seed and checks the setup fingerprint.
+Older saves can still select the fixed ring, earlier group offsets or
+separate tiles for each person. For matches with terrain rates, restart
+also restores the saved barracks and war factory exit rules independently
+(#1073, #1212).
+
+### Infantry around a partly blocked start
+
+In 14 private offline starts with the unit count set to 10, all 90
+displaced infantry stood one tile from one of the eight starting points.
+Every run had at least one person beside a vehicle. Five runs included
+pairs on shared tiles (#1074).
+
+| Map and start | Runs | Beside a vehicle | Beside a barricade | Beside another group | Shared pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| The Alamo (65,20) | 8 | 28 | 19 | 4 | 5 |
+| XEB1.MAP (34,78) | 6 | 21 | 13 | 5 | 2 |
+
+I counted the two ten-unit blocked runs above and twelve more. Both sides
+played both maps with two, three and four neutral barricades. Numbering
+the points clockwise from zero at the top, the sets were (1,4), (0,3,6)
+and (0,2,4,6). The Alamo also had a Russian run with only point 0 blocked.
+All three displaced people in that run stood beside the vehicle at point 6.
+
+Each 13 by 13 patch around the start was flat, at level 2 on The Alamo
+and level 4 on XEB1.MAP. I used vehicle health strips to locate the ring
+in each capture. The three offsets per tile above gave distinct pixel
+positions across each patch. Each capture had exactly one alignment
+that placed all strips on available ground within one tile of the ring.
+Two strips at (61,21) on The Alamo occupied different slots on one tile.
+
+OpenYR samples from the three slots on each passable neighbouring tile
+without replacement. This is a native choice. The observations establish
+which positions can be occupied, but leave their probabilities unknown.
+Vehicles, yard space and other sides' reservations stay fixed. If there
+are too few slots, the original fallback tiles remain reserved. Older
+saves can still select the previous search beside the obstruction.
+
+### Mobile starts beside deposits
+
+Moving The Alamo's second waypoint to (64, 29) put ore under the last
+row of a prospective Allied yard at y=31. In private offline starts with
+zero escorts and sight five, six and nine, the exposed cells matched
+(64, 29) in all 1,129 samples per run. OpenYR had centred the vehicle
+on the nearest clear yard at (63, 28), shifting the sight boundary 30
+pixels up. In a separate offline run, pressing D at the waypoint left
+the vehicle mobile. After a move to clear ground, D opened a yard.
+
+OpenYR keeps the player's vehicle on the waypoint if the reserved yard
+contains that cell and deposits or blocked dry ground obstruct the
+proposed footprint. The reserved site stays clear of escorts. Computers
+still need immediate deployment. On load the old starting position is retried only against the
+saved setup fingerprint (#1051). The same rule covers gems by inference.
+The measurements cover ore with fog off.
+
+On the [flat course](map.md#land-movement-on-a-flat-course), blocking
+rough ground from (62,62) to (64,64) left the player at (60,60).
+The cursor rejected deployment there. Moving to (60,59) allowed the
+yard to open. The same OpenYR trial reached the free site at tick 18
+and deployed on tick 44 (#1060).
+
+### Turning before deployment (#1006)
+
+Private offline captures on The Alamo at game speed 1 show all three
+construction vehicles turning before the first yard platform. The installed
+rules give `AMCV`, `SMCV` and `PCV` a turn rate of 5. Separate Allied
+runs with no escorts established the endpoint. Moving north-east first
+left the same orientation as at spawn. The vehicle then rotated clockwise
+through screen right and down before facing south-west. Moving south-east
+first left a quarter turn. Moving south-west first gave a yard on the first
+post-order sample with no visible turn.
+
+Two stationary Allied openings used the rising credits display as a step
+counter. In one, the last sample before the order showed 5577, the vehicle
+was still present at 9417 and the first yard sample showed 9552. In the
+other those values were 3289, 6864 and 7436. The Structures tab became
+available with the yard in both runs. The input falls between captures.
+These samples support about 26 steps for a half turn, without resolving
+the exact order acceptance step or the last fraction of a turn.
+
+OpenYR starts mobile construction vehicles at heading 0 and turns towards
+128 (cell +y). Deployment uses `ROT` in 256ths of a turn per simulation
+step. At 5 this takes 26 steps from 0, 13 from 64 and no extra step from
+128. The shorter arc wins, with an exact tie going clockwise. Zero or
+missing rates keep immediate placement. The vehicle keeps its location
+and sight until placement. The final check uses its current health and
+the current footprint. A failed check leaves the vehicle in place. The
+interruption and late obstruction rules are native policies tested with
+authored fixtures. This measurement does not cover the mobile refinery.
+
+### Yard placement (#1026)
+
+On The Alamo the terrain around the second start put the centre of map
+cell (65,20) at screen pixel (1014,315) before and after deployment.
+The completed Allied, Soviet and Yuri yard canvases centred 45 pixels
+above the start. The [building measurements](shp.md#building-canvas-position-1021)
+put the first tile of each 4x4 yard at (64,19). The site extends through
+(67,22), inclusive.
+
+OpenYR reserves that site for the opening and checks it at the start
+and end of the turn. For each axis, subtract `(size - 1) / 2` rounded
+down from the vehicle cell. Packing adds that same offset back.
+This inverse is a native rule. The offline samples cover deployment.
+Mobile refineries keep their existing offsets. A save made during the turn
+uses the new clearance check when it resumes. Placed buildings retain
+their saved cells.
+
+### Primary production buildings (#1004)
+
+In an offline Allied opening on The Alamo at speed 3, the selected
+construction vehicle deployed after the pointer moved away. The first
+visible yard frame showed selection corners, a health bar and Primary.
+The label stayed through construction. Right-clicking cleared selection.
+Hover alone showed health and the building name. Selecting the yard
+brought the label back. The selected barracks and war factory each had
+their own label.
+
+A private test map provided a second construction vehicle. The first
+yard kept its label. Selecting the second yard showed the bar alone.
+Clicking the selected yard moved the label to it. Clicking it again
+kept the label. After selling it, selecting the surviving yard showed
+only the bar until another click made it primary.
+
+The English installation resolves `TXT_PRIMARY` in `RA2MD.CSF`. The
+seven glyphs in `GAME.FNT` span 40 pixels including the six gaps.
+Both yard samples had a 49 by 21 black label with a one-pixel yellow
+border (RGB 240, 248, 64). Its centre was 66 pixels below the top of the
+bar at 1x on the Allied yard. The barracks sample gave the same distance.
+Across all three yards the label centre stayed eight pixels below the
+first tile's top vertex. Measuring the [strip itself](shp.md#building-health-strips-1028)
+put the white top corner 60 pixels above that vertex for Allied and Yuri
+yards and 90 pixels above it for the taller Soviet yard.
+
+OpenYR scales the anchor and keeps the text at native size. If the anchor is
+visible near a viewport edge, the entire badge stays inside the world area
+(#1368). The authored yard checks both vertical edges at 1x and 2x and a
+viewport shorter than the badge.
+OpenYR applies the sale rule to packing, destruction and capture. It lets the first
+surviving building host production while the label is vacant. These
+choices and the transfer of paid work to a different exit have coverage
+in the native tests. The offline comparison covered the label changes.
+Queue behaviour still needs an independent comparison.
+
+### Moving a yard (#1020)
+
+In the offline skirmish recorded in [#1020](https://github.com/johnnyhuy/openyr/issues/1020),
+a click on grass at screen pixel (776,292) with MCV Repacks on sent
+the selected yard to that spot as a vehicle. The sidebar cleared and
+the vehicle stayed selected.
+
+OpenYR enables the setting by default to retain the Deploy key in old
+matches. Turning it off prevents both the ground order and packing a
+yard with D. It does not affect the mobile refinery. With it on, another
+ground order before the next tick replaces the destination. Stop cancels
+the pending order, or stops the vehicle after packing. The simulation
+checks the exact destination and route before releasing the foundation.
+Shroud conceals occupancy from the cursor.
+
+The last yard's paid work waits until another yard is available. A
+surviving yard can continue it immediately. These are OpenYR queue rules.
+The offline observation did not establish how paid work transfers or
+how long packing takes.
+
+### Packing before driving (#1265)
+
+The [reduced turn rate trial](audio.md#mcv-deployment-707-1262) separated
+the spoken reply from the engine start. The yard remained visible between
+the events. Normal turn rates, the Deploy key and the exact time the
+foundation becomes passable still need independent measurements.
+
+OpenYR plays the [construction frames](shp.md#construction-after-placement-1003)
+in reverse for a ground order or D. The estimate uses each clip's own
+frame count and delay. An unfinished yard reverses only the ticks it has
+already shown. Without a usable clip or with the older instant deployment
+rules, conversion stays immediate. Mobile refineries keep their own rules.
+
+The yard keeps its footprint, health, selection and clickable pixels.
+It stops hosting production on the order tick. A second yard can take
+over the paid queue. Otherwise the queue waits. Stop returns the yard
+to service. A replacement destination keeps the original deadline.
+
+On the tick after the last frame, the simulation checks the vehicle cell
+and the entire route again. If either is blocked the yard stays in place.
+Otherwise the vehicle takes over with the yard's current health fraction.
+Selection follows only if the player still has that yard selected.
+D alone leaves the vehicle stationary.
+
+## Demonstration sessions
+
+On EB1.MMX with seed 7 and Yuri at start 1, the buildings around the
+worker refinery at (34,76) leave three walkable cells along the north
+edge. Previously the starting force occupied all three. New setups reserve
+one open cell on the perimeter before placing starting units (#890).
+Earlier layouts still load by their setup fingerprint. Returning workers
+search for an open cell beside their own refinery (#889). If the whole
+perimeter is blocked they retry after ten ticks. The participant test
+resumes at tick 128 and delivers 100 credits on tick 749 in both runs.
+
+In the prebuilt demonstration setup the starting count applies to both
+generated owners (#166). Zero gives neither owner any generated units and
+six gives each six. Both economies receive the selected credits.
 
 A live computer harvester now supplies real resource income instead of also
 receiving economy-lite refinery income (#167). Without a live owned harvester,
@@ -165,15 +522,37 @@ makes retained choices share a cell, the first participant keeps the choice
 and later participants return to Auto. The map preview keeps the authored
 numbers.
 
+Two-player Auto starts skip malformed packed cells just as the preview
+does (#862). Earlier matches whose setup depended on a wrapped cell may
+report a setup mismatch when opened. Start a fresh match from the corrected
+map for those cases. Authored checks retain byte-for-byte reload with valid
+starts and verify the existing mismatch diagnostic for the old layout.
+
+Two-player Auto uses the same numbered `[Waypoints]` entries as the preview
+(#865). It visits keys 0 through 7 in order and uses the last definition of
+each key. A final invalid value omits that start. Spelling a key as `01`
+does not create another start. Earlier saves whose generated positions
+depended on ignored entries report a setup mismatch if that setup changes.
+Matches with the same effective starting cells keep their save compatibility.
+
+With both participants set to Auto, the computer uses the next waypoint
+whose cell differs from the human's start (#873). Aliases alone count as
+one available start and use the existing single-start setup. The preview
+keeps all authored waypoint numbers. An older save can still recover the
+shared-cell layout if that setup matches its stored fingerprint. Restarting
+builds a new match with distinct starts where available.
+
 The new app envelope records the shared-force profile and explicit overrides.
 Versions 1/2 reconstruct their old three-guard setup; details and limits are in
 [save.md](save.md). The actual-handler test
 `retail_skirmish_settings_start_save_restore_and_restart_both_participants`
 checks 5000 credits and six units per owner through Start, saved loading,
-malformed-option recovery, restart and front-menu return. With exploration
-enabled, the custom match retains tick-1 hash `2d9c3fe39aafed73` through
-save/load and restart. A fresh legacy-force-profile EB1 match with seed 42 has
-tick-1 hash `33c1b175b491f88e` (#705). The test checks exact save bytes across
+malformed-option recovery, restart and front-menu return. With calibrated
+vehicle timing (#933), the custom match retains tick-1 hash `9db0295ad8f0ab22`
+through save/load and restart. A fresh three-guard EB1 match with seed 42
+has tick-1 hash `8b8f2f7caffd94b3`. Restoring unscaled rates gives
+`b4b2fe2ce34ce347`. Removing just the turn rates reproduces
+the earlier hash `ad0139528708af48` (#885). The test checks exact save bytes across
 loading that profile, along with participant and state-hash checks. Before
 #703 added exploration, the respective hashes were `b3b7b060c10d0b7d` and
 `4601c68d2468f7dc` (#370).

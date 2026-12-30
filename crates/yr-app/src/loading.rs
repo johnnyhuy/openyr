@@ -3,14 +3,15 @@
 
 use crate::{
     cursor,
-    frontend::Preview,
+    frontend::{visible_preview_span, Preview},
     match_config::{Country, Side, COLOR_NAMES},
-    menu::{Button, Layout, LoadStage, State},
+    menu::{message, Button, Layout, LoadStage, State},
     sidebar::{art::Image, text::Typeface, Canvas},
 };
 use yr_assets::AssetFs;
 use yr_formats::{CsfFile, Palette, PcxImage, ShpFile, UnicodeFont};
 
+const MAX_NAME_CHARS: usize = 160;
 const PREVIEW: (i32, i32, i32, i32) = (500, 380, 216, 166);
 const FALLBACK_CAPTION: [u8; 4] = [248, 232, 96, 255];
 const FALLBACK_PLAYER_COLOR: [u8; 3] = [170; 3];
@@ -76,7 +77,8 @@ impl Art {
             font: fs
                 .read("GAME.FNT")
                 .and_then(|bytes| UnicodeFont::parse(bytes).ok())
-                .filter(|font| font.stride <= 8 && font.lines <= 32 && font.line_height <= 40),
+                // The Cancel label has 16 bitmap rows before its focus underline.
+                .filter(|font| font.stride <= 8 && font.lines <= 16 && font.line_height <= 40),
             strings: fs.read("RA2MD.CSF").and_then(|b| CsfFile::parse(b).ok()),
         }
     }
@@ -198,24 +200,29 @@ pub fn draw(
         let completed = match state.loading.stage {
             LoadStage::Waiting | LoadStage::Preview | LoadStage::Session => 0,
             LoadStage::Terrain => 1,
-            LoadStage::Artwork => 2,
+            LoadStage::Artwork | LoadStage::Audio => 2,
         };
+        // Compact sampling can skip a one-pixel edge.
+        let border = if layout.scale < 1.0 { 2 } else { 1 };
         client(
             &mut canvas,
             flag,
             &player.name,
             [rgb[0], rgb[1], rgb[2], 255],
             completed,
+            border,
         );
     }
-    text(&mut canvas, (480, 574), 270, &state.loading.name, WHITE);
+    if let Some(label) = name_label(canvas.face, &state.loading.name, 270) {
+        canvas.text((480, 574), &label, WHITE, MAX_NAME_CHARS + 2);
+    }
     canvas.rect(
         (PREVIEW.0, PREVIEW.1),
         (PREVIEW.2, PREVIEW.3),
         [0, 0, 0, 255],
     );
     if let Some(preview) = preview {
-        picture(&mut canvas, preview);
+        picture(&mut canvas, preview, layout.scale);
     }
     let (x, y, w, h) = layout.button(0, Button::Back);
     let hovered = layout.hit(state, cursor) == Some(Button::Back);
@@ -228,15 +235,21 @@ pub fn draw(
         canvas.rect((x, y), (w, h), fill);
     }
     let cancel_color = if hovered { WHITE } else { caption };
-    text(
-        &mut canvas,
+    let cancel_label = "Cancel (Esc/Enter)";
+    let label_width = w - 16;
+    if canvas.face.width(cancel_label) > label_width {
+        canvas.face = Typeface(None);
+    }
+    canvas.text(
         (x + 8, y + 5),
-        w - 16,
-        "Esc: Cancel",
+        cancel_label,
         cancel_color,
+        cancel_label.len(),
     );
     if state.keyboard_focus {
-        canvas.rect((x + 8, y + 22), (100, 1), caption);
+        // A single row can be skipped when the loading canvas is scaled down.
+        let underline = canvas.face.width(cancel_label).min(label_width);
+        canvas.rect((x + 8, y + 21), (underline, 2), caption);
     }
     for y in 0..height {
         for x in 0..width {
@@ -256,6 +269,20 @@ pub fn draw(
             frame[at..at + 4].copy_from_slice(&color);
         }
     }
+}
+
+pub(crate) fn name_label(face: Typeface<'_>, source: &str, width: i32) -> Option<String> {
+    let tail_start = source
+        .char_indices()
+        .rev()
+        .nth(MAX_NAME_CHARS - 1)
+        .map_or(0, |(i, _)| i);
+    let marker = if tail_start == 0 { "" } else { ".." };
+    let name: String = marker
+        .chars()
+        .chain(source[tail_start..].chars().filter(|ch| !ch.is_control()))
+        .collect();
+    face.fit_suffix(&name, width)
 }
 
 fn decode_flag(image: PcxImage) -> Option<Image> {
@@ -296,12 +323,11 @@ fn details(
         title_color,
     );
     for (line, text_value) in wrap(canvas.face, brief, 400).iter().enumerate() {
-        text(
-            canvas,
+        canvas.text(
             (20, 158 + line as i32 * 17),
-            400,
             text_value,
             caption,
+            usize::MAX,
         );
     }
     let width = canvas.face.width(country).min(280) + 1;
@@ -310,25 +336,20 @@ fn details(
 }
 
 fn wrap(face: Typeface<'_>, value: &str, width: i32) -> Vec<String> {
-    let mut lines = vec![String::new()];
-    let bounded: String = value.chars().take(640).collect();
-    for word in bounded.split_whitespace().take(160) {
-        let current = lines.last_mut().unwrap();
-        let candidate = if current.is_empty() {
-            word.to_owned()
-        } else {
-            format!("{current} {word}")
-        };
-        if !current.is_empty() && face.width(&candidate) > width {
-            if lines.len() == 4 {
-                break;
-            }
-            lines.push(word.chars().take(160).collect());
-        } else {
-            *current = candidate.chars().take(160).collect();
-        }
-    }
-    lines
+    let bounded: String = value
+        .chars()
+        .take(640)
+        .filter(|ch| !ch.is_control() || ch.is_whitespace())
+        .collect();
+    let normalized = bounded
+        .split_whitespace()
+        .take(160)
+        .collect::<Vec<_>>()
+        .join(" ");
+    message::lines(face, &normalized, width)
+        .take(4)
+        .map(str::to_owned)
+        .collect()
 }
 
 fn client(
@@ -337,13 +358,23 @@ fn client(
     name: &str,
     color: [u8; 4],
     completed: i32,
+    border: i32,
 ) {
     if let Some(flag) = flag {
         canvas.image((117, 323), flag);
     }
-    text(canvas, (174, 326), 246, &format!("[{name}]"), color);
+    // Reserve the opening bracket and keep the closing bracket in the fitted tail.
+    let width = 246 - canvas.face.advance('[');
+    let name = format!("{name}]");
+    if let Some(label) = canvas.face.fit_suffix(&name, width) {
+        canvas.text((174, 326), &format!("[{label}"), color, 160);
+    }
     canvas.rect((21, 329), (86, 11), color);
-    canvas.rect((22, 330), (84, 9), [0, 0, 0, 255]);
+    canvas.rect(
+        (21 + border, 329 + border),
+        (86 - 2 * border, 11 - 2 * border),
+        [0, 0, 0, 255],
+    );
     let filled = 82 * completed.clamp(0, 3) / 3;
     for y in 0..7 {
         let level = if y < 3 { 180 } else { 112 };
@@ -368,7 +399,7 @@ fn text(canvas: &mut Canvas<'_>, point: (i32, i32), width: i32, value: &str, col
     canvas.text(point, &fitted, color, 160);
 }
 
-fn picture(canvas: &mut Canvas<'_>, preview: &Preview) {
+fn picture(canvas: &mut Canvas<'_>, preview: &Preview, scale: f64) {
     if preview.width == 0
         || preview.height == 0
         || (preview.width as usize)
@@ -381,13 +412,10 @@ fn picture(canvas: &mut Canvas<'_>, preview: &Preview) {
     let (sw, sh) = (u64::from(preview.width), u64::from(preview.height));
     let (cw, ch) = (PREVIEW.2 as u64, PREVIEW.3 as u64);
     let (tw, th) = if sw * ch >= sh * cw {
-        (cw, sh * cw / sw)
+        (cw, visible_preview_span(sh * cw / sw, ch, scale))
     } else {
-        (sw * ch / sh, ch)
+        (visible_preview_span(sw * ch / sh, cw, scale), ch)
     };
-    if tw == 0 || th == 0 {
-        return;
-    }
     let (x, y) = (
         PREVIEW.0 + (cw - tw) as i32 / 2,
         PREVIEW.1 + (ch - th) as i32 / 2,

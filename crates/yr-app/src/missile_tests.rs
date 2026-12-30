@@ -12,6 +12,13 @@ fn retail_missiles_draw_from_saved_motion_after_shooter_loss() {
     if let Some(out) = &output {
         std::fs::create_dir_all(out).unwrap();
     }
+    // Restore the entire match between directions. Rewinding just the
+    // simulation leaves the preceding shot's effects on the old clock.
+    let session = app.session.as_mut().unwrap();
+    session.sim = yr_sim::Sim::new(42);
+    session.sim.set_terrain(grid);
+    session.outcome = Outcome::Ongoing;
+    let initial = yr_app::snapshot::encode(session).unwrap();
     for (direction, (dx, dy)) in [
         (0, -1),
         (1, -1),
@@ -25,11 +32,9 @@ fn retail_missiles_draw_from_saved_motion_after_shooter_loss() {
     .into_iter()
     .enumerate()
     {
-        app.session.as_mut().unwrap().sim = yr_sim::Sim::new(42);
-        app.session.as_mut().unwrap().sim.set_terrain(grid.clone());
-        app.session.as_mut().unwrap().outcome = Outcome::Ongoing;
-        app.effects = Default::default();
-        app.animations = Default::default();
+        let mut session = app.session.take().unwrap();
+        yr_app::snapshot::restore(&mut session, &initial).unwrap();
+        app.install_session(session);
         let spawn = |x, y, weapon| Command::Spawn {
             kind,
             x: Fix::from_int(x),
@@ -81,6 +86,15 @@ fn retail_missiles_draw_from_saved_motion_after_shooter_loss() {
         let tick = session.sim.tick();
         let hash = session.sim.state_hash();
         let save = yr_app::snapshot::encode(session).unwrap();
+        let (shots, lines) = session.flight_layer();
+        let lift = shots[0].offset;
+        assert_eq!(lines.last().unwrap().offsets[1], lift);
+        assert_ne!(
+            lift,
+            (0., 0.),
+            "missing retained launch point at direction {direction}"
+        );
+        println!("LAUNCH {direction} {:?} {:?}", lines[0].offsets[0], lift);
         let frame = compose(&app);
         assert_eq!(compose(&app), frame);
         // A fresh renderer must still draw the saved flight after missing
@@ -125,12 +139,13 @@ fn retail_missiles_draw_from_saved_motion_after_shooter_loss() {
             changed > 0,
             "missile must be visible, direction {direction}"
         );
-        yr_app::snapshot::restore(app.session.as_mut().unwrap(), &save).unwrap();
+        let mut resumed = app.session.take().unwrap();
+        yr_app::snapshot::restore(&mut resumed, &save).unwrap();
         app.sprites = load_sprites(dir, "EB1.MMX");
-        assert_eq!(
-            compose(&app),
-            frame,
-            "saved direction reconstructs without shooter or draw history"
+        app.install_session(resumed);
+        assert!(
+            compose(&app) == frame,
+            "saved direction {direction} reconstructs without shooter or draw history"
         );
         if let Some(out) = &output {
             for (label, pixels) in [("visible", &frame), ("hidden", &baseline)] {
@@ -155,13 +170,41 @@ fn retail_missiles_draw_from_saved_motion_after_shooter_loss() {
         let mut arrived = false;
         for _ in 0..40 {
             app.tick_session();
-            let sim = &app.session.as_ref().unwrap().sim;
+            let s = app.session.as_mut().unwrap();
+            s.present_motion(0.5);
+            let sim = &s.sim;
             if sim.projectiles().is_empty() {
                 arrived = true;
                 break;
             }
             let p = sim.projectiles()[0];
             let expected = sim.projectile_motion(&p).unwrap();
+            // A moving target can change the heading every tick. Sample the
+            // body and the line together, even after losing the launcher.
+            let frame = s.projectile_frame(&p).unwrap();
+            let line = frame.tip.unwrap();
+            let (shown, trails) = s.flight_layer();
+            let last = trails.last().unwrap();
+            let end = if let Some(tip) = &shown[0].tip {
+                assert_eq!((tip.from, tip.offsets[0]), (last.to, last.offsets[1]));
+                tip
+            } else {
+                // The visible part of the recorded line ends at the
+                // body until it crosses the simulation point.
+                assert_eq!(last.born, sim.tick());
+                last
+            };
+            assert_eq!(
+                (end.to, end.offsets[1]),
+                (shown[0].position, shown[0].offset)
+            );
+            assert_eq!(line.from, (p.x, p.y));
+            assert_eq!(line.to, frame.position);
+            let half = |d: Fix| Fix::from_raw((d.raw() + d.raw().signum()) / 2);
+            assert_eq!(
+                frame.position,
+                (p.x + half(expected.0), p.y + half(expected.1))
+            );
             let mut next = sim.clone();
             next.step(&[Command::Stop { id: 2 }]);
             if let Some(q) = next.projectiles().first() {
@@ -222,7 +265,7 @@ fn missile_app() -> Option<(App, u16, u16, u16, yr_sim::WeaponSpec)> {
 }
 
 #[test]
-fn retail_line_trails_follow_actual_flight_and_restart_after_load() {
+fn retail_line_trails_follow_actual_flight_and_resume_after_load() {
     let Some((mut app, cx, cy, kind, weapon)) = missile_app() else {
         return;
     };
@@ -230,15 +273,23 @@ fn retail_line_trails_follow_actual_flight_and_restart_after_load() {
     if let Some(out) = &output {
         std::fs::create_dir_all(out).unwrap();
     }
-    let grid = app.session.as_ref().unwrap().sim.terrain().unwrap().clone();
-    app.session.as_mut().unwrap().sim = yr_sim::Sim::new(42);
-    app.session.as_mut().unwrap().sim.set_terrain(grid);
+    let session = app.session.as_mut().unwrap();
+    session.sim.set_ai(None);
+    let shooter = session.sim.next_id_peek();
+    let target = shooter + 1;
+    app.pending.extend(
+        session
+            .sim
+            .units()
+            .iter()
+            .map(|u| Command::Remove { id: u.id }),
+    );
     let spawn = |x, y, weapon| Command::Spawn {
         kind,
         x: Fix::from_int(x),
         y: Fix::from_int(y),
         loco: yr_sim::terrain::Loco::Track,
-        speed: Fix::from_raw(32),
+        speed: Fix::from_raw(200),
         hp: 2000,
         armor: 0,
         weapon,
@@ -246,37 +297,48 @@ fn retail_line_trails_follow_actual_flight_and_restart_after_load() {
     app.pending.extend([
         spawn(i32::from(cx) - 2, i32::from(cy) - 2, Some(weapon)),
         Command::AssignOwner {
-            id: 1,
+            id: shooter,
             owner: yr_sim::OWNER_PLAYER,
         },
         spawn(i32::from(cx) + 2, i32::from(cy) + 2, None),
         Command::AssignOwner {
-            id: 2,
+            id: target,
             owner: yr_sim::OWNER_ENEMY,
         },
-        Command::Attack { id: 1, target: 2 },
+        // Keep a friendly observer after the launcher dies.
+        spawn(i32::from(cx), i32::from(cy) - 3, None),
+        Command::AssignOwner {
+            id: target + 1,
+            owner: yr_sim::OWNER_PLAYER,
+        },
+        Command::Attack {
+            id: shooter,
+            target,
+        },
     ]);
     app.tick_session();
-    app.pending.push(Command::Destroy { id: 1 });
+    app.pending.push(Command::Destroy { id: shooter });
     app.tick_session();
     let checkpoint = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
     let mut expected = Vec::new();
+    let before = app.session.as_ref().unwrap().particles.trails.len();
+    assert!(before > 0);
+    assert_eq!(&checkpoint[8..12], &13u32.to_le_bytes());
     for pass in 0..2 {
-        yr_app::snapshot::restore(app.session.as_mut().unwrap(), &checkpoint).unwrap();
-        app.effects = Default::default();
-        app.animations = Default::default();
-        app.sprites = load_sprites(&app.gamedir, &app.map_name);
-        assert!(
-            app.effects.trails.is_empty(),
-            "past trail history resets on load"
-        );
+        if pass == 1 {
+            let mut loaded = app.load_session().unwrap();
+            yr_app::snapshot::restore(&mut loaded, &checkpoint).unwrap();
+            app.sprites = load_sprites(&app.gamedir, &app.map_name);
+            app.install_session(loaded);
+            assert_eq!(app.session.as_ref().unwrap().particles.trails.len(), before);
+        }
         let mut found_turn = false;
-        let mut last_direction = None;
+        let mut initial_direction = None;
         let mut arrived = false;
         for age in 1..=32 {
             if age == 1 {
                 app.pending.push(Command::Move {
-                    id: 2,
+                    id: target,
                     x: Fix::from_int(i32::from(cx) - 3),
                     y: Fix::from_int(i32::from(cy) + 3),
                 });
@@ -286,22 +348,24 @@ fn retail_line_trails_follow_actual_flight_and_restart_after_load() {
             let tick = session.sim.tick();
             let hash = session.sim.state_hash();
             let save = yr_app::snapshot::encode(session).unwrap();
-            if let Some(trail) = app.effects.trails.last().filter(|t| t.born == tick) {
+            if let Some(trail) = session.particles.trails.last().filter(|t| t.born == tick) {
                 assert_eq!(trail.style.color, [216, 216, 255]);
                 assert_eq!(trail.style.decrement, 16);
                 let delta = (
                     (trail.to.0 - trail.from.0).raw(),
                     (trail.to.1 - trail.from.1).raw(),
                 );
-                let direction = (delta.0.signum(), delta.1.signum());
-                found_turn |= last_direction.is_some_and(|d| d != direction);
-                last_direction = Some(direction);
                 assert!(delta.0.abs() <= 160 && delta.1.abs() <= 160);
+                // A curved trail can stay in one quadrant. Require a lateral
+                // change of at least a tenth of a full step, above rounding noise.
+                let &mut (dx, dy) = initial_direction.get_or_insert(delta);
+                let cross = dx * delta.1 - dy * delta.0;
+                found_turn |= cross.abs() >= 160 * 16;
             }
             if session.sim.projectiles().is_empty() && !arrived {
                 arrived = true;
                 assert!(
-                    app.effects.trails.iter().any(|t| t.born == tick),
+                    session.particles.trails.iter().any(|t| t.born == tick),
                     "arrival keeps the last segment"
                 );
             }
@@ -312,9 +376,9 @@ fn retail_line_trails_follow_actual_flight_and_restart_after_load() {
                 yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
                 save
             );
-            let trails = std::mem::take(&mut app.effects.trails);
+            let trails = std::mem::take(&mut app.session.as_mut().unwrap().particles.trails);
             let hidden = compose(&app);
-            app.effects.trails = trails;
+            app.session.as_mut().unwrap().particles.trails = trails;
             let changed = visible
                 .as_chunks::<4>()
                 .0
@@ -336,24 +400,30 @@ fn retail_line_trails_follow_actual_flight_and_restart_after_load() {
                             )
                             .unwrap();
                         }
-                        std::fs::write(out.join(format!("state-t{tick:03}.json")),serde_json::to_vec_pretty(&serde_json::json!({"tick":tick,"hash":format!("{hash:016x}"),"changed_pixels":changed,"segments":app.effects.trails.iter().map(|t| serde_json::json!({"from":[t.from.0.raw(),t.from.1.raw()],"to":[t.to.0.raw(),t.to.1.raw()],"born":t.born,"color":t.color(tick)})).collect::<Vec<_>>()})).unwrap()).unwrap();
+                        std::fs::write(out.join(format!("state-t{tick:03}.json")),serde_json::to_vec_pretty(&serde_json::json!({"tick":tick,"hash":format!("{hash:016x}"),"changed_pixels":changed,"segments":app.session.as_ref().unwrap().particles.trails.iter().map(|t| serde_json::json!({"from":[t.from.0.raw(),t.from.1.raw()],"to":[t.to.0.raw(),t.to.1.raw()],"born":t.born,"color":t.color(tick)})).collect::<Vec<_>>()})).unwrap()).unwrap();
                     }
                 }
             } else {
                 let (old_hash, old_save, old_frame) = &expected[age - 1];
                 assert_eq!(*old_hash, hash);
-                assert_eq!(*old_save, save);
-                assert_eq!(
-                    *old_frame, visible,
-                    "fresh-cache saved flight reproduces tick {tick}"
-                );
+                assert!(*old_save == save, "saved flight differs at tick {tick}");
+                if *old_frame != visible {
+                    if let Some(out) = &output {
+                        std::fs::write(
+                            out.join(format!("reloaded-t{tick:03}.png")),
+                            yr_render::png::encode_rgba(WIN_W, WIN_H, &visible),
+                        )
+                        .unwrap();
+                    }
+                    panic!("fresh-cache saved flight differs at tick {tick}");
+                }
             }
-            println!("pass {pass}, tick {tick}, {} segments, {changed} changed trail pixels, hash {hash:016x}",app.effects.trails.len());
+            println!("pass {pass}, tick {tick}, {} segments, {changed} changed trail pixels, hash {hash:016x}",app.session.as_ref().unwrap().particles.trails.len());
         }
         assert!(found_turn, "moving target bends the observed trail");
         assert!(arrived);
         assert!(
-            app.effects.trails.is_empty(),
+            app.session.as_ref().unwrap().particles.trails.is_empty(),
             "past segments expire after arrival without redraw dependence"
         );
     }
@@ -390,17 +460,16 @@ fn retail_projectile_trailers_follow_flight_and_rebuild_after_load() {
         &yr_formats::IniFile::parse(&String::from_utf8_lossy(fs.read("ARTMD.INI").unwrap())),
     );
     let grid = app.session.as_ref().unwrap().sim.terrain().unwrap().clone();
-    for (weapon_name, name, interval, distance) in [
-        ("ChemLauncher", "SMOKEY2", 3, 2),
-        ("DredCollision", "DURASMOKE", 2, 0),
-        ("SubTorpedo", "BBBLELRG", 3, 2),
+    for (weapon_name, name, interval, distance, lifetime) in [
+        ("ChemLauncher", "SMOKEY2", 3, 2, 20),
+        ("DredCollision", "DURASMOKE", 2, 0, 40),
+        ("SubTorpedo", "BBBLELRG", 3, 2, 30),
     ] {
         let weapon = yr_sim::WeaponSpec::from_rules(&rules, weapon_name).unwrap();
         app.session.as_mut().unwrap().sim = yr_sim::Sim::new(42);
         app.session.as_mut().unwrap().sim.set_terrain(grid.clone());
         app.session.as_mut().unwrap().outcome = Outcome::Ongoing;
         app.effects = Default::default();
-        app.animations = Default::default();
         app.sprites = load_sprites(&app.gamedir, &app.map_name);
         let spawn = |x, y, weapon| Command::Spawn {
             kind,
@@ -443,13 +512,14 @@ fn retail_projectile_trailers_follow_flight_and_rebuild_after_load() {
         for pass in 0..2 {
             yr_app::snapshot::restore(app.session.as_mut().unwrap(), &checkpoint).unwrap();
             app.effects = Default::default();
-            app.animations = Default::default();
             app.sprites = load_sprites(&app.gamedir, &app.map_name);
             assert!(app.effects.active.is_empty());
             let mut visible_ticks = 0;
             let mut arrived = false;
-            let mut directions = std::collections::BTreeSet::new();
-            for age in 1..=40 {
+            let mut steps = Vec::new();
+            let mut active_births = Vec::new();
+            // Allow up to 40 ticks of flight, then check the full trailer tail.
+            for (index, age) in (1..=40 + lifetime).enumerate() {
                 if age == 1 {
                     app.pending.push(Command::Destroy { id: 1 });
                 }
@@ -474,17 +544,26 @@ fn retail_projectile_trailers_follow_flight_and_rebuild_after_load() {
                 let hash = session.sim.state_hash();
                 let save = yr_app::snapshot::encode(session).unwrap();
                 arrived |= session.sim.projectiles().is_empty();
-                let newborn: Vec<_> = app
+                active_births.retain(|born| tick - born < lifetime);
+                let spawns = previous.is_some() && tick % interval == 0;
+                if spawns {
+                    active_births.push(tick);
+                }
+                assert!(
+                    app.effects
+                        .active
+                        .iter()
+                        .filter(|e| e.name == name)
+                        .map(|e| e.born)
+                        .eq(active_births.iter().copied()),
+                    "{name} lifetime at tick {tick}, expected births {active_births:?}"
+                );
+                for e in app
                     .effects
                     .active
                     .iter()
                     .filter(|e| e.name == name && e.born == tick)
-                    .collect();
-                assert_eq!(
-                    newborn.len(),
-                    usize::from(previous.is_some() && tick % interval == 0)
-                );
-                for e in newborn {
+                {
                     let p = previous.unwrap();
                     assert_eq!(
                         (e.x, e.y),
@@ -494,7 +573,7 @@ fn retail_projectile_trailers_follow_flight_and_rebuild_after_load() {
                     assert!(e.foundation.is_none());
                 }
                 if let (Some(p), Some(q)) = (previous, session.sim.projectiles().first()) {
-                    directions.insert(((q.x - p.x).raw().signum(), (q.y - p.y).raw().signum()));
+                    steps.push(((q.x - p.x).raw(), (q.y - p.y).raw()));
                 }
                 let visible = compose(&app);
                 if age == 4 {
@@ -533,7 +612,7 @@ fn retail_projectile_trailers_follow_flight_and_rebuild_after_load() {
                     }
                 } else {
                     assert_eq!(
-                        expected[age - 1],
+                        expected[index],
                         (hash, save, visible),
                         "fresh-cache continuation tick {tick}"
                     );
@@ -541,13 +620,29 @@ fn retail_projectile_trailers_follow_flight_and_rebuild_after_load() {
                 println!(
                     "{name} pass {pass}, tick {tick}, {changed} particle pixels, hash {hash:016x}"
                 );
+                if arrived && active_births.is_empty() {
+                    break;
+                }
             }
             assert!(arrived);
             if distance > 0 {
-                assert!(directions.len() > 1, "target movement turns the flight");
+                // Straight-line homing stays in one quadrant while the aim
+                // steepens. The old per-axis clamp reversed a sign by
+                // overshooting. The cross product is the turn.
+                let first = steps[0];
+                let last = steps[steps.len() - 1];
+                let cross =
+                    i64::from(first.0) * i64::from(last.1) - i64::from(first.1) * i64::from(last.0);
+                assert!(
+                    steps.len() > 1
+                        && cross != 0
+                        && last.0.abs() < first.0.abs()
+                        && last.1.abs() > first.1.abs(),
+                    "{name} target movement turns the flight from {first:?} toward {last:?}"
+                );
             }
             assert!(visible_ticks > 0);
-            assert!(app.effects.active.iter().all(|e| e.name != name));
+            assert!(active_births.is_empty(), "{name} expired after arrival");
         }
     }
     if output.is_none() {
@@ -625,7 +720,6 @@ fn retail_animated_projectile_cycles_and_rebuilds_after_load() {
     app.session.as_mut().unwrap().sim.set_terrain(grid);
     app.session.as_mut().unwrap().outcome = Outcome::Ongoing;
     app.effects = Default::default();
-    app.animations = Default::default();
     let spawn = |x, y, weapon| Command::Spawn {
         kind,
         x: Fix::from_int(x),
@@ -706,4 +800,109 @@ fn retail_animated_projectile_cycles_and_rebuilds_after_load() {
         println!("step {step}: tick {tick}, {changed} animated body pixels, hash {hash:016x}");
     }
     assert!(frames.len() >= 7, "flight spans a full DISCUS cycle");
+}
+
+#[test]
+fn retail_rocket_uses_the_fired_warhead_to_rock_a_surviving_tank() {
+    let Some((mut app, cx, cy, _, disabled)) = missile_app() else {
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(std::path::Path::new(&app.gamedir)).unwrap();
+    let rules = yr_rules::Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    let enabled = yr_sim::WeaponSpec::from_rules(&rules, "ParaDropWeapon").unwrap();
+    let s = app.session.as_ref().unwrap();
+    let kind = s.kinds.iter().position(|k| k == "MTNK").unwrap() as u16;
+    let grid = s.sim.terrain().unwrap().clone();
+    for (weapon, rocks) in [(enabled, true), (disabled, false)] {
+        let s = app.session.as_mut().unwrap();
+        s.sim = yr_sim::Sim::new(42);
+        s.sim.set_terrain(grid.clone());
+        s.outcome = Outcome::Ongoing;
+        s.animations = Default::default();
+        s.particles = Default::default();
+        app.effects = Default::default();
+        let spawn = |x, weapon| Command::Spawn {
+            kind,
+            x: Fix::from_int(x),
+            y: Fix::from_int(i32::from(cy)),
+            loco: yr_sim::terrain::Loco::Track,
+            speed: Fix::ONE,
+            hp: 2000,
+            armor: 5,
+            weapon,
+        };
+        app.pending.extend([
+            spawn(i32::from(cx) - 3, Some(weapon)),
+            Command::AssignOwner {
+                id: 1,
+                owner: yr_sim::OWNER_PLAYER,
+            },
+            spawn(i32::from(cx), None),
+            Command::AssignOwner {
+                id: 2,
+                owner: yr_sim::OWNER_PLAYER,
+            },
+            Command::Attack { id: 1, target: 2 },
+        ]);
+        app.tick_session();
+        assert_eq!(app.session.as_ref().unwrap().sim.projectiles().len(), 1);
+        app.pending.push(Command::Destroy { id: 1 });
+        let mut arrival = None;
+        for _ in 0..20 {
+            app.tick_session();
+            let s = app.session.as_ref().unwrap();
+            let tick = s.sim.tick();
+            if s.sim.projectiles().is_empty() {
+                arrival = Some(tick);
+                break;
+            }
+            assert_eq!(s.vehicle_tilt(2), [0; 2]);
+        }
+        let hit = arrival.unwrap();
+        let mut mask = Vec::new();
+        for age in 0..=18 {
+            let s = app.session.as_ref().unwrap();
+            let u = s.sim.units().iter().find(|u| u.id == 2).unwrap();
+            assert!(u.hp < 2000 && u.hp > 0);
+            assert_eq!(
+                (u.x, u.y),
+                (Fix::from_int(i32::from(cx)), Fix::from_int(i32::from(cy)))
+            );
+            let tilt = s.vehicle_tilt(2);
+            if [0, 3, 9, 18].contains(&age) {
+                compose(&app);
+                let hits = app.object_hits.borrow();
+                let mut pixels = Vec::new();
+                for y in 240..540 {
+                    for x in 390..730 {
+                        if hits.at(&app, (f64::from(x), f64::from(y))) == Some(2) {
+                            pixels.push((x, y));
+                        }
+                    }
+                }
+                assert!(!pixels.is_empty());
+                if age == 0 {
+                    mask = pixels.clone();
+                }
+                assert_eq!(mask != pixels, rocks && matches!(age, 3 | 9));
+                assert_eq!(tilt[1], 0);
+                assert_eq!(
+                    tilt[0].signum(),
+                    match (rocks, age) {
+                        (true, 3) => 1,
+                        (true, 9) => -1,
+                        _ => 0,
+                    }
+                );
+                println!(
+                    "IMPACT enabled={rocks} tick={hit}+{age} tilt={tilt:?} pixels={}",
+                    pixels.len()
+                );
+            }
+            app.tick_session();
+        }
+    }
 }

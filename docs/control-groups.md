@@ -6,19 +6,21 @@ two presses to center the tactical map. OpenYR routes these keys through its
 live match handler. Recall uses the existing selection audio, markers and
 world-order resolver.
 
-Ctrl+number replaces that team's membership with the current living owned
-units. Number recalls the team's surviving owned units. A second deliberate
-press within 400 milliseconds centers the world viewport on the bounding
-box of their drawn ground positions. Terrain height, zoom and sidebar width
-are included. Holding the key does not repeatedly select or center it.
+Ctrl+number assigns the selected player units to that team. Each unit has
+one number. Moving a unit to another team leaves the rest of its old team
+together. Assigning with no units selected clears that number.
 
-Shift+number adds the team's units to the current selection. Empty recall
-keeps the current surviving selection; Ctrl+number with no selected units
-clears that team. A unit may belong to multiple saved team selections.
-These policies, the 400-millisecond interval, bounding-box center and
-three-second feedback overlay are native choices pending controlled
-original-game observation. Only the three basic shortcut meanings above
-are established by the manual.
+A number selects that team's surviving player units on the field. Plain
+recall clears the previous selection even if nobody is available. Shift
+adds the available members and leaves the selection alone if there are
+none. People inside a building or vehicle keep their number. They cannot
+receive orders or affect camera centring until they come out.
+
+Two deliberate presses within 400 milliseconds centre the world viewport
+on the bounding box of the selected units' drawn ground positions. Terrain
+height, zoom and sidebar width are included. Holding the key does not
+repeatedly select or centre the team. The interval, bounding box and
+three-second notice are native choices.
 
 The top-left feedback uses the installed GAME.FNT and framebuffer coordinates,
 independent of world zoom. It fits inside the world viewport. Recall and
@@ -42,6 +44,27 @@ fails the test. With the variable unset, the standard home install is optional.
 selection, feedback and state hash. No game art is committed. These captures
 exercise the same handlers and compositor as the window; physical macOS
 keyboard delivery and Retina exercise remain in #97.
+
+## Team recall in the field (#1133, #1134, #1135)
+
+In two private offline skirmishes I used the number row, switched away
+from the team under test, then checked the numbered marks and selection
+bars. I left the camera still during each sequence.
+
+| Action | What I saw |
+| --- | --- |
+| Assign two people to 1, send both into a two-place office and press 2 | The person outside in team 2 was selected. Pressing 1 cleared that selection. |
+| Empty the office, press 2 and then 1 | Both people who came out showed 1. |
+| Assign those two to 3, select 2 and press 1 | Nobody stayed selected. Pressing 3 selected both. |
+| Assign two people to 5 and board one in a single-seat vehicle | Pressing 5 selected only the person outside. After unloading, 5 selected both. |
+| Assign one of those two to 6 | Pressing 5 selected the other person. Shift+9 with 9 unused kept team 6 selected. Shift+5 added the other person. |
+| Clear selection, press Ctrl+5 and then 5 | Nobody was selected. Team 6 still worked. |
+
+I saw the number to the left of the health strip on selected units and
+when hovering over a team member after deselection. OpenYR draws a
+fixed-size label with its own bitmap font. It shares the strip's anchor
+and clips at the edge of the world viewport. The label does not change
+which object a click hits. Its exact size and colours are native choices.
 
 ## Visible type selection
 

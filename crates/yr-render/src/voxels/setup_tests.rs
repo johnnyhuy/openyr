@@ -3,8 +3,17 @@
 use super::*;
 use crate::retail_support::install_dir;
 
-fn project(point: [f32; 3], facing: u16) -> [f32; 3] {
-    project_step(point, voxel_facing_step(facing as u8))
+fn project([x, y, z]: [f32; 3], facing: u16) -> [f32; 3] {
+    let ang = f32::from((facing % 256 + 32) % 256) * (std::f32::consts::TAU / 256.0);
+    let (sin, cos) = ang.sin_cos();
+    let (rx, ry) = (x * cos - y * sin, x * sin + y * cos);
+    let horizontal = (rx + ry) * std::f32::consts::FRAC_1_SQRT_2;
+    let vertical = 3.0_f32.sqrt() / 2.0;
+    [
+        (rx - ry) * std::f32::consts::FRAC_1_SQRT_2,
+        horizontal * 0.5 - z * vertical,
+        horizontal * vertical + z * 0.5,
+    ]
 }
 
 fn normalize(v: [f64; 3]) -> Option<[f32; 3]> {
@@ -114,13 +123,13 @@ fn shared_voxel_setup_matches_previous_formulas_at_every_heading() {
         }
     }
     for facing in (0..256).chain([256, 511, u16::MAX]) {
-        let step = voxel_facing_step(facing as u8);
+        let projection = Projection::new(facing);
         for point in &samples {
             let expected = project(*point, facing).map(f32::to_bits);
-            assert_eq!(project_step(*point, step).map(f32::to_bits), expected);
+            assert_eq!(projection.apply(*point).map(f32::to_bits), expected);
         }
         for pose in &poses {
-            let setup = lighting::Lighting::new(pose, step);
+            let setup = lighting::Lighting::new(pose, projection);
             for normal in &samples {
                 assert_eq!(setup.brightness(*normal), brightness(*normal, pose, facing));
             }
@@ -176,7 +185,16 @@ fn compare_model(model: &VoxelModel, pal: &Palette) -> usize {
     for frames in poses {
         for facing in (0..256).step_by(32) {
             let expected = reference_points(model, facing, &frames);
-            let actual = projected_points(model, facing, &frames, None);
+            let actual = projected_points(
+                model,
+                facing,
+                &frames,
+                None,
+                VoxelStyle::Filtered,
+                [0; 2],
+                None,
+            )
+            .points;
             assert_eq!(
                 actual, expected,
                 "point/depth/color/brightness at {frames:?}/{facing}"
@@ -189,9 +207,8 @@ fn compare_model(model: &VoxelModel, pal: &Palette) -> usize {
                     256,
                     128,
                     128,
-                    expected.clone(),
-                    pal,
-                    remap,
+                    Projected::fixed(expected.clone()),
+                    VoxelPaint::plain(pal, remap, VoxelStyle::Filtered),
                     |_, _, _| {},
                 );
                 let mut new = vec![0; old.len()];
@@ -201,14 +218,18 @@ fn compare_model(model: &VoxelModel, pal: &Palette) -> usize {
                     256,
                     128,
                     128,
-                    actual.clone(),
-                    pal,
-                    remap,
+                    Projected::fixed(actual.clone()),
+                    VoxelPaint::plain(pal, remap, VoxelStyle::Filtered),
                     |_, _, _| {},
                 );
                 assert_eq!(new, old);
             }
-            let sprite = animated_sprite(model, facing, &frames, pal, [220, 30, 30], None);
+            let sprite = animated_sprite(
+                model,
+                facing,
+                &frames,
+                VoxelPaint::plain(pal, Some([220, 30, 30]), VoxelStyle::Filtered),
+            );
             if expected.is_empty() {
                 assert!(sprite.is_none());
             } else {
@@ -236,9 +257,8 @@ fn compare_model(model: &VoxelModel, pal: &Palette) -> usize {
                         sprite.h as usize,
                         sprite.ax,
                         sprite.ay,
-                        expected,
-                        pal,
-                        Some([220, 30, 30]),
+                        Projected::fixed(expected),
+                        VoxelPaint::plain(pal, Some([220, 30, 30]), VoxelStyle::Filtered),
                         |_, _, _| {},
                     );
                     assert_eq!(old, sprite.rgba);
@@ -293,7 +313,16 @@ fn voxel_setup_scaling_probe() {
                 reference_points as fn(&VoxelModel, u16, &[usize]) -> Vec<Point>,
             ),
             ("shared", |model, facing, frames| {
-                projected_points(model, facing, frames, None)
+                projected_points(
+                    model,
+                    facing,
+                    frames,
+                    None,
+                    VoxelStyle::Filtered,
+                    [0; 2],
+                    None,
+                )
+                .points
             }),
         ] {
             let start = Instant::now();
