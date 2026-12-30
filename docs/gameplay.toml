@@ -879,6 +879,30 @@ target = "yr-app --bin openyr"
 test = "edge_travel_across_zoom_events_shares_the_pan_limit"
 
 [[scenario]]
+scope = "A wheel turn at 400% keeps earlier edge and corner travel, the frame and the vehicle click targets"
+state = "implemented"
+issue = 1736
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "wheel_at_maximum_zoom_keeps_missed_edge_travel"
+
+[[scenario]]
+scope = "A wheel turn at 25% keeps edge travel along the free axis, the frame and the vehicle click targets"
+state = "implemented"
+issue = 1736
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "wheel_at_minimum_zoom_keeps_missed_edge_travel"
+
+[[scenario]]
+scope = "An unchanged zoom leaves a held arrow's full pan for the redraw"
+state = "implemented"
+issue = 1736
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "wheel_at_a_zoom_limit_leaves_held_arrow_travel_for_the_redraw"
+
+[[scenario]]
 scope = "Command handing a held arrow to the opposite edge matches an arrow release for camera travel, pixels and pick IDs"
 state = "implemented"
 issue = 1610

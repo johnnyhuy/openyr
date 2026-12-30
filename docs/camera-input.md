@@ -67,8 +67,18 @@ screen pixels at the old scale, or 46.2 map pixels. The corner covers
 zooming in, the first clickable vehicle pixel was at x = 219 instead of
 173 for the edge and 175 for the corner. Zooming in and out now matches
 regular redraws at steps 24 and 25, including the frame and click targets.
-A wheel event at a zoom limit does not change the scale and still discards
-the travel (#1736).
+
+At 25% and 400%, turning the wheel past the limit stops edge scrolling
+even though the scale stays the same (#1736). The camera applies the
+missed steps before disarming the edge. A held arrow stays active and
+keeps its travel for the redraw.
+
+On the same schedule the straight pan used to lose all 42 screen pixels
+at both limits. At step 24 the first clickable vehicle pixel now matches
+regular redraws at x = 68 at 25% and x = 230 at 400%. The 25% test uses a
+256 by 224 play area so the map still scrolls. Its corner pan hits the
+south limit on the third missed step and continues east for four more.
+At 400% both axes stay free for all seven steps.
 
 A held corner pan can reach a map boundary during a gap (#1612).
 The camera checks the available axes after each missed display step.
