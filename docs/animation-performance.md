@@ -538,6 +538,14 @@ scans eight bounds across the two frames that establish a shade table.
 The existing solid-shroud check still samples no ground on entirely
 hidden views.
 
+The row-copy plan also limits its spans to columns inside the known
+terrain rectangle. Outside, the border and shroud fill supplies the final
+values. Clipping uses destination columns and retains the corresponding
+source offsets, so repeated samples and gaps stay in place. Across 24
+authored rows, the previous plan copied 19,631 color and shroud pairs
+that the margin fill would replace. The clipped plan copies none and
+keeps all 6,537 reusable pairs inside the active columns.
+
 The controlled retail follow-stage CPU comparison remains open. Run the
 `battlefield_frame_pacing` probe on both release builds at 1x with and
 without `OPENYR_DRAW_STAGE_TIMING=1`. Compare the fixed and diagonal

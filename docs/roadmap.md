@@ -1889,6 +1889,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Authored normal-zoom pans and zoomed-out reversals retain terrain,
       shroud and click targets. The retail follow-stage CPU comparison
       remains open (`docs/animation-performance.md`).
+- [x] Copy only cached terrain columns that survive the margin fill (#1719).
+      Normal and fractional pans retain map borders, shroud, and pick IDs
+      (`docs/animation-performance.md`).
 - [x] Attribute a long headless pan to scheduler preemption with matched
       stage clocks and thread states (#1342, `docs/animation-performance.md`).
 - [x] Trace 42 and 58 ms gaps between Metal presentations. Replay the

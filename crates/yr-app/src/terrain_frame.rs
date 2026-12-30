@@ -1,7 +1,7 @@
 //! Keep the static background separate from moving objects and UI.
 //! Each live map owns one viewport. Headless frames use the same draw path.
 use super::{camera::Axis, App, CellKnowledge, PreparedBoundary, UpperMask, OWNER_PLAYER};
-use std::ops::Range;
+use std::{borrow::Cow, ops::Range};
 
 // The boundary sampler reserves 254 outside its diamond.
 pub(super) const OFF_MAP: u8 = 254;
@@ -58,6 +58,7 @@ struct Viewport {
 }
 
 /// The old and new screen intervals that sample the same map pixels.
+#[derive(Clone)]
 struct Span {
     old: std::ops::Range<usize>,
     new: std::ops::Range<usize>,
@@ -72,7 +73,7 @@ struct Overlap {
 
 /// Choose once per viewport. Colour and shroud use the same source columns.
 enum RowCopy<'a> {
-    Spans(&'a [Span]),
+    Spans(Cow<'a, [Span]>),
     Indexed { start: usize, columns: Vec<usize> },
     Gapped(Vec<(usize, usize)>),
 }
@@ -115,7 +116,7 @@ impl RowCopy<'_> {
     fn copy<T: Copy>(&self, source: &[T], row: &mut [T]) {
         match self {
             Self::Spans(spans) => {
-                for span in *spans {
+                for span in spans.iter() {
                     row[span.new.clone()].copy_from_slice(&source[span.old.clone()]);
                 }
             }
@@ -241,22 +242,52 @@ impl Overlap {
         })
     }
 
-    fn row_copy(&self) -> RowCopy<'_> {
+    fn row_copy(&self, active: Range<usize>) -> RowCopy<'_> {
+        if active.is_empty() {
+            return RowCopy::Spans(Cow::Borrowed(&[]));
+        }
+        // Plan the retained columns once. The margin fill supplies pixels
+        // outside the active span, so those columns need no cached values.
+        let (spans, cached) = if active.len() == self.destination.len() {
+            (
+                Cow::Borrowed(self.spans.as_slice()),
+                self.destination.len() - self.missing.len(),
+            )
+        } else {
+            let first = self
+                .spans
+                .partition_point(|span| span.new.end <= active.start);
+            let end = self
+                .spans
+                .partition_point(|span| span.new.start < active.end);
+            let mut cached = 0;
+            let spans = self.spans[first..end]
+                .iter()
+                .map(|span| {
+                    let new = span.new.start.max(active.start)..span.new.end.min(active.end);
+                    let start = span.old.start + (new.start - span.new.start);
+                    let old = start..start + new.len();
+                    cached += new.len();
+                    Span { old, new }
+                })
+                .collect();
+            (Cow::Owned(spans), cached)
+        };
+
         // Long runs benefit from bulk copies. For short runs, plan the
         // column lookups once and reuse them for every row of both layers.
-        let cached = self.destination.len() - self.missing.len();
-        if self.spans.len() <= cached / 16 {
-            return RowCopy::Spans(&self.spans);
+        if spans.len() <= cached / 16 {
+            return RowCopy::Spans(spans);
         }
-        let start = self.spans[0].new.start;
-        if self.spans.last().unwrap().new.end - start == cached {
-            let columns = self.spans.iter().flat_map(|s| s.old.clone()).collect();
+        let start = spans[0].new.start;
+        if spans.last().unwrap().new.end - start == cached {
+            let columns = spans.iter().flat_map(|s| s.old.clone()).collect();
             RowCopy::Indexed { start, columns }
         } else {
             // Zooming out can leave gaps inside a row. Keep the default
             // shroud level in those columns until the ground is sampled.
             let mut pairs = Vec::with_capacity(cached);
-            for span in &self.spans {
+            for span in spans.iter() {
                 pairs.extend(span.new.clone().zip(span.old.clone()));
             }
             RowCopy::Gapped(pairs)
@@ -475,7 +506,9 @@ impl TerrainFrame {
         let all: Vec<_> = (0..width).collect();
         let previous = self.pixels.as_chunks::<4>().0;
         let colours = map.rgba.as_chunks::<4>().0;
-        let reuse = overlap.as_ref().map(|plan| (plan.xs.row_copy(), plan));
+        let reuse = overlap
+            .as_ref()
+            .map(|plan| (plan.xs.row_copy(known_x.clone()), plan));
         let mut refresh = Vec::new();
         for (sy, row) in frame
             .as_chunks_mut::<4>()
@@ -817,7 +850,7 @@ mod tests {
         ] {
             let axis =
                 Overlap::axis(Axis::new(before, zoom), Axis::new(after, zoom), size).unwrap();
-            let copy = axis.row_copy();
+            let copy = axis.row_copy(0..size as usize);
             assert_eq!(
                 matches!(copy, RowCopy::Indexed { .. }),
                 indexed,
@@ -846,7 +879,7 @@ mod tests {
         for (before, after) in [(10., 10. + step), (10. + step, 10.)] {
             let axis =
                 Overlap::axis(Axis::new(before, zoom), Axis::new(after, zoom), size).unwrap();
-            let copy = axis.row_copy();
+            let copy = axis.row_copy(0..size as usize);
             assert!(
                 !matches!(copy, RowCopy::Spans(_)),
                 "{} short copies, {} missing columns",
@@ -859,6 +892,58 @@ mod tests {
                 assert_eq!(shade, axis.source(x).map_or(127, |old| mask[old]));
             }
         }
+    }
+
+    #[test]
+    fn row_copies_leave_shroud_margins_and_sample_gaps_untouched() {
+        let width = 1280;
+        let source: Vec<_> = (1..=width as u32).map(u32::to_le_bytes).collect();
+        let levels: Vec<_> = (0..width).map(|i| (i % 127) as u8).collect();
+        let mut copies = 0;
+        let mut margin_copies = 0;
+        let mut modes = [false; 3];
+        for (before, after, zoom) in [
+            (10., 12.34375, 1.),
+            (12.34375, 10., 1.),
+            (10., 13.21, 1.1),
+            (13.21, 10., 1.1),
+            (10., 13.375, 1. / 1.2 / 1.2),
+            (13.375, 10., 1. / 1.2 / 1.2),
+        ] {
+            let axis = Overlap::axis(
+                Axis::new(before, zoom),
+                Axis::new(after, zoom),
+                width as u32,
+            )
+            .unwrap();
+            for active in [0..0, 0..319, 128..769, 961..width] {
+                let copy = axis.row_copy(active.clone());
+                let mut row = vec![[0; 4]; width];
+                let mut mask = vec![127; width];
+                match &copy {
+                    RowCopy::Spans(_) => modes[0] = true,
+                    RowCopy::Indexed { .. } => modes[1] = true,
+                    RowCopy::Gapped(_) => modes[2] = true,
+                }
+                copy.copy_with_shroud(&source, &mut row, &levels, &mut mask);
+                for (x, (&color, &shade)) in row.iter().zip(&mask).enumerate() {
+                    if !active.contains(&x) {
+                        margin_copies += usize::from(color != [0; 4] || shade != 127);
+                        continue;
+                    }
+                    let old = axis.source(x);
+                    assert_eq!(color, old.map_or([0; 4], |i| source[i]));
+                    assert_eq!(shade, old.map_or(127, |i| levels[i]));
+                    copies += usize::from(old.is_some());
+                }
+            }
+        }
+        println!("24 rows retain {copies} cached color/shroud pairs in the active spans and write {margin_copies} pairs in the margins.");
+        assert_eq!(modes, [true; 3]);
+        assert_eq!(
+            margin_copies, 0,
+            "cached rows must leave shroud margins untouched"
+        );
     }
 
     #[test]

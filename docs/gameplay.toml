@@ -1790,6 +1790,14 @@ target = "yr-app --lib"
 test = "front_saved_version_keeps_the_full_number_with_wide_glyphs"
 
 [[scenario]]
+scope = "Cached color and shroud reuse stays inside the active terrain columns through pans and reversals"
+state = "implemented"
+issue = 1719
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "row_copies_leave_shroud_margins_and_sample_gaps_untouched"
+
+[[scenario]]
 scope = "Normal-zoom retail follow terrain CPU in the release app and the frame pacing probe"
 state = "missing"
 issue = 1719
