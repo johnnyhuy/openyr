@@ -1076,6 +1076,17 @@ fn resource_overlay_depletion_keeps_ground_and_drill_across_reload() {
                 }
                 _ => unreachable!(),
             }
+            if matches!(phase, "refilled" | "drained") {
+                app.view.cam_x = if phase == "refilled" {
+                    2.34375
+                } else {
+                    -2.34375
+                };
+                let current = terrain_and_hits(&app, &map, size, &mut terrain);
+                let fresh = terrain_and_hits(&app, &map, size, &mut Default::default());
+                assert!(current == fresh, "{kind:?} during {phase} pan");
+                app.view.cam_x = 0.;
+            }
             terrain.draw(&app, &map, &mut frame, size);
             let expected = match phase {
                 "full" | "partial" | "refilled" => [248, 240, 40, 255],
@@ -1626,7 +1637,8 @@ fn camera_motion_reuses_visibility_until_sight_or_fog_changes() {
     flat_scout(&mut app, (8, 5));
     let mut cache = crate::terrain_frame::TerrainFrame::default();
     let mut builds = 0;
-    for step in 0..16 {
+    let mut masks = None;
+    for step in 0..18 {
         let session = app.session.as_mut().unwrap();
         match step {
             0 => session.explored_terrain_fog = true,
@@ -1634,8 +1646,9 @@ fn camera_motion_reuses_visibility_until_sight_or_fog_changes() {
             6 => session.explored_terrain_fog = false,
             8 => session.blended_fog = false,
             10 => session.blended_fog = true,
-            12 => app.boundary_masks = None,
-            14 => place_scouts(session, &[(8, 4)], None),
+            12 => masks = app.boundary_masks.take(),
+            14 => app.boundary_masks = masks.take(),
+            16 => place_scouts(session, &[(8, 4)], None),
             _ => session.sim.step(&[]),
         }
         let tick = session.sim.tick();
@@ -1649,7 +1662,7 @@ fn camera_motion_reuses_visibility_until_sight_or_fog_changes() {
             current == fresh,
             "colour, shroud or hits at step {step}, tick {tick}"
         );
-        if matches!(step, 0 | 4 | 6 | 8 | 10 | 12 | 14) {
+        if matches!(step, 0 | 4 | 6 | 8 | 10 | 12 | 14 | 16) {
             builds += 1;
         }
         assert_eq!(

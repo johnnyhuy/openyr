@@ -622,7 +622,7 @@ to its terrain grid.
 In `camera_motion_reuses_visibility_until_sight_or_fog_changes`, the
 second draw at tick 6 moves 2.34375 pixels on each axis. The previous
 renderer built both tables a second time. The test now expects one build
-through the first four draws and seven across all 16, including changes
+through the first four draws and eight across all 18, including changes
 of sight and fog. It compares every colour, shroud value and hit ID with
 a fresh draw. The deposit test restores and drains ore and gems with the
 scout still in place and no intervening tick.
