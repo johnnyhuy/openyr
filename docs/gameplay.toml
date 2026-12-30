@@ -1127,6 +1127,14 @@ target = "yr-app --bin openyr"
 test = "missed_redraws_do_not_backdate_a_keyboard_stop"
 
 [[scenario]]
+scope = "A redraw between a late input and the next scheduled sample keeps the processed turn, travel and click targets"
+state = "implemented"
+issue = 1771
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "queued_redraw_after_an_order_keeps_the_last_processed_pose"
+
+[[scenario]]
 scope = "Stop feedback begins at the key event and expires two seconds later after a redraw gap"
 state = "implemented"
 issue = 1769

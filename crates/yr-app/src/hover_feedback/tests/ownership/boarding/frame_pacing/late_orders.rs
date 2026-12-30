@@ -100,6 +100,97 @@ fn compare_order(name: &str, offset: u32, order: impl Fn(&mut App, Instant)) {
 }
 
 #[test]
+fn queued_redraw_after_an_order_keeps_the_last_processed_pose() {
+    // A window can deliver input, a queued redraw, then the next scheduled sample.
+    // Exercise travel, a turn, a missed step without a tick, and a following camera.
+    for (last, step, follow) in [
+        (67, 71, false),
+        (16, 24, false),
+        (70, 72, false),
+        (67, 71, true),
+    ] {
+        let (mut regular, id) = timed_route(100);
+        let (mut late, _) = timed_route(100);
+        let period = regular.display_period;
+        let start = late.last_tick;
+        let input = start + period * step + Duration::from_micros(100);
+        let mut expected = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+        let mut actual = expected.clone();
+        for (app, end) in [(&mut regular, step - 1), (&mut late, last)] {
+            app.last_tick = start;
+            app.next_frame = start;
+            app.camera.follow = follow.then_some(id);
+            for i in 0..=end {
+                present(app, start + period * i);
+            }
+            app.draw_window_frame(&mut actual, SIZE.0, SIZE.1, app.last_tick);
+            if follow {
+                // A sidebar press leaves tracking active until the next edge pan.
+                app.menu.edge_scroll = true;
+                app.pan_input_at(input, |app| app.pointer_moved((790., 580.)));
+                app.window_button_at(input, ElementState::Pressed, MouseButton::Left);
+                app.pan_input_at(input, |app| app.pointer_moved((1., 300.)));
+                assert!(app.edge_scroll(SIZE).is_some());
+                assert_eq!(app.camera.follow, Some(id));
+                assert!(app.pending.is_empty());
+            } else {
+                stop(app, input);
+                assert_eq!(app.pending, [Command::Stop { id }]);
+            }
+            assert_eq!(app.next_frame, start + period * (end + 1));
+            assert_eq!(app.order_elapsed, period * (step - end - 1));
+        }
+        for (offset, now) in [input, input, input + period].into_iter().enumerate() {
+            if offset > 0 {
+                present(&mut regular, now);
+                present(&mut late, now);
+            }
+            let sample = |app: &mut App, frame: &mut [u8]| {
+                let clock = (app.last_tick, app.next_frame, app.order_elapsed, app.accum);
+                app.draw_window_frame(frame, SIZE.0, SIZE.1, now);
+                assert_eq!(
+                    clock,
+                    (app.last_tick, app.next_frame, app.order_elapsed, app.accum)
+                );
+                let session = app.session.as_ref().unwrap();
+                let unit = session.sim.units().iter().find(|u| u.id == id).unwrap();
+                let hits = app.object_hits.borrow();
+                let left = hits
+                    .ids()
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, hit)| **hit == id)
+                    .map(|(i, _)| i % SIZE.0 as usize)
+                    .min()
+                    .unwrap();
+                (
+                    session.sim.tick(),
+                    session.sim.state_hash(),
+                    session.animations.pose(unit),
+                    left,
+                )
+            };
+            let control = sample(&mut regular, &mut expected);
+            let observed = sample(&mut late, &mut actual);
+            if follow {
+                assert_eq!(late.camera.follow, (offset == 0).then_some(id));
+            }
+            println!(
+                "step {step} follow {follow} draw {offset} regular {control:?} late {observed:?}"
+            );
+            if step == 71 && !follow && offset == 0 {
+                capture_at(&late, "queued-travel", now);
+            }
+            assert_eq!(observed, control);
+            assert_eq!(late.pending, regular.pending);
+            assert_eq!(late.accum, regular.accum);
+            assert!(actual == expected);
+            assert!(late.object_hits.borrow().ids() == regular.object_hits.borrow().ids());
+        }
+    }
+}
+
+#[test]
 fn stop_feedback_uses_the_key_time_after_missed_redraws() {
     let (mut app, id) = timed_route(100);
     // Keep the event timeline independent of the host clock during catch-up.
