@@ -967,6 +967,22 @@ target = "yr-app --bin openyr"
 test = "corner_catch_up_keeps_the_time_limit_and_keyboard_direction"
 
 [[scenario]]
+scope = "A capped corner pan reserves a full display step for a following zoom at 144 Hz and 100.001 Hz"
+state = "implemented"
+issue = 1733
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "capped_corner_zoom_reserves_a_full_display_step"
+
+[[scenario]]
+scope = "A continuing corner pan keeps the same travel without zoom and stays inside the 100 ms limit"
+state = "implemented"
+issue = 1733
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "capped_corner_pan_keeps_travel_without_zoom_and_the_time_limit"
+
+[[scenario]]
 scope = "A ground click after missed redraws keeps the first turn, state and pick pixels in step"
 state = "implemented"
 issue = 1607

@@ -1915,6 +1915,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Use the final arrow or pointer direction on each delayed display
       step during a corner pan. Check key order, reversals, click targets,
       zoom and recentring (#1730, `docs/camera-input.md`).
+- [x] Reserve a full display step for zoom when a corner pan reaches the
+      100 ms camera limit. Keep uninterrupted travel and the same cap
+      (#1733, `docs/camera-input.md`).
 - [x] Keep new orders out of missed simulation ticks. Compare a click to
       move and a keyboard stop after a redraw gap, including the vehicle's
       pose, pick pixels and pending commands (#1607, `docs/camera-input.md`).

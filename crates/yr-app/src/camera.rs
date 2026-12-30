@@ -421,11 +421,17 @@ impl App {
             pan_position: self.camera.pan_position,
             ..Input::default()
         };
-        let step = self.display_period.mul_f32(self.scroll_rate());
-        while elapsed > self.display_period {
-            camera.pan(&mut view, direction, step);
+        // Keep a full current period for the redraw. When the 100 ms cap
+        // ends inside a display period, the leftover belongs to the last
+        // missed step rather than the zoomed redraw.
+        let reserved = self.display_period;
+        elapsed = elapsed.saturating_sub(reserved);
+        let rate = self.scroll_rate();
+        while !elapsed.is_zero() {
+            let slice = elapsed.min(self.display_period);
+            camera.pan(&mut view, direction, slice.mul_f32(rate));
             camera.constrain(&mut view, map, viewport);
-            elapsed -= self.display_period;
+            elapsed -= slice;
             let (x, y) = camera
                 .available_scroll(&view, requested, map, viewport)
                 .map(Direction::axes)
@@ -435,7 +441,7 @@ impl App {
         Some(CornerPan {
             position: camera.pan_position,
             direction,
-            remaining: elapsed,
+            remaining: reserved,
         })
     }
 

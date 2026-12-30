@@ -233,6 +233,98 @@ fn corner_handoff_respects_reversals_new_directions_and_the_shared_pan_limit() {
     }
 }
 
+fn capped_corner_handoff(millihertz: u32, gap: u32) -> (App, Instant, (f64, f64)) {
+    let (mut app, _) = approach(Boundary::South);
+    // Leave two pixels before the first diagonal step reaches the south limit.
+    app.view.cam_y += 2. / app.view.zoom;
+    let origin = app.camera.origin(&app.view);
+    let period = crate::frame_clock::display_period(Some(millihertz));
+    app.display_period = period;
+    app.next_frame = app.last_tick + period;
+    let wake = app.last_tick + period * gap + Duration::from_micros(3790);
+    app.window_key_at(
+        wake,
+        PhysicalKey::Code(KeyCode::ArrowRight),
+        ElementState::Pressed,
+        None,
+        false,
+        false,
+    );
+    (app, wake, origin)
+}
+
+#[test]
+fn capped_corner_zoom_reserves_a_full_display_step() {
+    // Uncapped gaps keep a whole current period. The 100 ms budget at 15
+    // periods of 144 Hz and 11 periods of 100.001 Hz used to leave only the
+    // leftover fraction for the zoomed redraw.
+    for (millihertz, gap, old) in [
+        (144_000, 14, 52.946282),
+        (144_000, 15, 54.612944),
+        (100_001, 10, 52.242123),
+        (100_001, 11, 52.242717),
+    ] {
+        let (mut app, wake, origin) = capped_corner_handoff(millihertz, gap);
+        let old_zoom = f64::from(app.view.zoom);
+        // The zoom settles any pending inputs for this display step.
+        app.zoom_camera_at(wake, app.view.zoom * 1.2);
+        let before_draw = app.camera.origin(&app.view);
+        present(&mut app, wake);
+        let after_draw = app.camera.origin(&app.view);
+        let got_old = (before_draw.0 - origin.0) * old_zoom;
+        let got_new = (after_draw.0 - before_draw.0) * f64::from(app.view.zoom);
+        let south = (after_draw.1 - origin.1) * old_zoom;
+        let stride = 600. * app.display_period.as_secs_f64();
+        println!(
+            "{:.3} Hz gap {gap} old {got_old:.6} new {got_new:.6} south {south:.6}",
+            f64::from(millihertz) / 1000.0
+        );
+        if millihertz == 144_000 && gap == 15 {
+            capture_at(&app, "capped-corner-zoom-after", wake);
+        }
+        assert!((got_old - old).abs() < 0.001, "{millihertz} gap {gap} old");
+        assert!(
+            (got_new - stride).abs() < 0.001,
+            "{millihertz} gap {gap} stride"
+        );
+        assert!((south - 2.).abs() < 0.001, "{millihertz} gap {gap} south");
+    }
+}
+
+#[test]
+fn capped_corner_pan_keeps_travel_without_zoom_and_the_time_limit() {
+    for (millihertz, gap, east) in [
+        (144_000, 14, 57.112949),
+        (144_000, 15, 58.779611),
+        (144_000, 20, 58.779611),
+        (100_001, 10, 58.242064),
+        (100_001, 11, 58.242658),
+        (100_001, 16, 58.242658),
+    ] {
+        let (mut app, wake, origin) = capped_corner_handoff(millihertz, gap);
+        let period = app.display_period;
+        let zoom = f64::from(app.view.zoom);
+        present(&mut app, wake);
+        let (x, y) = app.camera.origin(&app.view);
+        let total = (x - origin.0) * zoom;
+        let south = (y - origin.1) * zoom;
+        present(&mut app, wake + period);
+        let step = (app.camera.origin(&app.view).0 - x) * zoom;
+        let stride = 600. * period.as_secs_f64();
+        println!(
+            "{:.3} Hz gap {gap} no-zoom east {total:.6} step {step:.6} south {south:.6}",
+            f64::from(millihertz) / 1000.0
+        );
+        assert!((total - east).abs() < 0.001, "{millihertz} gap {gap} east");
+        assert!((step - stride).abs() < 0.001, "{millihertz} gap {gap} step");
+        assert!((south - 2.).abs() < 0.001, "{millihertz} gap {gap} south");
+        assert!(
+            total <= 60. + 0.001,
+            "{millihertz} gap {gap} exceeded 100 ms"
+        );
+    }
+}
+
 #[test]
 fn corner_catch_up_keeps_the_time_limit_and_keyboard_direction() {
     for keyboard in [false, true] {
