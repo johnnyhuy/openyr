@@ -68,6 +68,8 @@ Johnny on 2026-10-31.
       verification reports (#1646, `docs/runtime-proof.md`).
 - [x] Require a GitHub attachment link in the linked current-head PR
       verification report (#1764).
+- [x] Match PR proof links to the audited GitHub repository, pull request
+      and artifact (#1766).
 - [x] Isolate runtime proof from shared Cargo intermediates (#1484).
       Verify each worktree's executable with a fresh target and build directory
       (`docs/runtime-proof.md`).
