@@ -66,6 +66,8 @@ Johnny on 2026-10-31.
 
 - [x] Publish commit-linked PR artifacts for CI results and authored
       verification reports (#1646, `docs/runtime-proof.md`).
+- [x] Require a GitHub attachment link in the linked current-head PR
+      verification report (#1764).
 - [x] Isolate runtime proof from shared Cargo intermediates (#1484).
       Verify each worktree's executable with a fresh target and build directory
       (`docs/runtime-proof.md`).
