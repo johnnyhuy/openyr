@@ -2496,6 +2496,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       The selector reserves space for the arrow and the popup uses the
       full label when the supplied bitmap is too wide
       (`docs/formats/skirmish-setup.md`).
+- [x] Keep participant dropdown arrows inside their Skirmish fields
+      (#1728, #96). Authored checks cover the Country and Color arrows,
+      swatches, focus and popup selection at two sizes
+      (`docs/formats/skirmish-setup.md`).
 - [x] Label front preview cancellation for mouse and keyboard (#1690, #96).
       The preview shows Cancel as its button and names Escape and Enter in
       its keyboard hint (`docs/formats/front-menu.md`).
