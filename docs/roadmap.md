@@ -70,6 +70,7 @@ Johnny on 2026-10-31.
       verification report (#1764).
 - [x] Match PR proof links to the audited GitHub repository, pull request
       and artifact (#1766).
+- [x] Check proof links in the GitHub-rendered PR description (#1768).
 - [x] Isolate runtime proof from shared Cargo intermediates (#1484).
       Verify each worktree's executable with a fresh target and build directory
       (`docs/runtime-proof.md`).

@@ -1,5 +1,6 @@
 """Publish CI metadata and audit PR proof artifacts on GitHub."""
 import argparse
+from html.parser import HTMLParser
 import json
 import os
 from pathlib import Path
@@ -53,8 +54,10 @@ DISALLOWED_PATTERNS = (
 )
 
 
-def api(path, payload=None):
+def api(path, payload=None, *, accept=None):
     command = ["gh", "api", "-H", "X-GitHub-Api-Version: 2026-03-10", path]
+    if accept is not None:
+        command.extend(["-H", f"Accept: {accept}"])
     if payload is not None:
         command.extend(["--method", "PUT", "--input", "-"])
     data = json.dumps(payload) if payload is not None else None
@@ -148,6 +151,16 @@ def find_disallowed_media(text):
     return findings
 
 
+class DescriptionLinks(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.hrefs = set()
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a" and (href := dict(attrs).get("href")):
+            self.hrefs.add(href)
+
+
 def audit_pr_proof(pr_data, artifacts):
     """Validate that a PR uses commit-linked PR artifacts and gh --attach media."""
     errors = []
@@ -180,10 +193,16 @@ def audit_pr_proof(pr_data, artifacts):
                 )
         repo_name = pr_data["base"]["repo"]["full_name"]
         repo_url = re.escape(f"https://github.com/{repo_name}")
-        linked_numbers = set(re.findall(
-            rf"(?:^|[\s(<])(?i:{repo_url})/pull/{pr_number}/artifacts/([0-9]+)(?=$|[\s)>])",
-            pr_body,
-        ))
+        report_url = re.compile(rf"(?i:{repo_url})/pull/{pr_number}/artifacts/([0-9]+)")
+        description = DescriptionLinks()
+        if isinstance(body_html := pr_data.get("body_html"), str):
+            description.feed(body_html)
+            description.close()
+        else:
+            errors.append("GitHub did not return the rendered PR description")
+        linked_numbers = {
+            match[1] for href in description.hrefs if (match := report_url.fullmatch(href))
+        }
         linked_reports = [
             item for item in matching if str(item.get("number")) in linked_numbers
         ]
@@ -248,7 +267,7 @@ def run_audit(argv):
     args = parser.parse_args(argv)
     repo_name, pr_number = parse_pr_target(args.pr, args.repo)
     base = f"repos/{repo_name}/pulls/{pr_number}"
-    pr_data = api(base)
+    pr_data = api(base, accept="application/vnd.github.full+json")
     artifacts = api(f"{base}/artifacts?per_page=100")
     summary = audit_pr_proof(pr_data, artifacts)
     if summary["errors"]:

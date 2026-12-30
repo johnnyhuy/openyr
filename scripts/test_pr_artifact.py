@@ -114,6 +114,10 @@ class ProofAudit(unittest.TestCase):
             "base": {"repo": {"full_name": "owner/project"}},
             "head": {"sha": self.head},
             "body": "Summary.\n\n[Verification](https://github.com/owner/project/pull/99/artifacts/1)\n",
+            "body_html": (
+                '<p>Summary.</p><p><a href="https://github.com/owner/project/pull/99/artifacts/1">'
+                'Verification</a></p>'
+            ),
         }
         self.report = {
             "number": 1,
@@ -132,6 +136,31 @@ class ProofAudit(unittest.TestCase):
         self.assertEqual(summary["matching_reports"], [1])
         self.assertEqual(summary["attachment_count"], 1)
 
+    def test_requires_a_link_in_the_rendered_description(self):
+        markdown = self.pr["body"]
+        for name, body in (
+            ("single-line comment", f"<!-- {markdown.strip().splitlines()[-1]} -->"),
+            ("multiline comment", f"<!--\n{markdown}-->"),
+            ("code block", f"```\n{markdown}```"),
+        ):
+            with self.subTest(name=name):
+                pr = dict(self.pr, body=body, body_html="<p>Summary.</p>")
+                summary = artifacts.audit_pr_proof(pr, [self.report])
+                self.assertTrue(any("does not link" in err for err in summary["errors"]))
+                self.assertEqual(summary["attachment_count"], 0)
+
+        pr = dict(self.pr, body=f"{markdown}\n<!-- {markdown} -->")
+        summary = artifacts.audit_pr_proof(pr, [self.report])
+        self.assertEqual(summary["errors"], [])
+        self.assertEqual(summary["attachment_count"], 1)
+
+    def test_requires_rendered_html_from_github(self):
+        pr = dict(self.pr)
+        del pr["body_html"]
+        summary = artifacts.audit_pr_proof(pr, [self.report])
+        self.assertIn("GitHub did not return the rendered PR description", summary["errors"])
+        self.assertEqual(summary["attachment_count"], 0)
+
     def test_requires_the_exact_repository_artifact_url(self):
         url = "https://github.com/owner/project/pull/99/artifacts/1"
         for bad_url in (
@@ -142,7 +171,7 @@ class ProofAudit(unittest.TestCase):
             "/pull/99/artifacts/1",
         ):
             with self.subTest(url=bad_url):
-                pr = dict(self.pr, body=self.pr["body"].replace(url, bad_url))
+                pr = dict(self.pr, body_html=self.pr["body_html"].replace(url, bad_url))
                 summary = artifacts.audit_pr_proof(pr, [self.report])
                 self.assertTrue(any("does not link" in err for err in summary["errors"]))
                 self.assertEqual(summary["attachment_count"], 0)
@@ -171,7 +200,9 @@ class ProofAudit(unittest.TestCase):
         res = artifacts.audit_pr_proof(self.pr, [stale])
         self.assertTrue(any("commit mismatch" in err for err in res["errors"]))
 
-        unlinked = dict(self.pr, body=self.pr["body"].replace("/artifacts/1", "/artifacts/10"))
+        unlinked = dict(
+            self.pr, body_html=self.pr["body_html"].replace("/artifacts/1", "/artifacts/10"),
+        )
         res = artifacts.audit_pr_proof(unlinked, [self.report])
         self.assertTrue(any("does not link" in err for err in res["errors"]))
 
