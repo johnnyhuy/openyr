@@ -8,14 +8,15 @@ enum Edge {
 
 impl Edge {
     fn enter(self, app: &mut App, at: Instant) {
+        let size = app.camera_size();
         let y = match self {
-            Edge::Right => 300,
-            Edge::SouthEast => SIZE.1 - 1,
+            Edge::Right => size.1 / 2,
+            Edge::SouthEast => size.1 - 1,
         };
         app.pan_input_at(at, |app| {
-            app.pointer_moved((f64::from(SIZE.0 - SIDEBAR_W - 1), f64::from(y)));
+            app.pointer_moved((f64::from(size.0 - SIDEBAR_W - 1), f64::from(y)));
         });
-        assert!(app.edge_scroll(SIZE).is_some());
+        assert!(app.edge_scroll(size).is_some());
     }
 }
 
@@ -25,6 +26,10 @@ fn approach(edge: Edge, hz: u32, south: f32) -> (App, u32, Instant) {
     app.view.cam_x = 220.;
     let height = app.map.as_ref().unwrap().height as f32;
     app.view.cam_y = height - (SIZE.1 as f32 + south) / app.view.zoom;
+    enter_after_step_16(app, id, edge)
+}
+
+fn enter_after_step_16(mut app: App, id: u32, edge: Edge) -> (App, u32, Instant) {
     let t = app.last_tick;
     let period = app.display_period;
     for step in 0..=16 {
@@ -39,8 +44,9 @@ fn wheel(app: &mut App, at: Instant, rows: f32) {
     let state = app.session.as_ref().unwrap().sim.state_hash();
     let zoom = app.view.zoom;
     assert!(app.keys.is_empty());
-    app.match_wheel_at(at, MouseScrollDelta::LineDelta(0., rows), SIZE);
-    assert_ne!(app.view.zoom, zoom);
+    app.match_wheel_at(at, MouseScrollDelta::LineDelta(0., rows), app.camera_size());
+    let at_limit = (zoom == 4. && rows > 0.) || (zoom == 0.25 && rows < 0.);
+    assert_eq!(app.view.zoom == zoom, at_limit);
     assert!(!app.camera.edge_armed);
     assert_eq!((app.last_tick, app.next_frame), clocks);
     assert_eq!(app.session.as_ref().unwrap().sim.state_hash(), state);
@@ -59,15 +65,67 @@ fn wheel_zoom_keeps_corner_travel_from_missed_redraws() {
 }
 
 fn check_wheel(edge: Edge, rows: f32) {
-    let (mut steady, id, a) = approach(edge, 100, 4.);
-    let (mut late, _, b) = approach(edge, 100, 4.);
-    let period = steady.display_period;
-    let old_zoom = f64::from(late.view.zoom);
-    let origin = late.camera.origin(&late.view);
     let label = format!(
         "edge-zoom-{edge:?}-{}",
         if rows > 0. { "in" } else { "out" }
     );
+    compare_redraws(edge, rows, &label, || approach(edge, 100, 4.));
+}
+
+#[test]
+fn wheel_at_maximum_zoom_keeps_missed_edge_travel() {
+    check_limit(4., 1.);
+}
+
+#[test]
+fn wheel_at_minimum_zoom_keeps_missed_edge_travel() {
+    check_limit(0.25, -1.);
+}
+
+#[test]
+fn wheel_at_a_zoom_limit_leaves_held_arrow_travel_for_the_redraw() {
+    let (mut app, _) = route(100);
+    app.view.zoom = 4.;
+    app.pointer_moved((300., 300.));
+    let t = app.last_tick;
+    present(&mut app, t);
+    start(&mut app, t + Duration::from_millis(5), false);
+    let origin = app.camera.origin(&app.view);
+    let wake = t + Duration::from_millis(80);
+    app.match_wheel_at(wake, MouseScrollDelta::LineDelta(0., 1.), SIZE);
+    assert_eq!(app.camera.origin(&app.view), origin);
+    present(&mut app, wake);
+    assert_eq!(app.camera.origin(&app.view).0 - origin.0, 48. / 4.);
+}
+
+fn check_limit(zoom: f32, rows: f32) {
+    for edge in [Edge::Right, Edge::SouthEast] {
+        let label = format!("zoom-limit-{edge:?}-{zoom}");
+        compare_redraws(edge, rows, &label, || {
+            let (mut app, id) = route(100);
+            app.view.zoom = zoom;
+            // The whole map would fit on screen at 25% in the usual window.
+            if zoom == 0.25 {
+                app.frame_size = (SIDEBAR_W + 256, 224);
+            }
+            let size = app.camera_size();
+            app.view.center_on_cell(
+                app.map.as_ref().unwrap(),
+                (14.5, 19.5),
+                (size.0 - SIDEBAR_W, size.1),
+            );
+            enter_after_step_16(app, id, edge)
+        });
+    }
+}
+
+fn compare_redraws(edge: Edge, rows: f32, label: &str, setup: impl Fn() -> (App, u32, Instant)) {
+    let (mut steady, id, a) = setup();
+    let (mut late, _, b) = setup();
+    let size = steady.camera_size();
+    let period = steady.display_period;
+    let old_zoom = f64::from(late.view.zoom);
+    let origin = late.camera.origin(&late.view);
     capture_at(&late, &format!("{label}-start-16"), b + period * 16);
     for step in 17..24 {
         present(&mut steady, a + period * step);
@@ -77,13 +135,13 @@ fn check_wheel(edge: Edge, rows: f32) {
     wheel(&mut steady, a + input, rows);
     wheel(&mut late, b + input, rows);
 
-    let mut expected = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+    let mut expected = vec![0; (size.0 * size.1 * 4) as usize];
     let mut actual = expected.clone();
     for (step, elapsed) in [(24, input), (25, Duration::from_micros(254_854))] {
         present(&mut steady, a + elapsed);
         present(&mut late, b + elapsed);
-        steady.compose_at(&mut expected, SIZE.0, SIZE.1, a + elapsed);
-        late.compose_at(&mut actual, SIZE.0, SIZE.1, b + elapsed);
+        steady.compose_at(&mut expected, size.0, size.1, a + elapsed);
+        late.compose_at(&mut actual, size.0, size.1, b + elapsed);
         let inspect = |app: &App, name: &str, at: Instant| {
             capture_at(app, &format!("{label}-{name}-{step}"), at);
             let s = app.session.as_ref().unwrap();
@@ -95,7 +153,7 @@ fn check_wheel(edge: Edge, rows: f32) {
                 .ids()
                 .iter()
                 .enumerate()
-                .filter_map(|(i, &hit)| (hit == id).then_some(i % SIZE.0 as usize))
+                .filter_map(|(i, &hit)| (hit == id).then_some(i % size.0 as usize))
                 .min()
                 .unwrap();
             println!(
@@ -117,12 +175,21 @@ fn check_wheel(edge: Edge, rows: f32) {
         // The f32 position used for drawing has to match exactly.
         let (travel, regular) = inspect(&steady, "steady", a + elapsed);
         let (_, delayed) = inspect(&late, "late", b + elapsed);
-        if rows > 0. {
-            // Seven steps at the old scale. The corner loses its south axis
-            // after one step. The wheel then stops the pan.
+        // Zooming out can move the camera to fit the larger viewport.
+        // Otherwise the seven missed steps account for all the travel.
+        if f64::from(steady.view.zoom) >= old_zoom {
+            let diagonal = 6. / 2f64.sqrt();
             let (east, south) = match edge {
                 Edge::Right => (42., 0.),
-                Edge::SouthEast => (6. / 2f64.sqrt() + 36., 4.),
+                Edge::SouthEast => {
+                    let height = f64::from(steady.map.as_ref().unwrap().height);
+                    let room = (height - origin.1) * old_zoom - f64::from(size.1);
+                    let steps = (room / diagonal).ceil().min(7.);
+                    (
+                        steps * diagonal + (7. - steps) * 6.,
+                        room.min(7. * diagonal),
+                    )
+                }
             };
             let (dx, dy) = travel;
             assert!((dx * old_zoom - east).abs() < 0.001, "{label} {step}");
@@ -131,7 +198,7 @@ fn check_wheel(edge: Edge, rows: f32) {
         assert_eq!(delayed, regular, "{label} step {step}");
         assert!(actual == expected, "{label} step {step} RGBA");
         assert!(late.object_hits.borrow().ids() == steady.object_hits.borrow().ids());
-        assert!(late.edge_scroll(SIZE).is_none());
+        assert!(late.edge_scroll(size).is_none());
     }
 }
 

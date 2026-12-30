@@ -309,10 +309,9 @@ impl App {
         (f32::from(self.menu.settings.scroll) + 1.0) / 4.0
     }
 
-    // A held arrow or edge pan crosses the zoom change. Apply earlier steps
-    // at the old scale and bounds. An arrow leaves the current step for the
-    // redraw, while the zoom ends an edge pan.
-    fn pan_before_zoom(&mut self, now: Instant) {
+    // Zoom input ends edge scrolling even at a zoom limit. A held arrow
+    // only needs its earlier steps applied when the scale changes.
+    fn pan_before_zoom(&mut self, now: Instant, zoom: f32) {
         if !self.can_pan() {
             return;
         }
@@ -329,7 +328,11 @@ impl App {
         }
         let size = self.camera_size();
         let edge = self.edge_pan(size);
-        let direction = edge.unwrap_or_else(|| self.keyboard_pan());
+        let direction = match edge {
+            Some(direction) => direction,
+            None if zoom != self.view.zoom => self.keyboard_pan(),
+            None => return,
+        };
         if direction == (0., 0.) {
             return;
         }
@@ -356,9 +359,7 @@ impl App {
     pub(super) fn zoom_camera_at(&mut self, now: Instant, zoom: f32) {
         self.finish_corner_input();
         let zoom = zoom.clamp(0.25, 4.0);
-        if zoom != self.view.zoom {
-            self.pan_before_zoom(now);
-        }
+        self.pan_before_zoom(now, zoom);
         self.cancel_pointer_action();
         self.view.zoom = zoom;
         self.bound_camera(self.camera_size());
