@@ -724,6 +724,10 @@ fn window_notifications_keep_the_click_on_the_frame_visible_at_press() {
             press(&mut app, at, point);
             app.window_button_at(at, ElementState::Released, MouseButton::Left);
             if let Some(event) = event {
+                // A queued redraw may arrive after the window was covered.
+                if matches!(event, WindowEvent::RedrawRequested) {
+                    app.set_occluded(true);
+                }
                 app.check_click_before_event(event);
                 assert_eq!(
                     app.object_hits.borrow().released_point(),
@@ -761,6 +765,7 @@ fn window_notifications_keep_the_click_on_the_frame_visible_at_press() {
                 stage: 0,
             },
             WindowEvent::Occluded(false),
+            WindowEvent::RedrawRequested,
             WindowEvent::ThemeChanged(winit::window::Theme::Dark),
         ] {
             assert_eq!(

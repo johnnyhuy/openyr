@@ -1069,3 +1069,78 @@ fn delayed_redraws_keep_the_pan_pose_and_pick_map_in_step() {
         }
     }
 }
+
+#[test]
+fn uncovered_window_redraws_the_current_vehicle_and_pick_map() {
+    let (mut visible, id) = timed_route(100);
+    let (mut covered, _) = timed_route(100);
+    let mut expected = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+    let mut actual = expected.clone();
+    let mut baseline = crate::terrain_frame::TerrainFrame::default();
+    let mut cache = crate::terrain_frame::TerrainFrame::default();
+    let mut old_hits = Vec::new();
+    for app in [&mut visible, &mut covered] {
+        app.pointer.inside = false;
+        app.selected.clear();
+        app.view.zoom = 1. / 1.2;
+        app.view.center_on_cell(
+            app.map.as_ref().unwrap(),
+            (17., 17.),
+            (SIZE.0 - SIDEBAR_W, SIZE.1),
+        );
+    }
+    let observe = |app: &App| {
+        let s = app.session.as_ref().unwrap();
+        let u = s.sim.units().iter().find(|u| u.id == id).unwrap();
+        (s.sim.tick(), s.animations.pose(u), s.sim.state_hash())
+    };
+    for step in 0..=32 {
+        for app in [&mut visible, &mut covered] {
+            if step == 14 {
+                app.keys.insert(KeyCode::ArrowRight);
+            }
+            if step == 22 {
+                app.keys.clear();
+            }
+            let at = app.frame_sample(app.next_frame).unwrap();
+            app.present_match_frame(at);
+        }
+        let state = observe(&visible);
+        let tick = state.0;
+        assert_eq!(observe(&covered), state, "step {step}");
+        assert_eq!(covered.view.cam_x, visible.view.cam_x);
+        visible.draw_frame(
+            &mut expected,
+            SIZE.0,
+            SIZE.1,
+            visible.last_tick,
+            &mut baseline,
+        );
+        if step == 8 {
+            covered.set_occluded(true);
+        }
+        if step == 31 {
+            covered.set_occluded(false);
+            assert!(covered.view.dirty);
+        }
+        let hidden = (8..31).contains(&step);
+        assert_eq!(covered.can_redraw(), !hidden, "step {step} tick {tick}");
+        if hidden {
+            continue;
+        }
+        covered.draw_frame(&mut actual, SIZE.0, SIZE.1, covered.last_tick, &mut cache);
+        covered.view.dirty = false;
+        assert!(actual == expected, "RGBA at step {step}");
+        let hits = covered.object_hits.borrow();
+        assert!(
+            hits.ids() == visible.object_hits.borrow().ids(),
+            "picks at step {step}"
+        );
+        assert!(hits.ids().contains(&id), "vehicle at step {step}");
+        if step == 7 {
+            old_hits = hits.ids().to_vec();
+        } else if step >= 31 {
+            assert!(hits.ids() != old_hits, "stale vehicle at step {step}");
+        }
+    }
+}
