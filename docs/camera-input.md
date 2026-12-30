@@ -82,6 +82,20 @@ hash. The respective distances are 46.243 and 52.243 pixels, with the
 first vehicle pixels at x = 153 and 148. The recorded wake times supply
 the delay. The handoffs are synthetic.
 
+Both axes can stop during the same gap (#1729). The test starts 28
+screen pixels from the west and south limits. Seven diagonal steps of
+6 / sqrt(2) pixels per axis reach both limits by step 23. At 243.790 ms
+the test presses Left or moves the pointer to the left edge. Either
+continues the outward pan. A move back into the map still starts on the
+current step.
+
+At step 24 (tick 16), checking only the remaining direction used to lose
+all 28 pixels south and 22 pixels west. The first clickable vehicle column
+was 377 instead of 399. With the corner position preserved, the entire
+frame and click map match regular redraws. Two key changes before the
+same redraw can still give different results depending on their order
+(#1730).
+
 A mouse button or unit order key can arrive before the first redraw
 after a gap (#1607). OpenYR processes the earlier missed ticks with the
 orders already in the queue. It reserves the current display step for
