@@ -1351,6 +1351,14 @@ target = "yr-app --bin openyr"
 test = "a_drag_or_pointer_exit_after_release_commits_the_click_once"
 
 [[scenario]]
+scope = "Pressure, visibility and theme notifications preserve a pending vehicle or ground click through tick 43"
+state = "implemented"
+issue = 1746
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "window_notifications_keep_the_click_on_the_frame_visible_at_press"
+
+[[scenario]]
 scope = "A late report on the oldest retained pick map restores the vehicle or ground click at tick 43"
 state = "implemented"
 issue = 1712
