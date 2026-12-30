@@ -24,9 +24,10 @@ fn setup() -> App {
     app
 }
 
-fn image(app: &App) -> Vec<u8> {
-    let mut frame = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
-    app.compose(&mut frame, SIZE.0, SIZE.1);
+fn image_at(app: &App, now: Instant) -> Vec<u8> {
+    let (w, h) = app.frame_size;
+    let mut frame = vec![0; (w * h * 4) as usize];
+    app.compose_at(&mut frame, w, h, now);
     frame
 }
 
@@ -53,13 +54,21 @@ fn garrison_rubble_survives_reload_without_a_live_building_or_hit_target() {
     }
     assert_eq!(app.session.as_ref().unwrap().sim.occupants(HOST).len(), 1);
     capture(&app, "rubble-inside");
-    assert_eq!(pixel(&image(&app), 2, 4)[0], 255);
+    assert_eq!(pixel(&image_at(&app, app.last_tick), 2, 4)[0], 255);
     app.pending.push(Command::Destroy { id: HOST });
     app.tick_session();
     app.effects = Default::default();
     let before = snapshot::encode(app.session.as_ref().unwrap()).unwrap();
-    let debris = image(&app);
-    capture(&app, "rubble-destroyed");
+    // Model the attack notice left on screen when the office falls.
+    let sent = app.last_tick;
+    let expired = sent + Duration::from_secs(2);
+    app.order_feedback
+        .follow("Attack order sent (1 unit)", sent);
+    let with_notice = image_at(&app, sent);
+    let debris = image_at(&app, expired);
+    assert!(with_notice != debris);
+    capture_at(&app, "rubble-notice", sent);
+    capture_at(&app, "rubble-destroyed", expired);
     assert_eq!(pixel(&debris, 4, 2), GROUND);
     assert_eq!(pixel(&debris, 2, 4), [199, 182, 142], "missing fourth body");
     assert_eq!(pixel(&debris, 8, 5), [17, 26, 22]);
@@ -80,8 +89,10 @@ fn garrison_rubble_survives_reload_without_a_live_building_or_hit_target() {
     let mut loaded = site("");
     snapshot::restore(&mut loaded, &before).unwrap();
     app.install_session(loaded);
-    capture(&app, "rubble-reloaded");
-    assert!(image(&app) == debris);
+    assert!(image_at(&app, sent) == with_notice);
+    assert!(image_at(&app, expired) == debris);
+    capture_at(&app, "rubble-notice-reloaded", sent);
+    capture_at(&app, "rubble-reloaded", expired);
     let brick = (app.cursor.0 - 2., app.cursor.1 - 15.);
     assert!(app.building_point(brick).is_none());
     app.pointer_moved(brick);
@@ -149,9 +160,10 @@ pub(super) fn check_office(app: &mut App, b: &yr_sim::Building, proof: Option<&s
         .any(|site| site == ("CATEXS07", b.cell)));
     assert!(s.sim.occupants(b.id).is_empty());
     let bytes = snapshot::encode(s).unwrap();
-    let (w, h) = app.frame_size;
-    let mut frame = vec![0; (w * h * 4) as usize];
-    app.compose(&mut frame, w, h);
+    // A slow reload can outlast the order notice. Sample both frames at one instant.
+    let now = Instant::now();
+    let frame = image_at(app, now);
+    let hits = app.object_hits.borrow().ids().to_vec();
     assert!(app.building_point(app.cursor).is_none());
     let mut loaded = yr_app::session::load_with_config(
         &app.gamedir,
@@ -172,7 +184,6 @@ pub(super) fn check_office(app: &mut App, b: &yr_sim::Building, proof: Option<&s
         );
     }
     app.install_session(loaded);
-    let mut reloaded = vec![0; frame.len()];
-    app.compose(&mut reloaded, w, h);
-    assert!(frame == reloaded);
+    assert!(image_at(app, now) == frame);
+    assert!(app.object_hits.borrow().ids() == hits);
 }

@@ -1184,6 +1184,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Draw [civilian rubble](formats/shp.md#civilian-rubble-1093) on
       known, empty foundations after destruction and reload (#1093).
       Keep the remains out of selection, movement and radar.
+- [x] Compare the office rubble at the same instant before and after
+      reload so an expiring order notice cannot cause a false failure (#1738).
 - [x] Block entry at red health. Evacuate civilian buildings and keep
       bunker occupants inside (#962). See [damage and garrisons](formats/rules.md#damage-and-garrisons).
 - [x] Keep the group together when damage forces people out of an
