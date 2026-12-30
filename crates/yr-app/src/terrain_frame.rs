@@ -187,7 +187,13 @@ fn cover_margins(
     active: &Range<usize>,
     on_map: &Range<usize>,
 ) {
-    for side in [0..active.start, active.end..row.len()] {
+    // A row with no known ground uses 0..0 even at the left map edge.
+    // Keep both hidden strips inside the map so the border is written once.
+    let inside = |x: usize| x.clamp(on_map.start, on_map.end);
+    for side in [
+        on_map.start..inside(active.start),
+        inside(active.end)..on_map.end,
+    ] {
         row[side.clone()].fill([0, 0, 0, 255]);
         mask[side].fill(0);
     }
@@ -698,6 +704,11 @@ impl TerrainFrame {
                 }
                 continue;
             }
+            if levels == [OFF_MAP; 32] {
+                hits.fill(0);
+                block.fill(BORDER);
+                continue;
+            }
             for ((&level, pixel), id) in levels.iter().zip(block).zip(hits) {
                 match level {
                     OFF_MAP => {
@@ -885,6 +896,38 @@ mod tests {
             copy.copy(&mask, &mut row);
             for (x, &shade) in row.iter().enumerate() {
                 assert_eq!(shade, axis.source(x).map_or(127, |old| mask[old]));
+            }
+        }
+    }
+
+    #[test]
+    fn scrolling_borders_cover_sprites_and_clear_hits_across_block_edges() {
+        const WIDTH: usize = 137;
+        let sprite = [24, 36, 48, 73];
+        for left in (0..=64).chain((0..64).rev()) {
+            let on_map = left..left + 73;
+            for active in [0..0, left + 11..left + 49] {
+                let mut row = [[1, 2, 3, 255]; WIDTH];
+                let mut mask = vec![127; WIDTH];
+                cover_margins(&mut row, &mut mask, &active, &on_map);
+                let terrain = TerrainFrame {
+                    pixels: row.concat(),
+                    shroud: Some(mask),
+                    ..Default::default()
+                };
+                let mut frame = sprite.repeat(WIDTH);
+                let mut hits = [12; WIDTH];
+                terrain.apply_shroud(&mut frame, &mut hits);
+                for (x, &pixel) in frame.as_chunks::<4>().0.iter().enumerate() {
+                    let expected = if !on_map.contains(&x) {
+                        (BORDER, 0)
+                    } else if active.contains(&x) {
+                        (sprite, 12)
+                    } else {
+                        ([0, 0, 0, sprite[3]], 0)
+                    };
+                    assert_eq!((pixel, hits[x]), expected, "left {left}, x {x}");
+                }
             }
         }
     }

@@ -560,6 +560,29 @@ diagonal and half-zoom controls. Compare all frame and hit hashes and
 unit poses. Exclude the first draw of each stage from timing only.
 The verification report linked from #1719 records the measured times.
 
+## Scrolling along the map border (#1753)
+
+At low zoom a large part of the window can fall outside the map. Clip
+the hidden ground fill to the map before painting the border. After
+sprites, fill each block of 32 border pixels together and clear its hit
+IDs. Mixed blocks and the final short block still check individual mask
+values. The border is opaque even over a translucent sprite. Hidden
+ground preserves the sprite's alpha.
+
+The scrolling border test moves a 73-pixel map across a 137-pixel row
+and back. A translucent sprite covers every column. The test checks
+each colour and hit ID against the map and visible ground intervals,
+including rows with no visible ground.
+
+On a separate 48-frame run of the authored flat map at 193 by 113,
+the first difference in work came at step 24, tick 7. Of 3,860 border
+pixels, 3,840 fell in full blocks. The other 20 still needed individual
+checks. Across the run, the renderer avoided 31,046 duplicate fills and
+64,032 individual border checks. Colour, shroud and hit IDs matched
+the previous renderer at all 1,046,832 pixels. The verification report
+for #1753 compares the release camera schedules with and without stage
+timing. These checks measure CPU work before display presentation.
+
 ## Drawing an uncached vehicle heading
 
 A vehicle voxel covers one pixel. Comparing each projected depth with the
