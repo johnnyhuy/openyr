@@ -935,6 +935,30 @@ target = "yr-app --bin openyr"
 test = "arrow_continuing_an_edge_pan_preserves_elapsed_time"
 
 [[scenario]]
+scope = "Holding an arrow through a second key tap within one display step preserves camera travel, pixels and click targets"
+state = "implemented"
+issue = 1743
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "held_arrow_keeps_travel_when_a_second_key_taps_within_one_step"
+
+[[scenario]]
+scope = "Returning to the same edge within one display step preserves camera travel, pixels and click targets"
+state = "implemented"
+issue = 1743
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "held_edge_keeps_travel_when_the_pointer_returns_within_one_step"
+
+[[scenario]]
+scope = "A brief change of direction interrupts a held pan only across display steps, including a zoom after a long delay"
+state = "implemented"
+issue = 1743
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "brief_pan_changes_respect_step_boundaries_and_the_zoom_budget"
+
+[[scenario]]
 scope = "Held arrows and edge scrolling keep elapsed time while a reversal starts on its own display step"
 state = "implemented"
 issue = 1604

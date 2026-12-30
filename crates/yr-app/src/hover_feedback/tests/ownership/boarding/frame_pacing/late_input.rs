@@ -40,11 +40,55 @@ fn arrow_continuing_an_edge_pan_preserves_elapsed_time() {
     check_recovery(Pan::EdgeToArrow);
 }
 
+#[test]
+fn held_arrow_keeps_travel_when_a_second_key_taps_within_one_step() {
+    check_recovery(Pan::ArrowTap);
+}
+
+#[test]
+fn held_edge_keeps_travel_when_the_pointer_returns_within_one_step() {
+    check_recovery(Pan::EdgeReturn);
+}
+
 #[derive(Debug)]
 enum Pan {
     Arrow,
     Edge,
     EdgeToArrow,
+    ArrowTap,
+    EdgeReturn,
+}
+
+fn change_pan(app: &mut App, pan: &Pan, at: Instant) {
+    let first = at - Duration::from_millis(2);
+    match pan {
+        Pan::ArrowTap => {
+            let key = PhysicalKey::Code(KeyCode::ArrowDown);
+            app.window_key_at(first, key, ElementState::Pressed, None, false, false);
+            assert_eq!(app.keyboard_pan(), (1., 1.));
+            app.window_key_at(at, key, ElementState::Released, None, false, false);
+            assert_eq!(app.keyboard_pan(), (1., 0.));
+        }
+        Pan::EdgeReturn => {
+            let x = f64::from(SIZE.0 - SIDEBAR_W - 16);
+            app.pan_input_at(first, |app| app.pointer_moved((x, 300.)));
+            assert!(app.edge_scroll(SIZE).is_none());
+            start(app, at, true);
+        }
+        Pan::Edge => start(app, at, true),
+        Pan::Arrow | Pan::EdgeToArrow => start(app, at, false),
+    }
+}
+
+fn leftmost_pick(app: &App, id: u32) -> usize {
+    app.object_hits
+        .borrow()
+        .ids()
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &hit)| (hit == id).then_some(i % SIZE.0 as usize))
+        .min()
+        .unwrap()
 }
 
 fn check_recovery(pan: Pan) {
@@ -54,8 +98,8 @@ fn check_recovery(pan: Pan) {
     let a = regular.last_tick;
     let b = late.last_tick;
     let period = late.display_period;
-    let takeover = matches!(pan, Pan::EdgeToArrow);
-    if takeover {
+    let held = !matches!(pan, Pan::Arrow | Pan::Edge);
+    if held {
         // Keep the moving vehicle on screen through eleven steps of panning.
         for app in [&mut regular, &mut late] {
             app.view.cam_x -= 90. / app.view.zoom;
@@ -63,9 +107,10 @@ fn check_recovery(pan: Pan) {
     }
     let origin = late.view.cam_x;
     for i in 0..=16 {
-        if takeover && i == 14 {
-            start(&mut regular, a + period * i, true);
-            start(&mut late, b + period * i, true);
+        if held && i == 14 {
+            let edge = !matches!(pan, Pan::ArrowTap);
+            start(&mut regular, a + period * i, edge);
+            start(&mut late, b + period * i, edge);
         }
         present(&mut regular, a + period * i);
         present(&mut late, b + period * i);
@@ -74,9 +119,10 @@ fn check_recovery(pan: Pan) {
         present(&mut regular, a + period * i);
     }
     let input = Duration::from_micros(243_790);
-    let edge = matches!(pan, Pan::Edge);
-    start(&mut regular, a + input, edge);
-    start(&mut late, b + input, edge);
+    change_pan(&mut regular, &pan, a + input);
+    let clocks = (late.last_tick, late.next_frame);
+    change_pan(&mut late, &pan, b + input);
+    assert_eq!(clocks, (late.last_tick, late.next_frame));
     let mut expected = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
     let mut actual = expected.clone();
     for (step, wake) in [(24, input), (25, Duration::from_micros(254_854))] {
@@ -84,7 +130,8 @@ fn check_recovery(pan: Pan) {
         present(&mut late, b + wake);
         regular.compose_at(&mut expected, SIZE.0, SIZE.1, a + wake);
         late.compose_at(&mut actual, SIZE.0, SIZE.1, b + wake);
-        capture(&late, &format!("pan-{pan:?}-{step}"));
+        capture_at(&regular, &format!("pan-{pan:?}-steady-{step}"), a + wake);
+        capture_at(&late, &format!("pan-{pan:?}-{step}"), b + wake);
         let pose = |app: &App| {
             let session = app.session.as_ref().unwrap();
             let unit = session.sim.units().iter().find(|u| u.id == id).unwrap();
@@ -92,14 +139,62 @@ fn check_recovery(pan: Pan) {
         };
         assert_eq!(pose(&regular), pose(&late));
         let distance = (late.view.cam_x - origin) * late.view.zoom;
-        println!("step {step} {pan:?} pan {distance:.3} px");
-        let first_step = if takeover { 14 } else { 24 };
+        let tick = late.session.as_ref().unwrap().sim.tick();
+        println!(
+            "step {step} tick {tick} {pan:?} pan {distance:.3} px, left pick {} regular {}",
+            leftmost_pick(&late, id),
+            leftmost_pick(&regular, id)
+        );
+        let first_step = if held { 14 } else { 24 };
         assert!((distance - (step + 1 - first_step) as f32 * 6.).abs() < 0.01);
         assert_eq!(regular.view.cam_x, late.view.cam_x);
+        assert_eq!(regular.view.cam_y, late.view.cam_y);
+        assert_eq!(regular.accum, late.accum);
+        assert_eq!(regular.pending, late.pending);
         assert!(actual == expected);
         let hits = late.object_hits.borrow();
         assert!(hits.ids().contains(&id));
         assert!(hits.ids() == regular.object_hits.borrow().ids());
+    }
+}
+
+#[test]
+fn brief_pan_changes_respect_step_boundaries_and_the_zoom_budget() {
+    for hz in [60, 100, 120, 144, 240] {
+        for pan in [Pan::ArrowTap, Pan::EdgeReturn] {
+            for same_step in [true, false] {
+                let (mut app, _) = route(hz);
+                let t = app.last_tick;
+                let period = app.display_period;
+                present(&mut app, t);
+                let origin = app.camera.origin(&app.view);
+                let old_zoom = f64::from(app.view.zoom);
+                let edge = matches!(pan, Pan::EdgeReturn);
+                start(&mut app, t + period / 2, edge);
+                // Two events 2 ms apart, either both after the boundary or
+                // straddling it. The gap exceeds the 100 ms limit at every rate.
+                let boundary = t + period * (hz / 8);
+                let at = boundary + Duration::from_millis(if same_step { 3 } else { 1 });
+                change_pan(&mut app, &pan, at);
+                app.zoom_camera_at(at, 1.);
+                present(&mut app, at);
+                let (x, y) = app.camera.origin(&app.view);
+                let step = period.as_secs_f64();
+                let missed = if same_step {
+                    (0.1 - step) / old_zoom
+                } else {
+                    0.
+                };
+                let current = if edge { 0. } else { step };
+                let expected = 600. * (missed + current);
+                assert!(
+                    (x - origin.0 - expected).abs() < 0.001,
+                    "{hz} Hz {pan:?} same_step={same_step} expected {expected} got {}",
+                    x - origin.0
+                );
+                assert_eq!(y, origin.1);
+            }
+        }
     }
 }
 
@@ -270,14 +365,7 @@ fn late_modifier_reversal_matches_releasing_the_arrow() {
             capture_at(app, &format!("modifier-{name}-{step}"), app.last_tick);
             let sim = &app.session.as_ref().unwrap().sim;
             let dx = (app.camera.origin(&app.view).0 - origin) * f64::from(app.view.zoom);
-            let hits = app.object_hits.borrow();
-            let left = hits
-                .ids()
-                .iter()
-                .enumerate()
-                .filter_map(|(i, &hit)| (hit == id).then_some(i % SIZE.0 as usize))
-                .min()
-                .unwrap();
+            let left = leftmost_pick(app, id);
             println!(
                 "step {step} {name} tick {} pan {dx:.3} hit {left} hash {:016x}",
                 sim.tick(),
