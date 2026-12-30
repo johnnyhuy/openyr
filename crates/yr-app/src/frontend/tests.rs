@@ -1135,6 +1135,115 @@ fn skirmish_headings_stay_inside_their_columns() {
 }
 
 #[test]
+fn skirmish_country_and_color_choices_stay_readable() {
+    use crate::menu::setup::{Field, POPUP_ROW_HEIGHT};
+
+    let colors = [
+        [224, 192, 16],
+        [216, 48, 40],
+        [48, 100, 224],
+        [48, 176, 64],
+        [224, 128, 24],
+        [144, 48, 176],
+        [16, 180, 180],
+        [224, 72, 144],
+    ];
+    let mut wide = Art::load(&authored_font_assets_with_width(8, 64));
+    wide.colors = colors;
+    let mut fitting = authored_menu_font(8);
+    fitting.colors = colors;
+    let fallback = Art {
+        colors,
+        ..Art::default()
+    };
+    let proof = std::env::var_os("OPENYR_SKIRMISH_CHOICES_PROOF");
+    let mut mismatches = Vec::new();
+
+    for (width, height) in [(800, 600), (640, 480)] {
+        for (name, field) in [("Country", Field::Country(0)), ("Color", Field::Color(0))] {
+            let mut state = State {
+                front: true,
+                page: Page::Skirmish,
+                keyboard_focus: true,
+                ..Default::default()
+            };
+            state.setup.press(field, field.rect().0);
+            let (left, top, popup_width, popup_height) = state.setup.popup_rect().unwrap();
+            let layout = Layout::for_state(&state, width, height);
+            let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+            let stride = width as usize * 4;
+            let render_popup = |art: &Art| {
+                let mut frame = vec![0; stride * height as usize];
+                draw(
+                    &mut frame,
+                    width,
+                    height,
+                    art,
+                    Scene {
+                        state: &state,
+                        movie: None,
+                        preview: None,
+                        phase: 0,
+                        cursor: (-1.0, -1.0),
+                    },
+                );
+                (edge(top)..edge(top + popup_height))
+                    .flat_map(|y| {
+                        let row = y * stride;
+                        frame[row + edge(left) * 4..row + edge(left + popup_width) * 4]
+                            .iter()
+                            .copied()
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let actual = render_popup(&wide);
+            let expected = render_popup(&fallback);
+            assert!(render_popup(&fitting) != expected, "fitting {name} glyphs");
+            let different = actual
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(expected.as_chunks::<4>().0)
+                .filter(|(a, b)| a != b)
+                .count();
+            println!("{width}x{height} {name}: {different} popup pixels differ");
+            if different != 0 {
+                mismatches.push((width, height, name, different));
+            }
+
+            if let Some(path) = proof.as_ref().filter(|_| width == 800 && name == "Color") {
+                std::fs::write(
+                    path,
+                    yr_render::png::encode_rgba(popup_width as u32, popup_height as u32, &actual),
+                )
+                .unwrap();
+            }
+
+            if field == Field::Color(0) {
+                assert!(!state.setup.available(field, 1));
+                state
+                    .setup
+                    .popup_hit(Some((left + 10, top + POPUP_ROW_HEIGHT + 10)));
+                assert_eq!(state.setup.popup.unwrap().selected, 0);
+                assert_eq!(state.setup.value(field), 0);
+            }
+            assert!(state.setup.available(field, 3));
+            let chosen = layout.local((
+                (f64::from(left) + 10.5) * layout.scale,
+                (f64::from(top + 3 * POPUP_ROW_HEIGHT) + 10.5) * layout.scale,
+            ));
+            state.setup.popup_hit(chosen);
+            assert_eq!(state.setup.value(field), 3);
+            assert!(state.setup.popup.is_none());
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "wide popup labels were clipped: {mismatches:?}"
+    );
+}
+
+#[test]
 fn skirmish_participant_arrows_keep_to_their_fields() {
     use crate::menu::setup::{Field, POPUP_ROW_HEIGHT};
 

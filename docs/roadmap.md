@@ -2530,6 +2530,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       (#1728, #96). Authored checks cover the Country and Color arrows,
       swatches, focus and popup selection at two sizes
       (`docs/formats/skirmish-setup.md`).
+- [x] Keep Country and Color popup choices readable in Skirmish (#1756, #96).
+      Use the shared label fitting rule and verify the complete rows,
+      swatches and selection at two sizes (`docs/formats/skirmish-setup.md`).
 - [x] Label front preview cancellation for mouse and keyboard (#1690, #96).
       The preview shows Cancel as its button and names Escape and Enter in
       its keyboard hint (`docs/formats/front-menu.md`).

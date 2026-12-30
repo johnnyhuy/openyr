@@ -333,11 +333,7 @@ pub(super) fn draw(
                 4
             };
             let label_width = w - inset - 4;
-            c.face = if popup.field == Field::Speed {
-                popup_face.for_label(label, label_width)
-            } else {
-                popup_face
-            };
+            c.face = popup_face.for_label(label, label_width);
             c.text(
                 (x + inset, at + LABEL_TOP),
                 &super::draw::fit(c.face, label, label_width),

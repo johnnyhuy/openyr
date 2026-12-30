@@ -106,6 +106,12 @@ Authored frames at 800x600 and 640x480 check the two visible participant
 rows, their color swatches, the focus line and the country and color
 selections opened at the arrow coordinates.
 
+Skirmish popup choices use the built-in face when the installed glyphs
+are too wide and the complete label fits that face (#1756). A fitting
+installed bitmap keeps its glyphs. Color labels measure the width left
+after the swatch. Authored checks compare Country and Color rows at
+800x600 and 640x480, including the unavailable color and row selection.
+
 When the thumb PCX is missing or invalid, the compositor draws a gray beveled
 thumb at the same position and size used to start a drag (#653). A valid
 thumb uses its own embedded palette even when other widget art is missing.
