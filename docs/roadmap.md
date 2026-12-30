@@ -1946,6 +1946,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep new orders out of missed simulation ticks. Compare a click to
       move and a keyboard stop after a redraw gap, including the vehicle's
       pose, pick pixels and pending commands (#1607, `docs/camera-input.md`).
+- [x] Keep a vehicle from stepping backwards when a queued redraw lands
+      between an order and the next scheduled sample. Check the turn, drive,
+      click targets and handover from follow to edge scrolling (#1771).
 - [x] Keep the displayed unit positions for clicks and box selection
       while earlier ticks run before a redraw. Recheck sight and ownership
       against the live match (#1609, `docs/camera-input.md`).

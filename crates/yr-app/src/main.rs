@@ -1029,10 +1029,20 @@ impl App {
             return;
         };
         let (fw, fh) = (pixels.texture().width(), pixels.texture().height());
-        let mut terrain = std::mem::take(&mut self.terrain_frame);
-        self.draw_frame(pixels.frame_mut(), fw, fh, Instant::now(), &mut terrain);
-        self.terrain_frame = terrain;
+        self.draw_window_frame(pixels.frame_mut(), fw, fh, Instant::now());
         self.pixels = Some(pixels);
+    }
+
+    fn draw_window_frame(&mut self, frame: &mut [u8], fw: u32, fh: u32, now: Instant) {
+        // A queued redraw can run after input caught up missed ticks but
+        // before the next scheduled sample. Draw only the time already spent.
+        if !self.order_elapsed.is_zero() {
+            self.sample_match_motion();
+            self.follow_camera((fw, fh));
+        }
+        let mut terrain = std::mem::take(&mut self.terrain_frame);
+        self.draw_frame(frame, fw, fh, now, &mut terrain);
+        self.terrain_frame = terrain;
         self.view.dirty = false;
     }
 

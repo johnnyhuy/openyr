@@ -68,10 +68,14 @@ impl App {
         if !self.advance_clock(sample) {
             self.check_pending_click(ClickCheck::IfReady);
         }
+        self.sample_match_motion();
+        self.update_camera(sample, self.camera_size());
+    }
+
+    pub(super) fn sample_match_motion(&mut self) {
         if let Some(session) = self.session.as_mut().filter(|_| !self.menu.visible()) {
             self.view.dirty |= session.present_motion(self.accum.as_secs_f32());
         }
-        self.update_camera(sample, self.camera_size());
     }
 }
 

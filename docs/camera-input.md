@@ -189,6 +189,20 @@ simulation hash, pixels and pick IDs. The inputs are synthetic and the
 timing rule is an OpenYR consistency check. Original input timing
 remains unmeasured.
 
+A queued redraw can run between input and the next scheduled sample
+(#1771). Processing missed ticks clears the previous interpolation. The
+window uses the fraction already accumulated on the new tick to draw the
+vehicle and its click map. A following camera tracks that pose. The next
+scheduled sample still owns the new order and any keyboard or edge pan.
+
+In the authored 100 Hz test, the last scheduled update runs at 670 ms
+and Stop arrives at 710.1 ms. Input catches up through 700 ms. At 60 ticks
+per second this reaches tick 44 with fraction zero. The queued draw used
+to show the end of tick 44 before the scheduled draw showed fraction 0.6.
+At 150% zoom the leftmost clickable pixel moved from 144 to 142 and back
+to 144. It now moves from 137 to 142 to 144, as with regular updates.
+Stop takes effect on tick 45 in both runs.
+
 At 100 Hz a click at 703.790 ms can arrive while tick 39 is still on
 screen (#1609). The displayed vehicle has not reached the clicked cell.
 At tick 43 the simulation has moved it into that cell. Picking the later
