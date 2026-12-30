@@ -92,9 +92,26 @@ current step.
 At step 24 (tick 16), checking only the remaining direction used to lose
 all 28 pixels south and 22 pixels west. The first clickable vehicle column
 was 377 instead of 399. With the corner position preserved, the entire
-frame and click map match regular redraws. Two key changes before the
-same redraw can still give different results depending on their order
-(#1730).
+frame and click map match regular redraws.
+
+Several events can arrive on one overdue display step (#1730). The
+camera remembers the initial corner and uses the final direction on
+that step. It settles the earlier movement before the next step, a zoom
+or a redraw. A drag or recentre replaces the old position.
+
+In the south-east test above, pressing Right at 241.790 ms, releasing it
+at 242.790 ms and pressing Left at 243.790 ms all fall on step 24. The
+reversal moves 6 pixels west, just like pressing Left alone. Previously
+the first press applied the skipped steps immediately. The camera ended
+34.243 pixels east and 4 pixels south. At tick 16 the first clickable
+column was 165 instead of 205. Moving the pointer from the right edge
+to the left on the same step had the same effect.
+
+If the two held keys are Right and Down, the new diagonal starts on the
+current step in either order. The earlier pointer would have been moving
+east along the south boundary. The first diagonal step moves 4.243 pixels
+east and stops after 4 pixels south. A reversal on the next display step
+keeps the earlier travel even if the window has yet to draw.
 
 A mouse button or unit order key can arrive before the first redraw
 after a gap (#1607). OpenYR processes the earlier missed ticks with the
