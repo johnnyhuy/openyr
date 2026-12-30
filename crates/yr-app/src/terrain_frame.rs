@@ -2,6 +2,7 @@
 //! Each live map owns one viewport. Headless frames use the same draw path.
 use super::{camera::Axis, App, CellKnowledge, PreparedBoundary, UpperMask, OWNER_PLAYER};
 use std::ops::Range;
+use std::rc::Rc;
 
 // The boundary sampler reserves 254 outside its diamond.
 pub(super) const OFF_MAP: u8 = 254;
@@ -37,12 +38,15 @@ pub(super) fn exposed_canvas(
 #[derive(Default)]
 pub(super) struct TerrainFrame {
     key: Option<Viewport>,
+    sight: Option<Sight>,
     /// Map-space bounds for the shade table in the cached viewport.
     known_ground: Option<[Range<i32>; 2]>,
     #[cfg(test)]
     pub(super) resampled: usize,
     #[cfg(test)]
     pub(super) bounds_scanned: usize,
+    #[cfg(test)]
+    pub(super) visibility_builds: usize,
     #[cfg(test)]
     pub(super) copied: usize,
     pixels: Vec<u8>,
@@ -55,6 +59,20 @@ pub(super) struct TerrainFrame {
 struct Viewport {
     size: (u32, u32),
     camera: (Axis, Axis),
+    visibility: Rc<Visibility>,
+}
+
+// One TerrainFrame belongs to one map and session. Sight can change without
+// advancing the tick. A neighbour can also lie outside the drawn tile list.
+struct Sight {
+    knowledge: yr_sim::exploration::Knowledge,
+    fog: bool,
+    blended: bool,
+    depleted: Vec<usize>,
+}
+
+#[derive(Default, PartialEq, Eq)]
+struct Visibility {
     shades: Option<Vec<CellKnowledge>>,
     edges: Vec<Option<PreparedBoundary>>,
 }
@@ -297,7 +315,6 @@ impl Viewport {
         previous: &Self,
         coverage: Option<&yr_render::TerrainCoverage>,
         columns: &[i32],
-        shades_unchanged: bool,
         known_x: Range<usize>,
     ) -> Option<Reuse> {
         if self.size != previous.size {
@@ -309,7 +326,7 @@ impl Viewport {
         // out of both the cached copy and the list of missing samples.
         let xs = Overlap::axis(px, x, self.size.0, known_x)?;
         let ys = Overlap::axis(py, y, self.size.1, 0..self.size.1 as usize)?;
-        let changed = if shades_unchanged && self.edges == previous.edges {
+        let changed = if self.visibility == previous.visibility {
             Vec::new()
         } else {
             self.changed_spans(previous, coverage?, columns)?
@@ -324,8 +341,8 @@ impl Viewport {
         columns: &[i32],
     ) -> Option<Vec<std::ops::Range<usize>>> {
         let bounds = coverage.sample_bounds();
-        let before = previous.shades.as_ref()?;
-        let after = self.shades.as_ref()?;
+        let before = previous.visibility.shades.as_ref()?;
+        let after = self.visibility.shades.as_ref()?;
         if before.len() != after.len() || after.len() != bounds.len() + 1 || before[0] != after[0] {
             return None;
         }
@@ -337,7 +354,9 @@ impl Viewport {
             // Slot zero represents padding. A neighbour can change the
             // boundary mask even when the tile's visibility is unchanged.
             let slot = index + 1;
-            if before[slot] == after[slot] && previous.edges.get(slot) == self.edges.get(slot) {
+            if before[slot] == after[slot]
+                && previous.visibility.edges.get(slot) == self.visibility.edges.get(slot)
+            {
                 continue;
             }
             let span = screen_span(columns, cols);
@@ -356,6 +375,71 @@ impl Viewport {
 }
 
 impl TerrainFrame {
+    fn visibility(&mut self, app: &App, map: &yr_render::RenderedMap) -> Rc<Visibility> {
+        let Some((session, coverage)) = app.session.as_ref().zip(map.terrain_coverage.as_ref())
+        else {
+            self.sight = None;
+            return Rc::default();
+        };
+        let fog = session.explored_terrain_fog;
+        let blended = session.blended_fog && app.boundary_masks.is_some();
+        let knowledge = session.sim.player_knowledge(OWNER_PLAYER);
+        let depleted = || {
+            session
+                .sim
+                .terrain()
+                .into_iter()
+                .flat_map(|grid| coverage.depleted_slots(grid))
+        };
+        if let (Some(key), Some(saved), Some(current)) = (&self.key, &self.sight, knowledge) {
+            if saved.fog == fog
+                && saved.blended == blended
+                && &saved.knowledge == current
+                && depleted().eq(saved.depleted.iter().copied())
+            {
+                return Rc::clone(&key.visibility);
+            }
+        }
+
+        #[cfg(test)]
+        {
+            self.visibility_builds += 1;
+        }
+        let mut shades = knowledge.map(|_| {
+            std::iter::once(CellKnowledge::Unexplored)
+                .chain(coverage.cells().iter().map(|&(x, y)| {
+                    let shade = session
+                        .sim
+                        .cell_knowledge(OWNER_PLAYER, x, y)
+                        .unwrap_or(CellKnowledge::Unexplored);
+                    if !fog && shade == CellKnowledge::Explored {
+                        CellKnowledge::Visible
+                    } else {
+                        shade
+                    }
+                }))
+                .collect()
+        });
+        // A deposit hides independently of the underlying ground's shade.
+        let mut exhausted = Vec::new();
+        for slot in depleted() {
+            let view = shades
+                .get_or_insert_with(|| vec![CellKnowledge::Visible; coverage.cells().len() + 1]);
+            view[slot] = CellKnowledge::Unexplored;
+            exhausted.push(slot);
+        }
+        self.sight = knowledge.map(|current| Sight {
+            knowledge: current.clone(),
+            fog,
+            blended,
+            depleted: exhausted,
+        });
+        Rc::new(Visibility {
+            shades,
+            edges: app.prepared_boundaries(map, fog),
+        })
+    }
+
     pub(super) fn draw(
         &mut self,
         app: &App,
@@ -371,76 +455,40 @@ impl TerrainFrame {
         }
         let fw = size.0;
         let (mw, mh) = (map.width as i32, map.height as i32);
-        let explored_terrain_fog = app.session.as_ref().is_some_and(|s| s.explored_terrain_fog);
-        let mut shades = app
-            .session
-            .as_ref()
-            .zip(map.terrain_coverage.as_ref())
-            .filter(|(s, _)| s.sim.exploration_sight().is_some())
-            .map(|(session, coverage)| {
-                std::iter::once(CellKnowledge::Unexplored)
-                    .chain(coverage.cells().iter().map(|&(x, y)| {
-                        let shade = session
-                            .sim
-                            .cell_knowledge(OWNER_PLAYER, x, y)
-                            .unwrap_or(CellKnowledge::Unexplored);
-                        if !explored_terrain_fog && shade == CellKnowledge::Explored {
-                            CellKnowledge::Visible
-                        } else {
-                            shade
-                        }
-                    }))
-                    .collect()
-            });
-        // The resource owns a separate scenery slot. Hiding that slot
-        // selects the underlying terrain and invalidates a stationary view.
-        if let Some((coverage, grid)) = map
-            .terrain_coverage
-            .as_ref()
-            .zip(app.session.as_ref().and_then(|s| s.sim.terrain()))
-        {
-            for slot in coverage.depleted_slots(grid) {
-                let view = shades.get_or_insert_with(|| {
-                    vec![CellKnowledge::Visible; coverage.cells().len() + 1]
-                });
-                view[slot] = CellKnowledge::Unexplored;
-            }
-        }
         let (cam_x, cam_y) = app.camera.projection(&app.view);
         let key = Viewport {
             size,
             camera: (cam_x, cam_y),
-            shades,
-            edges: app.prepared_boundaries(map, explored_terrain_fog),
+            visibility: self.visibility(app, map),
         };
         if self.key.as_ref() == Some(&key) {
             frame.copy_from_slice(&self.pixels);
             return self.shroud.as_deref();
         }
-        let terrain_shading =
-            map.terrain_coverage
-                .as_ref()
-                .zip(key.shades.as_ref())
-                .map(|(coverage, shades)| {
-                    (
-                        coverage.owners(),
-                        shades,
-                        coverage.scenery(),
-                        coverage.ground(),
-                    )
-                });
+        let terrain_shading = map
+            .terrain_coverage
+            .as_ref()
+            .zip(key.visibility.shades.as_ref())
+            .map(|(coverage, shades)| {
+                (
+                    coverage.owners(),
+                    shades,
+                    coverage.scenery(),
+                    coverage.ground(),
+                )
+            });
         let width = fw as usize;
         let columns: Vec<_> = (0..width).map(|x| sample(cam_x, x)).collect();
         let on_map = screen_span(&columns, &(0..mw));
-        let shades_unchanged = self
-            .key
-            .as_ref()
-            .is_some_and(|previous| previous.shades == key.shades);
+        let shades_unchanged = self.key.as_ref().is_some_and(|previous| {
+            Rc::ptr_eq(&previous.visibility, &key.visibility)
+                || previous.visibility.shades == key.visibility.shades
+        });
         if !shades_unchanged {
             self.known_ground = map
                 .terrain_coverage
                 .as_ref()
-                .zip(key.shades.as_deref())
+                .zip(key.visibility.shades.as_deref())
                 .and_then(|(coverage, shades)| {
                     let bounds = known_ground(coverage, shades);
                     #[cfg(test)]
@@ -461,7 +509,6 @@ impl TerrainFrame {
                 previous,
                 map.terrain_coverage.as_ref(),
                 &columns,
-                shades_unchanged,
                 known_x.clone(),
             )
         });
@@ -483,7 +530,7 @@ impl TerrainFrame {
         } else {
             self.faded.clear();
         }
-        let boundary_edges = &key.edges;
+        let boundary_edges = &key.visibility.edges;
         // The same edge covers the ground and overhanging sprites. Apply it
         // after drawing the world, before selection feedback and the sidebar.
         let mut shroud = terrain_shading
@@ -605,11 +652,11 @@ impl TerrainFrame {
                             CellKnowledge::Visible
                         };
                     *out = match knowledge {
-                        CellKnowledge::Explored if explored_terrain_fog => {
+                        CellKnowledge::Explored => {
                             let sample = source[pixel];
                             [sample[0] / 2, sample[1] / 2, sample[2] / 2, 255]
                         }
-                        CellKnowledge::Visible | CellKnowledge::Explored => source[pixel],
+                        CellKnowledge::Visible => source[pixel],
                         CellKnowledge::Unexplored => [0, 0, 0, 255],
                     };
                     if knowledge == CellKnowledge::Unexplored {
@@ -781,8 +828,7 @@ mod tests {
         let view = |origin, zoom| Viewport {
             size: (size as u32, size as u32),
             camera: (Axis::new(origin, zoom), Axis::new(origin, zoom)),
-            shades: None,
-            edges: Vec::new(),
+            visibility: Rc::default(),
         };
         let zooms = [0.25, 1. / 1.2, 1., 1.1, 1.2, 1.5, 2., 4.];
         for old_zoom in zooms {
@@ -792,13 +838,9 @@ mod tests {
                         (0..size)
                             .any(|old| sample(before, old, old_zoom) == sample(after, new, zoom))
                     };
-                    let Some(Reuse { xs: axis, .. }) = view(after, zoom).overlap(
-                        &view(before, old_zoom),
-                        None,
-                        &[],
-                        true,
-                        0..size,
-                    ) else {
+                    let Some(Reuse { xs: axis, .. }) =
+                        view(after, zoom).overlap(&view(before, old_zoom), None, &[], 0..size)
+                    else {
                         // When zoomed out the new samples can fall entirely
                         // between the old ones even after a short pan.
                         assert!((0..size).all(|new| !available(new)));
@@ -828,7 +870,7 @@ mod tests {
         }
         assert!(repeated && holes);
         assert!(view(0., 1.)
-            .overlap(&view(100., 1.), None, &[], true, 0..size)
+            .overlap(&view(100., 1.), None, &[], 0..size)
             .is_none());
     }
 

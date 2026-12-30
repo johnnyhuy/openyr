@@ -608,3 +608,24 @@ The [stationary turn check](formats/vxl.md#stationary-turn-check) and
 mask, colours, shadows and complete sprite hashes. The authored test
 `vehicle_turn_matches_stable_depth_order_for_pixels_and_picks` compares
 the clipped raster and callback order against a sorted reference.
+
+## Preparing fog during camera movement (#1776)
+
+Camera motion changes which ground pixels are visible in the window.
+The terrain shades and fog edges depend on the player's explored and
+visible cells, including neighbours outside the rendered tile list.
+Compare both layers before reusing the tables. Check the fog settings,
+availability of boundary masks and depleted deposit slots as well.
+Installing a session clears the cache because cell positions are relative
+to its terrain grid.
+
+In `camera_motion_reuses_visibility_until_sight_or_fog_changes`, the
+second draw at tick 6 moves 2.34375 pixels on each axis. The previous
+renderer built both tables a second time. The test now expects one build
+through the first four draws and eight across all 18, including changes
+of sight and fog. It compares every colour, shroud value and hit ID with
+a fresh draw. The deposit test restores and drains ore and gems with the
+scout still in place and no intervening tick.
+
+These checks cover terrain preparation before presentation. They cannot
+attribute an intermittent display stall to the renderer (#1342).

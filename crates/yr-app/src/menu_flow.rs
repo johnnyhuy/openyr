@@ -924,7 +924,6 @@ impl App {
                 }
                 self.menu.setup.config = session.match_config.clone();
                 self.sidebar_view = Default::default();
-                self.terrain_frame = Default::default();
                 self.map = Some(map);
                 self.boundary_masks = boundary_masks;
                 self.menu.map_name = map_name.clone();

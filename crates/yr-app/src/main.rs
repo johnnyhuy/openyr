@@ -209,6 +209,7 @@ impl App {
         });
         self.last_title = None;
         self.object_hits = Default::default();
+        self.terrain_frame = Default::default();
         self.session = Some(session);
     }
 
@@ -2301,8 +2302,6 @@ impl ApplicationHandler for App {
                 println!("OpenYR: rendered {}", map.summary);
                 self.view
                     .center_map(&map, (frame.0.saturating_sub(SIDEBAR_W), frame.1));
-                self.terrain_frame = Default::default();
-                self.object_hits = Default::default();
                 self.map = Some(map);
                 self.boundary_masks = yr_render::load_boundary_masks(&self.gamedir);
                 self.sprites = load_sprites(&self.gamedir, &self.map_name);
