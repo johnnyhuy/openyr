@@ -53,6 +53,23 @@ to every step gave 48 pixels instead of 56.4 and left the first clickable
 pixel of the test van at x = 93 instead of x = 84. The test also compares
 wheel zoom with regular redraws at its own scale factor of 1.1.
 
+A wheel zoom also ends pointer scrolling. With no arrow held, the missed
+steps of an edge pan still use the previous scale and bounds (#1732).
+The zoom then disarms the edge, so the current step adds no travel until
+the pointer moves again. A corner follows its free axis as it does on a
+redraw.
+
+The test puts the pointer on the right edge or in the bottom-right corner
+after step 16 and turns the wheel at 243.790 ms. Zoom starts at 1/1.1 with
+four screen pixels left to the south limit. The straight pan covers 42
+screen pixels at the old scale, or 46.2 map pixels. The corner covers
+44.267 map pixels east and 4.4 south. Both used to stay at zero. After
+zooming in, the first clickable vehicle pixel was at x = 219 instead of
+173 for the edge and 175 for the corner. Zooming in and out now matches
+regular redraws at steps 24 and 25, including the frame and click targets.
+A wheel event at a zoom limit does not change the scale and still discards
+the travel (#1736).
+
 A held corner pan can reach a map boundary during a gap (#1612).
 The camera checks the available axes after each missed display step.
 Once the bottom edge blocks southward travel, for example, a south-east

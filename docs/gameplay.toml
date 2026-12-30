@@ -847,6 +847,38 @@ target = "yr-app --bin openyr"
 test = "zoom_respects_the_old_map_edge_and_the_shared_pan_limit"
 
 [[scenario]]
+scope = "Wheel zoom keeps straight edge travel at the old scale, vehicle pixels and click targets across missed redraws"
+state = "implemented"
+issue = 1732
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "wheel_zoom_keeps_straight_edge_travel_from_missed_redraws"
+
+[[scenario]]
+scope = "Wheel zoom keeps corner travel along the free axis at the old scale, vehicle pixels and click targets across missed redraws"
+state = "implemented"
+issue = 1732
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "wheel_zoom_keeps_corner_travel_from_missed_redraws"
+
+[[scenario]]
+scope = "Edge travel before a wheel zoom stops at the old map limits at five display rates"
+state = "implemented"
+issue = 1732
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "edge_travel_before_zoom_stops_at_the_old_map_limits"
+
+[[scenario]]
+scope = "Edge travel shares one 100 ms limit across several wheel zoom events"
+state = "implemented"
+issue = 1732
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "edge_travel_across_zoom_events_shares_the_pan_limit"
+
+[[scenario]]
 scope = "Command handing a held arrow to the opposite edge matches an arrow release for camera travel, pixels and pick IDs"
 state = "implemented"
 issue = 1610
