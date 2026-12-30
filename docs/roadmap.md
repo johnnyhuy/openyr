@@ -1895,6 +1895,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Limit cached copies to known terrain when following a unit. Compare
       normal-zoom, fixed and diagonal camera CPU times in the release app
       and frame pacing probe (#1719, `docs/animation-performance.md`).
+- [x] Avoid painting hidden ground outside the map and fill whole border
+      blocks after drawing sprites. Keep covered pixels unclickable while
+      scrolling in both directions (#1753, `docs/animation-performance.md`).
 - [x] Attribute a long headless pan to scheduler preemption with matched
       stage clocks and thread states (#1342, `docs/animation-performance.md`).
 - [x] Trace 42 and 58 ms gaps between Metal presentations. Replay the

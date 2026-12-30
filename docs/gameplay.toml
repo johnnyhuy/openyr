@@ -1529,6 +1529,14 @@ target = "yr-app --bin openyr"
 test = "follow_pan_copies_only_known_ground_through_turns_and_sight_changes"
 
 [[scenario]]
+scope = "Panning across map edges keeps the border opaque, preserves alpha on hidden ground and clears covered hit IDs"
+state = "implemented"
+issue = 1753
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "scrolling_borders_cover_sprites_and_clear_hits_across_block_edges"
+
+[[scenario]]
 scope = "A clipped rotating vehicle preserves sorted surface colours and ordered pick callbacks at all 256 headings"
 state = "implemented"
 groups = ["rendering", "determinism"]
