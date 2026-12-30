@@ -99,6 +99,13 @@ readable. Fitting bitmap text keeps its original glyphs. Authored checks
 cover both 800x600 and 640x480 and select a speed using the same popup
 coordinates (#1726).
 
+Participant dropdown arrows fit within the interior of their fields
+(#1728). The Country and Color arrows use the built-in glyph when the
+installed one is too wide, and a fitting glyph keeps its own shape.
+Authored frames at 800x600 and 640x480 check the two visible participant
+rows, their color swatches, the focus line and the country and color
+selections opened at the arrow coordinates.
+
 When the thumb PCX is missing or invalid, the compositor draws a gray beveled
 thumb at the same position and size used to start a drag (#653). A valid
 thumb uses its own embedded palette even when other widget art is missing.

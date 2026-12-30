@@ -1135,6 +1135,130 @@ fn skirmish_headings_stay_inside_their_columns() {
 }
 
 #[test]
+fn skirmish_participant_arrows_keep_to_their_fields() {
+    use crate::menu::setup::{Field, POPUP_ROW_HEIGHT};
+
+    let wide = Art::load(&authored_font_assets_with_width(8, 64));
+    let fitting = authored_menu_font(12);
+    let proof = std::env::var_os("OPENYR_PARTICIPANT_ARROW_PROOF");
+    let mut mismatches = Vec::new();
+
+    for (width, height) in [(800, 600), (640, 480)] {
+        let mut state = State {
+            front: true,
+            page: Page::Skirmish,
+            keyboard_focus: true,
+            ..Default::default()
+        };
+        state.setup.focus = Some(Field::Country(0));
+        let layout = Layout::for_state(&state, width, height);
+        let render = |art: &Art| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let actual = render(&wide);
+        let expected = render(&Art {
+            colors: wide.colors,
+            ..Art::default()
+        });
+        let fitting = render(&fitting);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let stride = width as usize * 4;
+        let count_differences = |a: &[u8], b: &[u8], y, left, right| {
+            (edge(y + 4)..edge(y + 21))
+                .map(|row| {
+                    let range = row * stride + edge(left) * 4..row * stride + edge(right) * 4;
+                    a[range.clone()]
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .zip(b[range].as_chunks::<4>().0)
+                        .filter(|(a, b)| a != b)
+                        .count()
+                })
+                .sum::<usize>()
+        };
+
+        if let Some(out) = proof.as_ref().filter(|_| width == 800) {
+            const CROP_WIDTH: u32 = 220;
+            const CROP_HEIGHT: u32 = 60;
+            let crop: Vec<_> = (54..54 + CROP_HEIGHT as usize)
+                .flat_map(|y| {
+                    let start = y * stride + 282 * 4;
+                    actual[start..start + CROP_WIDTH as usize * 4]
+                        .iter()
+                        .copied()
+                })
+                .collect();
+            std::fs::write(
+                out,
+                yr_render::png::encode_rgba(CROP_WIDTH, CROP_HEIGHT, &crop),
+            )
+            .unwrap();
+        }
+
+        for row in 0..2 {
+            let (_, y, _, _) = Field::Country(row).rect();
+            let country = count_differences(&actual, &expected, y, 395, 423);
+            let color = count_differences(&actual, &expected, y, 453, 486);
+            assert!(count_differences(&fitting, &expected, y, 395, 423) > 0);
+            assert!(count_differences(&fitting, &expected, y, 453, 486) > 0);
+
+            let swatch = edge(y + 12) * stride + edge(433) * 4;
+            let player = state.setup.participant(row).unwrap();
+            let [r, g, b] = wide.colors[usize::from(player.color)];
+            assert_eq!(actual[swatch..swatch + 4], [r & 248, g & 252, b & 248, 255]);
+            if row == 0 {
+                let focus_y = y + 23 - i32::from(layout.scale < 1.0);
+                let focus = edge(focus_y) * stride + edge(291) * 4;
+                assert_eq!(actual[focus..focus + 4], [248, 252, 0, 255]);
+            }
+
+            println!("{width}x{height} row {row}: {country} Country and {color} Color arrow pixels differ");
+            if country != 0 || color != 0 {
+                mismatches.push((width, height, row, country, color));
+            }
+
+            for (field, arrow_x) in [(Field::Country(row), 399.5), (Field::Color(row), 457.5)] {
+                let at = layout
+                    .local((arrow_x * layout.scale, (f64::from(y) + 10.5) * layout.scale))
+                    .unwrap();
+                assert_eq!(state.setup.hit(at), Some(field));
+                state.setup.press(field, at.0);
+                assert_eq!(state.setup.focus, Some(field));
+
+                let (left, top, _, _) = state.setup.popup_rect().unwrap();
+                let choice = 3 + row;
+                assert!(state.setup.available(field, choice));
+                state
+                    .setup
+                    .popup_hit(Some((left + 8, top + choice as i32 * POPUP_ROW_HEIGHT + 8)));
+                assert_eq!(state.setup.value(field), choice as i64);
+                assert!(state.setup.popup.is_none());
+            }
+        }
+    }
+
+    assert!(
+        mismatches.is_empty(),
+        "wide participant arrows exceeded their bounds: {mismatches:?}"
+    );
+}
+
+#[test]
 fn skirmish_speed_text_fits_the_selector_and_popup() {
     use crate::{match_config::GameSpeed, menu::setup::Field};
 
