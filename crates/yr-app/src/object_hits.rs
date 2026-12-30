@@ -18,6 +18,13 @@ pub(super) mod metal;
 pub(super) mod pending_drawables;
 mod press;
 
+#[derive(Clone, Copy)]
+pub(super) enum Click {
+    Release((f64, f64)),
+    Service((f64, f64), crate::ServiceMode),
+    Place((f64, f64), usize),
+}
+
 pub(super) enum ClickCheck {
     IfReady,
     BeforeInputOrTick,
@@ -158,7 +165,7 @@ impl ObjectHits {
                 self.current.report = None;
                 // A completed gesture owns its saved press maps even if
                 // submission of a subsequent redraw fails.
-                if self.released_point().is_none() {
+                if self.pending_click().is_none() {
                     self.press = None;
                 }
                 self.previous.clear();
@@ -172,26 +179,12 @@ impl ObjectHits {
 
     // FIFO presentation order is independent of callback arrival order.
     fn displayed(&self) -> Option<usize> {
-        self.displayed_at(f64::INFINITY)
-    }
-
-    fn displayed_at(&self, at: f64) -> Option<usize> {
-        let visible = |frame: &Frame| frame.presented_at().is_some_and(|time| time <= at);
-        if visible(&self.current) {
+        if self.current.presented_at().is_some() {
             Some(self.previous.len())
         } else {
-            self.previous.iter().rposition(visible)
-        }
-    }
-
-    pub(super) fn use_press_frame(&mut self, at: f64, delivered: f64) {
-        #[cfg(any(test, target_os = "macos"))]
-        pending_drawables::read_presented_times();
-        if let Some(index) = self
-            .displayed_at(at)
-            .or_else(|| self.displayed_at(delivered))
-        {
-            self.input = Some(Input::Draw(index));
+            self.previous
+                .iter()
+                .rposition(|frame| frame.presented_at().is_some())
         }
     }
 

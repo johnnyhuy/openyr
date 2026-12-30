@@ -1271,6 +1271,38 @@ target = "yr-app --bin openyr"
 test = "a_queued_sale_cannot_replace_a_missing_target_with_the_next_building"
 
 [[scenario]]
+scope = "Late building reports preserve the pressed pixel, queued command and next tick in both pan directions"
+state = "implemented"
+issue = 1751
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "late_building_reports_preserve_the_pressed_pixel_and_order_tick"
+
+[[scenario]]
+scope = "Repair, sale and placement with no report commit once before the next input or tick"
+state = "implemented"
+issue = 1751
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "disputed_building_orders_commit_once_by_release_or_the_first_tick"
+
+[[scenario]]
+scope = "Unconfirmed views that agree on a building or site allow immediate orders"
+state = "implemented"
+issue = 1751
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "unchanged_building_targets_still_commit_on_button_down"
+
+[[scenario]]
+scope = "A redraw after delivery cannot redirect a sale when neither retained view has a timestamp"
+state = "implemented"
+issue = 1751
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "missing_building_times_cannot_redirect_a_sale_to_a_later_redraw"
+
+[[scenario]]
 scope = "A queued press uses its map after eight newer draws and falls back after nine"
 state = "implemented"
 issue = 1645

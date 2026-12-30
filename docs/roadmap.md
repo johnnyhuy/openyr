@@ -1946,6 +1946,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Repair, sell or place at the target visible at button down during
       a pan. Check both directions and reject a sale if the building
       has gone by delivery (#1748, `docs/camera-input.md`).
+- [x] Resolve a late building or placement target before release or the
+      first tick. Keep matching targets immediate and prevent a later
+      redraw from changing the fallback (#1751, `docs/camera-input.md`).
 - [x] Keep the press frame through eight newer draws. Check the
       delivery-time fallback after nine in the authored test (#1645).
 - [x] Repeat the native queued-click comparison with the upgraded Metal
