@@ -23,7 +23,7 @@ Native Rust rewrite of Red Alert 2: Yuri's Revenge (macOS first). Not a Wine wra
 Run this before starting new work, every time. Stale PRs and branches are the biggest source of wasted context here.
 
 - `gh pr list --repo johnnyhuy/openyr --state open --limit 50 --json number,title,headRefName,mergeable,mergeStateStatus,isDraft`
-- Merge every conflict-free PR with green checks: `gh pr merge <n> --squash --delete-branch`.
+- Merge every conflict-free PR with green checks after confirming its `verification-report` PR artifact matches the current head commit and uses `gh` `--attach` assets (`mise run proof:audit -- <n>`): `gh pr merge <n> --squash --delete-branch`.
 - Merge complete drafts. Leave genuinely incomplete ones and say so.
 - Resolve merge conflicts on the branch rather than closing and reopening. Formatting-only conflicts are usually rustfmt colliding with hand-written code, take the rustfmt side, then confirm `cargo fmt --check`.
 - Close duplicates and superseded PRs with a comment explaining why. Never close a PR carrying work that exists nowhere else without saying so.
@@ -55,18 +55,27 @@ A PR with no screenshot, GIF, video, or terminal recording is an incomplete slic
 - Headless capture through the verified copy: `python3 scripts/proof_build.py run --receipt <output>/receipt.json -- <gamedir> EB1.MMX --frames <dir> 300 900 1500 2400`. Choose ticks that actually show the change.
 - Keep retail assets, captures, saves, local paths and credentials private.
   Use authored fixtures or a redacted terminal recording for public evidence.
-  Never host proof in commits or releases.
+  Never host proof in commits (even temporary proof commits dropped before
+  squash merge), `raw.githubusercontent.com` or `/blob/<sha>/proof/` links,
+  releases, external hosts, or inline `data:image/` base64 HTML artifacts.
 - Write the PR body and Markdown report under `.tmp/`. Summarise the change,
-  commands, results and reviewer notes in the body. Publish the full report
-  in the PR's Artifacts tab with `gh pr-artifact publish`, `--name
+  commands, results and reviewer notes in the body. Publish the full Markdown
+  report in the PR's Artifacts tab with `gh pr-artifact publish`, `--name
   verification-report`, the full tested `--commit` and one `--attach` per
-  referenced image or video. See [the commands](docs/runtime-proof.md#pull-request-artifacts).
+  referenced image or video so every asset resolves to
+  `https://github.com/user-attachments/assets/...`. See [the commands](docs/runtime-proof.md#pull-request-artifacts).
 - Read the artifact back and verify the commit, contents and every upload,
-  even after an error. Retry only missing files. Link the verified report
-  from the PR description. Refresh the report after a new push. CI publishes
-  its own separate `ci-verification` report.
-- For evidence requested on an issue, use `gh issue comment --attach` and
-  verify the comment. Reuse a verified issue attachment in the report.
+  even after an error, then run `mise run proof:audit -- <n>` to confirm the
+  report matches the PR head and contains no disallowed media links. Retry
+  only missing files. Link the verified report from the PR description.
+  Refresh the report after a new push. CI publishes its own separate
+  `ci-verification` report.
+- If `gh` `--attach` is blocked in a worker environment, do not fall back to
+  proof commits or base64 HTML images. Keep the evidence local and report the
+  upload error so a worker with `gh` attachment access can publish it.
+- For evidence requested on an issue, use `gh issue comment --attach` or
+  `gh issue artifact create --attach` and verify the uploaded asset URLs.
+  Reuse verified GitHub attachment URLs in PR reports.
 - Run output must carry the PR URL and the proof link, and must state which capture paths were permission-blocked so the next run skips them.
 
 ## Gameplay verification

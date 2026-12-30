@@ -104,3 +104,87 @@ class Transport(unittest.TestCase):
         self.assertEqual(command[:2], ["gh", "api"])
         self.assertEqual(command[-5:], [path, "--method", "PUT", "--input", "-"])
         self.assertEqual(json.loads(call.call_args.kwargs["input"]), data)
+
+
+class ProofAudit(unittest.TestCase):
+    def setUp(self):
+        self.head = "b" * 40
+        self.pr = {
+            "number": 99,
+            "head": {"sha": self.head},
+            "body": "Summary.\n\n[Verification](https://github.com/owner/project/pull/99/artifacts/1)\n",
+        }
+        self.report = {
+            "number": 1,
+            "name": "verification-report",
+            "type": "generic",
+            "commit_oid": self.head,
+            "body": (
+                "# Proof\n\n"
+                "![After](https://github.com/user-attachments/assets/1868ff8a-f157-412d-8f3a-1549af6946c1)\n"
+            ),
+        }
+
+    def test_accepts_commit_linked_markdown_report_with_gh_attachments(self):
+        summary = artifacts.audit_pr_proof(self.pr, [self.report])
+        self.assertEqual(summary["errors"], [])
+        self.assertEqual(summary["matching_reports"], [1])
+        self.assertEqual(summary["attachment_count"], 1)
+
+    def test_rejects_missing_or_stale_verification_report_and_unlinked_body(self):
+        missing = artifacts.audit_pr_proof(self.pr, [])
+        self.assertTrue(any("Missing `verification-report`" in err for err in missing["errors"]))
+
+        stale = dict(self.report, commit_oid="c" * 40)
+        res = artifacts.audit_pr_proof(self.pr, [stale])
+        self.assertTrue(any("commit mismatch" in err for err in res["errors"]))
+
+        unlinked = dict(self.pr, body="No artifact link here.")
+        res = artifacts.audit_pr_proof(unlinked, [self.report])
+        self.assertTrue(any("does not link" in err for err in res["errors"]))
+
+    def test_rejects_proof_commits_releases_base64_and_relative_media(self):
+        cases = [
+            (
+                "proof-commit raw URL",
+                "![Before](https://raw.githubusercontent.com/owner/project/deadbeef/proof/a/before.png)",
+            ),
+            (
+                "proof-commit repository link",
+                "[Before](https://github.com/owner/project/blob/deadbeef/proof/a/before.png)",
+            ),
+            (
+                "release download URL",
+                "[Video](https://github.com/owner/project/releases/download/v1/demo.mp4)",
+            ),
+            (
+                "inline base64 image",
+                '<img src="data:image/png;base64,iVBORw0KGgo=">',
+            ),
+            (
+                "unresolved relative media path",
+                "![Before](./before.png)",
+            ),
+        ]
+        for expected, snippet in cases:
+            bad_report = dict(self.report, body=snippet)
+            res = artifacts.audit_pr_proof(self.pr, [bad_report])
+            self.assertTrue(
+                any(expected in err for err in res["errors"]),
+                f"Expected {expected!r} in {res['errors']!r}",
+            )
+
+    def test_rejects_embedded_html_verification_report(self):
+        html_report = dict(self.report, type="embedded_html")
+        res = artifacts.audit_pr_proof(self.pr, [html_report])
+        self.assertTrue(any("must be Markdown" in err for err in res["errors"]))
+
+    def test_parses_pr_url_and_number(self):
+        self.assertEqual(
+            artifacts.parse_pr_target("https://github.com/owner/project/pull/1757", None),
+            ("owner/project", 1757),
+        )
+        self.assertEqual(
+            artifacts.parse_pr_target("1757", "owner/project"),
+            ("owner/project", 1757),
+        )

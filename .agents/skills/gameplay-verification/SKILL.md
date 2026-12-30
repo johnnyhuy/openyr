@@ -50,5 +50,8 @@ description: Investigate OpenYR movement, combat, rendering, audio and replay di
    with independent evidence in a non-empty file under `docs/formats/`.
    Check the observation itself. Two matching runs establish repeatability.
    Publish the authored comparison and measurements in the commit-linked
-   `verification-report` artifact. Follow `docs/runtime-proof.md` for CLI
-   commands, read-back checks and privacy rules.
+   Markdown `verification-report` artifact with `gh pr-artifact publish --attach`
+   so every image or video uses a GitHub user-attachment URL. Never use proof
+   commits, `raw.githubusercontent.com` links or inline base64 HTML artifacts.
+   Follow `docs/runtime-proof.md` for CLI commands, read-back checks,
+   `mise run proof:audit` and privacy rules.
