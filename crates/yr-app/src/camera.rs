@@ -69,16 +69,22 @@ impl Axis {
 #[derive(Default)]
 pub(super) struct Input {
     frame_at: Option<Instant>,
-    panned_before_zoom: Duration,
+    panned_before_redraw: Duration,
     // Keep fractions smaller than the spacing between distant f32 map coordinates.
     pan_position: (Axis, Axis),
     pub(super) edge_armed: bool,
     pub(super) follow: Option<u32>,
 }
 
+struct CornerPan {
+    position: (Axis, Axis),
+    direction: (f32, f32),
+    remaining: Duration,
+}
+
 impl Input {
     fn remaining(&self, now: Instant) -> Duration {
-        let budget = MAX_FRAME.saturating_sub(self.panned_before_zoom);
+        let budget = MAX_FRAME.saturating_sub(self.panned_before_redraw);
         self.frame_at.map_or(Duration::ZERO, |last| {
             now.saturating_duration_since(last).min(budget)
         })
@@ -87,7 +93,7 @@ impl Input {
     fn elapsed(&mut self, now: Instant) -> Duration {
         let elapsed = self.remaining(now);
         self.frame_at = Some(now);
-        self.panned_before_zoom = Duration::ZERO;
+        self.panned_before_redraw = Duration::ZERO;
         elapsed
     }
 
@@ -291,7 +297,7 @@ impl App {
         self.camera.pan(&mut self.view, direction, elapsed);
         self.bound_camera(size);
         self.camera.frame_at = Some(sample - period);
-        self.camera.panned_before_zoom += missed;
+        self.camera.panned_before_redraw += missed;
     }
 
     pub(super) fn zoom_camera(&mut self, zoom: f32) {
@@ -360,6 +366,43 @@ impl App {
         Some((f32::from(x), f32::from(y)))
     }
 
+    // Preview the skipped steps without moving the view. A corner can
+    // become a straight edge before the next input reaches the window.
+    fn missed_corner_pan(
+        &self,
+        size: (u32, u32),
+        mut direction: (f32, f32),
+        mut elapsed: Duration,
+    ) -> Option<CornerPan> {
+        if direction.0 == 0. || direction.1 == 0. || elapsed <= self.display_period {
+            return None;
+        }
+        let requested = Direction::from_axes(direction.0 as i8, direction.1 as i8)?;
+        let map = self.map.as_ref()?;
+        let viewport = (size.0.saturating_sub(SIDEBAR_W), size.1);
+        let mut view = View { ..self.view };
+        let mut camera = Input {
+            pan_position: self.camera.pan_position,
+            ..Input::default()
+        };
+        let step = self.display_period.mul_f32(self.scroll_rate());
+        while elapsed > self.display_period {
+            camera.pan(&mut view, direction, step);
+            camera.constrain(&mut view, map, viewport);
+            elapsed -= self.display_period;
+            let (x, y) = camera
+                .available_scroll(&view, requested, map, viewport)
+                .map(Direction::axes)
+                .unwrap_or_default();
+            direction = (f32::from(x), f32::from(y));
+        }
+        Some(CornerPan {
+            position: camera.pan_position,
+            direction,
+            remaining: elapsed,
+        })
+    }
+
     /// A new pan starts on the display step that received the input.
     /// Continuing in the same direction keeps the full elapsed time, even
     /// when an arrow key takes over from the edge.
@@ -371,16 +414,30 @@ impl App {
             input(self);
             return;
         };
-        let intent = |app: &Self| {
-            app.edge_pan(app.camera_size())
-                .unwrap_or_else(|| app.keyboard_pan())
-        };
-        let before = intent(self);
+        let size = self.camera_size();
+        let edge = self.edge_pan(size);
+        let before = edge.unwrap_or_else(|| self.keyboard_pan());
         input(self);
-        if intent(self) != before {
-            if let Some(last) = &mut self.camera.frame_at {
-                *last = (*last).max(sample - period);
+        let after = self.edge_pan(size).unwrap_or_else(|| self.keyboard_pan());
+        if before == after {
+            return;
+        }
+        if edge.is_some() && after != (0., 0.) {
+            let elapsed = self.camera.remaining(sample);
+            if let Some(pan) = self
+                .missed_corner_pan(size, before, elapsed)
+                .filter(|pan| pan.direction == after)
+            {
+                let (x, y) = pan.position;
+                self.camera.set_axes(&mut self.view, x, y);
+                self.view.dirty = true;
+                self.camera.frame_at = Some(sample - pan.remaining);
+                self.camera.panned_before_redraw += elapsed - pan.remaining;
+                return;
             }
+        }
+        if let Some(last) = &mut self.camera.frame_at {
+            *last = (*last).max(sample - period);
         }
     }
 
@@ -399,19 +456,12 @@ impl App {
             keyboard
         } else if let Some(mut direction) = self.edge_pan(size) {
             self.camera.follow = None;
-            // A corner can become a straight edge between redraws. Resolve
-            // each missed step against the new bounds, up to MAX_FRAME.
-            if direction.0 != 0. && direction.1 != 0. {
-                while elapsed > self.display_period {
-                    self.camera.pan(
-                        &mut self.view,
-                        direction,
-                        self.display_period.mul_f32(speed),
-                    );
-                    self.bound_camera(size);
-                    elapsed -= self.display_period;
-                    direction = self.edge_pan(size).unwrap_or_default();
-                }
+            if let Some(pan) = self.missed_corner_pan(size, direction, elapsed) {
+                let (x, y) = pan.position;
+                self.camera.set_axes(&mut self.view, x, y);
+                self.view.dirty = true;
+                elapsed = pan.remaining;
+                direction = pan.direction;
             }
             direction
         } else {

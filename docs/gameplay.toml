@@ -895,6 +895,22 @@ target = "yr-app --bin openyr"
 test = "delayed_corner_scroll_keeps_the_displayed_vehicle_and_clickable_body_together"
 
 [[scenario]]
+scope = "An arrow or a straight edge continues a corner pan that reached a boundary during missed redraws"
+state = "implemented"
+issue = 1724
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "an_arrow_or_straight_edge_can_continue_a_corner_pan_after_a_gap"
+
+[[scenario]]
+scope = "Switching from a corner pan respects fresh directions, reversals and the shared 100 ms limit"
+state = "implemented"
+issue = 1724
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "corner_handoff_respects_reversals_new_directions_and_the_shared_pan_limit"
+
+[[scenario]]
 scope = "A held pointer follows the free axis at all four corners and reverses at five display rates"
 state = "implemented"
 issue = 1612

@@ -66,6 +66,22 @@ has moved 46.243 pixels right and the first clickable vehicle pixel is
 at x = 153. A single diagonal move over the whole gap used to leave it
 at x = 165.
 
+An arrow press or a pointer moving from the corner to the straight edge
+can continue this pan before step 24 draws (#1724). The input handler
+checks which axis would still be moving after the skipped steps. If it
+matches the new direction, those steps count towards the same 100 ms
+limit as the redraw. A reversal or a switch to straight scrolling before
+the boundary still starts on the current step.
+
+The authored test presses Right or moves up the right edge at 243.790 ms.
+Checking only the direction at step 16 lost all seven skipped steps.
+At tick 16 the camera moved 6 pixels and the first clickable vehicle pixel
+was at x = 193. Both handoffs now match regular redraws at steps 24 and
+25, including the camera position, frame, click targets and simulation
+hash. The respective distances are 46.243 and 52.243 pixels, with the
+first vehicle pixels at x = 153 and 148. The recorded wake times supply
+the delay. The handoffs are synthetic.
+
 A mouse button or unit order key can arrive before the first redraw
 after a gap (#1607). OpenYR processes the earlier missed ticks with the
 orders already in the queue. It reserves the current display step for
