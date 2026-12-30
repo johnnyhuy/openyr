@@ -271,9 +271,12 @@ drawing and after submission. The check before submission can read the
 time before Metal reuses the drawable. Ordinary pointer movement within
 the framebuffer also checks for a report. While the result is uncertain,
 the pointer can move freely and the click keeps its release position.
-Other window events and the first simulation tick commit the click using
-the best report available. Pressing the right button or leaving the
-framebuffer commits the click before pointer tracking is cancelled.
+Window notifications such as pressure, visibility and theme changes
+also check for a report without forcing a decision. A button, wheel,
+key or modifier event, a change to pointer tracking or the first
+simulation tick commits the click using the best report available.
+Pressing the right button or leaving the framebuffer commits the click
+before pointer tracking is cancelled.
 Even when a wake runs several ticks, the order goes into the first one.
 The renderer never waits for a callback.
 
@@ -292,6 +295,13 @@ Selection at the leading edge, a move on vacated ground and a changed
 destination all match the on-time control at tick 43. A separate test
 starts a right drag or leaves the framebuffer before the report arrives.
 Both paths commit once using the last confirmed frame.
+
+In #1746 we injected a pressure, visibility or theme notification between
+release and the report. On `8cd1df87` each event queued a move at
+(158, 286) and lost the move at (114, 290). The six cases now match
+the on-time orders, selection and tick 43 state hash even if the event
+repeats. The fixture controls the order of events. It cannot tell us how
+often a player encounters that sequence.
 
 For the native comparison we used a 1280 by 800 window on a 120 Hz Mac
 display. The camera reversed every 40 display steps over a moving vehicle.
@@ -367,8 +377,18 @@ The replay deferred 1,385 decisions. The median time from the first read
 to the decision across all samples rose from 4.214 to 4.732 ms. The 95th
 percentile rose from 5.862 to 9.686 ms. These are estimates from the
 recorded schedule. The replay cannot measure new frame pacing, later
-drawable reads, extra candidate maps or physical input latency. A fresh
-live comparison remains open in #1641.
+drawable reads, extra candidate maps or physical input latency.
+
+In a [follow-up on a Mac](https://github.com/johnnyhuy/openyr/issues/1641#issuecomment-8216308000)
+we ran three 24 s trials at 100 Hz on `50828d1e`. A second Metal observer
+confirmed the frame and action for all 6,978 synthetic clicks. The first
+read saw the older frame 16 times. Using it immediately would have
+changed six selections to moves and six moves to selections. All 16
+callbacks arrived at least 3.376 ms before the next tick. The median
+time from synthetic press to decision was 5.555 ms and the 95th
+percentile was 10.090 ms. This probe recorded decisions without sending
+orders. It did not reproduce the 11 late callbacks from the earlier
+replay or measure physical mouse latency.
 
 ### Late reports at the ends of the search
 

@@ -1952,7 +1952,7 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Check the leading edge and vacated ground with controlled timestamps
       (#1641, `docs/camera-input.md`).
 - [x] Measure the interval between display and callback on a Mac. Recheck
-      an uncertain edge once before the next window event or simulation
+      an uncertain edge before the next input or simulation
       advance. Check the first affected tick against an immediate report
       (#1641, `docs/camera-input.md`).
 - [x] Keep disputed clicks across redraws that run no ticks. Check the
@@ -1963,13 +1963,18 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep a released click through pointer motion while its display time
       is pending. Check a right drag and leaving the framebuffer separately
       (#1708, `docs/camera-input.md`).
+- [x] Keep a released click across pressure, visibility and theme changes.
+      Check the queued move and the next tick against an on-time report
+      (#1746, `docs/camera-input.md`).
 - [x] Keep a vehicle or ground click when the oldest retained frame reports
       late, or a repeat of the same frame reports first. Check the fallback
       at the first tick and after nine newer draws (#1712, #1713, #1641,
       `docs/camera-input.md`).
-- [ ] Repeat the redraw comparison on a live Mac and measure input delay.
-      Resolve the remaining cases where the report arrives during or after
-      the first tick without blocking input or retiming orders (#1641).
+- [x] Compare synthetic clicks with independent Metal display times on a
+      live Mac and measure the time to a decision (#1641).
+- [ ] Measure physical input latency and resolve cases where the report
+      arrives during or after the first tick without blocking input or
+      retiming orders (#1641).
 - [x] Trace a 140 ms live display gap and replay the 13-step recovery.
       Check the held pan limit separately from vehicle motion and picking
       (#1342, `docs/animation-performance.md`).

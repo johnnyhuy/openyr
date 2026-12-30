@@ -21,7 +21,20 @@ impl App {
             {
                 ClickCheck::IfReady
             }
-            _ => ClickCheck::BeforeInputOrTick,
+            // Commit before another input or a change to pointer tracking.
+            WindowEvent::MouseInput { .. }
+            | WindowEvent::MouseWheel { .. }
+            | WindowEvent::KeyboardInput { .. }
+            | WindowEvent::ModifiersChanged(_)
+            | WindowEvent::CursorMoved { .. }
+            | WindowEvent::CursorEntered { .. }
+            | WindowEvent::CursorLeft { .. }
+            | WindowEvent::Focused(_)
+            | WindowEvent::Resized(_)
+            | WindowEvent::ScaleFactorChanged { .. }
+            | WindowEvent::CloseRequested => ClickCheck::BeforeInputOrTick,
+            // Pressure, occlusion and other notifications need no click result.
+            _ => ClickCheck::IfReady,
         };
         self.check_released_click(check);
     }

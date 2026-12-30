@@ -711,3 +711,63 @@ fn a_drag_or_pointer_exit_after_release_commits_the_click_once() {
         assert_eq!(app.pending.len(), 1);
     }
 }
+
+#[test]
+fn window_notifications_keep_the_click_on_the_frame_visible_at_press() {
+    for point in [EDGE, VACATED] {
+        let run = |event: Option<&WindowEvent>| {
+            let (mut app, id, at, reports) = queued();
+            let time = test_drawable(1, reports[1].clone());
+            if event.is_none() {
+                time.set(Some(1.04));
+            }
+            press(&mut app, at, point);
+            app.window_button_at(at, ElementState::Released, MouseButton::Left);
+            if let Some(event) = event {
+                app.check_click_before_event(event);
+                assert_eq!(
+                    app.object_hits.borrow().released_point(),
+                    Some(point),
+                    "{event:?} at {point:?} queued {:?}",
+                    app.pending
+                );
+                time.set(Some(1.04));
+                app.check_click_before_event(event);
+                assert_eq!(app.object_hits.borrow().released_point(), None);
+                // Repeating the notification must not queue a second order.
+                app.check_click_before_event(event);
+            }
+            assert_eq!(app.selected, [id].into());
+            if point == EDGE {
+                assert!(app.pending.is_empty());
+            } else {
+                assert!(
+                    matches!(app.pending.as_slice(), [Command::Move { id: moved, .. }] if *moved == id)
+                );
+            }
+            let orders = app.pending.clone();
+            let sample = app.frame_sample(app.next_frame).unwrap();
+            app.present_match_frame(sample);
+            let sim = &app.session.as_ref().unwrap().sim;
+            assert_eq!(sim.tick(), 43);
+            assert!(app.pending.is_empty());
+            (orders, sim.state_hash(), app.selected.clone())
+        };
+        let timely = run(None);
+        for event in [
+            WindowEvent::TouchpadPressure {
+                device_id: winit::event::DeviceId::dummy(),
+                pressure: 0.,
+                stage: 0,
+            },
+            WindowEvent::Occluded(false),
+            WindowEvent::ThemeChanged(winit::window::Theme::Dark),
+        ] {
+            assert_eq!(
+                run(Some(&event)),
+                timely,
+                "tick 43 at {point:?} after {event:?}"
+            );
+        }
+    }
+}
