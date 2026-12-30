@@ -1,30 +1,39 @@
 use super::*;
 
-fn near_south() -> (App, u32) {
+#[derive(Clone, Copy)]
+enum Boundary {
+    South,
+    SouthWest,
+}
+
+fn approach(boundary: Boundary) -> (App, u32) {
     let (mut app, id) = route(100);
-    app.view.cam_x = 220.;
-    // Leave four screen pixels before the first diagonal step hits the limit.
+    let (start_x, south, cursor_x) = match boundary {
+        Boundary::South => (220., 4., SIZE.0 - SIDEBAR_W - 1),
+        Boundary::SouthWest => (28. / app.view.zoom, 28., 1),
+    };
+    app.view.cam_x = start_x;
     let height = app.map.as_ref().unwrap().height as f32;
-    app.view.cam_y = height - (SIZE.1 as f32 + 4.) / app.view.zoom;
+    app.view.cam_y = height - (SIZE.1 as f32 + south) / app.view.zoom;
     let t = app.last_tick;
     let period = app.display_period;
     for i in 0..=16 {
         present(&mut app, t + period * i);
     }
     app.pan_input_at(t + period * 16 + period / 2, |app| {
-        app.pointer_moved((f64::from(SIZE.0 - SIDEBAR_W - 1), f64::from(SIZE.1 - 1)));
+        app.pointer_moved((f64::from(cursor_x), f64::from(SIZE.1 - 1)));
     });
     (app, id)
 }
 
 #[test]
 fn delayed_corner_scroll_keeps_the_displayed_vehicle_and_clickable_body_together() {
-    check_corner("corner", |_, _| {});
+    check_corner("corner", Boundary::South, |_, _| {});
 }
 
 #[test]
 fn an_arrow_or_straight_edge_can_continue_a_corner_pan_after_a_gap() {
-    check_corner("arrow", |app, at| {
+    check_corner("arrow", Boundary::South, |app, at| {
         app.window_key_at(
             at,
             PhysicalKey::Code(KeyCode::ArrowRight),
@@ -34,13 +43,30 @@ fn an_arrow_or_straight_edge_can_continue_a_corner_pan_after_a_gap() {
             false,
         );
     });
-    check_corner("edge", |app, at| start(app, at, true));
+    check_corner("edge", Boundary::South, |app, at| start(app, at, true));
 }
 
-fn check_corner(label: &str, handoff: impl Fn(&mut App, Instant)) {
-    let (mut steady, id) = near_south();
-    let (mut delayed, _) = near_south();
-    let origin = steady.camera.origin(&steady.view).0;
+#[test]
+fn a_continuing_arrow_or_edge_keeps_both_limits_after_a_corner_pan() {
+    check_corner("west-arrow", Boundary::SouthWest, |app, at| {
+        app.window_key_at(
+            at,
+            PhysicalKey::Code(KeyCode::ArrowLeft),
+            ElementState::Pressed,
+            None,
+            false,
+            false,
+        );
+    });
+    check_corner("west-edge", Boundary::SouthWest, |app, at| {
+        app.pan_input_at(at, |app| app.pointer_moved((1., 300.)));
+    });
+}
+
+fn check_corner(label: &str, boundary: Boundary, handoff: impl Fn(&mut App, Instant)) {
+    let (mut steady, id) = approach(boundary);
+    let (mut delayed, _) = approach(boundary);
+    let origin = steady.camera.origin(&steady.view);
     let a = steady.last_tick;
     let b = delayed.last_tick;
     let period = steady.display_period;
@@ -67,7 +93,9 @@ fn check_corner(label: &str, handoff: impl Fn(&mut App, Instant)) {
         let inspect = |app: &App, name: &str| {
             capture_at(app, &format!("{label}-{name}-{step}"), app.last_tick);
             let sim = &app.session.as_ref().unwrap().sim;
-            let dx = (app.camera.origin(&app.view).0 - origin) * f64::from(app.view.zoom);
+            let (x, y) = app.camera.origin(&app.view);
+            let dx = (x - origin.0) * f64::from(app.view.zoom);
+            let dy = (y - origin.1) * f64::from(app.view.zoom);
             let hits = app.object_hits.borrow();
             let left = hits
                 .ids()
@@ -77,16 +105,21 @@ fn check_corner(label: &str, handoff: impl Fn(&mut App, Instant)) {
                 .min()
                 .unwrap();
             println!(
-                "{label} step {step} {name} tick {} pan {dx:.3} hit {left} hash {:016x}",
+                "{label} step {step} {name} tick {} pan {dx:.3},{dy:.3} hit {left} hash {:016x}",
                 sim.tick(),
                 sim.state_hash()
             );
-            (dx, left, sim.state_hash())
+            (dx, dy, left, sim.state_hash())
         };
         let regular = inspect(&steady, "steady");
         let late = inspect(&delayed, "late");
-        let distance = 6. / 2f64.sqrt() + f64::from(step - 17) * 6.;
-        assert!((regular.0 - distance).abs() < 0.001);
+        let (east, south) = match boundary {
+            Boundary::South => (6. / 2f64.sqrt() + f64::from(step - 17) * 6., 4.),
+            // Seven skipped diagonal steps cover 7 * 6 / sqrt(2) pixels per axis.
+            Boundary::SouthWest => (-28., 28.),
+        };
+        assert!((regular.0 - east).abs() < 0.001);
+        assert!((regular.1 - south).abs() < 0.001);
         assert_eq!(late, regular, "{label} step {step}");
         assert_eq!(
             steady.camera.origin(&steady.view),
@@ -111,7 +144,7 @@ fn missed_corner_steps_follow_each_free_axis_until_reversal() {
             let max_y = map.height as f32 - SIZE.1 as f32 / zoom;
             for (x, cx) in [(0., 1.), (max_x, f64::from(SIZE.0 - SIDEBAR_W - 1))] {
                 for (y, cy) in [(0., 1.), (max_y, f64::from(SIZE.1 - 1))] {
-                    for (dx, dy) in [(2., 60.), (60., 2.), (2., 2.)] {
+                    for (dx, dy) in [(2., 60.), (60., 2.), (2., 2.), (3., 2.), (2., 3.)] {
                         let mut measure = |skip: bool, handoff: bool| {
                             app.camera = Default::default();
                             app.view.cam_x = (x - dx / zoom).abs();
@@ -145,11 +178,19 @@ fn missed_corner_steps_follow_each_free_axis_until_reversal() {
                             regular, late,
                             "{hz} Hz {zoom}x at {cx},{cy} with {dx},{dy} free"
                         );
-                        if dx != dy {
-                            // Only one axis remains free. Sliding onto that
-                            // edge must match keeping the pointer in the corner.
-                            assert_eq!(measure(false, true), regular);
-                            assert_eq!(measure(true, true), regular);
+                        let slide = measure(false, true);
+                        assert_eq!(
+                            measure(true, true),
+                            slide,
+                            "{hz} Hz {zoom}x at {cx},{cy} with {dx},{dy} free"
+                        );
+                        // A blocked cursor shows the requested direction even
+                        // when the two paths reach the same corner.
+                        let ((position, cursor), reversed) = regular;
+                        let ((slid, edge_cursor), slid_back) = slide;
+                        assert_eq!((slid, slid_back), (position, reversed));
+                        if matches!(cursor, Some((_, false))) {
+                            assert_eq!(edge_cursor, cursor);
                         }
                     }
                 }
@@ -161,13 +202,22 @@ fn missed_corner_steps_follow_each_free_axis_until_reversal() {
 #[test]
 fn corner_handoff_respects_reversals_new_directions_and_the_shared_pan_limit() {
     let diagonal = 6. / 2f64.sqrt();
-    for (key_code, extra_room, delay_ms, east, south) in [
-        (KeyCode::ArrowLeft, 0., 0, -6., 0.),
-        (KeyCode::ArrowRight, 80., 0, 6., 0.),
+    for (boundary, key_code, extra_room, delay_ms, east, south) in [
+        (Boundary::SouthWest, KeyCode::ArrowRight, 0., 0, 6., 0.),
+        (Boundary::SouthWest, KeyCode::ArrowUp, 0., 0, 0., -6.),
+        (Boundary::South, KeyCode::ArrowLeft, 0., 0, -6., 0.),
+        (Boundary::South, KeyCode::ArrowRight, 80., 0, 6., 0.),
         // Another 40 ms before the redraw cannot extend the 100 ms budget.
-        (KeyCode::ArrowRight, 0., 40, diagonal + 9. * 6., 4.),
+        (
+            Boundary::South,
+            KeyCode::ArrowRight,
+            0.,
+            40,
+            diagonal + 9. * 6.,
+            4.,
+        ),
     ] {
-        let (mut app, _) = near_south();
+        let (mut app, _) = approach(boundary);
         app.view.cam_y -= extra_room / app.view.zoom;
         let (x, y) = app.camera.origin(&app.view);
         let wake = app.last_tick + Duration::from_secs(1);
@@ -183,7 +233,7 @@ fn corner_handoff_respects_reversals_new_directions_and_the_shared_pan_limit() {
 #[test]
 fn corner_catch_up_keeps_the_time_limit_and_keyboard_direction() {
     for keyboard in [false, true] {
-        let (mut app, _) = near_south();
+        let (mut app, _) = approach(Boundary::South);
         let t = app.last_tick;
         if keyboard {
             for code in [KeyCode::ArrowRight, KeyCode::ArrowDown] {

@@ -82,6 +82,18 @@ struct CornerPan {
     remaining: Duration,
 }
 
+impl CornerPan {
+    fn continues(&self, before: (f32, f32), after: (f32, f32)) -> bool {
+        // At the corner neither axis is free. The new input still sees the
+        // previous draw's bounds, so either outward edge can continue the pan.
+        if self.direction == (0., 0.) {
+            after == (before.0, 0.) || after == (0., before.1)
+        } else {
+            after == self.direction
+        }
+    }
+}
+
 impl Input {
     fn remaining(&self, now: Instant) -> Duration {
         let budget = MAX_FRAME.saturating_sub(self.panned_before_redraw);
@@ -426,7 +438,7 @@ impl App {
             let elapsed = self.camera.remaining(sample);
             if let Some(pan) = self
                 .missed_corner_pan(size, before, elapsed)
-                .filter(|pan| pan.direction == after)
+                .filter(|pan| pan.continues(before, after))
             {
                 let (x, y) = pan.position;
                 self.camera.set_axes(&mut self.view, x, y);

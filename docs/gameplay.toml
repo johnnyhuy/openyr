@@ -903,6 +903,14 @@ target = "yr-app --bin openyr"
 test = "an_arrow_or_straight_edge_can_continue_a_corner_pan_after_a_gap"
 
 [[scenario]]
+scope = "An outward arrow or edge preserves both camera limits, vehicle pixels and click targets after missed redraws"
+state = "implemented"
+issue = 1729
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "a_continuing_arrow_or_edge_keeps_both_limits_after_a_corner_pan"
+
+[[scenario]]
 scope = "Switching from a corner pan respects fresh directions, reversals and the shared 100 ms limit"
 state = "implemented"
 issue = 1724

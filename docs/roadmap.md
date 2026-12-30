@@ -1909,6 +1909,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep that travel when an arrow or straight edge takes over along
       the free axis before the next redraw. Check the camera, vehicle
       pixels, hit IDs and 100 ms limit (#1724, `docs/camera-input.md`).
+- [x] Keep both camera coordinates at the corner when an outward arrow
+      or edge takes over after the last free axis stops. Compare the frame
+      and click targets with regular redraws (#1729, `docs/camera-input.md`).
+- [ ] Make arrow combinations at one delayed display step independent of
+      key order during a corner pan (#1730, `docs/camera-input.md`).
 - [x] Keep new orders out of missed simulation ticks. Compare a click to
       move and a keyboard stop after a redraw gap, including the vehicle's
       pose, pick pixels and pending commands (#1607, `docs/camera-input.md`).
