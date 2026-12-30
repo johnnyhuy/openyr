@@ -1,5 +1,7 @@
 use super::*;
 
+mod combinations;
+
 #[derive(Clone, Copy)]
 enum Boundary {
     South,
@@ -63,6 +65,28 @@ fn a_continuing_arrow_or_edge_keeps_both_limits_after_a_corner_pan() {
     });
 }
 
+fn measure_corner(app: &App, id: u32, origin: (f64, f64), label: &str) -> (f64, f64, usize, u64) {
+    capture_at(app, label, app.last_tick);
+    let sim = &app.session.as_ref().unwrap().sim;
+    let (x, y) = app.camera.origin(&app.view);
+    let dx = (x - origin.0) * f64::from(app.view.zoom);
+    let dy = (y - origin.1) * f64::from(app.view.zoom);
+    let hits = app.object_hits.borrow();
+    let left = hits
+        .ids()
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &hit)| (hit == id).then_some(i % SIZE.0 as usize))
+        .min()
+        .unwrap();
+    println!(
+        "{label} tick {} pan {dx:.3},{dy:.3} hit {left} hash {:016x}",
+        sim.tick(),
+        sim.state_hash()
+    );
+    (dx, dy, left, sim.state_hash())
+}
+
 fn check_corner(label: &str, boundary: Boundary, handoff: impl Fn(&mut App, Instant)) {
     let (mut steady, id) = approach(boundary);
     let (mut delayed, _) = approach(boundary);
@@ -90,29 +114,8 @@ fn check_corner(label: &str, boundary: Boundary, handoff: impl Fn(&mut App, Inst
         present(&mut delayed, b + elapsed);
         steady.compose_at(&mut expected, SIZE.0, SIZE.1, a + elapsed);
         delayed.compose_at(&mut actual, SIZE.0, SIZE.1, b + elapsed);
-        let inspect = |app: &App, name: &str| {
-            capture_at(app, &format!("{label}-{name}-{step}"), app.last_tick);
-            let sim = &app.session.as_ref().unwrap().sim;
-            let (x, y) = app.camera.origin(&app.view);
-            let dx = (x - origin.0) * f64::from(app.view.zoom);
-            let dy = (y - origin.1) * f64::from(app.view.zoom);
-            let hits = app.object_hits.borrow();
-            let left = hits
-                .ids()
-                .iter()
-                .enumerate()
-                .filter_map(|(i, &hit)| (hit == id).then_some(i % SIZE.0 as usize))
-                .min()
-                .unwrap();
-            println!(
-                "{label} step {step} {name} tick {} pan {dx:.3},{dy:.3} hit {left} hash {:016x}",
-                sim.tick(),
-                sim.state_hash()
-            );
-            (dx, dy, left, sim.state_hash())
-        };
-        let regular = inspect(&steady, "steady");
-        let late = inspect(&delayed, "late");
+        let regular = measure_corner(&steady, id, origin, &format!("{label}-steady-{step}"));
+        let late = measure_corner(&delayed, id, origin, &format!("{label}-late-{step}"));
         let (east, south) = match boundary {
             Boundary::South => (6. / 2f64.sqrt() + f64::from(step - 17) * 6., 4.),
             // Seven skipped diagonal steps cover 7 * 6 / sqrt(2) pixels per axis.
