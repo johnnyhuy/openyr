@@ -1247,6 +1247,30 @@ target = "yr-app --bin openyr"
 test = "queued_press_keeps_the_vehicle_and_ground_from_before_delivery"
 
 [[scenario]]
+scope = "Repair, sale and placement use the press frame in either pan direction and take effect on the next tick"
+state = "implemented"
+issue = 1748
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "queued_building_presses_use_the_target_visible_at_button_down"
+
+[[scenario]]
+scope = "Immediate building actions validate the native press and read the drawable before its callback"
+state = "implemented"
+issue = 1748
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "building_presses_check_the_native_time_and_pixel_before_using_history"
+
+[[scenario]]
+scope = "A sale on a vanished building leaves the building under the pointer at delivery untouched"
+state = "implemented"
+issue = 1748
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_queued_sale_cannot_replace_a_missing_target_with_the_next_building"
+
+[[scenario]]
 scope = "A queued press uses its map after eight newer draws and falls back after nine"
 state = "implemented"
 issue = 1645

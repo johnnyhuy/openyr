@@ -381,7 +381,7 @@ fn capture_oil(gamedir: &str, trained: &yr_sim::Unit, scouted: bool) {
 }
 
 // Restore through the save validator after staging a damaged building.
-fn damage(s: &mut Session, id: u32) {
+pub(super) fn damage(s: &mut Session, id: u32) {
     let bytes = s.sim.save_bytes().unwrap();
     let mut state: serde_json::Value = serde_json::from_slice(&bytes[12..]).unwrap();
     let b = state["buildings"]

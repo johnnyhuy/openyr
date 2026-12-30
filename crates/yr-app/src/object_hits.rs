@@ -172,12 +172,26 @@ impl ObjectHits {
 
     // FIFO presentation order is independent of callback arrival order.
     fn displayed(&self) -> Option<usize> {
-        if self.current.presented_at().is_some() {
+        self.displayed_at(f64::INFINITY)
+    }
+
+    fn displayed_at(&self, at: f64) -> Option<usize> {
+        let visible = |frame: &Frame| frame.presented_at().is_some_and(|time| time <= at);
+        if visible(&self.current) {
             Some(self.previous.len())
         } else {
-            self.previous
-                .iter()
-                .rposition(|f| f.presented_at().is_some())
+            self.previous.iter().rposition(visible)
+        }
+    }
+
+    pub(super) fn use_press_frame(&mut self, at: f64, delivered: f64) {
+        #[cfg(any(test, target_os = "macos"))]
+        pending_drawables::read_presented_times();
+        if let Some(index) = self
+            .displayed_at(at)
+            .or_else(|| self.displayed_at(delivered))
+        {
+            self.input = Some(Input::Draw(index));
         }
     }
 

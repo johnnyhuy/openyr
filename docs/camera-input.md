@@ -220,8 +220,8 @@ The callback can arrive after the display changes (#1641). At 100 Hz
 the screen showed vehicle 104 at (544, 362) on tick 57. The last report
 still described tick 56, when that pixel was clear ground.
 
-A world click targets the frame visible at button down. Releasing the
-button commits the gesture. On macOS a left press can wait in AppKit
+A world click targets the frame visible at button down. Selection and
+movement orders commit on release. On macOS a left press can wait in AppKit
 while the screen changes (#1645). At tick 58 the vehicle at (517, 381)
 moved off the pixel before the handler ran 10.309 ms later. In another
 sample the app drew frame 893 before handling a press on frame 886.
@@ -235,6 +235,19 @@ after their target frame. The authored test now checks selection
 after seven and eight newer draws and the fallback after nine. Nine
 1280 by 800 body maps use 35.16 MiB, excluding unit positions. This
 caps memory even when the window is hidden.
+
+Repair, sale and placement act on button down. They use the same native
+time and pixel checks, then read any available drawable times before
+choosing a camera and hit map. The current match still determines whether
+the order is valid. A sale cannot transfer to the building now under the
+pointer if the original target has gone.
+
+In the authored test for #1748, two views appear at 1.00 and 1.04 s.
+The press at (236, 240) occurs at 1.02 s and arrives at 1.05 s. On
+`4eb9cb55` both service orders at tick 4 targeted building 2 instead of 1.
+Placement shifted from (6, 6) to (7, 6). With the press frame, the
+previewed target receives one order at tick 5 in either pan direction.
+This test supplies display times. Late reports remain open in #1641.
 
 Each candidate keeps the camera, unit positions and a square of at most
 13 by 13 IDs. The six pixels either side cover

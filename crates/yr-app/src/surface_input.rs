@@ -173,16 +173,20 @@ impl App {
             {
                 return;
             }
+            let left_press = button == MouseButton::Left && state == ElementState::Pressed;
+            let at = native
+                .filter(|&(t, pos)| {
+                    t > 0. && t <= delivered && app.pointer_pixel(pos) == Some(app.cursor)
+                })
+                .map_or(delivered, |(t, _)| t);
+            // Repair, sale and placement act on button down. Use the
+            // press frame for picking, keeping the current order clock.
+            if left_press && (app.service_mode != ServiceMode::None || app.placing.is_some()) {
+                app.object_hits.get_mut().use_press_frame(at, delivered);
+            }
             app.pan_input_at(now, |app| app.pointer_button(state, button));
-            if button == MouseButton::Left && state == ElementState::Pressed {
+            if left_press {
                 if let Some(point) = app.left_down {
-                    // AppKit can dispatch the press after another frame was
-                    // shown. Only backdate the pick, never the order clock.
-                    let at = native
-                        .filter(|&(t, pos)| {
-                            t > 0. && t <= delivered && app.pointer_pixel(pos) == Some(point)
-                        })
-                        .map_or(delivered, |(t, _)| t);
                     app.object_hits
                         .get_mut()
                         .remember_press(point, at, delivered);

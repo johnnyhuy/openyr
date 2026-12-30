@@ -1,5 +1,7 @@
 use super::*;
 
+mod press;
+
 pub(super) fn ready(size: (u32, u32), zoom: f32) -> (App, u32, usize) {
     let (mut app, own, _) = scene(size);
     app.view.zoom = zoom;
