@@ -111,6 +111,7 @@ class ProofAudit(unittest.TestCase):
         self.head = "b" * 40
         self.pr = {
             "number": 99,
+            "base": {"repo": {"full_name": "owner/project"}},
             "head": {"sha": self.head},
             "body": "Summary.\n\n[Verification](https://github.com/owner/project/pull/99/artifacts/1)\n",
         }
@@ -130,6 +131,21 @@ class ProofAudit(unittest.TestCase):
         self.assertEqual(summary["errors"], [])
         self.assertEqual(summary["matching_reports"], [1])
         self.assertEqual(summary["attachment_count"], 1)
+
+    def test_requires_the_exact_repository_artifact_url(self):
+        url = "https://github.com/owner/project/pull/99/artifacts/1"
+        for bad_url in (
+            url.replace("owner/", "other-owner/"),
+            url.replace("/project/", "/another-project/"),
+            url.replace("github.com", "example.com"),
+            url + "/history",
+            "/pull/99/artifacts/1",
+        ):
+            with self.subTest(url=bad_url):
+                pr = dict(self.pr, body=self.pr["body"].replace(url, bad_url))
+                summary = artifacts.audit_pr_proof(pr, [self.report])
+                self.assertTrue(any("does not link" in err for err in summary["errors"]))
+                self.assertEqual(summary["attachment_count"], 0)
 
     def test_requires_an_attachment_in_the_linked_report_for_the_current_head(self):
         text_only = dict(self.report, body="# Checks\n\nAll tests passed.\n")

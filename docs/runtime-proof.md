@@ -131,8 +131,9 @@ mise run proof:audit -- "$PR"
 
 `mise run proof:audit` (backed by `python3 scripts/pr_artifact.py audit`)
 checks that `verification-report` is a Markdown (`generic`) artifact matching
-the PR's current head commit. The PR description must link to the report,
-and the linked report must contain a GitHub user-attachment URL. The audit
+the PR's current head commit. The PR description must link to the report's
+full GitHub URL in the same repository and pull request. The linked report
+must contain a GitHub user-attachment URL. The audit
 counts URLs in linked Markdown reports at the current head. Verify that
 each attachment opens when reading back the report. The audit also rejects
 proof-commit URLs, release downloads, unresolved `./` media paths, and

@@ -178,14 +178,20 @@ def audit_pr_proof(pr_data, artifacts):
                     f"`{VERIFICATION_NAME}` artifact #{item.get('number')} must be Markdown "
                     f"(type `generic`), got `{item.get('type')}`",
                 )
-        linked_numbers = set(re.findall(rf"/pull/{pr_number}/artifacts/(\d+)\b", pr_body))
+        repo_name = pr_data["base"]["repo"]["full_name"]
+        repo_url = re.escape(f"https://github.com/{repo_name}")
+        linked_numbers = set(re.findall(
+            rf"(?:^|[\s(<])(?i:{repo_url})/pull/{pr_number}/artifacts/([0-9]+)(?=$|[\s)>])",
+            pr_body,
+        ))
         linked_reports = [
             item for item in matching if str(item.get("number")) in linked_numbers
         ]
         if not linked_reports:
             numbers = ", ".join(f"#{item.get('number')}" for item in matching)
             errors.append(
-                f"PR description does not link to `{VERIFICATION_NAME}` artifact {numbers}",
+                f"PR description does not link to `{VERIFICATION_NAME}` artifact {numbers} "
+                f"on {repo_name}#{pr_number}",
             )
 
     asset_urls = {
