@@ -70,10 +70,17 @@ impl Axis {
 pub(super) struct Input {
     frame_at: Option<Instant>,
     panned_before_redraw: Duration,
+    pending_corner: Option<CornerInput>,
     // Keep fractions smaller than the spacing between distant f32 map coordinates.
     pan_position: (Axis, Axis),
     pub(super) edge_armed: bool,
     pub(super) follow: Option<u32>,
+}
+
+struct CornerInput {
+    sample: Instant,
+    period: Duration,
+    direction: (f32, f32),
 }
 
 struct CornerPan {
@@ -95,6 +102,20 @@ impl CornerPan {
 }
 
 impl Input {
+    // A drag or recentre replaces the old view. Only the current step
+    // can move the camera from its new position.
+    fn discard_corner_input(&mut self) {
+        if let Some(corner) = self.pending_corner.take() {
+            self.start_pan_at(corner.sample - corner.period);
+        }
+    }
+
+    fn start_pan_at(&mut self, start: Instant) {
+        if let Some(last) = &mut self.frame_at {
+            *last = (*last).max(start);
+        }
+    }
+
     fn remaining(&self, now: Instant) -> Duration {
         let budget = MAX_FRAME.saturating_sub(self.panned_before_redraw);
         self.frame_at.map_or(Duration::ZERO, |last| {
@@ -133,6 +154,7 @@ impl Input {
     }
 
     pub(super) fn reset_pan_position(&mut self, view: &View) {
+        self.discard_corner_input();
         self.pan_position = (
             Axis::new(f64::from(view.cam_x), view.zoom),
             Axis::new(f64::from(view.cam_y), view.zoom),
@@ -140,6 +162,7 @@ impl Input {
     }
 
     pub(super) fn drag(&mut self, view: &mut View, dx: f64, dy: f64) {
+        self.discard_corner_input();
         let (mut x, mut y) = self.projection(view);
         x.drag += dx;
         y.drag += dy;
@@ -317,6 +340,7 @@ impl App {
     }
 
     pub(super) fn zoom_camera_at(&mut self, now: Instant, zoom: f32) {
+        self.finish_corner_input();
         let zoom = zoom.clamp(0.25, 4.0);
         if zoom != self.view.zoom {
             self.pan_before_zoom(now);
@@ -432,19 +456,55 @@ impl App {
             input(self);
             return;
         };
+        // Several events can change the direction on the same display step.
+        // Keep its initial corner until we know the final direction.
+        if let Some(corner) = &self.camera.pending_corner {
+            if corner.sample == sample {
+                input(self);
+                return;
+            }
+            self.finish_corner_input();
+        }
         let size = self.camera_size();
         let edge = self.edge_pan(size);
+        if let Some(direction) = edge.filter(|&(x, y)| x != 0. && y != 0.) {
+            self.camera.pending_corner = Some(CornerInput {
+                sample,
+                period,
+                direction,
+            });
+            input(self);
+            return;
+        }
         let before = edge.unwrap_or_else(|| self.keyboard_pan());
         input(self);
         let after = self.edge_pan(size).unwrap_or_else(|| self.keyboard_pan());
-        if before == after {
+        if before != after {
+            self.camera.start_pan_at(sample - period);
+        }
+    }
+
+    fn finish_corner_input(&mut self) {
+        let Some(CornerInput {
+            sample,
+            period,
+            direction,
+        }) = self.camera.pending_corner.take()
+        else {
+            return;
+        };
+        let size = self.camera_size();
+        let edge = self.edge_pan(size);
+        if edge == Some(direction) {
+            // A held pointer still follows the free axis on the redraw.
             return;
         }
-        if edge.is_some() && after != (0., 0.) {
+        let after = edge.unwrap_or_else(|| self.keyboard_pan());
+        if after != (0., 0.) {
             let elapsed = self.camera.remaining(sample);
             if let Some(pan) = self
-                .missed_corner_pan(size, before, elapsed)
-                .filter(|pan| pan.continues(before, after))
+                .missed_corner_pan(size, direction, elapsed)
+                .filter(|pan| pan.continues(direction, after))
             {
                 let (x, y) = pan.position;
                 self.camera.set_axes(&mut self.view, x, y);
@@ -454,13 +514,12 @@ impl App {
                 return;
             }
         }
-        if let Some(last) = &mut self.camera.frame_at {
-            *last = (*last).max(sample - period);
-        }
+        self.camera.start_pan_at(sample - period);
     }
 
     /// Shared redraw handler. A delayed frame never catches up with a large pan.
     pub(super) fn update_camera(&mut self, now: Instant, size: (u32, u32)) {
+        self.finish_corner_input();
         let mut elapsed = self.camera.elapsed(now);
         self.bound_camera(size);
         if !self.can_pan() {

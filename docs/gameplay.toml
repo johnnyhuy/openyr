@@ -911,6 +911,38 @@ target = "yr-app --bin openyr"
 test = "a_continuing_arrow_or_edge_keeps_both_limits_after_a_corner_pan"
 
 [[scenario]]
+scope = "Reversing a corner pan in one display step matches a single left input for camera, pixels, hit IDs and simulation state"
+state = "implemented"
+issue = 1730
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "same_step_corner_reversals_match_a_single_left_input"
+
+[[scenario]]
+scope = "Both arrow orders start the same diagonal when an overdue corner pan has reached one boundary"
+state = "implemented"
+issue = 1730
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "both_arrow_orders_start_the_same_diagonal_after_a_corner_hits_an_edge"
+
+[[scenario]]
+scope = "A later display step or zoom keeps the previous corner travel within the shared time limit"
+state = "implemented"
+issue = 1730
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "a_later_step_or_zoom_keeps_the_earlier_corner_handoff"
+
+[[scenario]]
+scope = "Recentring after a corner input leaves only the current step for movement from the new position"
+state = "implemented"
+issue = 1730
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "recentring_during_corner_input_does_not_move_the_new_view_for_earlier_steps"
+
+[[scenario]]
 scope = "Switching from a corner pan respects fresh directions, reversals and the shared 100 ms limit"
 state = "implemented"
 issue = 1724
@@ -1388,6 +1420,14 @@ issue = 1486
 groups = ["rendering"]
 target = "yr-app --lib"
 test = "skirmish_setting_captions_fit_their_columns"
+
+[[scenario]]
+scope = "Participant dropdown arrows fit their Skirmish fields at 800x600 and 640x480"
+state = "implemented"
+issue = 1728
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "skirmish_participant_arrows_keep_to_their_fields"
 
 [[scenario]]
 scope = "Skirmish speed text fits the selector and popup at 800x600 and 640x480"

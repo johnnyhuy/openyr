@@ -1912,8 +1912,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep both camera coordinates at the corner when an outward arrow
       or edge takes over after the last free axis stops. Compare the frame
       and click targets with regular redraws (#1729, `docs/camera-input.md`).
-- [ ] Make arrow combinations at one delayed display step independent of
-      key order during a corner pan (#1730, `docs/camera-input.md`).
+- [x] Use the final arrow or pointer direction on each delayed display
+      step during a corner pan. Check key order, reversals, click targets,
+      zoom and recentring (#1730, `docs/camera-input.md`).
 - [x] Reserve a full display step for zoom when a corner pan reaches the
       100 ms camera limit. Keep uninterrupted travel and the same cap
       (#1733, `docs/camera-input.md`).
@@ -2498,6 +2499,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep speed values and choices readable in Skirmish (#1726, #96).
       The selector reserves space for the arrow and the popup uses the
       full label when the supplied bitmap is too wide
+      (`docs/formats/skirmish-setup.md`).
+- [x] Keep participant dropdown arrows inside their Skirmish fields
+      (#1728, #96). Authored checks cover the Country and Color arrows,
+      swatches, focus and popup selection at two sizes
       (`docs/formats/skirmish-setup.md`).
 - [x] Label front preview cancellation for mouse and keyboard (#1690, #96).
       The preview shows Cancel as its button and names Escape and Enter in

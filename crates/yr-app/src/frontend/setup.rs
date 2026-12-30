@@ -29,6 +29,13 @@ fn setting_caption(
     );
 }
 
+fn dropdown_arrow(c: &mut Canvas<'_>, (x, y): (i32, i32), right: i32) {
+    let face = c.face;
+    c.face = face.for_label("v", right - x);
+    c.text((x, y), "v", GRAY, 1);
+    c.face = face;
+}
+
 pub(super) fn draw(
     c: &mut Canvas<'_>,
     art: &Art,
@@ -124,7 +131,7 @@ pub(super) fn draw(
                     c.rect((x + w - 5, y + 9), (3, 1), GRAY);
                     c.pixel(x + w - 4, y + 10, GRAY);
                 } else {
-                    c.text((x + w - 10, y + 4), "v", GRAY, 1);
+                    dropdown_arrow(c, (x + w - 10, y + 4), x + w - 2);
                 }
             }
             if state.keyboard_focus && focused {
@@ -140,7 +147,7 @@ pub(super) fn draw(
         c.rect((425, y + 2), (41, 21), [16, 16, 16, 255]);
         if player.is_some() {
             c.rect((425, y + 2), (22, 21), [rgb[0], rgb[1], rgb[2], 255]);
-            c.text((453, y + 4), "v", GRAY, 1);
+            dropdown_arrow(c, (453, y + 4), 466);
         }
         if state.setup.focus == Some(Field::Color(row)) {
             c.rect((425, y + 22 - focus_extra_row), (41, focus_height), YELLOW);
@@ -216,9 +223,8 @@ pub(super) fn draw(
     let speed = state.setup.config.speed.label();
     c.face = settings_face.for_label(speed, SPEED_ARROW_X - SPEED_LABEL_X);
     c.text((SPEED_LABEL_X, 286), speed, YELLOW, 16);
-    c.face = settings_face.for_label("v", SPEED_INNER_RIGHT - SPEED_ARROW_X);
-    c.text((SPEED_ARROW_X, 286), "v", GRAY, 1);
     c.face = settings_face;
+    dropdown_arrow(c, (SPEED_ARROW_X, 286), SPEED_INNER_RIGHT);
     if state.keyboard_focus && state.setup.focus == Some(Field::Speed) {
         // Two rows keep the cue visible when the menu is scaled down.
         c.rect((404, 304), (129, 2), YELLOW);
