@@ -92,6 +92,13 @@ The Credits well expands when a value needs more than the stock 48 pixels
 1,000,000,000-credit limit. Tall or exceptionally wide digits use the
 fallback font. The track and thumb keep their measured positions and hit area.
 
+The speed selector fits the current value and arrow to separate widths.
+The four popup choices use the same measurement within their rows. If an
+installed bitmap is too wide, the built-in face keeps the full label
+readable. Fitting bitmap text keeps its original glyphs. Authored checks
+cover both 800x600 and 640x480 and select a speed using the same popup
+coordinates (#1726).
+
 When the thumb PCX is missing or invalid, the compositor draws a gray beveled
 thumb at the same position and size used to start a drag (#653). A valid
 thumb uses its own embedded palette even when other widget art is missing.
