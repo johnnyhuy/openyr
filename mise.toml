@@ -136,6 +136,10 @@ run = "python3 scripts/gameplay.py architecture"
 description = "Compare two non-empty local proof files byte for byte"
 run = "python3 scripts/gameplay.py compare"
 
+[tasks."proof:audit"]
+description = "Verify a PR's verification-report artifact and gh --attach media links"
+run = "python3 scripts/pr_artifact.py audit"
+
 [tasks.performance]
 description = "Report simulation time on this machine (informational)"
 run = "cargo run --locked -p sim-bench -- 10000 42"

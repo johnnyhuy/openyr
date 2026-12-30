@@ -82,12 +82,21 @@ explains the preview and how to enable it. A completed PR run of CI triggers
 missing step results. The required macOS `test` check still decides whether
 the PR can merge.
 
-Publish local evidence in `verification-report`. Keep the report and images
-in a new directory under `.tmp/`. Include the tested commit, baseline,
-commands and results, reviewer notes and limitations. For gameplay, identify
-the input, tick and display phase. Share only authored fixtures or redacted
-terminal evidence. Keep installed game files, derived images and audio,
-saves, local paths and credentials private.
+Publish local evidence as a Markdown (`generic`) document named
+`verification-report`. Keep the report and media files in a new directory
+under `.tmp/`. Include the tested commit, baseline, commands and results,
+reviewer notes and limitations. For gameplay, identify the input, tick and
+display phase. Share only authored fixtures or redacted terminal evidence.
+Keep installed game files, derived images and audio, saves, local paths and
+credentials private.
+
+Upload every public screenshot, GIF or video as a GitHub user-attachment
+asset through `gh` `--attach` so the rendered report points to
+`https://github.com/user-attachments/assets/...`. Never host proof media in
+temporary proof commits (even if removed before squash merge),
+`raw.githubusercontent.com` or `/blob/<sha>/proof/` links, GitHub releases,
+external image hosts, or `embedded_html` artifacts carrying inline
+`data:image/...;base64,...` payloads.
 
 Set `PR` to the pull request URL and `SHA` to the full tested head. Check
 that the PR still has that head. Run these commands from the report directory.
@@ -104,19 +113,32 @@ gh pr-artifact publish "$PR" --name verification-report --commit "$SHA" \
 Reference the same paths in the Markdown, for example
 `![Vehicle before the click](./before.png)`. Supply one `--attach` for each
 new image or video. For a redacted recording, use its filename in both
-places. Reuse any previously verified GitHub attachment URL directly.
+places. Reuse any previously verified `https://github.com/user-attachments/assets/...`
+URL directly. To replace legacy media links on an existing artifact by number,
+use `gh pr-artifact edit "$PR" "$NUMBER" --commit "$SHA" --body-file report.md --attach ...`.
+For issue evidence, attach media with `gh issue comment --attach` or
+`gh issue artifact create --attach` and verify the resulting attachment URLs.
 
 Read back the result even if publication failed. Use the returned artifact
 number for `NUMBER`. Check the author, commit, content and each URL before
-linking the report from the PR description.
+linking the report from the PR description, then run the proof audit helper.
 
 ```sh
 gh pr-artifact list "$PR" --commit "$SHA" --json number,name,creator,commitOid,url
 gh pr-artifact view "$PR" "$NUMBER" --json name,creator,commitOid,body,url
+mise run proof:audit -- "$PR"
 ```
+
+`mise run proof:audit` (backed by `python3 scripts/pr_artifact.py audit`)
+checks that `verification-report` is a Markdown (`generic`) artifact matching
+the PR's current head commit, that the PR description links to it, and that
+neither the PR description nor any PR artifact contains proof-commit URLs,
+release downloads, unresolved `./` media paths, or inline `data:image/`
+base64 payloads.
 
 A partial upload can succeed. Preserve working URLs and retry only missing
 files. Publishing again under your own existing name updates that report.
 After a push, verify the new head and repeat the relevant checks before
-publishing the next version. If publication is blocked, keep the evidence
+publishing the next version. If publication or `--attach` upload is blocked,
+do not fall back to proof commits or inline base64 HTML. Keep the evidence
 private and report the error. Never commit proof or create a release to host it.
