@@ -1321,6 +1321,8 @@ fn skirmish_participant_arrows_keep_to_their_fields() {
 
         for row in 0..2 {
             let (_, y, _, _) = Field::Country(row).rect();
+            let label = count_differences(&actual, &expected, y, 291, 389);
+            assert!(count_differences(&fitting, &expected, y, 291, 389) > 0);
             let country = count_differences(&actual, &expected, y, 395, 423);
             let color = count_differences(&actual, &expected, y, 453, 486);
             assert!(count_differences(&fitting, &expected, y, 395, 423) > 0);
@@ -1336,9 +1338,9 @@ fn skirmish_participant_arrows_keep_to_their_fields() {
                 assert_eq!(actual[focus..focus + 4], [248, 252, 0, 255]);
             }
 
-            println!("{width}x{height} row {row}: {country} Country and {color} Color arrow pixels differ");
-            if country != 0 || color != 0 {
-                mismatches.push((width, height, row, country, color));
+            println!("{width}x{height} row {row}: {label} Country label, {country} Country arrow and {color} Color arrow pixels differ");
+            if label != 0 || country != 0 || color != 0 {
+                mismatches.push((width, height, row, label, country, color));
             }
 
             for (field, arrow_x) in [(Field::Country(row), 399.5), (Field::Color(row), 457.5)] {
@@ -1363,7 +1365,7 @@ fn skirmish_participant_arrows_keep_to_their_fields() {
 
     assert!(
         mismatches.is_empty(),
-        "wide participant arrows exceeded their bounds: {mismatches:?}"
+        "participant labels or arrows exceeded their bounds: {mismatches:?}"
     );
 }
 

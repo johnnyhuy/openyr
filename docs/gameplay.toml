@@ -1701,7 +1701,7 @@ target = "yr-app --lib"
 test = "skirmish_setting_captions_fit_their_columns"
 
 [[scenario]]
-scope = "Participant dropdown arrows fit their Skirmish fields at 800x600 and 640x480"
+scope = "Selected Country labels and participant arrows fit their Skirmish fields at 800x600 and 640x480"
 state = "implemented"
 issue = 1728
 groups = ["rendering"]

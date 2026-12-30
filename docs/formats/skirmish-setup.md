@@ -112,6 +112,11 @@ installed bitmap keeps its glyphs. Color labels measure the width left
 after the swatch. Authored checks compare Country and Color rows at
 800x600 and 640x480, including the unavailable color and row selection.
 
+The closed Country selector uses the same label fitting rule within the space
+left of its arrow (#1779). The full name stays readable when it fits the
+built-in face and the installed font is too wide. Authored frames check the
+two participant rows at both sizes. A fitting bitmap keeps its glyphs.
+
 When the thumb PCX is missing or invalid, the compositor draws a gray beveled
 thumb at the same position and size used to start a drag (#653). A valid
 thumb uses its own embedded palette even when other widget art is missing.

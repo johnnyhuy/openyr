@@ -111,6 +111,10 @@ pub(super) fn draw(
             } else {
                 (x + 4, w - if name_field { 10 } else { 20 })
             };
+            let field_face = c.face;
+            if matches!(field, Field::Country(_)) {
+                c.face = field_face.for_label(label, width);
+            }
             let editing = focused && name_field && !selected;
             let fitted = if editing {
                 c.face
@@ -125,6 +129,7 @@ pub(super) fn draw(
                 if focused { YELLOW } else { GRAY },
                 if editing { 34 } else { 32 },
             );
+            c.face = field_face;
             let team_disabled = matches!(field, Field::Team(_)) && free_for_all;
             if player.is_some() && !name_field && !team_disabled {
                 if compact_label {
