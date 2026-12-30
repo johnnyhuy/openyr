@@ -1042,7 +1042,9 @@ fn resource_overlay_depletion_keeps_ground_and_drill_across_reload() {
         let mut grid = yr_sim::TerrainGrid::new(0, 0, 16, 16);
         grid.set_resource(8, 4, kind, 2);
         let mut frame = vec![0; map.rgba.len()];
-        for phase in ["full", "partial", "empty", "reload", "hidden", "visible"] {
+        for phase in [
+            "full", "partial", "empty", "reload", "hidden", "visible", "refilled", "drained",
+        ] {
             let session = app.session.as_mut().unwrap();
             match phase {
                 "full" => {
@@ -1059,11 +1061,24 @@ fn resource_overlay_depletion_keeps_ground_and_drill_across_reload() {
                 }
                 "hidden" => session.sim.enable_exploration(vec![3]),
                 "visible" => place_unit(session, 8, 4, OWNER_PLAYER),
+                "refilled" | "drained" => {
+                    // Change the deposit without moving the scout or advancing time.
+                    if phase == "refilled" {
+                        grid.set_resource(8, 4, kind, 1);
+                    } else {
+                        assert_eq!(grid.take_bail(8, 4), Some(kind));
+                    }
+                    session.sim.set_terrain(grid.clone());
+                    assert_eq!(
+                        session.sim.cell_knowledge(OWNER_PLAYER, 8, 4),
+                        Some(CellKnowledge::Visible)
+                    );
+                }
                 _ => unreachable!(),
             }
             terrain.draw(&app, &map, &mut frame, size);
             let expected = match phase {
-                "full" | "partial" => [248, 240, 40, 255],
+                "full" | "partial" | "refilled" => [248, 240, 40, 255],
                 "hidden" => [0, 0, 0, 255],
                 _ => palette.rgba(1),
             };
@@ -1596,6 +1611,52 @@ fn scrolling_matches_fresh_terrain_shroud_and_hits_through_partial_edges() {
         scans, expected_scans,
         "bounds should be scanned only when the shade table changes"
     );
+}
+
+#[test]
+fn camera_motion_reuses_visibility_until_sight_or_fog_changes() {
+    let fixture = flat_shroud_fixture();
+    let map = yr_render::render_map_background(fixture.0.to_str().unwrap(), "FLAT.MAP", 1).unwrap();
+    let size = (180, 120);
+    let (mut app, _, _) = scene(size);
+    app.boundary_masks = Some(yr_render::BoundaryMasks::new(
+        mask_sheet(10, &[(2, 28, 1, 68), (8, 28, 1, 68)]),
+        mask_sheet(10, &[]),
+    ));
+    flat_scout(&mut app, (8, 5));
+    let mut cache = crate::terrain_frame::TerrainFrame::default();
+    let mut builds = 0;
+    for step in 0..16 {
+        let session = app.session.as_mut().unwrap();
+        match step {
+            0 => session.explored_terrain_fog = true,
+            4 => place_scouts(session, &[(10, 5)], None),
+            6 => session.explored_terrain_fog = false,
+            8 => session.blended_fog = false,
+            10 => session.blended_fog = true,
+            12 => app.boundary_masks = None,
+            14 => place_scouts(session, &[(8, 4)], None),
+            _ => session.sim.step(&[]),
+        }
+        let tick = session.sim.tick();
+        let offset = [0., 2.34375, 4.6875, 2.34375][step % 4];
+        app.view.cam_x = (30 - map.origin_x) as f32 + offset;
+        app.view.cam_y = (105 - map.origin_y) as f32 - offset;
+        app.view.zoom = if step % 4 == 2 { 0.8 } else { 1. };
+        let current = terrain_and_hits(&app, &map, size, &mut cache);
+        let fresh = terrain_and_hits(&app, &map, size, &mut Default::default());
+        assert!(
+            current == fresh,
+            "colour, shroud or hits at step {step}, tick {tick}"
+        );
+        if matches!(step, 0 | 4 | 6 | 8 | 10 | 12 | 14) {
+            builds += 1;
+        }
+        assert_eq!(
+            cache.visibility_builds, builds,
+            "visibility at step {step}, tick {tick}"
+        );
+    }
 }
 
 #[test]

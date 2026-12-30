@@ -1677,6 +1677,14 @@ target = "yr-app --bin openyr"
 test = "changing_sight_reuses_unaffected_rows_during_a_pan"
 
 [[scenario]]
+scope = "Fractional pans and reversals reuse visibility until the scout, fog mode or boundary masks change"
+state = "implemented"
+issue = 1776
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "camera_motion_reuses_visibility_until_sight_or_fog_changes"
+
+[[scenario]]
 scope = "Cached scrolling matches a fresh draw for terrain, shroud and hit IDs across reversals"
 state = "implemented"
 issue = 1548

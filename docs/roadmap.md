@@ -1888,6 +1888,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Reuse unaffected terrain when a scout reveals ground. Check colour,
       shroud and hit IDs against fresh draws through pan reversals and
       zoom changes (#1692, `docs/animation-performance.md`).
+- [x] Reuse terrain shades and fog edges while the camera moves. Refresh
+      them when sight, fog settings or exhausted deposits change
+      (#1776, `docs/animation-performance.md`).
 - [x] Sample each clipped sprite column once per pass. Check colours,
       shadows and click targets at cropped edges and measure object
       drawing on the scouting route (#1693, `docs/animation-performance.md`).

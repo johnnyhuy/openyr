@@ -83,9 +83,11 @@ struct FreeForAllKnowledge {
     third: Knowledge,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+/// Explored and currently visible cells for one participant, indexed on
+/// the session's terrain grid. Compare snapshots only within that grid.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-struct Knowledge {
+pub struct Knowledge {
     explored: Vec<u64>,
     visible: Vec<u64>,
 }
@@ -373,12 +375,15 @@ impl Sim {
             .map(|state| state.sight.as_slice())
     }
 
+    /// Both sight layers, including neighbours outside the displayed map.
+    pub fn player_knowledge(&self, owner: u8) -> Option<&Knowledge> {
+        let exploration = self.exploration.as_ref()?;
+        exploration.players().nth(exploration.player_index(owner)?)
+    }
+
     /// Returns no knowledge for absent cells, neutral owners or disabled tracking.
     pub fn cell_knowledge(&self, owner: u8, x: u16, y: u16) -> Option<CellKnowledge> {
-        let exploration = self.exploration.as_ref()?;
-        let player = exploration
-            .players()
-            .nth(exploration.player_index(owner)?)?;
+        let player = self.player_knowledge(owner)?;
         let index = self.terrain.as_ref()?.local_index(x, y)?;
         let mask = 1u64 << (index % 64);
         Some(if player.visible[index / 64] & mask != 0 {
