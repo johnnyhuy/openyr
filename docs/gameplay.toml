@@ -2092,12 +2092,28 @@ target = "yr-sim --lib"
 test = "busy_miners_are_not_disturbed"
 
 [[scenario]]
-scope = "A miner with no live refinery or no reachable ore stays where it is until the next look, and goes out when a refinery is rebuilt or ore appears again"
+scope = "A miner with no live refinery stays where it is, and goes out when a refinery is rebuilt or ore appears again"
 state = "implemented"
 issue = 1826
 groups = ["movement", "save-load"]
 target = "yr-sim --lib"
 test = "no_refinery_no_dispatch_then_rebuilt_refinery_sends_the_miner"
+
+[[scenario]]
+scope = "When the nearest ore cannot be reached, a computer miner goes to the nearest ore it can reach and keeps working that patch. With no ore in reach at all, a miner carrying part of a load goes home with it"
+state = "implemented"
+issue = 1826
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "walled_nearest_ore_sends_the_miner_to_open_ore_further_away"
+
+[[scenario]]
+scope = "Miners in the same enclosed area with no ore in reach share one failed outward search a look"
+state = "implemented"
+issue = 1826
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "no_reachable_ore_costs_one_shared_search_per_miner_group_and_look"
 
 [[scenario]]
 scope = "The idle miner flag is left out of older saves and hashes, and an older match plays on with its miner standing"

@@ -334,19 +334,32 @@ sent. It waits for a click, as before.
 The look runs every 150 ticks on the controller's own decision step.
 One look scans the map once for all of that owner's idle miners and
 finds the nearest ore for each. A miner is sent only when its owner has
-a live refinery and that ore can be reached, or when it already carries
-a full load, or when it carries part of a load and no ore is left. A
+a live refinery. When the nearest ore can be reached it gets the plain
+order, exactly as before. When it cannot, one search outwards from the
+miner over ground it can enter finds the nearest ore that can be, and
+the miner is ordered to that cell. It keeps working that patch after
+each delivery instead of choosing again by nearest ore. A miner that
+already carries a full load goes home whatever the ore looks like, and
+one with part of a load and no ore it can reach goes home with it. A
 miner with no refinery stays where it is even when a replacement is on
-offer, and goes out after the replacement stands. A miner whose nearest
-ore cannot be reached stays where it is until the next look.
+offer, and goes out after the replacement stands.
+
+When the chosen patch finally runs out, the ordinary loop chooses the
+nearest ore again, which can be the one that cannot be reached. The
+miner then stands beside it in its trip to ore and repeats a movement
+search every tick. That repeated search is #1828 and is not fixed here.
+It was seen again while this was built.
 
 The reach check shares the flood search that move previews use, through
 `Routes::can_harvest_at`. It used to run a full path search for every
 miner, and on a 200x200 map with eight miners and ore walled into a
 corner one look took 262 ms in an optimised build. With the shared
-search the whole tick that carries that look takes 4.4 ms at worst, and
-twenty such looks take 37 ms together. That was measured with the
-ignored `measure_the_miner_look_on_a_large_map` test in `yr-app`.
+search the whole tick that carries that look takes 4.2 ms at worst, and
+twenty such looks take 60 ms together. A failed outward search is
+shared by every miner in the same enclosed area, so four miners behind
+one wall cost two searches a look between them on a small map. That
+was measured with the ignored `measure_the_miner_look_on_a_large_map`
+test in `yr-app` and the search count test in `yr-sim`.
 
 A live miner still holds back the stand-in income a refinery without a
 miner would get, even while it stands idle with nothing to gather.
