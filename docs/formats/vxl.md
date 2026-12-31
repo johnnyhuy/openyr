@@ -459,6 +459,13 @@ colour, tilt, the sidebar image and wrecks read their existing inputs. The
 ground shadow comes from the same body model returned for the current
 variant.
 
+At heading 64 without tilt on this macOS host, a release build retained
+226,826 bytes for the plain `SREF` model and 10,672 RGBA capacity bytes for
+its 58 by 46 picture. The three extra variants added 679,602 retained model
+bytes and 32,944 picture bytes. Each cold first draw took 6.6 to 7.1
+milliseconds and a cached redraw took 0.9 to 1.5 microseconds. These are
+single samples on a shared host.
+
 Nothing here was compared with the original game. The files and counts
 come from the private install, and the step boundaries are OpenYR choices.
 
