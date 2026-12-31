@@ -1639,20 +1639,33 @@ The original recharge length, radius, allied cover and shroud refusal
 have not been measured.
 
 The player fires it from the sidebar. While the player owns a standing
-lab the button takes the first cameo slot, ahead of the production slots
-on every page, and the production slots keep their own ids one place
-later. That place is an assumption. The installed rules name the cameo
+lab the button is the first entry of the Defences list only, ahead of
+the defence production slots, and it scrolls away with the first row.
+The Structures, Infantry and Vehicles pages are unchanged. Three
+sources settle the place. The
+[VERA20k sidebar work](https://github.com/YuriPlanet/vera20k/pull/5952)
+says that in stock Yuri's Revenge support powers and superweapons share
+the right tab for defences with walls, turrets and tech defences. The
+[Phobos user interface notes](https://phobos.readthedocs.io/en/latest/User-Interface.html)
+number the tabs 0 buildings, 1 arsenal, 2 infantry and 3 vehicles.
+[ModEnc Cameo Sorting](https://modenc.renegadeprojects.com/Cameo_Sorting)
+gives a superweapon priority over a non-superweapon cameo, the faster
+recharge first among superweapons, so the shield leads its list. The
+button is modelled as an entry of that list, so drawing, hit testing,
+scroll limits and the arrows all read the same entries, and production
+slot ids never change. A lab alone enables the Defences tab even when
+nothing else can be built there. The installed rules name the cameo
 through `SidebarImage=FORCICON` on `ForceShieldSpecial`, and
 [ModEnc SideBarImage](https://modenc.renegadeprojects.com/SideBarImage)
 lists `FORCICON` for the Force Shield, so the button decodes that SHP
 through the production cameo path. Without installed art it draws a
 simple authored fallback. While charging, the production clock covers
 the cameo, with a thin progress bar when no clock sheet is present.
-When the charge completes the button shows the existing `Ready` label.
-Public sidebar writing agrees that superweapon cameos sit in the sidebar
-with their own clocks, and that superweapons come before units there.
-It does not pin the exact slot, so the first slot stays an assumption
-until a capture measures it.
+When the charge completes the button shows the existing `Ready` label
+and the Defences tab flashes. The flash is an inference from the
+VERA20k note about stopping that tab flashing once powers move off it,
+not a measurement. The exact look of the clock and the ready state in
+the stock game is still unmeasured.
 
 Clicking a ready button starts targeting and ends repair, sell,
 placement and attack-move, and starting any of those ends targeting, as
@@ -1675,8 +1688,10 @@ The installed `[Skirmish]` settings in `RA2MD.INI` carry
 so on matches the original. The choice is stored in the match config
 only when it is off, so saves from before the choice load and re-encode
 byte for byte, and a match with it off stays off across a save and a
-restart. The shield artwork on buildings, the clock sweep, cursor art
-and sounds are a later slice.
+restart. The checkbox starts a new match only. Loading a saved game
+from the front menu keeps the save's own shield choice and cameo, with
+the box either way. The shield artwork on buildings, the clock sweep,
+cursor art and sounds are a later slice.
 
 ## AI teams
 

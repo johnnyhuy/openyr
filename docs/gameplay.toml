@@ -3014,7 +3014,7 @@ target = "yr-app --lib"
 test = "restarting_keeps_the_saved_force_shield_profile"
 
 [[scenario]]
-scope = "The Force Shield button charges, reads Ready and fires through sidebar and map input. Its place in the grid is an assumption"
+scope = "The Force Shield button charges, reads Ready and fires through sidebar and map input from the first Defences entry. The exact clock and ready look is unmeasured"
 state = "approximate"
 issue = 687
 groups = ["combat"]
@@ -3068,6 +3068,38 @@ issue = 687
 groups = ["combat"]
 target = "yr-app --bin openyr"
 test = "retail_force_shield_cameo_loads_from_the_installed_rules"
+
+[[scenario]]
+scope = "The Structures, Infantry and Vehicles pages draw and hit test the same with and without a lab"
+state = "implemented"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "force_shield_leaves_the_other_three_pages_exactly_as_they_were"
+
+[[scenario]]
+scope = "The Force Shield scrolls with the Defences list, every entry is reachable and nothing sits below the bottom cap at odd or even counts"
+state = "implemented"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "force_shield_scrolls_with_the_defences_list_and_stays_above_the_cap"
+
+[[scenario]]
+scope = "A lab alone enables the Defences tab and a ready shield flashes it. The flash is an inference, not a measurement"
+state = "approximate"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "a_lab_alone_enables_the_defences_tab_and_a_ready_shield_flashes_it"
+
+[[scenario]]
+scope = "Loading a saved game from the front menu keeps its own Force Shield cameo and choice, with the Skirmish box either way"
+state = "implemented"
+issue = 687
+groups = ["combat", "save-load"]
+target = "yr-app --bin openyr"
+test = "front_saved_loads_keep_their_own_force_shield_choice"
 
 [[scenario]]
 scope = "The Superweapons checkbox in Skirmish setup toggles the match choice"

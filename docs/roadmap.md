@@ -3548,9 +3548,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       unshielded buildings. The sidebar, art and computer player use are
       still open.
 - [x] Fire the Force Shield from the sidebar (#687). While a lab stands
-      the button sits in the first cameo slot, shows the production clock
-      while charging and `Ready` when charged, and a targeting click fires
-      it. The Superweapons choice in Skirmish setup now turns it off for a
+      the button is the first entry of the Defences list, shows the
+      production clock while charging and `Ready` when charged, flashes
+      the Defences tab when ready, and a targeting click fires it. The
+      Superweapons choice in Skirmish setup now turns it off for a new
       match and survives saves and restarts. Shield art on buildings, the
       clock sweep, cursor art, sounds and computer player use are still
       open.
