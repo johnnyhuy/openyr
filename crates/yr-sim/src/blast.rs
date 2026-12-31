@@ -5,6 +5,7 @@ use crate::{
     hash::Hasher,
     save::{require, SaveError, MAX_PROJECTILE_DAMAGE},
     terrain::Loco,
+    veterancy::Veterancy,
     Building, Fix, ShotOrigin, Sim, WeaponSpec, LEPTONS_PER_CELL,
 };
 use serde::{Deserialize, Serialize};
@@ -13,6 +14,9 @@ use yr_rules::{Armor, Decimal, Rules};
 
 const MAX_RADIUS: i64 = 256 * LEPTONS_PER_CELL as i64;
 const SCALE: i64 = Decimal::ONE.units();
+/// Marks the profile a rank with `FIREPOWER` fires from the same slot. A key
+/// with it keeps that damage after the shooter is promoted or lost.
+const BOOSTED: u8 = 128;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Key(u16, u8);
@@ -32,14 +36,13 @@ pub(crate) struct Profile {
 }
 
 impl Profile {
-    fn load(rules: &Rules, name: &str, occupant: Option<WeaponSpec>) -> Option<Self> {
+    fn load(rules: &Rules, name: &str, w: WeaponSpec) -> Option<Self> {
         let weapon = rules.weapons.get(name)?;
         let wh = rules.warheads.get(weapon.impact_warhead()?)?;
         let radius = wh.cell_spread?.to_leptons();
         if !(1..=MAX_RADIUS).contains(&radius) {
             return None;
         }
-        let w = occupant.or_else(|| WeaponSpec::from_rules(rules, name))?;
         let airburst = w.projectile_speed == Fix::ZERO;
         if w.damage <= 0 || (airburst && instant_fire(rules, weapon) != Some(InstantFire::Flak)) {
             return None;
@@ -150,22 +153,25 @@ impl Sim {
                 continue;
             };
             let mut slots = BTreeMap::new();
+            let add = |slots: &mut BTreeMap<_, _>, name: &str, slot, w| {
+                let boosted = self.veterancy.boosted(kind, w);
+                for (slot, w) in [(slot, Some(w)), (slot | BOOSTED, boosted)] {
+                    if let Some(p) = w.and_then(|w| Profile::load(rules, name, w)) {
+                        slots.insert(slot, p);
+                    }
+                }
+            };
             for (index, name) in crate::combat::slots(t) {
-                if let Some(p) = Profile::load(rules, name, None) {
-                    slots.insert(index, p);
+                if let Some(w) = WeaponSpec::from_rules(rules, name) {
+                    add(&mut slots, name, index, w);
                 }
             }
             if let Some(w) = self
                 .garrison_fire_rules()
                 .and_then(|r| r.occupant_weapon(kind))
             {
-                if let Some(p) = t
-                    .occupy_weapon
-                    .as_ref()
-                    .or(t.primary.as_ref())
-                    .and_then(|id| Profile::load(rules, id, Some(w)))
-                {
-                    slots.insert(OCCUPANT, p);
+                if let Some(id) = t.occupy_weapon.as_ref().or(t.primary.as_ref()) {
+                    add(&mut slots, id, OCCUPANT, w);
                 }
             }
             if !slots.is_empty() {
@@ -204,7 +210,7 @@ impl Sim {
         for u in &mut self.units {
             if u.id != target && u.hp > 0 && (u.loco == Loco::Fly) == air {
                 let damage = profile.damage_at(centre, (u.x, u.y), u.armor);
-                Self::hit_unit(&mut self.events, u, damage, origin);
+                Self::hit_unit(&mut self.events, &self.veterancy, u, damage, origin);
             }
         }
         if air {
@@ -232,35 +238,51 @@ impl Blasts {
         secondary: bool,
         weapon: WeaponSpec,
     ) -> Option<Key> {
-        let key = Key(kind, slot(mode, secondary));
-        // Custom spawn commands may supply a different weapon from the type.
-        let profile = self.get(key)?;
-        if profile.airburst != (weapon.projectile_speed == Fix::ZERO) {
-            return None;
-        }
-        profile
-            .damage
-            .iter()
-            .enumerate()
-            .all(|(i, &d)| weapon.damage_against(i as u8) == d)
-            .then_some(key)
+        self.matching(kind, slot(mode, secondary), weapon)
     }
 
-    pub(crate) fn occupant(&self, kind: u16) -> Option<Key> {
-        let key = Key(kind, OCCUPANT);
-        self.get(key).map(|_| key)
+    pub(crate) fn occupant(&self, kind: u16, weapon: WeaponSpec) -> Option<Key> {
+        self.matching(kind, OCCUPANT, weapon)
+    }
+
+    /// The profile with this weapon's damage, from a rank or from the type.
+    fn matching(&self, kind: u16, slot: u8, weapon: WeaponSpec) -> Option<Key> {
+        [Key(kind, slot), Key(kind, slot | BOOSTED)]
+            .into_iter()
+            .find(|&key| self.fits(key, weapon))
+    }
+
+    /// Custom spawn commands may supply a different weapon from the type.
+    fn fits(&self, key: Key, weapon: WeaponSpec) -> bool {
+        self.get(key).is_some_and(|profile| {
+            profile.airburst == (weapon.projectile_speed == Fix::ZERO)
+                && (profile.damage.iter().enumerate())
+                    .all(|(i, &d)| weapon.damage_against(i as u8) == d)
+        })
     }
 
     pub(crate) fn empty(&self) -> bool {
         self.0.is_empty()
     }
 
-    pub(crate) fn validate(&self) -> Result<(), SaveError> {
+    /// Each profile of a kind that can gain `FIREPOWER` has a ranked one
+    /// beside it that differs only in damage. No other kind has any.
+    pub(crate) fn validate(&self, ranks: &Veterancy) -> Result<(), SaveError> {
         require(
-            self.0.values().all(|slots| {
+            self.0.iter().all(|(&kind, slots)| {
+                let boosts = ranks.boosts(kind);
                 !slots.is_empty()
                     && slots.iter().all(|(&slot, p)| {
-                        slot <= OCCUPANT
+                        let paired = match slots.get(&(slot ^ BOOSTED)) {
+                            Some(other) => {
+                                boosts
+                                    && (other.airburst, other.radius, other.edge)
+                                        == (p.airburst, p.radius, p.edge)
+                            }
+                            None => !boosts && slot & BOOSTED == 0,
+                        };
+                        paired
+                            && slot & !BOOSTED <= OCCUPANT
                             && (1..=MAX_RADIUS).contains(&p.radius)
                             && (0..=SCALE).contains(&p.edge)
                             && p.damage.iter().all(|n| {

@@ -877,6 +877,7 @@ pub struct SetupMode {
     nearest_refinery: bool,
     explosions: bool,
     veterancy: bool,
+    rank_bonuses: bool,
     force_shield: bool,
     walk_out: bool,
     roll_out: bool,
@@ -892,6 +893,7 @@ impl From<MatchRules> for SetupMode {
             nearest_refinery: true,
             explosions: true,
             veterancy: true,
+            rank_bonuses: true,
             force_shield: true,
             walk_out: true,
             roll_out: true,
@@ -953,6 +955,7 @@ pub(crate) fn load_with_setup(
         nearest_refinery: mode.nearest_refinery,
         explosions: mode.explosions,
         veterancy: mode.veterancy,
+        rank_bonuses: mode.rank_bonuses,
         force_shield: mode.force_shield,
         walk_out: mode.walk_out,
         roll_out: mode.roll_out,
@@ -1130,6 +1133,7 @@ pub fn setup(
             nearest_refinery: true,
             explosions: true,
             veterancy: true,
+            rank_bonuses: true,
             force_shield: true,
             walk_out: true,
             roll_out: true,
@@ -1226,6 +1230,7 @@ struct MatchSetup<'a> {
     nearest_refinery: bool,
     explosions: bool,
     veterancy: bool,
+    rank_bonuses: bool,
     force_shield: bool,
     walk_out: bool,
     roll_out: bool,
@@ -1253,6 +1258,7 @@ fn setup_profile(
         nearest_refinery,
         explosions,
         veterancy,
+        rank_bonuses,
         force_shield,
         walk_out,
         roll_out,
@@ -1645,6 +1651,10 @@ fn setup_profile(
         }
         if veterancy {
             sim.configure_veterancy(&kinds, rules);
+            // Part one of #1785 saved ranks without any bonuses.
+            if rank_bonuses {
+                sim.configure_rank_bonuses(&kinds, rules);
+            }
         }
         if force_shield {
             sim.configure_force_shield(&kinds, rules);
@@ -2595,6 +2605,7 @@ impl Session {
                 nearest_refinery: self.sim.uses_nearest_refinery(),
                 explosions: self.sim.explodes_on_death(),
                 veterancy: self.sim.promotes_units(),
+                rank_bonuses: self.sim.grants_rank_bonuses(),
                 force_shield: self.sim.force_shield_enabled(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
                 roll_out: self
@@ -3401,6 +3412,34 @@ pub(crate) mod save_tests {
             crate::snapshot::restore(&mut restored, &saved).unwrap();
             assert_eq!(restored.sim.promotes_units(), current);
             assert_eq!(restored.restart_mode().veterancy, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_rank_bonuses() {
+        assert!(SetupMode::from(MatchRules::Current).rank_bonuses);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[General]\nVeteranRatio=3.0\nVeteranCap=2\nVeteranCombat=1.1\n\
+                 [InfantryTypes]\n0=GI\n[GI]\nCost=200\nVeteranAbilities=FIREPOWER\n",
+            ),
+            &Default::default(),
+        );
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        session.sim.configure_veterancy(&["GI".into()], &rules);
+        for current in [false, true] {
+            if current {
+                session.sim.configure_rank_bonuses(&["GI".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert!(restored.sim.promotes_units());
+            assert_eq!(restored.sim.grants_rank_bonuses(), current);
+            assert_eq!(restored.restart_mode().rank_bonuses, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }

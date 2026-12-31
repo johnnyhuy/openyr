@@ -99,7 +99,7 @@ impl Sim {
                 };
                 let selected = slot(mode, secondary);
                 travelling(*w)
-                    && u.cooldown == w.rof_ticks
+                    && (self.veterancy.reloads(u, w.rof_ticks)).contains(&u.cooldown)
                     && u.attack == Some(next.target)
                     && next.target != u.id
                     && (1..self.next_id).contains(&next.target)

@@ -1261,6 +1261,7 @@ impl Sim {
         self.service_phase();
         self.cash_phase();
         self.recovery_phase();
+        self.rank_heal_phase();
         self.slave_phase();
         if let Some(mut grid) = self.terrain.take() {
             self.harvest_phase(&mut grid);
@@ -2062,7 +2063,8 @@ impl Sim {
                 continue;
             }
             let launcher = reach.launcher.copied();
-            let (w, secondary) = (*reach.weapon, reach.secondary);
+            let secondary = reach.secondary;
+            let w = self.veterancy.armed(u, *reach.weapon);
             let second = matches!(release, Some(launcher::Release::FollowUp));
             let (alternate, next) = if launcher.is_none() && burst::travelling(w) {
                 let Some(round) = self.bursts.round(
@@ -2243,7 +2245,7 @@ impl Sim {
             });
         }
         if let Some(u) = self.units.iter_mut().find(|x| x.id == target) {
-            Self::hit_unit(&mut self.events, u, damage, origin);
+            Self::hit_unit(&mut self.events, &self.veterancy, u, damage, origin);
         } else if !self.force_shield.blocks(target) {
             if let Some(b) = self.buildings.iter_mut().find(|b| b.id == target) {
                 Self::hit_building(&mut self.events, b, damage, origin);
@@ -2252,9 +2254,16 @@ impl Sim {
         centre
     }
 
-    fn hit_unit(events: &mut Vec<Event>, u: &mut Unit, damage: i64, origin: Option<ShotOrigin>) {
+    fn hit_unit(
+        events: &mut Vec<Event>,
+        ranks: &veterancy::Veterancy,
+        u: &mut Unit,
+        damage: i64,
+        origin: Option<ShotOrigin>,
+    ) {
         let target = u.id;
         if u.hp > 0 && damage > 0 {
+            let damage = ranks.absorbed(u, damage);
             u.hp -= damage;
             events.push(Event::Hit {
                 target,
@@ -3023,9 +3032,9 @@ impl Sim {
         } else {
             native::approach
         };
+        let step = self.veterancy.speed(&self.units[i]) * factor;
         let u = &mut self.units[i];
         u.blocked = 0;
-        let step = u.speed * factor;
         let (dx, dy) = (px - u.x, py - u.y);
         if dx != Fix::ZERO || dy != Fix::ZERO {
             u.facing = if legacy {
