@@ -136,7 +136,11 @@ fn an_extra_plant_with_nowhere_to_go_does_not_hold_the_yard() {
             until_ordered(&mut s, PLANT..=PLANT);
         }
         wall(&mut s, 1, true);
-        run(&mut s, 3000);
+        for _ in 0..3000 {
+            s.step(&[]);
+            // Nothing is paid for without room.
+            assert!(!walled_first || s.production_of(E).is_empty());
+        }
         assert!(s.production_of(E).is_empty(), "{walled_first}");
         assert_eq!(s.credits_of(E), RESERVE);
         wall(&mut s, 1, false);
