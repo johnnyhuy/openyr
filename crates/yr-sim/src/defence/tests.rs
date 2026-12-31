@@ -528,7 +528,8 @@ fn a_captured_beam_site_fires_for_its_new_owner() {
     assert_eq!(hp(&s, target), 950);
 }
 
-const CANNON_RULES: &str = "[BuildingTypes]\n0=Cannon\n1=Plant\n[InfantryTypes]\n0=Worker\n[Worker]\nEngineer=yes\n\
+const CANNON_RULES: &str =
+    "[BuildingTypes]\n0=Cannon\n1=Plant\n[InfantryTypes]\n0=Worker\n[Worker]\nEngineer=yes\n\
     [Cannon]\nPowered=yes\nCapturable=yes\nIsGattling=yes\nWeaponCount=6\n\
     Weapon1=G1\nWeapon2=A1\nWeapon3=G2\nWeapon4=A2\nWeapon5=G3\nWeapon6=A3\n\
     WeaponStages=3\nStage1=3\nStage2=6\nStage3=9\nRateUp=1\nRateDown=2\n\
@@ -615,15 +616,21 @@ fn cannon_damage(s: &mut Sim, target: u32, ticks: usize) -> Vec<i64> {
     (0..ticks)
         .map(|tick| {
             let before = cannon_hp(s, target);
-            let neutral = s.units().iter().find(|u| u.id == target).unwrap().owner
-                == crate::OWNER_NEUTRAL;
+            let neutral =
+                s.units().iter().find(|u| u.id == target).unwrap().owner == crate::OWNER_NEUTRAL;
             if tick == 0 && neutral {
                 let foe = if s.buildings()[0].owner == OWNER_PLAYER {
                     OWNER_ENEMY
                 } else {
                     OWNER_PLAYER
                 };
-                cannon_step(s, &[Command::AssignOwner { id: target, owner: foe }]);
+                cannon_step(
+                    s,
+                    &[Command::AssignOwner {
+                        id: target,
+                        owner: foe,
+                    }],
+                );
             } else {
                 cannon_step(s, &[]);
             }
@@ -667,8 +674,8 @@ fn a_gattling_cannon_steps_through_its_stages_on_the_ground_and_in_the_air() {
         assert_eq!(
             seen_damage,
             [
-                damages[0], damages[0], damages[0], damages[1], damages[1], damages[1],
-                damages[2], damages[2], damages[2], damages[2], damages[2], damages[2]
+                damages[0], damages[0], damages[0], damages[1], damages[1], damages[1], damages[2],
+                damages[2], damages[2], damages[2], damages[2], damages[2]
             ],
             "{loco:?}"
         );
@@ -688,10 +695,17 @@ fn a_gattling_cannon_steps_through_its_stages_on_the_ground_and_in_the_air() {
 fn a_gattling_cannon_falls_back_when_its_target_is_gone() {
     let mut s = cannon_sim("");
     let target = cannon_target(&mut s, 14 * 256, Loco::Track);
-    assert_eq!(cannon_damage(&mut s, target, 9), [1, 1, 1, 2, 2, 2, 3, 3, 3]);
+    assert_eq!(
+        cannon_damage(&mut s, target, 9),
+        [1, 1, 1, 2, 2, 2, 3, 3, 3]
+    );
     assert_eq!(cannon_dial(&s), Some((9, 3)));
     cannon_step(&mut s, &[Command::Destroy { id: target }]);
-    assert_eq!(cannon_dial(&s), Some((7, 3)), "the destroy tick already falls");
+    assert_eq!(
+        cannon_dial(&s),
+        Some((7, 3)),
+        "the destroy tick already falls"
+    );
     for (timer, stage) in [(5, 2), (3, 1), (1, 1)] {
         cannon_step(&mut s, &[]);
         assert_eq!(cannon_dial(&s), Some((timer, stage)));
@@ -721,7 +735,11 @@ fn losing_power_stops_a_gattling_cannon_and_lets_its_timer_fall() {
     assert_eq!(cannon_dial(&s), Some((6, 3)));
     cannon_step(&mut s, &[Command::Destroy { id: 2 }]);
     assert!(!s.can_order_defence_attack(1, target));
-    assert_eq!(cannon_dial(&s), Some((4, 2)), "the powerless tick already falls");
+    assert_eq!(
+        cannon_dial(&s),
+        Some((4, 2)),
+        "the powerless tick already falls"
+    );
     assert_eq!(cannon_damage(&mut s, target, 1), [0]);
     assert_eq!(cannon_dial(&s), Some((2, 1)));
     assert_eq!(cannon_damage(&mut s, target, 1), [0]);
@@ -764,7 +782,11 @@ fn a_sold_or_destroyed_gattling_cannon_loses_its_timer() {
     for sell in [true, false] {
         let mut s = cannon_sim("");
         let target = cannon_target(&mut s, 14 * 256, Loco::Track);
-        assert_eq!(cannon_damage(&mut s, target, 6), [1, 1, 1, 2, 2, 2], "sell {sell}");
+        assert_eq!(
+            cannon_damage(&mut s, target, 6),
+            [1, 1, 1, 2, 2, 2],
+            "sell {sell}"
+        );
         assert_eq!(cannon_dial(&s), Some((6, 3)), "sell {sell}");
         let before = cannon_hp(&s, target);
         if sell {
@@ -782,7 +804,10 @@ fn a_sold_or_destroyed_gattling_cannon_loses_its_timer() {
         assert!(s.defences.active.get(&1).is_none(), "sell {sell}");
         assert_eq!(cannon_damage(&mut s, target, 8), [0; 8], "sell {sell}");
         assert_eq!(cannon_hp(&s, target), before, "sell {sell}");
-        assert!(Sim::from_save_bytes(&s.save_bytes().unwrap()).is_ok(), "sell {sell}");
+        assert!(
+            Sim::from_save_bytes(&s.save_bytes().unwrap()).is_ok(),
+            "sell {sell}"
+        );
     }
 }
 
@@ -849,9 +874,17 @@ fn a_captured_gattling_cannon_loses_its_timer_and_fires_for_its_new_owner() {
         cannon_step(&mut s, &[]);
     }
     assert_eq!(s.buildings()[0].owner, OWNER_PLAYER);
-    assert_eq!(cannon_dial(&s), None, "the timer does not survive a capture");
+    assert_eq!(
+        cannon_dial(&s),
+        None,
+        "the timer does not survive a capture"
+    );
     let next = cannon_target(&mut s, 14 * 256, Loco::Track);
-    assert_eq!(cannon_damage(&mut s, next, 4), [1, 1, 1, 2], "stage 1 again");
+    assert_eq!(
+        cannon_damage(&mut s, next, 4),
+        [1, 1, 1, 2],
+        "stage 1 again"
+    );
 }
 
 #[test]
@@ -956,7 +989,11 @@ fn a_gattling_cannon_save_from_before_it_could_fire_stays_quiet() {
             }
             let mut out = text[..start].to_string();
             let tail = &rest[end..];
-            out.push_str(if tail.starts_with(',') { &tail[1..] } else { tail });
+            out.push_str(if tail.starts_with(',') {
+                &tail[1..]
+            } else {
+                tail
+            });
             if out.ends_with(',') && out.len() == start + 1 {
                 out.pop();
             }
@@ -976,7 +1013,10 @@ fn a_gattling_cannon_save_from_before_it_could_fire_stays_quiet() {
         old.step(&[]);
     }
     assert_eq!(cannon_hp(&old, target), before);
-    assert!(old.drain_events().iter().all(|e| !matches!(e, Event::Fired { shooter: 1, .. })));
+    assert!(old
+        .drain_events()
+        .iter()
+        .all(|e| !matches!(e, Event::Fired { shooter: 1, .. })));
 }
 
 #[test]
@@ -1009,18 +1049,20 @@ fn hostile_gattling_cannon_state_is_refused() {
     let mut plain = cannon_sim("");
     plain.defences.guns.get_mut(&0).unwrap().gattling = false;
     let spin = s.defences.active[&1].spin.unwrap();
-    plain
-        .defences
-        .active
-        .insert(1, Battery { spin: Some(spin), ..Default::default() });
+    plain.defences.active.insert(
+        1,
+        Battery {
+            spin: Some(spin),
+            ..Default::default()
+        },
+    );
     assert!(plain.save_bytes().is_err());
 }
 
-
-
 #[test]
 fn a_gattling_cannon_burst_finishes_with_the_weapon_that_began_it() {
-    let burst = "[Cannon]\nWeapon1=B1\nWeapon2=C1\nWeapon3=B2\nWeapon4=C2\nWeapon5=B3\nWeapon6=C3\n\
+    let burst =
+        "[Cannon]\nWeapon1=B1\nWeapon2=C1\nWeapon3=B2\nWeapon4=C2\nWeapon5=B3\nWeapon6=C3\n\
         Stage1=2\nStage2=4\nStage3=99\n\
         [B1]\nDamage=1\nROF=8\nBurst=3\nRange=6\nSpeed=100\nProjectile=Dart\nWarhead=Hit\n\
         [B2]\nDamage=2\nROF=8\nBurst=3\nRange=6\nSpeed=100\nProjectile=Dart\nWarhead=Hit\n\

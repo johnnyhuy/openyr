@@ -248,7 +248,9 @@ impl Sim {
                         let travelling = if gun.gattling {
                             self.defence_pair(b.kind, state.spin.unwrap_or_default())
                                 .and_then(|pair| {
-                                    pair.into_iter().flatten().find(|(slot, _)| *slot == p.slot())
+                                    pair.into_iter()
+                                        .flatten()
+                                        .find(|(slot, _)| *slot == p.slot())
                                 })
                                 .is_some_and(|(_, w)| burst::travelling(*w))
                                 && self.bursts.valid_slot(b.kind, p)
@@ -448,8 +450,12 @@ impl Sim {
                     // Without power the gun does not fire, so its timer
                     // falls at the usual rate until power returns.
                     state.pending = None;
-                    state.spin =
-                        self.turn_defence_spin(b.kind, state.spin.unwrap_or_default(), false, false);
+                    state.spin = self.turn_defence_spin(
+                        b.kind,
+                        state.spin.unwrap_or_default(),
+                        false,
+                        false,
+                    );
                     self.defences.active.insert(b.id, state);
                 }
                 continue;

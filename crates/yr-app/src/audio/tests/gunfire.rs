@@ -578,9 +578,7 @@ fn a_gattling_cannon_plays_the_report_of_the_stage_that_fired() {
                 id: target,
                 owner: OWNER_ENEMY,
             }];
-            session
-                .sim
-                .step(if tick == 0 { &activate } else { &[] });
+            session.sim.step(if tick == 0 { &activate } else { &[] });
             let events = session.sim.drain_events();
             scene.update(&session, &events);
         }

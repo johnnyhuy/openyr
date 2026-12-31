@@ -1598,13 +1598,9 @@ fn the_installed_gattling_cannon_steps_through_its_stages() {
                 id: target,
                 owner: OWNER_ENEMY,
             }];
-            let neutral = sim.units().iter().find(|u| u.id == target).unwrap().owner
-                == OWNER_NEUTRAL;
-            sim.step(if tick == 1 && neutral {
-                &activate
-            } else {
-                &[]
-            });
+            let neutral =
+                sim.units().iter().find(|u| u.id == target).unwrap().owner == OWNER_NEUTRAL;
+            sim.step(if tick == 1 && neutral { &activate } else { &[] });
             let events = sim.drain_events();
             let mode = events.iter().find_map(|e| match *e {
                 Event::Fired { mode, elite, .. } => {
@@ -1624,7 +1620,10 @@ fn the_installed_gattling_cannon_steps_through_its_stages() {
             }
             if tick % 60 == 0 {
                 let bytes = sim.save_bytes().unwrap();
-                assert_eq!(Sim::from_save_bytes(&bytes).unwrap().state_hash(), sim.state_hash());
+                assert_eq!(
+                    Sim::from_save_bytes(&bytes).unwrap().state_hash(),
+                    sim.state_hash()
+                );
             }
         }
         for (stage, (first, reload, damage)) in expected.into_iter().enumerate() {

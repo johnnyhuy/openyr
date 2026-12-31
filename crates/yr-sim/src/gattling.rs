@@ -86,7 +86,11 @@ impl Gattling {
     }
 
     pub(crate) fn max_rof(&self) -> u32 {
-        self.weapons.values().map(|w| w.rof_ticks).max().unwrap_or(0)
+        self.weapons
+            .values()
+            .map(|w| w.rof_ticks)
+            .max()
+            .unwrap_or(0)
     }
 
     pub(crate) fn spin_valid(&self, spin: Spin) -> bool {
@@ -107,8 +111,7 @@ impl Gattling {
             self.stages[..=index].iter().rev().any(|s| {
                 let slot = s.slot + u8::from(air);
                 self.weapons.get(&slot).is_some_and(|w| {
-                    usable(slot, w)
-                        && Profile::select(profile, Some(slot), false, w, air).is_some()
+                    usable(slot, w) && Profile::select(profile, Some(slot), false, w, air).is_some()
                 })
             })
         })

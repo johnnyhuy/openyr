@@ -3641,7 +3641,9 @@ pub(crate) mod save_tests {
             if current {
                 session.sim.configure_target_rules(&["GI".into()], &rules);
                 session.sim.configure_gattlings(&["GI".into()], &rules);
-                session.sim.configure_defence_gattlings(&["GI".into()], &rules);
+                session
+                    .sim
+                    .configure_defence_gattlings(&["GI".into()], &rules);
             }
             let saved = crate::snapshot::encode(&session).unwrap();
             let mut restored = fresh("GI", 200, None);
