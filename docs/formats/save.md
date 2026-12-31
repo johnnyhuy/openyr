@@ -317,14 +317,15 @@ In a new match a computer that plans base defences also stores `base_plan`
 (#1813). It holds the choices with their values, the count, fudge and
 surplus, the plant, the structures bought to unlock a defence, the worth of
 each unit kind, the standing defences with their crews, recent losses, the
-choice being saved for and how the orders for guns and for other structures
-are going. It has its own state hash tag. A save without it keeps its bytes
-and hash, builds no defences and stays that way after a restart.
+choice being saved for, when the present shortage of power began and how the
+orders for guns and for other structures are going. It has its own state hash
+tag. A save without it keeps its bytes and hash, builds no defences and stays
+that way after a restart.
 
 Loading rejects a plan the computer could not have made. That covers a choice
 that is not a defence its yard builds or that has no value against anything,
-an empty or repeated list, a cell off the map, a
-standing defence with an unused ID, and any wait longer than the plan sets.
+an empty or repeated list, a cell off the map, a standing defence with an
+unused ID, and any wait longer than the plan sets.
 It holds at most 100 planned and 128 standing defences, 32 choices, 16 losses
 and 1,024 unit kinds, values up to 1,000,000 and a fudge up to 100.
 

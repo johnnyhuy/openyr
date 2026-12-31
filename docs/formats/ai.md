@@ -203,11 +203,10 @@ Allied computers in the harder set below.
 | At once | 150 | 2 | 8 | 1,341 fewer |
 | Before the battle lab that causes the shortage | 240 | 1 | 8 | 7,860 fewer |
 
-An extra plant also comes
-before a defence that would leave less than `PowerSurplus` spare. The first
-plant goes where it always did. Extra ones, and a radar or battle lab bought
-for a defence, go to the side away from the enemy if there is room with the
-same clearances. If not, the search the
+An extra plant also comes before a defence that would leave less than
+`PowerSurplus` spare. The first plant goes where it always did. Extra ones,
+and a radar or battle lab bought for a defence, go to the side away from the
+enemy if there is room with the same clearances. If not, the search the
 computer uses for its other buildings may put them anywhere. A finished one
 that fits nowhere is given up in the same way as a defence.
 
@@ -267,7 +266,8 @@ miner sent to work the computer kept 31 against 20.
 
 In an optimised build a search takes up to about 0.2 ms, on maps of 200x200
 and 277x277 cells. That holds for a full base among 620 units and for four
-refineries with four miners at the far side of the map. 
+refineries with four miners at the far side of the map.
+
 ### Left for later
 
 - Walls in place of a gun (`AIPickWallDefensePercent`).
