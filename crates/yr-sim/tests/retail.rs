@@ -1092,6 +1092,7 @@ fn installed_elites_fire_the_weapon_their_type_names() {
     base.configure_garrison_fire(&kinds, &rules);
     base.configure_transports(&kinds, &rules);
     base.configure_blasts(&kinds, &rules);
+    base.configure_charge_turrets(&kinds, &rules);
     base.configure_elite_weapons(&kinds, &rules);
     let spawn = |sim: &mut Sim, id: &str, x, owner, hp, speed: i32, loco| {
         let t = rules.techno(id).unwrap();
@@ -1148,6 +1149,8 @@ fn installed_elites_fire_the_weapon_their_type_names() {
         ("TTNK", (135, 1, 75), (150, 1, 60), 6),
         // A second elite weapon without a second or first one to replace.
         ("MGTK", (100, 1, 70), (100, 1, 70), 7),
+        // The Prism Tank uses Weapon1 and EliteWeapon1 through IsChargeTurret.
+        ("SREF", (100, 1, 100), (150, 1, 100), 10),
     ] {
         let mut sim = base.clone();
         let loco = Loco::Track;
@@ -1270,4 +1273,78 @@ fn installed_elites_fire_the_weapon_their_type_names() {
             assert!((shots.len() as i64..=shots.len() as i64 + 1).contains(&(dealt / damage)));
         }
     }
+}
+
+#[test]
+fn installed_prism_tank_uses_weapon_one_without_area_damage() {
+    use yr_sim::{terrain::Loco, TerrainGrid, OWNER_ENEMY, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    let kinds: Vec<_> = rules.technos().map(|t| t.id.clone()).collect();
+    let index = |id: &str| kinds.iter().position(|s| s == id).unwrap() as u16;
+    let mut sim = Sim::new(3);
+    sim.set_terrain(TerrainGrid::new(0, 0, 64, 64));
+    sim.configure_minimum_ranges(&kinds, &rules);
+    sim.configure_bursts(&kinds, &rules);
+    sim.configure_target_rules(&kinds, &rules);
+    sim.configure_veterancy(&kinds, &rules);
+    sim.configure_blasts(&kinds, &rules);
+    sim.configure_charge_turrets(&kinds, &rules);
+    sim.configure_elite_weapons(&kinds, &rules);
+    let spawn = |kind: &str, x: i32, y: i32, hp: i64| Command::Spawn {
+        kind: index(kind),
+        x: Fix::from_int(x),
+        y: Fix::from_int(y),
+        loco: Loco::Track,
+        speed: Fix::ZERO,
+        hp,
+        armor: 0,
+        weapon: None,
+    };
+    sim.step(&[
+        spawn("SREF", 20, 20, 150),
+        Command::AssignOwner {
+            id: 1,
+            owner: OWNER_PLAYER,
+        },
+        spawn("AMCV", 30, 20, 100_000),
+        Command::AssignOwner {
+            id: 2,
+            owner: OWNER_ENEMY,
+        },
+        spawn("AMCV", 30, 21, 100_000),
+        Command::AssignOwner {
+            id: 3,
+            owner: OWNER_PLAYER,
+        },
+        spawn("AMCV", 31, 20, 100_000),
+        Command::AssignOwner {
+            id: 4,
+            owner: OWNER_ENEMY,
+        },
+    ]);
+    let events = sim.drain_events();
+    assert!(events.iter().any(|event| matches!(
+        event,
+        Event::Fired {
+            shooter: 1,
+            target: 2,
+            mode: Some(0),
+            secondary: false,
+            elite: false,
+            follow_up: false,
+        }
+    )));
+    assert!(sim.projectiles().is_empty());
+    let hp = |id: u32| sim.units().iter().find(|u| u.id == id).unwrap().hp;
+    assert_eq!(hp(2), 99_900, "Comet deals 100");
+    assert_eq!(hp(3), 100_000, "no friendly fire without CellSpread");
+    assert_eq!(hp(4), 100_000, "no area damage without CellSpread");
 }

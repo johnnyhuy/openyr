@@ -741,6 +741,80 @@ fn eb1_builds_allied_bombard_prism_tanks() {
             .find(|unit| unit.id == *id)
             .is_some_and(|unit| usize::from(unit.kind) == sref && unit.target.is_some())
     }));
+    // A produced Prism Tank fires Comet from its numbered slot and draws it.
+    let tank = session
+        .sim
+        .units()
+        .iter()
+        .find(|unit| unit.owner == enemy && usize::from(unit.kind) == sref)
+        .expect("a produced prism tank")
+        .id;
+    assert_eq!(
+        session
+            .sim
+            .unit_weapon(
+                session
+                    .sim
+                    .units()
+                    .iter()
+                    .find(|unit| unit.id == tank)
+                    .unwrap()
+            )
+            .map(|w| (w.damage, w.rof_ticks, w.range)),
+        Some((100, 100, yr_sim::Fix::from_int(10)))
+    );
+    let target = session.sim.next_id_peek();
+    let (x, y) = {
+        let unit = session.sim.units().iter().find(|u| u.id == tank).unwrap();
+        (unit.x, unit.y)
+    };
+    let grizzly = session.kinds.iter().position(|id| id == "MTNK").unwrap() as u16;
+    session.step(&[
+        Command::Spawn {
+            kind: grizzly,
+            x: x + yr_sim::Fix::from_int(5),
+            y,
+            loco: yr_sim::terrain::Loco::Track,
+            speed: yr_sim::Fix::ZERO,
+            hp: 1000,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: target,
+            owner: yr_sim::OWNER_PLAYER,
+        },
+        Command::Attack { id: tank, target },
+    ]);
+    let events = session.sim.drain_events();
+    assert!(events.iter().any(|event| matches!(
+        event,
+        yr_sim::Event::Fired {
+            shooter,
+            target: hit,
+            mode: Some(0),
+            secondary: false,
+            elite: false,
+            ..
+        } if *shooter == tank && *hit == target
+    )));
+    let mut effects = yr_app::effects::EffectScene::default();
+    effects.update_with_bank(&session, &events, None);
+    let beams: Vec<_> = (effects.beams.iter())
+        .filter(|beam| beam.shooter == tank)
+        .map(|beam| beam.to)
+        .collect();
+    assert_eq!(beams, [(x + yr_sim::Fix::from_int(5), y)]);
+    assert_eq!(
+        session
+            .sim
+            .units()
+            .iter()
+            .find(|unit| unit.id == target)
+            .unwrap()
+            .hp,
+        900
+    );
     let saved = session.sim.save_bytes().unwrap();
     assert_eq!(
         yr_sim::Sim::from_save_bytes(&saved)

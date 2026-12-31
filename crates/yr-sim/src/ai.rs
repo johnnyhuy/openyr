@@ -361,7 +361,7 @@ impl SkirmishAi {
             .filter(|u| {
                 u.owner == self.owner
                     && u.role == Role::Combat
-                    && u.weapon.is_some()
+                    && (u.weapon.is_some() || sim.charge_turrets.weapon(u.kind).is_some())
                     && !self.attackers.contains(&u.id)
                     && !sim.garrisons.orders.contains_key(&u.id)
                     && !self.on_attack_team(u.id)

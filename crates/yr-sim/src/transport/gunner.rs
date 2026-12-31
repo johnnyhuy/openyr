@@ -121,6 +121,9 @@ impl Sim {
         if let Some(p) = &u.stance {
             return p.weapon().map(|w| issued(SECONDARY, w));
         }
+        if let Some(w) = self.charge_turrets.weapon(u.kind) {
+            return Some((Some(0), self.issued(u.kind, rank, 0, w)));
+        }
         self.gunner(u, rank)
             .map(|(m, w)| (Some(m), w))
             .or_else(|| u.weapon.map(|w| issued(PRIMARY, w)))

@@ -31,7 +31,9 @@ Allied Bombard - E1 (`0A6E452C-G`) is the checked attack team. It is not a
 base defense, it autocreates, its max is 1 and its priority is 5. Its
 task force `0A6E441C-G` is two `SREF`. Its script `0607B8FC-G` is
 `54,0` then `53,0`, `0,7`, `49,0`, `0,2` and `0,1`. Trigger `0C0C7AEC-G`
-names that team. The fourth stored column is `GATECH`.
+names that team. The fourth stored column is `GATECH`. In a new
+match the `SREF` members fire `Comet` through `IsChargeTurret` when the
+script attacks. They stay unarmed in older saves.
 
 `yr_sim::ai::AttackTeam` can run that script when a controller is armed
 with it. `SkirmishAi::new` leaves the team unset. A skirmish session arms

@@ -962,6 +962,57 @@ mod tests {
     }
 
     #[test]
+    fn a_charge_turret_muzzle_uses_the_weapon_one_point() {
+        const RULES: &str = "[VehicleTypes]\n0=SREF\n[SREF]\nWeaponCount=1\n\
+            Weapon1=Comet\nEliteWeapon1=SuperComet\nIsChargeTurret=yes\n\
+            [Comet]\nDamage=100\nROF=100\nRange=10\nProjectile=LargeCometP\n\
+            Warhead=CometWH\nIsLaser=true\n\
+            [SuperComet]\nDamage=150\nROF=100\nRange=10\nProjectile=SuperCometP\n\
+            Warhead=CometWH\nIsLaser=true\n\
+            [LargeCometP]\nInviso=yes\n[SuperCometP]\nInviso=yes\n[CometWH]\n";
+        let ini = IniFile::parse(RULES);
+        let art = IniFile::parse(
+            "[SREF]\nWeapon1FLH=48,0,184\nPrimaryFireFLH=999,999,999\n\
+             SecondaryFireFLH=1,2,3\n",
+        );
+        let rules = Rules::load(&ini, &art);
+        let mut bank = Muzzles::default();
+        bank.register(0, rules.techno("SREF").unwrap(), &rules, &art);
+        for (elite, name) in [(false, "Comet"), (true, "SuperComet")] {
+            let gun = Gun {
+                mode: Some(0),
+                secondary: false,
+                elite,
+            };
+            let (weapon, point) = bank.point(0, 64, gun, false, [0; 2]).unwrap();
+            assert_eq!(weapon, rules.weapons.get(name).unwrap().source_id());
+            let expected = yr_render::tilted_firing_offset(64, [48, 0, 184], [0; 2]);
+            assert!(
+                (point.0 - expected.0).abs() < 0.01 && (point.1 - expected.1).abs() < 0.01,
+                "{point:?} != {expected:?}"
+            );
+            assert_eq!(
+                bank.source(0, gun),
+                Some(rules.weapons.get(name).unwrap().source_id())
+            );
+        }
+        // There is no plain primary mount to borrow PrimaryFireFLH from.
+        assert!(bank
+            .point(
+                0,
+                64,
+                Gun {
+                    mode: None,
+                    secondary: false,
+                    elite: false,
+                },
+                false,
+                [0; 2],
+            )
+            .is_none());
+    }
+
+    #[test]
     fn paired_muzzles_rotate_the_second_offset_in_model_coordinates() {
         let ini = IniFile::parse(
             "[VehicleTypes]\n0=A\n1=B\n[A]\nPrimary=W\n[B]\nSecondary=W\n[W]\nDamage=1",

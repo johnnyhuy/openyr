@@ -37,6 +37,7 @@ mod veterancy;
 use deployment::YardOrder;
 mod blast;
 mod burst;
+mod charge;
 mod explode;
 mod force_shield;
 mod native;
@@ -777,6 +778,9 @@ pub struct Sim {
     /// Saves without this table keep the ordinary weapons at every rank.
     #[serde(default, skip_serializing_if = "elite::Elites::empty")]
     elites: elite::Elites,
+    /// Saves without this table leave numbered-only vehicles unarmed.
+    #[serde(default, skip_serializing_if = "charge::ChargeTurrets::empty")]
+    charge_turrets: charge::ChargeTurrets,
     /// Saves without this table leave buildings unshielded.
     #[serde(default, skip_serializing_if = "force_shield::ForceShield::empty")]
     force_shield: force_shield::ForceShield,
@@ -871,6 +875,7 @@ impl Sim {
             explosions: Default::default(),
             veterancy: Default::default(),
             elites: Default::default(),
+            charge_turrets: Default::default(),
             force_shield: Default::default(),
             events: Vec::new(),
             economies: std::collections::BTreeMap::new(),

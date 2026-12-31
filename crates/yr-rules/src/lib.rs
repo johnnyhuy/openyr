@@ -202,6 +202,9 @@ pub struct TechnoType {
     /// An aimed mounting. Continuously spinning tops have their own motion.
     pub aimed_turret: bool,
     pub gunner: bool,
+    /// `IsChargeTurret=`: normal and elite weapons are `Weapon1` and
+    /// `EliteWeapon1`, without a gunner selecting a slot.
+    pub is_charge_turret: bool,
     /// Zero-based passenger mode, independent of the turret art index.
     pub ifv_mode: Option<u8>,
     /// Zero-based numbered weapons. A missing slot leaves a gap.
@@ -216,6 +219,17 @@ pub struct TechnoType {
 }
 
 impl TechnoType {
+    /// The weapon this type uses in place of `Primary`. A charge turret
+    /// uses only its first numbered weapon, so a missing `WeaponCount`,
+    /// `Weapon1` or slot leaves it unarmed.
+    pub fn normal_weapon(&self) -> Option<&str> {
+        if self.is_charge_turret {
+            self.weapons.get(&0).map(String::as_str)
+        } else {
+            self.primary.as_deref()
+        }
+    }
+
     /// All 163 civilian hosts in the installed rules have a negative tech level.
     pub fn civilian_garrison(&self) -> bool {
         self.kind == TechnoKind::Building
@@ -1214,6 +1228,7 @@ fn load_techno(
         aimed_turret: sec.and_then(|s| s.get_bool("Turret")) == Some(true)
             && sec.and_then(|s| s.get_bool("TurretSpins")) != Some(true),
         gunner: sec.and_then(|s| s.get_bool("Gunner")) == Some(true),
+        is_charge_turret: sec.and_then(|s| s.get_bool("IsChargeTurret")) == Some(true),
         ifv_mode: int(sec, "IFVMode").and_then(|n| n.try_into().ok()),
         weapons,
         elite_weapons,
@@ -1717,6 +1732,45 @@ VShift=10
         assert!(rules.techno("B").unwrap().elite_weapons.is_empty());
         assert!(rules.techno("C").unwrap().elite_weapons.is_empty());
         assert_eq!(rules.weapons.len(), 3);
+    }
+
+    #[test]
+    fn a_charge_turret_uses_weapon_one_as_its_normal_weapon() {
+        let ini = IniFile::parse(
+            "[VehicleTypes]\n0=Prism\n1=Tank\n2=Gap\n3=Wild\n4=Bad\n\
+             [Prism]\nWeaponCount=1\nWeapon1=Comet\nEliteWeapon1=SuperComet\n\
+             IsChargeTurret=true\n\
+             [Tank]\nPrimary=Gun\nWeaponCount=1\nWeapon1=Comet\nIsChargeTurret=no\n\
+             [Gap]\nPrimary=Gun\nWeaponCount=0\nWeapon1=Comet\nIsChargeTurret=yes\n\
+             [Wild]\nPrimary=Gun\nWeaponCount=9223372036854775807\nWeapon1=Comet\n\
+             IsChargeTurret=yes\n[Bad]\nPrimary=Gun\nWeaponCount=-1\nWeapon1=Comet\n\
+             IsChargeTurret=yes\n[Comet]\nDamage=100\nROF=100\nRange=10\n\
+             [SuperComet]\nDamage=150\nROF=100\nRange=10\n[Gun]\nDamage=5\n",
+        );
+        let rules = Rules::load(&ini, &IniFile::default());
+        let prism = rules.techno("Prism").unwrap();
+        assert!(prism.is_charge_turret);
+        assert_eq!(prism.primary, None);
+        assert_eq!(prism.weapons.get(&0).map(String::as_str), Some("Comet"));
+        assert_eq!(
+            prism.elite_weapons.get(&0).map(String::as_str),
+            Some("SuperComet")
+        );
+        assert_eq!(prism.normal_weapon(), Some("Comet"));
+        assert_eq!(rules.techno("Tank").unwrap().normal_weapon(), Some("Gun"));
+        assert_eq!(rules.techno("Gap").unwrap().normal_weapon(), None);
+        assert_eq!(rules.techno("Wild").unwrap().normal_weapon(), Some("Comet"));
+        assert_eq!(rules.techno("Bad").unwrap().normal_weapon(), None);
+        // Case and whitespace follow the existing reference parsing.
+        let mixed = Rules::load(
+            &IniFile::parse(
+                "[VehicleTypes]\n0=SREF\n[SREF]\nweaponcount=1\nweapon1= cOmEt \n\
+                 ischargeturret=yes\n[Comet]\nDamage=100\n",
+            ),
+            &IniFile::default(),
+        );
+        assert_eq!(mixed.techno("SREF").unwrap().normal_weapon(), Some("cOmEt"));
+        assert_eq!(mixed.techno("SREF").unwrap().elite_weapons.get(&0), None);
     }
 
     #[test]

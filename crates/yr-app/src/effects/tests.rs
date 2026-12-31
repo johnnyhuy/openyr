@@ -1446,3 +1446,106 @@ fn an_elite_shot_shows_the_flash_and_trail_of_the_elite_weapon() {
         assert_eq!((name.as_str(), offset), (clip, (2, 0)));
     }
 }
+
+#[test]
+fn retail_prism_tank_shot_uses_comet_warhead_impact_art() {
+    let dir = retail_directory();
+    if !dir.is_dir() {
+        eprintln!("skip: retail install not present");
+        return;
+    }
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = yr_rules::Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
+    let comet = rules.weapons.get("Comet").unwrap();
+    let elite = rules.weapons.get("SuperComet").unwrap();
+    assert_eq!(
+        bank.impact_effect(comet.source_id(), 100).as_deref(),
+        Some("XGRYMED2")
+    );
+    assert_eq!(
+        bank.impact_effect(elite.source_id(), 150).as_deref(),
+        Some("EXPLOLRG")
+    );
+    let kinds: Vec<_> = rules.technos().map(|t| t.id.clone()).collect();
+    let index = |id: &str| kinds.iter().position(|s| s == id).unwrap() as u16;
+    let mut session = crate::session::save_tests::fresh("SREF", 1200, None);
+    session.kinds = kinds.clone();
+    let mut sim = yr_sim::Sim::new(42);
+    sim.configure_minimum_ranges(&kinds, &rules);
+    sim.configure_bursts(&kinds, &rules);
+    sim.configure_target_rules(&kinds, &rules);
+    sim.configure_veterancy(&kinds, &rules);
+    sim.configure_blasts(&kinds, &rules);
+    sim.configure_charge_turrets(&kinds, &rules);
+    sim.configure_elite_weapons(&kinds, &rules);
+    sim.step(&[
+        Command::Spawn {
+            kind: index("SREF"),
+            x: Fix::from_int(20),
+            y: Fix::from_int(20),
+            loco: yr_sim::terrain::Loco::Track,
+            speed: Fix::ZERO,
+            hp: 150,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: 1,
+            owner: OWNER_PLAYER,
+        },
+    ]);
+    sim.drain_events();
+    session.sim = sim;
+    let mut scene = EffectScene::default();
+    scene.remember(&session);
+    session.sim.step(&[
+        Command::Spawn {
+            kind: index("AMCV"),
+            x: Fix::from_int(30),
+            y: Fix::from_int(20),
+            loco: yr_sim::terrain::Loco::Track,
+            speed: Fix::ZERO,
+            hp: 100_000,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: 2,
+            owner: yr_sim::OWNER_ENEMY,
+        },
+    ]);
+    let events = session.sim.drain_events();
+    assert!(events.iter().any(|event| matches!(
+        event,
+        Event::Fired {
+            shooter: 1,
+            target: 2,
+            mode: Some(0),
+            elite: false,
+            ..
+        }
+    )));
+    assert!(events.iter().any(|event| matches!(
+        event,
+        Event::Impact {
+            target: 2,
+            origin: Some(origin),
+            ..
+        } if origin.weapon == Some(comet.source_id()) && origin.damage == 100
+    )));
+    scene.update(&session, &events, &mut bank);
+    assert_eq!(
+        scene
+            .active
+            .iter()
+            .filter(|effect| effect.name == "XGRYMED2")
+            .count(),
+        1,
+        "{:?}",
+        scene.active.iter().map(|e| &e.name).collect::<Vec<_>>()
+    );
+}

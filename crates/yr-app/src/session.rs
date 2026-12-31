@@ -882,6 +882,7 @@ pub struct SetupMode {
     veterancy: bool,
     rank_bonuses: bool,
     elite_weapons: bool,
+    charge_turrets: bool,
     force_shield: bool,
     walk_out: bool,
     roll_out: bool,
@@ -899,6 +900,7 @@ impl From<MatchRules> for SetupMode {
             veterancy: true,
             rank_bonuses: true,
             elite_weapons: true,
+            charge_turrets: true,
             force_shield: true,
             walk_out: true,
             roll_out: true,
@@ -971,6 +973,7 @@ pub(crate) fn load_with_setup(
         veterancy: mode.veterancy,
         rank_bonuses: mode.rank_bonuses,
         elite_weapons: mode.elite_weapons,
+        charge_turrets: mode.charge_turrets,
         force_shield: mode.force_shield,
         walk_out: mode.walk_out,
         roll_out: mode.roll_out,
@@ -1150,6 +1153,7 @@ pub fn setup(
             veterancy: true,
             rank_bonuses: true,
             elite_weapons: true,
+            charge_turrets: true,
             force_shield: true,
             walk_out: true,
             roll_out: true,
@@ -1248,6 +1252,7 @@ struct MatchSetup<'a> {
     veterancy: bool,
     rank_bonuses: bool,
     elite_weapons: bool,
+    charge_turrets: bool,
     force_shield: bool,
     walk_out: bool,
     roll_out: bool,
@@ -1277,6 +1282,7 @@ fn setup_profile(
         veterancy,
         rank_bonuses,
         elite_weapons,
+        charge_turrets,
         force_shield,
         walk_out,
         roll_out,
@@ -1717,6 +1723,10 @@ fn setup_profile(
     }
     if shared_forces && match_rules == MatchRules::Current {
         sim.configure_blasts(&kinds, rules);
+        // After the fingerprint, so older saves still find their setup.
+        if charge_turrets {
+            sim.configure_charge_turrets(&kinds, rules);
+        }
         // Part two of #1785 saved ranks that kept the ordinary weapons.
         if elite_weapons {
             sim.configure_elite_weapons(&kinds, rules);
@@ -2674,6 +2684,7 @@ impl Session {
                 veterancy: self.sim.promotes_units(),
                 rank_bonuses: self.sim.grants_rank_bonuses(),
                 elite_weapons: self.sim.arms_elites(),
+                charge_turrets: self.sim.arms_charge_turrets(),
                 force_shield: self.sim.force_shield_enabled(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
                 roll_out: self
@@ -3546,6 +3557,68 @@ pub(crate) mod save_tests {
             assert_eq!(restored.restart_mode().elite_weapons, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_charge_turrets() {
+        assert!(SetupMode::from(MatchRules::Current).charge_turrets);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[VehicleTypes]\n0=SREF\n[SREF]\nCost=1200\nWeaponCount=1\n\
+                 Weapon1=Comet\nEliteWeapon1=SuperComet\nIsChargeTurret=yes\n\
+                 [Comet]\nDamage=100\nROF=100\nRange=10\nWarhead=AP\n\
+                 [SuperComet]\nDamage=150\nROF=100\nRange=10\nWarhead=AP\n[AP]\n",
+            ),
+            &Default::default(),
+        );
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session
+                    .sim
+                    .configure_charge_turrets(&["SREF".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.arms_charge_turrets(), current);
+            assert_eq!(restored.restart_mode().charge_turrets, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn charge_turrets_leave_the_setup_key_alone() {
+        let directory = crate::retail_directory();
+        if !directory.is_dir() {
+            eprintln!("skip: retail install not present");
+            return;
+        }
+        let load = |charge_turrets| {
+            let mode = SetupMode {
+                charge_turrets,
+                ..MatchRules::Current.into()
+            };
+            load_with_setup(
+                || AssetFs::open(&directory).map_err(|e| e.to_string()),
+                "EB1.MMX",
+                11,
+                StartOptions::default(),
+                MatchConfig::implicit(),
+                mode,
+                &|| false,
+            )
+            .unwrap()
+            .session
+        };
+        let [older, current] = [false, true].map(load);
+        assert!(current.kinds.iter().any(|kind| kind == "SREF"));
+        assert!(current.sim.arms_charge_turrets());
+        assert!(!older.sim.arms_charge_turrets());
+        // Older saves are matched to their setup by this key.
+        assert_eq!(current.setup_hash, older.setup_hash);
     }
 
     #[test]

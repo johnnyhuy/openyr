@@ -122,6 +122,75 @@ fn elite_slots_resolve_the_installed_weapon_and_projectile_chains() {
 }
 
 #[test]
+fn prism_tank_reads_its_charge_turret_values() {
+    let Some(r) = retail() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let sref = r.techno("SREF").unwrap();
+    assert_eq!(sref.primary, None);
+    assert!(sref.is_charge_turret);
+    assert_eq!(sref.normal_weapon(), Some("Comet"));
+    assert_eq!(sref.weapons[&0], "Comet");
+    assert_eq!(sref.elite_weapons[&0], "SuperComet");
+    let comet = r.weapons.get("Comet").unwrap();
+    assert_eq!(
+        (
+            comet.damage,
+            comet.rof,
+            comet.range,
+            comet.minimum_range,
+            comet.projectile.as_deref(),
+            comet.warhead.as_deref(),
+            comet.report.as_slice(),
+            comet.is_laser,
+        ),
+        (
+            Some(100),
+            Some(100),
+            Some(Decimal::from_int(10)),
+            None,
+            Some("LargeCometP"),
+            Some("CometWH"),
+            &["PrismTankAttack".to_string()][..],
+            Some(true),
+        )
+    );
+    let elite = r.weapons.get("SuperComet").unwrap();
+    assert_eq!(
+        (
+            elite.damage,
+            elite.rof,
+            elite.range,
+            elite.minimum_range,
+            elite.projectile.as_deref(),
+            elite.warhead.as_deref(),
+            elite.report.as_slice(),
+        ),
+        (
+            Some(150),
+            Some(100),
+            Some(Decimal::from_int(10)),
+            None,
+            Some("SuperCometP"),
+            Some("CometWH"),
+            &["PrismTankAttack".to_string()][..],
+        )
+    );
+    // CometWH has no spread, so the shot hurts only the target, and neither
+    // weapon has a minimum range. Both projectiles are invisible lasers whose split
+    // shrapnel files are not read yet.
+    let wh = r.warheads.get("CometWH").unwrap();
+    assert_eq!(wh.cell_spread, None);
+    assert_eq!(wh.percent_at_max, None);
+    for projectile in ["LargeCometP", "SuperCometP"] {
+        let p = r.projectiles.get(projectile).unwrap();
+        assert_eq!(p.inviso, Some(true));
+        assert_eq!(p.image, None, "Image=none");
+    }
+}
+
+#[test]
 fn rhino_tank_known_answers() {
     let Some(r) = retail() else {
         eprintln!("skip: retail install not present");

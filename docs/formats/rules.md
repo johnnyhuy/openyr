@@ -531,9 +531,59 @@ choices OpenYR makes where the installed files do not decide.
 
 `SHK` and `TTNK` use the `Electricbounce` projectile as elites, which names
 a `ShrapnelWeapon` for its neighbours. OpenYR has no shrapnel, so the shot is
-a plain hit on one target (#1804). `SREF` has only numbered weapons and no
-passenger to choose one, so it still does not fire (#1807). The later gattling
-stages of `YTNK` and their elite versions are not modelled either (#1808).
+a plain hit on one target (#1804). The later gattling stages of `YTNK` and
+their elite versions are not modelled either (#1808).
+
+### Charge turret weapons
+
+`IsChargeTurret=yes` makes `Weapon1` the normal weapon and `EliteWeapon1`
+the elite one, with no gunner and no passenger slot choice.
+[ModEnc](https://modenc.renegadeprojects.com/IsChargeTurret) and
+[`WeaponCount`](https://modenc.renegadeprojects.com/WeaponCount) describe
+the switch. The installed `SREF` is the only type with it. It has
+`WeaponCount=1`, `TurretCount=4` and no `Primary`, and names `Comet` and
+`SuperComet`.
+
+| Weapon | Damage | Reload | Range | Projectile | Warhead | Report |
+| --- | --- | --- | --- | --- | --- | --- |
+| `Comet` | 100 | 100 ticks | 10 cells | `LargeCometP` | `CometWH` | `PrismTankAttack` |
+| `SuperComet` | 150 | 100 ticks | 10 cells | `SuperCometP` | `CometWH` | `PrismTankAttack` |
+
+Both weapons are lasers on `Inviso=yes` projectiles, so OpenYR treats the shot
+as an instant hit with no flight body and draws its beam. `CometWH` has no
+`CellSpread`, so a shot hurts only its target and has no friendly fire.
+Neither weapon has a `MinimumRange`. `Verses` in `CometWH` still selects the damage per armour
+class. The installed art gives `SREF` only `Weapon1FLH=48,0,184`, which is
+the muzzle for both ranks. Rank bonuses apply on top of the weapon.
+`SREF` has `FIREPOWER` in both `VeteranAbilities` and `EliteAbilities`, and
+`ROF` only in the second. With the installed bonuses a veteran does 110 damage
+every 100 ticks, and an elite 165 every 60. The table above is the raw weapon
+data.
+
+Only a vehicle without `Gunner=yes` whose `Weapon1` does damage gets a charge
+turret weapon. Any other type goes on as it did before, and so does one with a
+`Primary` and no usable `Weapon1`. No installed type is like that, and these
+are OpenYR choices.
+
+A new match stores each charge turret kind and its `Weapon1` in the
+simulation after the setup fingerprint. The vehicles fire from that table and
+carry no weapon of their own, so the catalogue, the starting units and the
+fingerprint are the same as before. `EliteWeapon1` comes from the first
+numbered slot of the elite table. The tables for minimum range, bursts, target
+permissions and area damage already cover numbered slots.
+
+Older saves have no such table and keep their unarmed `SREF` units. Their
+bytes, hash and setup fingerprint do not change. Restarting an older match keeps it
+without the table. A Prism Tank built later in an older match also stays
+unarmed, so the match keeps one rule set throughout. This is an OpenYR
+choice where the original game has not been observed. The four turret
+models stepping over the reload (#1807, part 2), the split shrapnel of
+`LargeCometP` and `SuperCometP` (#1804) and the gattling stages (#1808) are
+missing.
+
+None of this has been compared with the original game for firing timing,
+beam visuals, turret stepping or shrapnel. The values above come from the
+installed rules and art files.
 
 ## Infantry group moves (#1116)
 
