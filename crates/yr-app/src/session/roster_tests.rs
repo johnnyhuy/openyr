@@ -319,6 +319,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             split_shots: false,
             base_defences: false,
             idle_miners: false,
+            stuck_structures: false,
             force_shield: true,
             walk_out: true,
             roll_out: true,
