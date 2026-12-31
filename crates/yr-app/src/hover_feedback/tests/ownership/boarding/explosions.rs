@@ -1,4 +1,4 @@
-use super::appearance::{paint, van_bank};
+use super::appearance::{paint, van_bank_with_art};
 use super::*;
 use yr_sim::{
     terrain::Loco, Command, Fix, Role, WeaponSpec, OWNER_ENEMY, OWNER_NEUTRAL, OWNER_PLAYER,
@@ -8,6 +8,18 @@ const LANE: i32 = 16;
 
 fn centre(cell: i32) -> Fix {
     Fix::from_int(cell) + Fix::from_raw(128)
+}
+
+fn barrel_sheet() -> Vec<u8> {
+    let mut shp = Vec::new();
+    for v in [0u16, 8, 8, 1, 0, 0, 8, 8] {
+        shp.extend(v.to_le_bytes());
+    }
+    shp.extend(1u32.to_le_bytes());
+    shp.extend([0; 8]);
+    shp.extend(32u32.to_le_bytes());
+    shp.extend([12u8; 64]);
+    shp
 }
 
 fn shot() -> WeaponSpec {
@@ -86,7 +98,11 @@ fn lane(armed: bool) -> (App, u32, Vec<u32>, u32) {
     let (mut app, _, _) = scene(SIZE);
     prepare_scene(&mut app);
     app.view.zoom = 2.;
-    app.sprites = Some(std::cell::RefCell::new(van_bank()));
+    app.sprites = Some(std::cell::RefCell::new(van_bank_with_art(
+        "",
+        "[GAPOWR]\nFoundation=1x1\n",
+        vec![("GAPOWR.SHP".into(), barrel_sheet())],
+    )));
     app.session = Some(s);
     app.center_world_at((16., 16.), (SIZE.0 - SIDEBAR_W, SIZE.1));
     app.pointer.inside = false;
@@ -97,6 +113,7 @@ fn lane(armed: bool) -> (App, u32, Vec<u32>, u32) {
 fn a_row_of_barrels_beside_a_rifle_shows_the_chain() {
     for (name, armed) in [("before", false), ("after", true)] {
         let (mut app, tank, barrels, rifle) = lane(armed);
+        paint(&app);
         capture(&app, &format!("{name}-000"));
         app.pending.push(Command::Attack {
             id: tank,
@@ -105,6 +122,7 @@ fn a_row_of_barrels_beside_a_rifle_shows_the_chain() {
         for tick in 1..=12 {
             app.tick_session();
             if tick % 2 == 0 {
+                paint(&app);
                 capture(&app, &format!("{name}-{tick:03}"));
             }
         }
