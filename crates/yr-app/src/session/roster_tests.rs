@@ -311,6 +311,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             veterancy: true,
             rank_bonuses: true,
             elite_weapons: true,
+            elite_missiles: true,
             charge_turrets: true,
             gattlings: true,
             defence_gattlings: true,

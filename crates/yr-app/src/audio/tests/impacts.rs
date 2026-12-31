@@ -96,6 +96,8 @@ fn retail_impact_audio_matches_the_selected_animation_across_all_weapon_slots() 
         (17, 27, 14)
     );
     assert_eq!((count, audible, reports.len()), (261, 71, 9));
+    // The elite V3, Dreadnought and Boomer warheads use MININUKE.
+    assert!(audio.cue("ExplosionBarrel", Bus::Effect).is_some());
 }
 
 #[test]

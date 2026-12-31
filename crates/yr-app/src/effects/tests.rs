@@ -1448,6 +1448,60 @@ fn an_elite_shot_shows_the_flash_and_trail_of_the_elite_weapon() {
 }
 
 #[test]
+fn retail_elite_missiles_use_their_own_explosion_and_report() {
+    let dir = retail_directory();
+    if !dir.is_dir() {
+        eprintln!("skip: retail install not present");
+        return;
+    }
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let ini = fs.read_ini("RULESMD.INI").unwrap();
+    let art = fs.read_ini("ARTMD.INI").unwrap();
+    let rules = yr_rules::Rules::load(&ini, &art);
+    let bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
+    let kinds: Vec<_> = rules.technos().map(|t| t.id.clone()).collect();
+    let sources = particles::Sources::load(&fs, &rules, &ini, &art, &kinds, &|| false).unwrap();
+    for (weapon, ordinary_damage, elite_damage, launch) in [
+        ("V3Launcher", 200, 440, "V3Attack"),
+        ("DredLauncher", 300, 660, "DreadnoughtAttack"),
+        ("CruiseLauncher", 200, 275, "BoomerAttack1"),
+    ] {
+        let w = rules.weapons.get(weapon).unwrap();
+        let (ordinary, elite) = (w.source_id_for(false), w.source_id_for(true));
+        assert_ne!(ordinary, elite, "{weapon}");
+        assert_eq!(
+            bank.impact_effect(ordinary, ordinary_damage).as_deref(),
+            Some("TWLT070"),
+            "{weapon}"
+        );
+        assert_eq!(
+            bank.impact_effect(elite, elite_damage).as_deref(),
+            Some("MININUKE"),
+            "{weapon}"
+        );
+        let report = |source, damage| {
+            sources.impact_report(yr_sim::ShotOrigin {
+                shooter: 1,
+                weapon: Some(source),
+                damage,
+            })
+        };
+        assert_eq!(
+            report(ordinary, ordinary_damage),
+            Some("Explosion09"),
+            "{weapon}"
+        );
+        assert_eq!(
+            report(elite, elite_damage),
+            Some("ExplosionBarrel"),
+            "{weapon}"
+        );
+        assert_eq!(sources.launch_sound(ordinary), Some(launch), "{weapon}");
+        assert_eq!(sources.launch_sound(elite), Some(launch), "{weapon}");
+    }
+}
+
+#[test]
 fn retail_prism_tank_shot_uses_comet_warhead_impact_art() {
     let dir = retail_directory();
     if !dir.is_dir() {

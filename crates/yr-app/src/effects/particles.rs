@@ -6,7 +6,7 @@ use super::{
 };
 use crate::visibility::Sight;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use yr_assets::AssetFs;
 use yr_formats::IniFile;
 use yr_render::{LineTrail, SmokeProfile};
@@ -177,39 +177,35 @@ impl Sources {
             }
         }
         let palette = fs.read("PALETTE.PAL").and_then(yr_formats::Palette::parse);
-        let mut seen = BTreeSet::new();
         for (i, w) in rules.weapons.iter().enumerate() {
             if i.is_multiple_of(64) && cancelled() {
                 return Err("Particle setup cancelled".into());
             }
-            let source = w.source_id();
-            if let Some(name) = w.report.first().filter(|n| !n.is_empty()) {
-                out.fire_reports.insert(source, name.clone());
-            }
-            if !seen.insert(source) {
-                out.trails.remove(&source);
-                out.rockers.remove(&source);
-                out.reports.remove(&source);
-                out.fire_reports.remove(&source);
-                out.flights.remove(&source);
-                out.launch_sounds.remove(&source);
-                out.beams.remove(&source);
-                continue;
-            }
-            if let Some(flight) = &w.missile {
-                if let Some(name) = ini
-                    .value(&flight.aircraft, "AuxSound1")
-                    .map(str::trim)
-                    .filter(|name| !name.is_empty() && name.len() <= 128)
-                {
-                    out.launch_sounds.insert(source, name.to_owned());
+            for elite in [false, true] {
+                if elite && !w.has_elite_missile() {
+                    continue;
                 }
-                out.flights
-                    .insert(source, super::muzzle::Flight::new(flight));
-            }
-            // The payload can differ from the invisible launcher order.
-            if let Some(reports) =
-                w.impact_warhead()
+                let source = w.source_id_for(elite);
+                if !rules
+                    .weapon_for_source(source)
+                    .is_some_and(|(found, flag)| std::ptr::eq(found, w) && flag == elite)
+                {
+                    continue;
+                }
+                if let Some(flight) = &w.missile {
+                    if let Some(name) = ini
+                        .value(&flight.aircraft, "AuxSound1")
+                        .map(str::trim)
+                        .filter(|name| !name.is_empty() && name.len() <= 128)
+                    {
+                        out.launch_sounds.insert(source, name.to_owned());
+                    }
+                    out.flights
+                        .insert(source, super::muzzle::Flight::new(flight));
+                }
+                // The payload can differ from the invisible launcher order.
+                if let Some(reports) = w
+                    .impact_warhead_for(elite)
                     .and_then(|id| ini.section(id))
                     .and_then(|wh| {
                         yr_render::ImpactList::load(wh, |name| {
@@ -217,18 +213,26 @@ impl Sources {
                             (!report.is_empty() && report.len() <= 128).then(|| report.to_owned())
                         })
                     })
-            {
-                out.reports.insert(source, reports);
-            }
-            if let Some(blast) = Blast::load(w, ini, rules) {
-                out.rockers.insert(source, blast);
-            }
-            if let Some(style) = LineTrail::for_weapon(rules, art, w) {
-                out.raised_lines |= w.missile.is_some();
-                out.trails.insert(source, style);
-            }
-            if let Some(style) = yr_render::BeamStyle::for_weapon(rules, ini, w, palette.as_ref()) {
-                out.beams.insert(source, style);
+                {
+                    out.reports.insert(source, reports);
+                }
+                if let Some(blast) = Blast::load(w, ini, rules, elite) {
+                    out.rockers.insert(source, blast);
+                }
+                if let Some(style) = LineTrail::for_weapon(rules, art, w) {
+                    out.raised_lines |= w.missile.is_some();
+                    out.trails.insert(source, style);
+                }
+                if !elite {
+                    if let Some(name) = w.report.first().filter(|n| !n.is_empty()) {
+                        out.fire_reports.insert(source, name.clone());
+                    }
+                    if let Some(style) =
+                        yr_render::BeamStyle::for_weapon(rules, ini, w, palette.as_ref())
+                    {
+                        out.beams.insert(source, style);
+                    }
+                }
             }
         }
         out.destruction

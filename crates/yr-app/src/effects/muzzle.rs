@@ -26,6 +26,7 @@ pub(crate) struct Gun {
 struct FiringPoints {
     weapon: String,
     source: u64,
+    elite_missile: Option<u64>,
     offsets: Option<[[i16; 3]; 2]>,
 }
 
@@ -107,6 +108,7 @@ impl Muzzles {
                 FiringPoints {
                     weapon: weapon.id.clone(),
                     source: weapon.source_id(),
+                    elite_missile: weapon.has_elite_missile().then(|| weapon.elite_source_id()),
                     offsets,
                 },
             );
@@ -166,16 +168,24 @@ impl Muzzles {
     fn missile_mount(&self, launch: yr_sim::Launch, source: u64) -> (f32, f32) {
         [false, true]
             .into_iter()
-            .filter_map(|secondary| {
+            .find_map(|secondary| {
                 let gun = Gun {
                     mode: None,
                     secondary,
                     elite: launch.elite,
                 };
-                self.point(launch.kind, launch.facing, gun, launch.second, [0; 2])
+                let points = self.mount(launch.kind, gun)?;
+                (points.source == source || points.elite_missile == Some(source)).then(|| {
+                    points.offsets.map_or((0., 0.), |offsets| {
+                        yr_render::tilted_firing_offset(
+                            launch.facing,
+                            offsets[usize::from(launch.second)],
+                            [0; 2],
+                        )
+                    })
+                })
             })
-            .find(|(weapon, _)| *weapon == source)
-            .map_or((0., 0.), |(_, p)| p)
+            .unwrap_or((0., 0.))
     }
 
     fn mount(&self, kind: u16, gun: Gun) -> Option<&FiringPoints> {
@@ -192,6 +202,11 @@ impl Muzzles {
 
     pub(super) fn source(&self, kind: u16, gun: Gun) -> Option<u64> {
         Some(self.mount(kind, gun)?.source)
+    }
+
+    pub(super) fn matches(&self, kind: u16, gun: Gun, source: u64) -> bool {
+        self.mount(kind, gun)
+            .is_some_and(|p| p.source == source || p.elite_missile == Some(source))
     }
 
     pub(super) fn window_source(&self, kind: u16, elite: bool) -> Option<u64> {
