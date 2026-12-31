@@ -29,7 +29,9 @@ impl Hasher {
 
 impl crate::WeaponSpec {
     pub(crate) fn hash(&self, h: &mut Hasher) {
-        // Optional source IDs only select presentation art, never future play.
+        // Optional source IDs select presentation art. In a match with
+        // split shots a source also names the weapon a hit splits into,
+        // which the split table hashes itself, source included.
         h.write_i64(self.damage);
         h.write_u64(u64::from(self.rof_ticks));
         h.write_i64(i64::from(self.range.raw()));
@@ -343,6 +345,13 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
         h.write_u64(u64::from(p.target));
         h.write_i64(p.damage);
         h.write_i64(i64::from(p.speed.raw()));
+        // A flying shot whose weapon can split decides future play
+        // through the source and house it carries, so both are hashed.
+        // Any other shot keeps the earlier hash exactly.
+        if let Some(house) = p.house {
+            h.write_u64(p.origin.and_then(|o| o.weapon).unwrap_or(0));
+            h.write_u64(house.into());
+        }
         if let Some(key) = p.blast {
             key.hash(&mut h);
         }
@@ -422,6 +431,7 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     sim.gattlings.hash(&mut h);
     sim.force_shield.hash(&mut h);
     sim.build_limits.hash(&mut h);
+    sim.splits.hash(&mut h);
     h.finish()
 }
 
@@ -482,6 +492,7 @@ mod tests {
             x: Fix::ZERO,
             y: Fix::ZERO,
             owner: 1,
+            house: None,
             target: 2,
             damage: 50,
             speed: Fix::ONE,

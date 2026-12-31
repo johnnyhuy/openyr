@@ -802,9 +802,18 @@ fn eb1_builds_allied_bombard_prism_tanks() {
     effects.update_with_bank(&session, &events, None);
     let beams: Vec<_> = (effects.beams.iter())
         .filter(|beam| beam.shooter == tank)
-        .map(|beam| beam.to)
+        .map(|beam| (beam.from, beam.to))
         .collect();
-    assert_eq!(beams, [(x + yr_sim::Fix::from_int(5), y)]);
+    // The parent beam and five split beams (#1804). The split beams start
+    // at the parent impact; the first one takes the target again and the
+    // rest land on random cells, because no other unit stands close.
+    assert_eq!(beams.len(), 6);
+    assert_eq!(beams[0].1, (x + yr_sim::Fix::from_int(5), y));
+    assert_eq!(
+        beams[1].1, beams[0].1,
+        "the first split takes the target again"
+    );
+    assert!(beams[1..].iter().all(|beam| beam.0 == beams[0].1));
     assert_eq!(
         session
             .sim
@@ -813,7 +822,7 @@ fn eb1_builds_allied_bombard_prism_tanks() {
             .find(|unit| unit.id == target)
             .unwrap()
             .hp,
-        900
+        870
     );
     let saved = session.sim.save_bytes().unwrap();
     assert_eq!(

@@ -530,8 +530,8 @@ choices OpenYR makes where the installed files do not decide.
   that can be promoted.
 
 `SHK` and `TTNK` use the `Electricbounce` projectile as elites, which names
-a `ShrapnelWeapon` for its neighbours. OpenYR has no shrapnel, so the shot is
-a plain hit on one target (#1804).
+a `ShrapnelWeapon` for its neighbours. Those split shots now fire as the
+split shots section below describes (#1804).
 
 ### Charge turret weapons
 
@@ -576,12 +576,119 @@ bytes, hash and setup fingerprint do not change. Restarting an older match keeps
 without the table. A Prism Tank built later in an older match also stays
 unarmed, so the match keeps one rule set throughout. This is an OpenYR
 choice where the original game has not been observed. The four turret
-models stepping over the reload (#1807, part 2) and the split shrapnel of
-`LargeCometP` and `SuperCometP` (#1804) are missing.
+models stepping over the reload (#1807, part 2) are still missing.
 
 None of this has been compared with the original game for firing timing,
-beam visuals, turret stepping or shrapnel. The values above come from the
+beam visuals or turret stepping. The values above come from the
 installed rules and art files.
+
+### Split shots
+
+A projectile can name a `ShrapnelWeapon` and a `ShrapnelCount`. When a
+shot with one lands, the split weapon fires from the point of impact.
+ModEnc describes this on its `ShrapnelWeapon` and `ShrapnelCount` pages,
+and the split shots here follow that description where it speaks.
+
+The installed pairs are `LargeCometP` to `CometFragment` (5 shots, 30
+damage, 3 cells), `SuperCometP` to `SuperCometFragment` (5, 50, 5),
+`SuperSmallCometP` to `CometFragment` (3, 30, 3) and `Electricbounce` to
+`TeslaFragment` (2, 30, 3). An elite Prism Tank therefore splits twice.
+`BlimpBombPE` also names `SuperCometFragment` with a count of 8, but no
+installed weapon fires that projectile. Both Kirov bomb weapons use
+`BlimpBombP`, which names no split weapon, so nothing in a new match can
+drop `BlimpBombPE` today and a unit test covers it instead.
+
+A hit splits only when the ground of the cell it hit holds infantry or
+a vehicle, and only when the point of impact is not inside a structure.
+A unit standing on a structure's own cell therefore splits nothing, and
+bare ground never splits. The simulation keeps no trees, and a wall is
+an overlay rather than an object, so neither triggers a split and
+neither takes damage from one. That is a gap against the pages, which
+count terrain objects. A shot at something in the air is judged by the
+ground below it, and the same will hold for bridges if bridges gain a
+ground layer. An aircraft in flight triggers nothing by itself.
+
+Each split shot takes a different object of a house that is not the
+firer's, structures included, nearest cells first, inside the split
+weapon's `Range`. The neutral house counts as a different house, so its
+objects are chosen. A garrisoned building is judged by the controller
+the firer can see, the same way ordinary targeting judges it, so a
+house held by the firer's own side is skipped. Nothing in the air is
+chosen. The pages count an aircraft standing on its pad and a soldier
+falling from a bridge or a dropped paratrooper as targets, and OpenYR
+cannot tell any of those apart from flight, so it leaves every aircraft
+out. Armour and `Immune=yes` do not affect the choice, and allied
+objects are never chosen. With `Range` of one cell or less no
+objects are taken at all. Shots left over land on random cells in the 5
+by 5 area around the impact, whether or not an ally stands there. That
+they hurt nothing, even a unit standing on the cell, is an OpenYR
+choice, because the pages only say that allies are not checked for. A
+count of 0 fires once per object in range, and a missing count is 0 as
+well. A negative count fires that many less the distance in cells from
+the firer, or 3 when the firer can no longer be found. The distance is
+the larger of the two axis distances between the two cells.
+
+A parent warhead with `MindControl`, `IvanBomb`, `BombDisarm`,
+`ElectricAssault`, `DirectRocker`, `Parasite`, `Temporal`,
+`IsLocomotor`, `Airstrike`, `MakesDisguise` or `NukeMaker` never splits.
+`DirectRocker` blocks only when the object hit is a vehicle, which
+OpenYR reads as a tracked or ship locomotor.
+
+The pages do not say which object in the first cell is taken, whether
+the object that was hit can be chosen again, whether a structure on
+several cells can be taken twice, or how the random cells are drawn.
+OpenYR visits cells in expanding
+square rings, by row and column inside a ring, with the lower id first
+in a shared cell. The hit object can be chosen again. A structure is
+chosen once however many cells it covers. A random cell costs one draw
+from the match's scenario stream, indexed into the 25 cells by row.
+Only left over shots draw, so a match where nothing splits draws exactly
+as before.
+
+Split shots apply at once on the tick the parent lands, even when the
+split weapon's own projectile would travel. They deal direct damage
+only, at the damage the firer's rank gives the split weapon, the same
+boost the parent weapon got. The split warhead's `CellSpread` does not
+apply. Units inside a transport or a garrisoned building are not on
+the ground and cannot be chosen. A unit walking out of a factory stands
+on the ground and can be. A shielded building can be chosen and then
+takes no damage, as with any other hit. Later volleys in the same tick
+see the damage and the dead of the volleys before them, and skip
+anything already dead when they choose. A candidate chosen while alive
+still draws a beam if an earlier shot in its own volley killed it, and
+takes no further damage.
+
+Kills, experience and any computer reaction belong to the unit that
+fired, because split hits keep the firer's name and the dead are
+credited before they are removed, including a firer that died on the
+same tick. The computer picks its targets from weapon tables that do
+not change here, so its choices do not change.
+
+Rules can name a weapon that splits into itself or ask for two billion
+shots. A match resolves the whole chain once at its start and caps it
+at 4 generations, 64 split shots per parent shot and 1024 per tick.
+Shots past a cap are dropped without a beam, damage or a random draw,
+in a fixed order that depends only on the match. One elite Prism Tank
+volley makes 21 beams, so ten of them pass the 256 beam cap in the
+renderer. The oldest beams are dropped first, as the weapon beams
+section of the effects notes describes.
+
+A new match stores the resolved split plans after the setup
+fingerprint, keyed by the parent weapon. A save without them loads with
+the same bytes and hash and never splits, also after a restart, because
+the restart reads the saved profile back. Split plans are presentation
+free. They add no weapon to any type, so sight, targeting and the setup
+fingerprint do not change. A save whose table the rules cannot make is
+refused at load. A shot in flight whose weapon can split carries its
+firer's house, so it still skips its own side after the firer dies. No
+other shot carries one, which keeps the bytes and hash of older matches,
+and a save that says otherwise is refused. The state hash covers the
+whole split table and the weapon and house of each of those shots.
+
+None of this has been compared with the original game. The trigger
+layer, the choice order, the reuse of the hit object, the single shot
+per structure, the random cell draw, the instant application and the
+caps are OpenYR choices on points the pages leave open.
 
 ### Gattling stages
 

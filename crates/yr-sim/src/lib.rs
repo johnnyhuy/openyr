@@ -49,6 +49,7 @@ pub mod production;
 mod reach;
 mod rng;
 mod routes;
+mod split;
 mod targets;
 pub use routes::Routes;
 pub mod save;
@@ -312,6 +313,8 @@ struct Shots {
 
 struct InstantHit {
     origin: ShotOrigin,
+    /// The firer's house, carried so splits still skip its own side.
+    house: u8,
     target: u32,
     damage: i64,
     blast: Option<blast::Key>,
@@ -326,7 +329,7 @@ struct TargetInfo {
 impl Shots {
     fn fire(
         &mut self,
-        shooter: u32,
+        (shooter, house): (u32, u8),
         (x, y): (Fix, Fix),
         w: WeaponSpec,
         (target, armor): (u32, u8),
@@ -342,6 +345,7 @@ impl Shots {
         if w.projectile_speed == Fix::ZERO {
             self.instant.push(InstantHit {
                 origin,
+                house,
                 target,
                 damage,
                 blast,
@@ -354,6 +358,7 @@ impl Shots {
                 x,
                 y,
                 owner: shooter,
+                house: Some(house),
                 target,
                 damage,
                 speed: w.projectile_speed,
@@ -444,6 +449,16 @@ pub enum Event {
         /// events from older saves have no flight segment.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         flight_from: Option<(Fix, Fix)>,
+    },
+    /// One split shot left a parent impact (#1804). A `target` of zero
+    /// means the shot found no object and landed on a random cell.
+    SplitImpact {
+        target: u32,
+        x: Fix,
+        y: Fix,
+        /// Point of the parent impact this shot split from.
+        from: (Fix, Fix),
+        origin: Option<ShotOrigin>,
     },
     /// The positive-health target was killed by this hit. Later arrivals in
     /// the same phase cannot replace the lethal shot's provenance.
@@ -738,6 +753,10 @@ pub struct Projectile {
     pub x: Fix,
     pub y: Fix,
     owner: u32,
+    /// The firer's house, so splits still skip its own side after it
+    /// dies. Only a shot whose weapon splits carries one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    house: Option<u8>,
     target: u32,
     damage: i64,
     speed: Fix,
@@ -796,6 +815,9 @@ pub struct Sim {
     /// Saves without this table keep unlimited construction.
     #[serde(default, skip_serializing_if = "build_limit::BuildLimits::empty")]
     build_limits: build_limit::BuildLimits,
+    /// Saves without this table never split a shot on impact.
+    #[serde(default, skip_serializing_if = "split::Splits::empty")]
+    splits: split::Splits,
     events: Vec<Event>,
     economies: std::collections::BTreeMap<u8, Economy>,
     ai: Option<ai::ComputerPlayers>,
@@ -891,6 +913,7 @@ impl Sim {
             gattlings: Default::default(),
             force_shield: Default::default(),
             build_limits: Default::default(),
+            splits: Default::default(),
             events: Vec::new(),
             economies: std::collections::BTreeMap::new(),
             ai: None,
@@ -1427,8 +1450,9 @@ impl Sim {
         self.admit_infantry();
         self.admit_passengers();
         self.resolve_engineers(sight);
-        self.fire_phase();
-        self.projectile_phase();
+        let mut split_budget = Self::split_budget();
+        self.fire_phase(&mut split_budget);
+        self.projectile_phase(&mut split_budget);
         self.evacuate_damaged_garrisons();
         self.resolve_death_explosions();
         self.force_shield_phase();
@@ -2085,7 +2109,7 @@ impl Sim {
         })
     }
 
-    fn fire_phase(&mut self) {
+    fn fire_phase(&mut self, split_budget: &mut split::Budget) {
         let mut shots = Shots::default();
         for i in 0..self.units.len() {
             let pending = self.units[i].burst.take();
@@ -2183,7 +2207,7 @@ impl Sim {
                 }
             } else {
                 shots.fire(
-                    u.id,
+                    (u.id, u.owner),
                     (u.x, u.y),
                     w,
                     (enemy_id, earmor),
@@ -2204,13 +2228,28 @@ impl Sim {
         self.turn_gattlings();
         self.defence_fire_phase(&mut shots);
         self.garrison_fire_phase(&mut shots);
-        self.projectiles.extend(shots.spawned);
+        for mut shot in shots.spawned {
+            if !self.splits.splits(shot.origin) {
+                shot.house = None;
+            }
+            self.projectiles.push(shot);
+        }
         for hit in shots.instant {
             let seen = self.events.len();
             let origin = Some(hit.origin);
             let centre = self.apply_impact(hit.target, hit.damage, origin, None);
             if let (Some(key), Some(pos)) = (hit.blast, centre) {
                 self.apply_blast(key, hit.target, pos, origin);
+            }
+            if let Some(pos) = centre {
+                self.apply_splits(
+                    hit.origin.shooter,
+                    hit.house,
+                    hit.origin.weapon,
+                    hit.target,
+                    pos,
+                    split_budget,
+                );
             }
             self.credit_kills(seen, hit.origin.shooter);
         }
@@ -2256,7 +2295,7 @@ impl Sim {
         next == to
     }
 
-    fn projectile_phase(&mut self) {
+    fn projectile_phase(&mut self, split_budget: &mut split::Budget) {
         let mut hits = Vec::new();
         let mut alive: Vec<Projectile> = Vec::new();
         for mut p in std::mem::take(&mut self.projectiles) {
@@ -2282,11 +2321,21 @@ impl Sim {
         self.projectiles = alive;
         for (p, from) in hits {
             let seen = self.events.len();
-            self.apply_impact(p.target, p.damage, p.origin, Some(from));
+            let centre = self.apply_impact(p.target, p.damage, p.origin, Some(from));
             if let Some(key) = p.blast {
                 self.apply_blast(key, p.target, (p.x, p.y), p.origin);
             }
-            self.credit_kills(seen, p.owner);
+            if let (Some(pos), Some(house)) = (centre, p.house) {
+                self.apply_splits(
+                    p.owner,
+                    house,
+                    p.origin.and_then(|o| o.weapon),
+                    p.target,
+                    pos,
+                    split_budget,
+                );
+            }
+            self.credit_kills(seen, p.origin.map_or(p.owner, |o| o.shooter));
         }
         self.reap_dead();
     }

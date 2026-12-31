@@ -568,7 +568,7 @@ impl Sim {
                     elite: false,
                 });
                 shots.fire(
-                    b.id,
+                    (b.id, b.owner),
                     start,
                     found.weapon,
                     (found.target, found.armor),

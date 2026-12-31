@@ -1549,3 +1549,59 @@ fn retail_prism_tank_shot_uses_comet_warhead_impact_art() {
         scene.active.iter().map(|e| &e.name).collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn split_targets_explode_with_the_split_weapons_art() {
+    let dir = retail_directory();
+    if !dir.is_dir() {
+        eprintln!("skip: retail install not present");
+        return;
+    }
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = yr_rules::Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
+    let tesla = yr_sim::WeaponSpec::from_rules(&rules, "TeslaFragment").unwrap();
+    // Read from the installed art by hand: Electric gives TSTIMPCT.
+    assert_eq!(
+        bank.impact_effect(tesla.source.unwrap(), 30).as_deref(),
+        Some("TSTIMPCT")
+    );
+    let session = crate::session::save_tests::fresh("SREF", 1200, None);
+    let mut scene = EffectScene::default();
+    scene.remember(&session);
+    let origin = yr_sim::ShotOrigin {
+        shooter: 1,
+        weapon: tesla.source,
+        damage: 30,
+    };
+    scene.update(
+        &session,
+        &[Event::SplitImpact {
+            target: 2,
+            x: Fix::from_int(15),
+            y: Fix::from_int(15),
+            from: (Fix::from_int(12), Fix::from_int(15)),
+            origin: Some(origin),
+        }],
+        &mut bank,
+    );
+    let hits: Vec<_> = scene
+        .active
+        .iter()
+        .filter(|e| e.name == "TSTIMPCT")
+        .collect();
+    assert_eq!(
+        hits.len(),
+        1,
+        "{:?}",
+        scene.active.iter().map(|e| &e.name).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        (hits[0].x, hits[0].y),
+        (Fix::from_int(15), Fix::from_int(15)),
+        "the explosion sits on the split target, not the parent impact"
+    );
+}

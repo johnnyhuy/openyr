@@ -890,6 +890,7 @@ pub struct SetupMode {
     gattlings: bool,
     defence_gattlings: bool,
     build_limits: bool,
+    split_shots: bool,
     force_shield: bool,
     walk_out: bool,
     roll_out: bool,
@@ -911,6 +912,7 @@ impl From<MatchRules> for SetupMode {
             gattlings: true,
             defence_gattlings: true,
             build_limits: true,
+            split_shots: true,
             force_shield: true,
             walk_out: true,
             roll_out: true,
@@ -987,6 +989,7 @@ pub(crate) fn load_with_setup(
         gattlings: mode.gattlings,
         defence_gattlings: mode.defence_gattlings,
         build_limits: mode.build_limits,
+        split_shots: mode.split_shots,
         force_shield: mode.force_shield,
         walk_out: mode.walk_out,
         roll_out: mode.roll_out,
@@ -1170,6 +1173,7 @@ pub fn setup(
             gattlings: true,
             defence_gattlings: true,
             build_limits: true,
+            split_shots: true,
             force_shield: true,
             walk_out: true,
             roll_out: true,
@@ -1272,6 +1276,7 @@ struct MatchSetup<'a> {
     gattlings: bool,
     defence_gattlings: bool,
     build_limits: bool,
+    split_shots: bool,
     force_shield: bool,
     walk_out: bool,
     roll_out: bool,
@@ -1305,6 +1310,7 @@ fn setup_profile(
         gattlings,
         defence_gattlings,
         build_limits,
+        split_shots,
         force_shield,
         walk_out,
         roll_out,
@@ -1762,6 +1768,10 @@ fn setup_profile(
         // Part two of #1785 saved ranks that kept the ordinary weapons.
         if elite_weapons {
             sim.configure_elite_weapons(&kinds, rules);
+        }
+        // Matches that began before #1804 keep single-target hits.
+        if split_shots {
+            sim.configure_split_shots(&kinds, rules);
         }
         if build_limits {
             sim.configure_build_limits(&kinds, rules);
@@ -2740,6 +2750,7 @@ impl Session {
                 gattlings: self.sim.spins_gattlings(),
                 defence_gattlings: self.sim.spins_defence_gattlings(),
                 build_limits: self.sim.enforces_build_limits(),
+                split_shots: self.sim.splits_shots(),
                 force_shield: self.sim.force_shield_enabled(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
                 roll_out: self
@@ -3863,6 +3874,62 @@ pub(crate) mod save_tests {
         let [older, current] = [false, true].map(load);
         assert!(current.sim.enforces_build_limits());
         assert!(!older.sim.enforces_build_limits());
+        assert_eq!(current.setup_hash, older.setup_hash);
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_split_shots() {
+        assert!(SetupMode::from(MatchRules::Current).split_shots);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[VehicleTypes]\n0=SREF\n[SREF]\nPrimary=Comet\n[Comet]\nDamage=100\nROF=100\nRange=10\nProjectile=LargeCometP\nWarhead=CometWH\n[CometFragment]\nDamage=30\nRange=3\nProjectile=SmallCometP\nWarhead=CometWH\n[LargeCometP]\nInviso=yes\nShrapnelWeapon=CometFragment\nShrapnelCount=5\n[SmallCometP]\nInviso=yes\n[CometWH]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%",
+            ),
+            &Default::default(),
+        );
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session.sim.configure_split_shots(&["GI".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.splits_shots(), current);
+            assert_eq!(restored.restart_mode().split_shots, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn split_shots_leave_the_setup_key_alone() {
+        let directory = crate::retail_directory();
+        if !directory.is_dir() {
+            eprintln!("skip: retail install not present");
+            return;
+        }
+        let load = |split_shots| {
+            let mode = SetupMode {
+                split_shots,
+                ..MatchRules::Current.into()
+            };
+            load_with_setup(
+                || AssetFs::open(&directory).map_err(|e| e.to_string()),
+                "EB1.MMX",
+                11,
+                StartOptions::default(),
+                MatchConfig::implicit(),
+                mode,
+                &|| false,
+            )
+            .unwrap()
+            .session
+        };
+        let [older, current] = [false, true].map(load);
+        assert!(current.sim.splits_shots());
+        assert!(!older.sim.splits_shots());
+        // Older saves are matched to their setup by this key.
         assert_eq!(current.setup_hash, older.setup_hash);
     }
 

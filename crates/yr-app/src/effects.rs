@@ -497,6 +497,37 @@ impl EffectScene {
                 }
                 continue;
             }
+            // Split targets explode with the split weapon's own warhead
+            // art, at the split target and never at the parent impact.
+            if let Event::SplitImpact {
+                target,
+                x,
+                y,
+                origin: Some(origin),
+                ..
+            } = *event
+            {
+                if let Some(name) = origin
+                    .weapon
+                    .and_then(|weapon| bank.impact_effect(weapon, origin.damage))
+                {
+                    self.push(
+                        bank,
+                        Effect {
+                            shooter: None,
+                            impact_target: (target != 0).then_some(target),
+                            offset: (0., 0.),
+                            window: None,
+                            name,
+                            x,
+                            y,
+                            born: tick,
+                            foundation: None,
+                        },
+                    );
+                }
+                continue;
+            }
             if let Event::Impact {
                 target,
                 x,
@@ -799,6 +830,38 @@ impl EffectScene {
                         to,
                         from_foundation: entity.foundation,
                         to_foundation: entities.get(&target).and_then(|e| e.foundation),
+                        born: tick,
+                        style,
+                    });
+                }
+                Event::SplitImpact {
+                    target,
+                    x,
+                    y,
+                    from,
+                    origin: Some(origin),
+                } => {
+                    let Some(source) = origin.weapon else {
+                        continue;
+                    };
+                    let Some(style) = session.particle_sources.beam(source) else {
+                        continue;
+                    };
+                    let to = (x, y);
+                    if !segment_has_sight(sight, from, to) {
+                        continue;
+                    }
+                    self.push_beam(Beam {
+                        shooter: origin.shooter,
+                        owner: entities.get(&origin.shooter).map_or(0, |e| e.owner),
+                        from,
+                        window_cell: None,
+                        from_offset: (0., 0.),
+                        to,
+                        from_foundation: None,
+                        to_foundation: (target != 0)
+                            .then(|| entities.get(&target).and_then(|e| e.foundation))
+                            .flatten(),
                         born: tick,
                         style,
                     });

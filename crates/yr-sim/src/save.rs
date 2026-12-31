@@ -118,6 +118,7 @@ impl Sim {
         for projectile in &mut setup.projectiles {
             projectile.origin = None;
             projectile.blast = None;
+            projectile.house = None;
         }
         if let Some(ai) = &mut setup.ai {
             ai.project_legacy_setup();
@@ -613,6 +614,7 @@ impl Sim {
         self.charge_turrets.validate()?;
         self.validate_force_shield()?;
         self.validate_build_limits()?;
+        self.validate_splits()?;
         for (&id, job) in &self.repairs {
             let b = self.buildings.iter().find(|b| {
                 b.id == id && b.owner == crate::OWNER_PLAYER && b.hp > 0 && b.hp < b.max_hp
@@ -637,6 +639,10 @@ impl Sim {
                 )?;
                 require(origin.shooter == p.owner, "shot source owner mismatch")?;
             }
+            require(
+                p.house.is_some() == self.splits.splits(p.origin),
+                "shot house without a split",
+            )?;
             point((p.x, p.y))?;
             self.validate_missile(p)?;
             self.validate_blast(p)?;
@@ -943,6 +949,7 @@ mod tests {
             x: Fix::ONE,
             y: Fix::ONE,
             owner: 1,
+            house: None,
             target: 77,
             damage: 65,
             speed: Fix::from_raw(16),

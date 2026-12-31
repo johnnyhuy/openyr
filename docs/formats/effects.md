@@ -1854,15 +1854,27 @@ rules and `PALETTE.PAL`, following ModEnc documentation for `IsLaser`,
 
 Missing, unparseable or out-of-range values (including durations outside
 `1..=600`, invalid RGB triples, missing warheads or a missing `PALETTE.PAL` for
-electric bolts) resolve to `None` and draw nothing. `IsMagBeam` (Magnetron),
-`IsSonic` (Dolphin) and split shots (#1804) stay separate. Prism Tanks, Prism
+electric bolts) resolve to `None` and draw nothing. `IsMagBeam` (Magnetron)
+and `IsSonic` (Dolphin) stay separate. Prism Tanks, Prism
 Towers and Tesla Coils draw one beam for each shot.
 
 `EffectScene` records active beams from `Event::Fired`, `Event::GarrisonFired`
 and instant `Event::Impact` events, preserving the impact point and pre-step
 poses when a shooter or target dies on the firing tick. At most 256 beams stay
 alive at once, evicting the oldest when full. A loaded match starts with no
-beams. Randomness for electric bolt vertices and `LaserOuterSpread` comes from
+beams.
+
+Split shots (#1804) draw from `Event::SplitImpact`. Each beam runs from the
+parent impact to the split target, or to the random cell a left over shot
+landed on, in the split weapon's own style. The same sight check applies, so
+a split in hidden ground draws nothing. One elite Prism Tank volley makes 21
+beams, so ten of them pass the 256 cap and the oldest beams go first. Split
+weapons play their own `Report` at the split target. `TeslaFragment` reports
+`TeslaCoilAttack` and the comet fragments report nothing. A split target
+also explodes with the split weapon's warhead art at the target, the way an
+ordinary impact does, so an elite Tesla split shows `TSTIMPCT` there and
+never at the parent impact. None of this has been compared with the
+original game. Randomness for electric bolt vertices and `LaserOuterSpread` comes from
 a pure hash of the draw tick and shooter ID, never the simulation RNG, so
 redraws on the same tick match and drawing never alters state hashes or saves.
 
