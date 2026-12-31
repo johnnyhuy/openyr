@@ -1096,6 +1096,9 @@ Johnny on 2026-10-31.
 - [x] Calibrate vehicle reversal and travel on a measured flat route
       (#933). Resume and restart preserve the timing of older matches.
       Other vehicle speeds still need independent comparisons.
+- [x] Shorten the measured ROT 5 reversal by six ticks in new matches
+      without changing the straight stride or older saves (#1761).
+      Other turn rates and angles need independent measurements.
 - [x] Preserve the length of a diagonal step across tile centres (#1594).
       Check the five-tile reversal at three refresh rates and compare
       the moving hull and click target with equal steps on each axis.

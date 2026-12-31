@@ -648,7 +648,7 @@ impl Sim {
             if self.units[i].facing == EXIT_TURN {
                 return false;
             }
-            let (rate, _) = self.drive_step(i);
+            let (rate, _) = self.exit_motion(i);
             if !self.units[i].turn_towards(EXIT_TURN, rate) {
                 self.transports.exit_turns.insert(id);
             }

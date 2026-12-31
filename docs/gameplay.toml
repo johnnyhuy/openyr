@@ -493,11 +493,52 @@ target = "yr-app --bin openyr"
 test = "a_diagonal_redirect_keeps_the_parked_vehicle_selectable"
 
 [[scenario]]
-scope = "Reversal cadence at 60, 120 and 144 Hz, pending external calibration"
+scope = "The tracked ROT 5 reversal keeps 63 travel intervals at 60, 100, 120 and 144 Hz with both steering profiles"
 state = "approximate"
+issue = 1761
 groups = ["movement", "animation"]
 target = "yr-app --bin openyr"
 test = "display_cadence_interpolates_a_reversal_without_changing_travel_time"
+
+[[scenario]]
+scope = "The first interpolated stride finishes turning and subsequent vehicle pixels and picks agree after a six-tick shift"
+state = "implemented"
+issue = 1761
+groups = ["movement", "animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "steering_preserves_drawn_travel_and_picks_after_alignment"
+
+[[scenario]]
+scope = "The steering change leaves other rates, exits and travel budgets unchanged"
+state = "implemented"
+issue = 1761
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "measured_steering_keeps_other_rates_and_exits_unchanged"
+
+[[scenario]]
+scope = "Half and quarter turns finish on the same tick after a save and reload"
+state = "implemented"
+issue = 1761
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "steering_keeps_the_turn_in_progress_across_a_save"
+
+[[scenario]]
+scope = "Restarting a restored match keeps the steering flag it was saved with"
+state = "implemented"
+issue = 1761
+groups = ["movement", "save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_the_saved_steering_profile"
+
+[[scenario]]
+scope = "Restarting an older or current match rebuilds its starting save with the same steering"
+state = "implemented"
+issue = 1761
+groups = ["movement", "save-load"]
+target = "yr-app --bin openyr"
+test = "restart_keeps_the_saved_match_simulation_rules"
 
 [[scenario]]
 scope = "A displayed half turn agrees with eight slower steering steps"

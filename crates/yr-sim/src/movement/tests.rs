@@ -294,6 +294,49 @@ fn field_speed_preserves_real_time_travel_across_a_mid_turn_save() {
 }
 
 #[test]
+fn measured_steering_keeps_other_rates_and_exits_unchanged() {
+    let mut sim = setup(true, 160, 179);
+    for rate in 0..=u8::MAX {
+        sim.set_field_timing(vec![5, rate]);
+        let (turn, stride) = sim.drive_step(0);
+        sim.enable_measured_steering();
+        assert!(sim.uses_measured_steering());
+        let expected = if rate == 5 { 5 } else { turn };
+        assert_eq!(sim.drive_step(0), (expected, stride), "ROT {rate}");
+        assert_eq!(sim.exit_motion(0), (turn, stride));
+    }
+}
+
+#[test]
+fn steering_keeps_the_turn_in_progress_across_a_save() {
+    for (heading, ticks) in [(160, 26), (96, 13), (224, 13), (34, 1), (32, 1)] {
+        let mut sim = setup(true, heading, 179);
+        sim.set_field_timing(vec![0, 5]);
+        let old = sim.save_bytes().unwrap();
+        let old_hash = sim.state_hash();
+        sim.enable_measured_steering();
+        assert_ne!(old_hash, sim.state_hash());
+        let legacy = Sim::from_save_bytes(&old).unwrap();
+        assert_eq!(legacy.save_bytes().unwrap(), old);
+        assert_eq!(legacy.state_hash(), old_hash);
+        assert_eq!(legacy.drive_step(0).0, 4);
+        sim.step(&[drive(8, 0)]);
+        let mut resumed = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+        for tick in 1..=ticks + 63 {
+            if tick > 1 {
+                sim.step(&[]);
+                resumed.step(&[]);
+            }
+            assert_eq!(sim.state_hash(), resumed.state_hash());
+            let (facing, x, y) = pose(&sim);
+            let distance = (tick + 1 - ticks).max(0) * 20;
+            assert_eq!((x, y), (distance, -distance), "from {heading}, tick {tick}");
+            assert_eq!(facing == 32, tick >= ticks);
+        }
+    }
+}
+
+#[test]
 fn field_timing_keeps_unmeasured_speeds_moving_without_adding_a_turn() {
     for (speed, expected) in [(0, 0), (1, 1), (102, 26), (179, 45)] {
         for (loco, rate) in [(Loco::Foot, 5), (Loco::Track, 0)] {

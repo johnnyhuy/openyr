@@ -108,11 +108,11 @@ fn check_arrival(attack_move: bool) {
                 )
                 .unwrap();
             }
-            if !attack_move && tick < 36 {
+            if !attack_move && tick < 33 {
                 assert!(pixels > 0 && picks > 0);
             }
-            let mismatch = (attack_move || tick >= 37) && (pixels != 0 || picks != 0);
-            if mismatch || tick >= 37 && (x, y, u.facing) != (0, 0, 131) {
+            let mismatch = (attack_move || tick >= 34) && (pixels != 0 || picks != 0);
+            if mismatch || tick >= 34 && (x, y, u.facing) != (0, 0, 131) {
                 gaps.push((tick, phase, x, y, u.facing, pixels, picks));
             }
         }
@@ -216,7 +216,7 @@ fn pursuit_stays_on_the_moving_hull_until_the_first_shot() {
             }
         }
     }
-    assert_eq!((first_gap, fired), (None, Some(53)));
+    assert_eq!((first_gap, fired), (None, Some(50)));
 }
 
 // Reissuing the same attack-move just as a detour becomes available
@@ -303,5 +303,5 @@ fn repeated_attack_move_matches_a_single_order_around_a_friendly_vehicle() {
             }
         }
     }
-    assert_eq!((gap, arrival), (None, Some(122)));
+    assert_eq!((gap, arrival), (None, Some(117)));
 }

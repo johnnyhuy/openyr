@@ -218,7 +218,7 @@ fn stationary_turret_keeps_drive_heading() {
         }
         assert!(frames.windows(2).all(|pair| pair[0] != pair[1]));
         eprintln!("First movement with Turret={mode} at {first_motion:?}");
-        assert_eq!(first_motion, Some(if aimed { 39 } else { 47 }));
+        assert_eq!(first_motion, Some(if aimed { 39 } else { 45 }));
     }
 }
 

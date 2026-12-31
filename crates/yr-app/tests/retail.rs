@@ -52,11 +52,12 @@ fn eb1_vehicle_reverses_at_its_configured_rate_and_resumes_mid_turn() {
         Command::Move { id, x, y },
     ];
     let mut saved = Vec::new();
-    for tick in 1..=32 {
+    // New matches turn five units a tick. The last step covers three.
+    for tick in 1..=26 {
         session.step(if tick == 1 { &commands } else { &[] });
         let u = session.sim.units().iter().find(|u| u.id == id).unwrap();
-        if tick < 32 {
-            assert_eq!(u.facing, facing.wrapping_add(tick * 4));
+        if tick < 26 {
+            assert_eq!(u.facing, facing.wrapping_add(tick * 5));
             assert_eq!((u.x, u.y), start);
         } else {
             assert_eq!(u.facing, heading);
@@ -68,11 +69,11 @@ fn eb1_vehicle_reverses_at_its_configured_rate_and_resumes_mid_turn() {
     }
     let arrived = yr_app::snapshot::encode(&session).unwrap();
     yr_app::snapshot::restore(&mut session, &saved).unwrap();
-    for _ in 17..=32 {
+    for _ in 17..=26 {
         session.step(&[]);
     }
     assert_eq!(yr_app::snapshot::encode(&session).unwrap(), arrived);
-    println!("EB1.MMX MTNK turned from {facing} to {heading} at ROT 5. First travel on tick 32. Reload from tick 16 matched every save byte.");
+    println!("EB1.MMX MTNK turned from {facing} to {heading} at ROT 5. First travel on tick 26. Reload from tick 16 matched every save byte.");
 }
 
 #[test]

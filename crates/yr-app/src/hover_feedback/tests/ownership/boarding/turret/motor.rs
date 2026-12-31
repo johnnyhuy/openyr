@@ -82,7 +82,7 @@ fn engine_starts_with_the_first_hull_turn_on_move_attack_move_and_pursuit() {
             assert_eq!(s.sim.tick(), tick);
             let u = s.sim.units().iter().find(|u| u.id == id).unwrap();
             if tick == ORDER {
-                assert_eq!(u.facing, if case == "aim" { 64 } else { 196 });
+                assert_eq!(u.facing, if case == "aim" { 64 } else { 197 });
                 assert_eq!(u.shots, u32::from(case == "aim"));
             }
             if (u.x, u.y) != (centre(17), centre(17)) {
@@ -132,7 +132,7 @@ fn engine_starts_with_the_first_hull_turn_on_move_attack_move_and_pursuit() {
     for (case, travel, cues, audible) in results {
         assert_eq!(
             travel,
-            (!matches!(case, "aim" | "stop")).then_some(ORDER + 31),
+            (!matches!(case, "aim" | "stop")).then_some(ORDER + 25),
             "{case}"
         );
         if case == "aim" {

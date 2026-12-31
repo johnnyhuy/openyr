@@ -395,9 +395,17 @@ fn timed_route(hz: u32) -> (App, u32) {
 
 #[test]
 fn display_cadence_interpolates_a_reversal_without_changing_travel_time() {
+    check_reversal(false, 32);
+    check_reversal(true, 26);
+}
+
+fn check_reversal(current: bool, first_step: u64) {
     let mut result = None;
-    for hz in [60, 120, 144] {
+    for hz in [60, 100, 120, 144] {
         let (mut app, id) = timed_route(hz);
+        if current {
+            app.session.as_mut().unwrap().sim.enable_measured_steering();
+        }
         let start = app.last_tick;
         let tick = app.session.as_ref().unwrap().sim.tick();
         let mut first = None;
@@ -431,13 +439,16 @@ fn display_cadence_interpolates_a_reversal_without_changing_travel_time() {
                 stride = stride.max((x - prior) * 60.);
             }
             prior = x;
-            if hz != 144 && std::env::var_os("OPENYR_PACING_PROOF").is_some() {
+            if current
+                && matches!(hz, 60 | 120)
+                && std::env::var_os("OPENYR_PACING_PROOF").is_some()
+            {
                 capture(&app, &format!("motion-{hz}-{i:03}"));
             }
         }
         let s = app.session.as_ref().unwrap();
         println!("DISPLAY {hz} Hz first={first:?} arrival={arrival:?} samples={samples} max_step={stride:.3} tick={} hash={:016x}",s.sim.tick()-tick,s.sim.state_hash());
-        assert_eq!((first, arrival), (Some(32), Some(95)));
+        assert_eq!((first, arrival), (Some(first_step), Some(first_step + 63)));
         assert_eq!(s.sim.tick() - tick, 120);
         assert_eq!(prior, 19.5);
         assert!(samples >= hz);
@@ -446,6 +457,67 @@ fn display_cadence_interpolates_a_reversal_without_changing_travel_time() {
             *result.get_or_insert(s.sim.state_hash()),
             s.sim.state_hash()
         );
+    }
+}
+
+#[test]
+fn steering_preserves_drawn_travel_and_picks_after_alignment() {
+    let (mut previous, id) = timed_route(100);
+    let (mut current, _) = timed_route(100);
+    current
+        .session
+        .as_mut()
+        .unwrap()
+        .sim
+        .enable_measured_steering();
+    let body = |app: &App| {
+        let rgba = appearance::paint(app);
+        let hits = app.object_hits.borrow();
+        let pixels = rgba.as_chunks::<4>().0;
+        let body: Vec<_> = hits
+            .ids()
+            .iter()
+            .enumerate()
+            .filter(|&(_, &unit)| unit == id)
+            .map(|(i, _)| (i, pixels[i]))
+            .collect();
+        assert!(!body.is_empty());
+        body
+    };
+    for app in [&mut previous, &mut current] {
+        app.pointer.inside = false;
+        app.view.zoom = 1.;
+        app.view.center_on_cell(
+            app.map.as_ref().unwrap(),
+            (17., 17.),
+            (SIZE.0 - SIDEBAR_W, SIZE.1),
+        );
+        // The first 10 ms sample takes the order at a whole tick.
+        app.accum = Duration::from_millis(400);
+    }
+    let mut prior = std::collections::VecDeque::new();
+    for frame in 1..=160 {
+        for app in [&mut previous, &mut current] {
+            app.present_match_frame(app.last_tick + Duration::from_millis(10));
+        }
+        if matches!(frame, 21 | 43 | 53 | 70 | 80 | 150 | 160) {
+            capture(&previous, &format!("previous-{frame}"));
+            capture(&current, &format!("current-{frame}"));
+        }
+        // Six ticks separate the two turns. The last turn step spans
+        // three heading units instead of four at the start of travel.
+        if matches!(frame, 43 | 44 | 70 | 150) {
+            prior.push_back(body(&current));
+        }
+        if matches!(frame, 53 | 54 | 80 | 160) {
+            let before = body(&previous);
+            let after = prior.pop_front().unwrap();
+            if frame == 53 {
+                assert_eq!((before.len(), after.len()), (473, 472));
+            } else {
+                assert!(before == after, "body and picks at frame {frame}");
+            }
+        }
     }
 }
 
