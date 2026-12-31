@@ -559,6 +559,49 @@ fn veterancy_settings_match_the_installed_types() {
     ]
     .map(|kind| of(kind, Some(false)).count());
     assert_eq!(refused, [38, 40, 4]);
+    // One set of factors serves both ranks. A type lists what it gains.
+    let g = &rules.globals;
+    let factors = [
+        g.veteran_combat,
+        g.veteran_armor,
+        g.veteran_speed,
+        g.veteran_rof,
+        g.repair_rate,
+    ];
+    let expected = ["1.1", "1.5", "1.2", "0.6", ".016"].map(Decimal::parse);
+    assert_eq!(factors, expected);
+    let lists = |id: &str| {
+        let t = rules.techno(id).unwrap();
+        [&t.veteran_abilities, &t.elite_abilities].map(|l| l.join(" "))
+    };
+    assert_eq!(
+        lists("MTNK"),
+        [
+            "STRONGER FIREPOWER SIGHT FASTER",
+            "SELF_HEAL STRONGER FIREPOWER ROF"
+        ]
+    );
+    assert_eq!(lists("SMIN"), ["", ""]);
+    // No structure lists any, and only these seven words appear.
+    let mut words = std::collections::BTreeSet::new();
+    for t in rules.technos() {
+        for word in t.veteran_abilities.iter().chain(&t.elite_abilities) {
+            assert_ne!(t.kind, TechnoKind::Building, "{}", t.id);
+            words.insert(word.as_str());
+        }
+    }
+    assert_eq!(
+        words.into_iter().collect::<Vec<_>>(),
+        [
+            "FASTER",
+            "FIREPOWER",
+            "ROF",
+            "SCATTER",
+            "SELF_HEAL",
+            "SIGHT",
+            "STRONGER"
+        ]
+    );
     // Slaves, missiles and walls pay their killer nothing.
     let flags = |id: &str| {
         let t = rules.techno(id).unwrap();

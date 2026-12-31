@@ -106,6 +106,10 @@ pub struct TechnoType {
     pub deployed_crushable: Option<bool>,
     /// `Trainable=`: can be promoted. Units default to yes, buildings to no.
     pub trainable: Option<bool>,
+    /// `VeteranAbilities=` and `EliteAbilities=`: bonuses gained at each rank.
+    /// The elite list adds to the veteran one. No list means no bonuses.
+    pub veteran_abilities: Vec<String>,
+    pub elite_abilities: Vec<String>,
     /// `Insignificant=` and `DontScore=`: destroying it earns nothing.
     pub insignificant: Option<bool>,
     pub dont_score: Option<bool>,
@@ -581,6 +585,12 @@ pub struct Globals {
     /// for each level.
     pub veteran_ratio: Option<Decimal>,
     pub veteran_cap: Option<i64>,
+    /// Multipliers for damage dealt, top speed and the firing interval.
+    /// Damage taken is divided by `VeteranArmor`.
+    pub veteran_combat: Option<Decimal>,
+    pub veteran_speed: Option<Decimal>,
+    pub veteran_rof: Option<Decimal>,
+    pub veteran_armor: Option<Decimal>,
     pub build_speed: Option<Decimal>,
     pub buildup_time: Option<Decimal>,
     pub low_power_penalty_modifier: Option<Decimal>,
@@ -1061,6 +1071,8 @@ fn load_techno(
         crushable: sec.and_then(|x| x.get_bool("Crushable")),
         deployed_crushable: sec.and_then(|x| x.get_bool("DeployedCrushable")),
         trainable: sec.and_then(|x| x.get_bool("Trainable")),
+        veteran_abilities: list(sec, "VeteranAbilities"),
+        elite_abilities: list(sec, "EliteAbilities"),
         insignificant: sec.and_then(|x| x.get_bool("Insignificant")),
         dont_score: sec.and_then(|x| x.get_bool("DontScore")),
         unsellable: sec.and_then(|x| x.get_bool("Unsellable")),
@@ -1331,6 +1343,10 @@ fn load_globals(rules: &IniFile) -> Globals {
         occupy_weapon_range: dec(c, "OccupyWeaponRange"),
         veteran_ratio: dec(g, "VeteranRatio"),
         veteran_cap: int(g, "VeteranCap"),
+        veteran_combat: dec(g, "VeteranCombat"),
+        veteran_speed: dec(g, "VeteranSpeed"),
+        veteran_rof: dec(g, "VeteranROF"),
+        veteran_armor: dec(g, "VeteranArmor"),
         condition_red: dec(rules.section("AudioVisual"), "ConditionRed")
             .filter(|v| (Decimal::ZERO..=Decimal::ONE).contains(v)),
         build_speed: dec(g, "BuildSpeed"),
