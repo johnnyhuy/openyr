@@ -37,6 +37,8 @@ pub(crate) struct Muzzles {
     ordinary_windows: BTreeMap<u16, u64>,
     elite_window_sources: BTreeMap<u16, u64>,
     elite_windows: BTreeMap<u16, String>,
+    /// Where a structure's drawn turret stands, from its foundation centre.
+    turrets: BTreeMap<u16, (f32, f32)>,
 }
 
 fn coordinates(value: &str) -> Option<[i16; 3]> {
@@ -129,6 +131,17 @@ impl Muzzles {
         }
     }
 
+    /// Fire every gun of this type from its turret.
+    pub(super) fn mount_turret(&mut self, kind: u16, mount: Option<(f32, f32)>) {
+        if let Some(mount) = mount {
+            self.turrets.insert(kind, mount);
+        }
+    }
+
+    fn turret_mount(&self, kind: u16) -> Option<(f32, f32)> {
+        self.turrets.get(&kind).copied()
+    }
+
     pub(super) fn point(
         &self,
         kind: u16,
@@ -138,11 +151,16 @@ impl Muzzles {
         tilt: [i8; 2],
     ) -> Option<(u64, (f32, f32))> {
         let points = self.mount(kind, gun)?;
-        let offset = points.offsets?[usize::from(follow_up)];
-        Some((
-            points.source,
-            yr_render::tilted_firing_offset(facing, offset, tilt),
-        ))
+        let base = points.offsets.map(|pair| {
+            yr_render::tilted_firing_offset(facing, pair[usize::from(follow_up)], tilt)
+        });
+        let offset = match (base, self.turret_mount(kind)) {
+            (Some((x, y)), Some((mx, my))) => (x + mx, y + my),
+            (Some(p), None) => p,
+            (None, Some(m)) => m,
+            (None, None) => return None,
+        };
+        Some((points.source, offset))
     }
 
     fn missile_mount(&self, launch: yr_sim::Launch, source: u64) -> (f32, f32) {
@@ -313,9 +331,12 @@ impl Path {
         if mount.source != weapon {
             return None;
         }
-        let origin = mount.offsets.map_or((0., 0.), |pair| {
+        let base = mount.offsets.map_or((0., 0.), |pair| {
             yr_render::tilted_firing_offset(facing, pair[usize::from(follow_up)], tilt)
         });
+        let origin = muzzles
+            .turret_mount(kind)
+            .map_or(base, |(mx, my)| (base.0 + mx, base.1 + my));
         Some(Self {
             release_shift: (0., 0.),
             clipped: None,
@@ -1048,11 +1069,29 @@ mod tests {
         let ini = fs.read_ini("RULESMD.INI").unwrap();
         let art = fs.read_ini("ARTMD.INI").unwrap();
         let rules = Rules::load(&ini, &art);
+        // Worked out by hand from each `Foundation`, `TurretAnimX` and
+        // `TurretAnimY`: the canvas centre sits half a cell (15 pixels) above
+        // the first cell, and each further cell moves the centre 30 across
+        // and 15 down, half of that per side.
+        let mounts = BTreeMap::from([
+            ("NALASR", (0., -5.)),
+            ("NASAM", (0., -15.)),
+            ("GTGCAN", (3., -2.)),
+            ("NAFLAK", (0., -13.)),
+            ("YAGGUN", (0., 0.)),
+            ("YAREFN", (-25., -15.)),
+            ("CAOUTP", (-45., -38.5)),
+            ("CAEAST02", (0., -75.)),
+        ]);
         let mut bank = Muzzles::default();
         let mut checked = 0;
         for (kind, t) in rules.technos().enumerate() {
             let kind = u16::try_from(kind).unwrap();
             bank.register(kind, t, &rules, &art);
+            let turret_mount = mounts.get(t.id.as_str()).copied();
+            let found = yr_render::building_turret_mount(&fs, t);
+            assert_eq!(found, turret_mount, "{} turret mount", t.id);
+            bank.mount_turret(kind, found);
             let named = [
                 (None, false, t.primary.as_ref(), "PrimaryFireFLH".to_owned()),
                 (
@@ -1090,9 +1129,20 @@ mod tests {
                 };
                 let offset = art.value(&t.image, field).map(|v| coordinates(v).unwrap());
                 for facing in (0..=255u8).step_by(32) {
+                    let expected = match (offset, turret_mount) {
+                        (Some(p), Some((mx, my))) => {
+                            let (x, y) = yr_render::firing_offset(facing, p);
+                            Some((weapon.source_id(), (x + mx, y + my)))
+                        }
+                        (Some(p), None) => {
+                            Some((weapon.source_id(), yr_render::firing_offset(facing, p)))
+                        }
+                        (None, Some(m)) => Some((weapon.source_id(), m)),
+                        (None, None) => None,
+                    };
                     assert_eq!(
                         bank.point(kind, facing, gun(mode, secondary), false, [0; 2]),
-                        offset.map(|p| (weapon.source_id(), yr_render::firing_offset(facing, p))),
+                        expected,
                         "{} {field} {} at {facing}",
                         t.id,
                         weapon.id

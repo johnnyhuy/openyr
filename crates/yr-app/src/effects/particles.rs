@@ -144,6 +144,8 @@ impl Sources {
             }
             if let (Ok(kind), Some(t)) = (u16::try_from(i), rules.techno(id)) {
                 out.muzzles.register(kind, t, rules, art);
+                out.muzzles
+                    .mount_turret(kind, yr_render::building_turret_mount(fs, t));
                 if let Some(blast) = rocking::destruction(t, ini, rules) {
                     out.destruction.insert(kind, blast);
                 }

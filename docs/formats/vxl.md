@@ -748,3 +748,114 @@ groups crossed a pixel boundary at each step.
 The mean horizontal step changed sign twice even though none of the 180
 points reversed. These are OpenYR measurements at tick zero. Comparing
 slow turns with independent observations remains open in #983.
+
+## Structure turrets (#1818)
+
+Eight structures in the installed `RULESMD.INI` set `Turret=yes` and
+`TurretAnim=`. All eight set `TurretAnimIsVoxel=true` in rules and
+`NewTheater=yes` in `ARTMD.INI`. None ship a damaged turret model or
+theater-specific VXL files; all live in `LOCAL.MIX` or `LOCALMD.MIX` and
+use the theater unit palette (`UNIT*.PAL`) with `VOXELS.VPL`.
+
+| Type | TurretAnim | X | Y | ZAdjust | Installed VXL / HVA files | Limbs / frames | Remap voxels |
+| --- | --- | ---: | ---: | ---: | --- | --- | ---: |
+| `NALASR` | `LASER` | none (0) | 10 | -20 | `LASER.VXL`, `LASER.HVA` | 1 / 1 | 621 |
+| `NASAM` | `SAM` | none (0) | none (0) | -20 | `SAM.VXL`, `SAM.HVA` | 1 / 1 | 590 |
+| `GTGCAN` | `GTGCANTUR` | 3 | 28 | -60 | `GTGCANTUR.VXL/HVA`, `GTGCANBARL.VXL/HVA` | 1 / 1 + 1 / 1 | 2,676 + 1,033 |
+| `NAFLAK` | `FLAKTUR` | 0 | 2 | -40 | `FLAKTUR.VXL`, `FLAKTUR.HVA` | 1 / 1 | 862 |
+| `YAGGUN` | `YAGGUN` | 0 | 15 | -40 | `YAGGUN.VXL`, `YAGGUN.HVA` | 3 / 2 | 1,163 |
+| `YAREFN` | `SMINTUR` | -25 | 15 | -50 | `SMINTUR.VXL`, `SMINTUR.HVA` | 1 / 1 | 0 |
+| `CAOUTP` | `OUTP` | -30 | 14 | -140 | `OUTP.VXL`, `OUTP.HVA` | 1 / 1 | 590 |
+| `CAEAST02` | `CAHEAD` | 0 | -45 | -150 | `CAHEAD.VXL`, `CAHEAD.HVA` | 1 / 1 | 0 |
+
+`GTGCAN` is the only installed structure with a separate barrel file. Its
+`TurretAnim` ends in `TUR`, and the archive holds `GTGCANBARL.VXL` and
+`GTGCANBARL.HVA` with the same HVA translation as `GTGCANTUR.HVA`,
+extending the gun barrel along positive X from 21.46 to 74.79 model units.
+OpenYR probes `<TurretAnim>BARL`, `<TurretAnim without TUR>BARL`, and
+`<Image>BARL` in order and keeps the first barrel that parses and fits the
+unit sprite size cap. When none does, the turret body still draws alone.
+
+ModEnc states that a structure needs `NewTheater=yes` or its turret is not
+drawn. OpenYR follows that when it reads the rules, so drawing, map previews
+and firing points agree. No installed structure tests the opposite case.
+
+`YAGGUN.HVA` holds two frames across three limbs where frame 1 rotates the
+twin barrels by 60 degrees. OpenYR draws frame 0 at rest; spinning the
+barrels during fire is not wired yet. `CAEAST02` sets `Remapable=no` in
+`ARTMD.INI` and `CAHEAD.VXL` and `SMINTUR.VXL` contain zero voxels in the
+16..31 remap range.
+
+### Anchor, depth and drawing policy
+
+`TurretAnimX` and `TurretAnimY` are screen-pixel offsets from the building
+SHP canvas centre (`(0, -15)` from the top-left footprint cell centre), the
+same anchor used by `ActiveAnimX` and `ActiveAnimY`. Each structure turret
+renders without a ground shadow (`VoxelStyle::Vehicle { shadow: None }`),
+uses building cell lighting and local light posts (`ObjectLights::building`),
+applies the building Force Shield additive tint, and uses
+`SpriteCanvas::Projected` so its anchor stays steady at fractional zoom.
+Decoded sprites sit in a bounded 512-entry cache keyed by turret name,
+structure image, owner colour, facing, offset, light level and shield tint.
+
+While the construction sheet plays (`BuildingAnimation::construction`),
+forwards when built or backwards when packed up, the turret is hidden so it
+never floats over a half-built base. A sale removes the structure at once.
+Fallen debris is drawn by the destruction effect rather than the building
+sprite, and placement ghosts and selection boxes use the footprint and base
+dimensions. On damage, the base switches to its damaged frame while the
+turret model stays intact. A positive `TurretAnimZAdjust` inserts the turret
+behind the base layer; zero or negative values draw it above the base and
+active overlays. `BuildingArt::idle_extent` expands by the turret offset and
+model reach so a shrouded neutral structure with an overhanging turret
+still clips cleanly at the shroud edge. Static map previews (`render_map`)
+also draw structure turrets, at the heading the map gives the structure.
+
+### Where shots start
+
+Shots used to leave from the middle of the footprint. A structure whose
+turret draws now fires from the turret's own origin, which
+`building_turret_mount` works out from `Foundation`, `TurretAnimX` and
+`TurretAnimY`. A structure whose model is missing or broken keeps firing from
+the middle.
+
+The table gives the distance in pixels from the installed `PrimaryFireFLH`
+to the nearest pixel the turret draws, worst and average over 16 headings.
+
+| Type | Foundation | Mount from the middle | From the middle, worst (average) | From the mount, worst (average) |
+| --- | --- | --- | ---: | ---: |
+| `NALASR` | 1x1 | 0, -5 | 0.6 (0.4) | 2.2 (1.0) |
+| `NASAM` | 1x1 | 0, -15 | 9.9 (4.3) | 0.6 (0.4) |
+| `GTGCAN` | 2x2 | 3, -2 | 0.5 (0.4) | 0.5 (0.4) |
+| `NAFLAK` | 1x1 | 0, -13 | 4.0 (1.6) | 0.6 (0.4) |
+| `YAGGUN` | 1x1 | 0, 0 | 3.2 (1.9) | 3.2 (1.9) |
+| `YAREFN` | 2x2 | -25, -15 | 28.8 (21.3) | 0.8 (0.4) |
+| `CAOUTP` | 4x3 | -45, -38.5 | 51.2 (39.6) | 0.5 (0.3) |
+
+`CAEAST02` is armed but lists no firing point, so its shots start at the
+mount. Five of the seven installed firing points land
+within a pixel of the drawn gun at every heading, four of them only because
+of the mount, which supports reading `PrimaryFireFLH` from the turret's
+origin. `NALASR` is slightly worse
+than before. `GTGCAN` starts its shot on the barrel but short of its end,
+because `PrimaryFireFLH=250,0,230` is 41.4 model units forward and
+`GTGCANBARL.VXL` reaches 74.8. The installed value is used as it is.
+
+### Missing behaviour and unverified items
+
+Sheet turrets (`TurretAnimIsVoxel=no`) are not supported because none of
+the installed structures use them and no installed fixture establishes their
+frame count or facing order. They are skipped at load time so the base
+structure still draws.
+
+Part 1 is drawing only and leaves `yr-sim`, saves and state hashes
+unchanged. Defence turrets therefore jump directly to the firing direction
+on each shot (`Sim::defence_facing`, defaulting to 0 before the first shot)
+instead of turning at `ROT` before firing; turning is deferred to part 2.
+
+The following items have not been compared against recordings of the
+original game: initial rest facing before the first shot, whether idle
+turrets return to a rest heading, `YAGGUN` barrel spin cadence while firing,
+exact Z-buffer vs painter ordering against units and tall neighbours,
+terrain-height lighting on structure models (currently only world ambient
+and local light posts apply), and where the flash sits on `GTGCAN`.

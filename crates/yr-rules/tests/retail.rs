@@ -746,3 +746,42 @@ fn retail_build_limits_match_installed_rules() {
     }
     assert_eq!((buildings, infantry, other), (9, 3, 0));
 }
+
+#[test]
+fn retail_building_turrets_match_the_eight_installed_structures() {
+    let Some(r) = retail() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let mut found: Vec<_> = r
+        .buildings
+        .iter()
+        .filter_map(|b| b.turret.as_ref().map(|t| (b.id.as_str(), t)))
+        .collect();
+    found.sort_by_key(|(id, _)| *id);
+    let expected = [
+        ("CAEAST02", "CAHEAD", true, 0, -45, -150),
+        ("CAOUTP", "OUTP", true, -30, 14, -140),
+        ("GTGCAN", "GTGCANTUR", true, 3, 28, -60),
+        ("NAFLAK", "FLAKTUR", true, 0, 2, -40),
+        ("NALASR", "LASER", true, 0, 10, -20),
+        ("NASAM", "SAM", true, 0, 0, -20),
+        ("YAGGUN", "YAGGUN", true, 0, 15, -40),
+        ("YAREFN", "SMINTUR", true, -25, 15, -50),
+    ];
+    assert_eq!(found.len(), expected.len());
+    for ((id, got), (exp_id, anim, is_voxel, x, y, z_adjust)) in found.into_iter().zip(expected) {
+        assert_eq!(id, exp_id);
+        assert_eq!(
+            got,
+            &yr_rules::BuildingTurret {
+                anim: anim.into(),
+                is_voxel,
+                x,
+                y,
+                z_adjust,
+            },
+            "{id}"
+        );
+    }
+}

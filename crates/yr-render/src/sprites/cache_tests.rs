@@ -54,6 +54,7 @@ fn bank() -> SpriteBank {
         map_structures: Default::default(),
         map_unit_kinds: Default::default(),
         layers: Default::default(),
+        turrets: Default::default(),
         effects: Default::default(),
         projectiles: Default::default(),
     }
@@ -416,6 +417,7 @@ fn damaged_building_overlays_fall_back_only_when_the_selected_frame_cannot_decod
                     red_health: damaged,
                     powered: true,
                     shielded: false,
+                    turret_facing: 0,
                 },
             )
             .unwrap(),

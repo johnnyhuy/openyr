@@ -1785,7 +1785,15 @@ impl App {
                 let remap = marker_remap(bank, m, *owner);
                 if let Some(animation) = m.building {
                     if let Some(building) = bank.get_building(id, remap, animation) {
-                        for layer in building.bib.into_iter().chain(building.layers) {
+                        for layer in building.bib.into_iter().chain(
+                            building
+                                .layers
+                                .into_iter()
+                                .enumerate()
+                                .filter_map(|(i, l)| {
+                                    (building.turret_index != Some(i)).then_some(l)
+                                }),
+                        ) {
                             blit_sprite(
                                 frame,
                                 fw,
@@ -1939,12 +1947,17 @@ impl App {
                         if let Some(building) =
                             bank.get_building_with_ramp(id, remap, animation, open)
                         {
-                            for layer in building.layers {
+                            for (i, layer) in building.layers.into_iter().enumerate() {
+                                let canvas = if building.turret_index == Some(i) {
+                                    yr_render::sprites::SpriteCanvas::Projected(layer)
+                                } else {
+                                    yr_render::sprites::SpriteCanvas::Sheet(layer)
+                                };
                                 blit_sprite(
                                     frame,
                                     fw,
                                     fh,
-                                    layer,
+                                    canvas,
                                     m.ax,
                                     m.ay,
                                     k,
@@ -1990,12 +2003,17 @@ impl App {
                     if let Some(building) = bank.get_building_with_ramp(id, remap, animation, true)
                     {
                         if let Some(start) = building.roof_start {
-                            for &layer in &building.layers[start..] {
+                            for (i, &layer) in building.layers[start..].iter().enumerate() {
+                                let canvas = if building.turret_index == Some(start + i) {
+                                    yr_render::sprites::SpriteCanvas::Projected(layer)
+                                } else {
+                                    yr_render::sprites::SpriteCanvas::Sheet(layer)
+                                };
                                 blit_sprite(
                                     frame,
                                     fw,
                                     fh,
-                                    layer,
+                                    canvas,
                                     host.ax,
                                     host.ay,
                                     k,

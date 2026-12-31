@@ -54,6 +54,7 @@ pub fn building_animation(
         damaged: i128::from(building.hp) * 2 <= i128::from(building.max_hp),
         powered: produced >= drained,
         shielded: sim.building_shield_ticks(building.id) > 0,
+        turret_facing: sim.defence_facing(building.id).unwrap_or(0),
     }
 }
 
@@ -132,6 +133,7 @@ impl<'a> BuildingAnimations<'a> {
             damaged: i128::from(b.hp) * 2 <= i128::from(b.max_hp),
             powered: owner.is_none_or(|o| o.power.0 >= o.power.1),
             shielded: self.sim.building_shield_ticks(b.id) > 0,
+            turret_facing: self.sim.defence_facing(b.id).unwrap_or(0),
         }
     }
 }

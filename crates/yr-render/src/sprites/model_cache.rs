@@ -6,6 +6,7 @@ use crate::voxels::VoxelModel;
 pub(super) struct ModelVariant {
     pub turret: u8,
     pub empty_rack: bool,
+    pub building_turret: bool,
 }
 
 pub(super) type ModelKey = (String, ModelVariant);

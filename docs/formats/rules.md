@@ -2056,3 +2056,22 @@ orders and sales still waiting (`QueuePreview`). They do not foresee a vehicle
 that deploys in that same tick. If its structure has a limit, a click can be
 taken and spoken and then refused by the simulation. No installed type is
 affected.
+
+## Structure turret rules (#1818)
+
+`TechnoType` parses structure turret presentation metadata into
+`turret: Option<BuildingTurret>` when `Turret=yes`, `TurretAnim=` is present
+and the art section sets `NewTheater=yes`: `TurretAnim`, `TurretAnimIsVoxel` (default `false`),
+`TurretAnimX`, `TurretAnimY`, and `TurretAnimZAdjust` (all default `0`).
+Values are validated as hostile input: `TurretAnim` must be non-empty,
+at most 64 bytes, and ASCII alphanumeric plus `_` or `-`; `TurretAnimX` and
+`TurretAnimY` must satisfy `abs <= 512`; `TurretAnimZAdjust` must satisfy
+`abs <= 4096`. Any out-of-range or malformed field drops the turret spec so
+the base structure still loads cleanly.
+
+In the installed `RULESMD.INI`, eight structures carry a valid spec:
+`CAEAST02`, `CAOUTP`, `GTGCAN`, `NAFLAK`, `NALASR`, `NASAM`, `YAGGUN`, and
+`YAREFN`, all with `TurretAnimIsVoxel=true`. `ATESLA` and `TESLA` set
+`Turret=no` and `TurretAnimZAdjust=-100` without `TurretAnim`, so they
+resolve to `None`. These fields are presentation-only and do not alter
+simulation hashes or saves. See [structure turrets](vxl.md#structure-turrets-1818).

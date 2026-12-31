@@ -184,6 +184,86 @@ impl VoxelModel {
         Self::load_variant(vfs, image, 0)
     }
 
+    /// Load a structure's voxel turret (`TurretAnim=`) and optional barrel.
+    pub(crate) fn load_building_turret(
+        vfs: &AssetFs,
+        anim: &str,
+        building_image: &str,
+    ) -> Option<Self> {
+        let load = |stem: &str| {
+            let vxl = VxlFile::parse(vfs.read(&format!("{stem}.VXL"))?).ok()?;
+            let hva = vfs
+                .read(&format!("{stem}.HVA"))
+                .and_then(|data| yr_formats::HvaFile::parse(data).ok());
+            Some(Part::new(vxl, hva))
+        };
+        let has_voxels = |part: &Part| {
+            part.vxl.limbs.iter().any(|limb| {
+                let Some(m) = pose(part, limb, 0) else {
+                    return false;
+                };
+                limb.voxels
+                    .iter()
+                    .any(|voxel| model_point(limb, &m, voxel).is_some())
+            })
+        };
+        let anim = anim.to_ascii_uppercase();
+        let building_image = building_image.to_ascii_uppercase();
+        let mut turret = load(&anim)?;
+        let mut candidates = vec![format!("{anim}BARL")];
+        if let Some(stem) = anim.strip_suffix("TUR") {
+            if !stem.is_empty() {
+                candidates.push(format!("{stem}BARL"));
+            }
+        }
+        let image_barl = format!("{building_image}BARL");
+        if !candidates.contains(&image_barl) {
+            candidates.push(image_barl);
+        }
+        for stem in &candidates {
+            let Some(barrel) = load(stem).filter(has_voxels) else {
+                continue;
+            };
+            let mut armed = Self {
+                parts: vec![turret, barrel],
+            };
+            if armed.fits_unit_sprite() {
+                return Some(armed);
+            }
+            turret = armed.parts.swap_remove(0);
+        }
+        let model = Self {
+            parts: vec![turret],
+        };
+        model.fits_unit_sprite().then_some(model)
+    }
+
+    /// Conservative horizontal and vertical pixel reach from the model origin
+    /// across every facing, for shroud culling without decoding frames.
+    pub(crate) fn bounding_reach(&self) -> (u32, u32) {
+        let mut max_r = 0.0_f32;
+        let mut max_z = 0.0_f32;
+        for part in &self.parts {
+            for limb in &part.vxl.limbs {
+                let Some(m) = pose(part, limb, 0) else {
+                    continue;
+                };
+                for voxel in &limb.voxels {
+                    let Some([x, y, z]) = model_point(limb, &m, voxel) else {
+                        continue;
+                    };
+                    max_r = max_r.max(x.hypot(y));
+                    max_z = max_z.max(z.abs());
+                }
+            }
+        }
+        let rx = (max_r + 4.0).ceil().min(MAX_SPRITE_SIDE) as u32;
+        let ry = (max_r * 0.5 + max_z * Projection::vertical_scale() + 4.0)
+            .ceil()
+            .min(MAX_SPRITE_SIDE) as u32;
+        (rx, ry)
+    }
+
     pub(crate) fn load_variant(vfs: &AssetFs, image: &str, variant: u8) -> Option<Self> {
         let load = |suffix: &str| {
             let stem = format!("{image}{suffix}");
@@ -227,6 +307,7 @@ impl VoxelModel {
 pub(crate) struct VoxelPaint<'a> {
     pub(crate) tilt: [i8; 2],
     pub(crate) turret: Option<u16>,
+    pub(crate) tint: Option<[u8; 3]>,
     palette: &'a Palette,
     remap: Option<[u8; 3]>,
     style: VoxelStyle,
@@ -243,6 +324,7 @@ impl<'a> VoxelPaint<'a> {
             style,
             tilt: [0; 2],
             turret: None,
+            tint: None,
             table: None,
             indexed: None,
             light: None,
@@ -804,7 +886,7 @@ fn raster(
             if pixel[3] == 0 {
                 continue;
             }
-            let source = crate::lighting::lit(paint.light, pixel);
+            let source = apply_tint(crate::lighting::lit(paint.light, pixel), paint.tint);
             let (x, y) = (left + i % width, top + i / width);
             let at = (y * w + x) * 4;
             rgba[at..at + 4].copy_from_slice(&source);
@@ -865,13 +947,22 @@ fn raster(
                 surface[..3].copy_from_slice(&sum.map(|v| ((v + covered / 2) / covered) as u8));
             }
             surface[3] = alpha as u8;
-            let source = crate::lighting::lit(paint.light, surface);
+            let source = apply_tint(crate::lighting::lit(paint.light, surface), paint.tint);
             let (x, y) = (left + x, top + y);
             let at = (y * w + x) * 4;
             blend_pixel(&mut rgba[at..at + 4], source);
             on_pixel(x, y, source);
         }
     }
+}
+
+fn apply_tint(mut rgba: [u8; 4], tint: Option<[u8; 3]>) -> [u8; 4] {
+    if let Some([r, g, b]) = tint {
+        rgba[0] = rgba[0].saturating_add(r);
+        rgba[1] = rgba[1].saturating_add(g);
+        rgba[2] = rgba[2].saturating_add(b);
+    }
+    rgba
 }
 
 pub(crate) fn blend_pixel(dest: &mut [u8], source: [u8; 4]) {
