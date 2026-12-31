@@ -424,6 +424,22 @@ its offset from the same foundation cell as the flash. Missing offsets
 use the building centre. The camera fit below approximates the measured
 balance. These trials did not measure distant shots or off-screen limits.
 
+## Unit gunfire (#1787)
+
+Unit gunfire has not been recorded in the original, so this follows the
+measured behaviour of occupied-building shots and movement sounds.
+Ordinary unit weapon reports now take the same camera balance as
+building shots, for the primary and secondary slots and for burst
+follow-up shots. The balance comes from the unit's position on the
+firing tick and the current camera. A shooter removed on that tick keeps
+its last position, so the report still comes from the place it fired
+from. Shooters at or past the screen edge keep
+the clamped edge balance, and playback without a camera stays centred.
+Whether a report plays at all still follows local sight, so a shooter
+hidden by fog stays silent. Unit replies, EVA announcements and
+interface sounds stay centred. Distance volume through `Range` and
+`MinVolume` remains separate unmeasured work.
+
 ## Unit replies and physical entry sounds (#1238, #1239, #1240)
 
 With sound at 0.03 and voice at zero, an offline office entry started

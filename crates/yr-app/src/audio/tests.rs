@@ -1252,6 +1252,7 @@ fn movement_audio_does_not_restart_after_loading_an_active_route() {
     );
 }
 
+mod gunfire;
 mod history;
 mod impacts;
 mod phases;

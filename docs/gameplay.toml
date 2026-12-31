@@ -683,6 +683,14 @@ target = "yr-app --lib"
 test = "movement_audio_separates_the_order_from_two_actual_departures"
 
 [[scenario]]
+scope = "Unit gunfire follows its place on the screen for both weapon slots, burst follow-ups, edge shooters and a shooter removed on its firing tick, while replies and announcements stay centred"
+state = "implemented"
+issue = 1787
+groups = ["audio", "combat"]
+target = "yr-app --lib"
+test = "unit_gunfire_follows_its_place_on_the_screen"
+
+[[scenario]]
 scope = "First engine cue and mixed samples on a tracked reversal, stop before travel and stationary aim"
 state = "implemented"
 issue = 1575
