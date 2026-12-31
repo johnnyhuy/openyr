@@ -754,16 +754,16 @@ fn beam_survives_same_tick_death_supports_buildings_windows_cap_and_hostile_rule
     let house_spec = WeaponSpec::from_rules(&rules, "HouseLaser").unwrap();
     let mut app = authored_app(session);
     app.pending.extend([
-        spawn_unit(laser_kind, 7, 10, 500, Some(house_spec)),
+        // Both 1 HP units start on the same side so tick 1 is peaceful.
+        spawn_unit(laser_kind, 7, 10, 1, Some(house_spec)),
         Command::AssignOwner {
             id: 1,
             owner: OWNER_PLAYER,
         },
-        // 1 HP target dies on the exact firing tick.
-        spawn_unit(laser_kind, 12, 10, 1, None),
+        spawn_unit(laser_kind, 12, 10, 1, Some(house_spec)),
         Command::AssignOwner {
             id: 2,
-            owner: OWNER_ENEMY,
+            owner: OWNER_PLAYER,
         },
         Command::PlaceBuilding {
             kind: tower_kind,
@@ -780,15 +780,24 @@ fn beam_survives_same_tick_death_supports_buildings_windows_cap_and_hostile_rule
         spawn_unit(bad_kind, 6, 8, 200, None),
     ]);
     app.tick_session();
-    // Both target (by fatal beam) and shooter (destroyed on same tick) die together.
+    assert!(app.effects.beams.is_empty());
+    // Both units fire lethal beams at each other and die on the exact same tick.
     app.pending.extend([
+        Command::AssignOwner {
+            id: 2,
+            owner: OWNER_ENEMY,
+        },
         Command::Attack { id: 1, target: 2 },
-        Command::Destroy { id: 1 },
+        Command::Attack { id: 2, target: 1 },
     ]);
     app.tick_session();
     let s = app.session.as_ref().unwrap();
+    let tick = s.sim.tick();
     assert!(s.sim.units().iter().all(|u| u.id != 1 && u.id != 2));
-    assert_eq!(app.effects.beams.len(), 1);
+    assert_eq!(app.effects.beams.len(), 2);
+    assert!(app.effects.beams.iter().all(|b| b.born == tick));
+    assert_eq!(app.effects.beams[0].shooter, 1);
+    assert_eq!(app.effects.beams[1].shooter, 2);
     assert_eq!(
         app.effects.beams[0].to,
         (
@@ -796,7 +805,14 @@ fn beam_survives_same_tick_death_supports_buildings_windows_cap_and_hostile_rule
             Fix::from_int(10) + Fix::from_raw(128)
         )
     );
-    // Keep drawing the beam after both shooter and target are gone.
+    assert_eq!(
+        app.effects.beams[1].to,
+        (
+            Fix::from_int(7) + Fix::from_raw(128),
+            Fix::from_int(10) + Fix::from_raw(128)
+        )
+    );
+    // Keep drawing the beams after both shooter and target are gone.
     let frame = compose_sized(&app);
     assert!(frame
         .as_chunks::<4>()
