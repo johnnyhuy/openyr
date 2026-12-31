@@ -811,6 +811,36 @@ fn retail_build_limits_match_installed_rules() {
 }
 
 #[test]
+fn installed_defences_have_these_turrets_and_turn_rates() {
+    let Some(r) = retail() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    // Read by hand from rulesmd.ini. GAPILL gives no Turret, which defaults
+    // to yes on a structure.
+    for (id, has_turret, rot) in [
+        ("NALASR", true, Some(10)),
+        ("YAGGUN", true, Some(10)),
+        ("NASAM", true, Some(8)),
+        ("NAFLAK", true, Some(8)),
+        ("GTGCAN", true, Some(1)),
+        ("CAEAST02", true, Some(3)),
+        ("CAOUTP", true, None),
+        ("YAREFN", true, None),
+        ("GAPILL", true, Some(10)),
+        ("TESLA", false, None),
+        ("ATESLA", false, None),
+    ] {
+        let t = r.techno(id).unwrap();
+        assert_eq!((t.has_turret, t.rot), (has_turret, rot), "{id}");
+    }
+    // Everywhere else a missing Turret means no.
+    assert!(r.techno("HTNK").unwrap().has_turret);
+    assert!(!r.techno("AMCV").unwrap().has_turret);
+    assert!(!r.techno("E1").unwrap().has_turret);
+}
+
+#[test]
 fn retail_building_turrets_match_the_eight_installed_structures() {
     let Some(r) = retail() else {
         eprintln!("skip: retail install not present");

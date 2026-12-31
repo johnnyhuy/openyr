@@ -223,6 +223,8 @@ pub struct TechnoType {
     pub elite_secondary: Option<String>,
     /// An aimed mounting. Continuously spinning tops have their own motion.
     pub aimed_turret: bool,
+    /// `Turret=`, which defaults to yes on structures and to no elsewhere.
+    pub has_turret: bool,
     pub gunner: bool,
     /// `IsChargeTurret=`: normal and elite weapons are `Weapon1` and
     /// `EliteWeapon1`, without a gunner selecting a slot.
@@ -1359,6 +1361,9 @@ fn load_techno(
         elite_secondary: reference(sec, "EliteSecondary"),
         aimed_turret: sec.and_then(|s| s.get_bool("Turret")) == Some(true)
             && sec.and_then(|s| s.get_bool("TurretSpins")) != Some(true),
+        has_turret: sec
+            .and_then(|s| s.get_bool("Turret"))
+            .unwrap_or(kind == TechnoKind::Building),
         gunner: sec.and_then(|s| s.get_bool("Gunner")) == Some(true),
         is_charge_turret: sec.and_then(|s| s.get_bool("IsChargeTurret")) == Some(true),
         ifv_mode: int(sec, "IFVMode").and_then(|n| n.try_into().ok()),
