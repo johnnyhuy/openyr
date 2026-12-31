@@ -743,6 +743,172 @@ issue = 1792
 groups = ["movement"]
 
 [[scenario]]
+scope = "Kills add up to veteran at VeteranRatio times the unit's cost and elite at the next multiple. Reaching it exactly is enough, which is an assumption"
+state = "approximate"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "kills_add_up_to_veteran_and_then_elite"
+
+[[scenario]]
+scope = "Fractional ratios, a lower cap and the credit just below each threshold"
+state = "implemented"
+issue = 1785
+groups = ["combat", "determinism"]
+target = "yr-sim --lib"
+test = "thresholds_are_exact_for_a_fractional_ratio_and_a_lower_cap"
+
+[[scenario]]
+scope = "One valuable victim gives both ranks and progress past a threshold is kept. The original is unmeasured"
+state = "approximate"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "one_valuable_victim_can_give_both_ranks"
+
+[[scenario]]
+scope = "Own, neutral and worthless victims pay nothing. ModEnc says neutral victims count"
+state = "approximate"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "friends_neutrals_and_worthless_victims_earn_nothing"
+
+[[scenario]]
+scope = "Two shooters hitting one victim on one tick give one credit, to the hit that emptied its health"
+state = "implemented"
+issue = 1785
+groups = ["combat", "determinism"]
+target = "yr-sim --lib"
+test = "a_victim_hit_twice_on_one_tick_is_credited_to_the_lethal_hit"
+
+[[scenario]]
+scope = "A shot that lands after its shooter has gone pays nobody"
+state = "implemented"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_shell_pays_only_while_its_shooter_lives"
+
+[[scenario]]
+scope = "Area damage credits the shooter for every enemy it kills"
+state = "implemented"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_blast_credits_every_enemy_it_kills"
+
+[[scenario]]
+scope = "A launcher earns the kills of its missiles"
+state = "implemented"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_launcher_earns_the_kills_of_its_missiles"
+
+[[scenario]]
+scope = "A soldier earns from a window and keeps the total outside. Promotion applies at once, where ModEnc says on leaving"
+state = "approximate"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_soldier_earns_from_a_window_and_keeps_the_rank_outside"
+
+[[scenario]]
+scope = "A gunner vehicle earns instead of its passenger"
+state = "implemented"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_gunner_vehicle_earns_instead_of_its_passenger"
+
+[[scenario]]
+scope = "A vehicle earns the infantry it drives over"
+state = "implemented"
+issue = 1785
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "a_vehicle_earns_the_infantry_it_crushes"
+
+[[scenario]]
+scope = "A rank survives deploying and packing up"
+state = "implemented"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_rank_survives_deploying_and_packing_up"
+
+[[scenario]]
+scope = "A save on the tick of a promotion keeps it"
+state = "implemented"
+issue = 1785
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_save_on_the_tick_of_a_promotion_keeps_it"
+
+[[scenario]]
+scope = "A busy match saves, reloads and reaches the same state from every tick"
+state = "implemented"
+issue = 1785
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_busy_match_saves_and_resumes_on_every_tick"
+
+[[scenario]]
+scope = "A save without the rank rules counts no kills and encodes the same bytes"
+state = "implemented"
+issue = 1785
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "an_older_save_counts_no_kills_and_encodes_the_same_bytes"
+
+[[scenario]]
+scope = "Restarting a restored match keeps the rank rules it was saved with"
+state = "implemented"
+issue = 1785
+groups = ["combat", "save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_the_saved_veterancy_rules"
+
+[[scenario]]
+scope = "The marker frames in PIPS.SHP are one and three gold chevrons on one baseline"
+state = "implemented"
+issue = 1785
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "retail_rank_frames_are_one_and_three_gold_chevrons"
+
+[[scenario]]
+scope = "A vehicle shows one chevron and then three. The distance from the body is an OpenYR choice"
+state = "approximate"
+issue = 1785
+groups = ["combat", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_van_gains_one_chevron_and_then_three"
+
+[[scenario]]
+scope = "Infantry and deployed vehicles carry the same marker"
+state = "implemented"
+issue = 1785
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "infantry_and_deployed_vehicles_carry_the_same_marker"
+
+[[scenario]]
+scope = "An enemy's marker shows only while it is in sight"
+state = "implemented"
+issue = 1785
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "an_enemy_rank_shows_only_while_the_unit_is_in_sight"
+
+[[scenario]]
+scope = "Rank bonuses, listed abilities, elite weapons and promotion sounds"
+state = "missing"
+issue = 1785
+groups = ["combat", "audio"]
+
+[[scenario]]
 scope = "A displayed half turn agrees with eight slower steering steps"
 state = "implemented"
 issue = 1561

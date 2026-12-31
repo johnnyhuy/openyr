@@ -344,6 +344,58 @@ These parts are not modelled.
 - Radiation from `RadLevel`.
 - Suicide attacks.
 
+## Unit ranks (#1785)
+
+`[General]` sets `VeteranRatio=3.0` and `VeteranCap=2`. Its comments say a
+unit must destroy this multiple of its own value to become a veteran, per
+level, and that the cap is the highest level it can reach. `Trainable`
+decides whether a type can be promoted. Its comment gives a default of yes
+for units and no for buildings. The deployed Slave Miner (`YAREFN`) is the
+only installed building that sets it to yes.
+
+In a new match a unit collects the `Cost` of every enemy it destroys. It
+becomes a veteran at three times its own `Cost` and elite at six times.
+Six Conscripts promote a GI and twelve make it elite. A Grizzly needs 21
+and 42. A rank only shows a marker for now. The bonuses in `VeteranCombat`
+and its neighbours, the listed abilities, elite weapons and promotion
+sounds have no effect yet.
+
+The credit goes to whoever fired the hit that emptied the victim's health.
+A blast pays for each enemy it kills. A launcher earns the kills of its
+missiles, a gunner vehicle earns instead of its passenger, and a soldier
+at a window earns for themselves. A vehicle earns the infantry it drives
+over. A shot that lands after its shooter has gone pays nobody. Own and
+neutral victims pay nothing. The total follows a unit into and out of
+buildings and transports, through repair, and between the two forms of a
+vehicle that deploys.
+
+Several details are assumptions that have not been checked in the original
+game.
+
+- Value means `Cost`, as [ModEnc describes it](https://modenc.renegadeprojects.com/VeteranRatio).
+  A type without a positive cost neither pays nor ranks.
+- Reaching the multiple exactly is enough. ModEnc says the total has to
+  exceed it.
+- Neutral victims pay nothing. ModEnc says they count.
+- Progress past a threshold is kept, so one valuable victim can give both
+  ranks at once. Counting stops when the highest rank is reached.
+- A promotion inside a building or transport applies at once. ModEnc says
+  a garrisoned soldier is promoted [on leaving](https://modenc.renegadeprojects.com/Trainable).
+- `DontScore` and `Insignificant` types still pay. ModEnc says they do not.
+
+`PIPS.SHP` holds the marker. Frame 14 is a single gold chevron and frame
+15 is three on the same baseline. Both use only the gold palette entries
+156 to 159. Of the other 19 frames one does the same, and it is a square
+of two by two pixels. The [Ares documentation](https://ares-developers.github.io/Ares-docs/new/customizableinsignia.html)
+also names the 15th and 16th frames of that file for veteran and elite.
+Without the file OpenYR draws its own chevrons. The marker sits at the
+lower right of the body and shows on every visible unit, including
+enemies. Its distance from the body is an OpenYR choice.
+
+A match stores one total per unit, and the rank follows from the resolved
+rules saved beside it. A save without those rules counts no kills and
+keeps its state hash and bytes, including after a restart.
+
 ## Infantry group moves (#1116)
 
 In a private offline skirmish on level ground at speed 3, I selected
