@@ -532,6 +532,16 @@ impl SpriteBank {
             .rules_ini
             .value(infantry, "OccupyWeapon")
             .or_else(|| self.rules_ini.value(infantry, "Primary"))?;
+        self.window_flash(building, weapon, slot)
+    }
+
+    /// The same for a weapon the caller has already chosen.
+    pub fn window_flash(
+        &self,
+        building: &str,
+        weapon: &str,
+        slot: u8,
+    ) -> Option<(String, (i16, i16))> {
         let clip = self.rules_ini.value(weapon, "OccupantAnim")?.trim();
         Some((clip.to_owned(), self.occupant_offset(building, slot)?))
     }
@@ -562,6 +572,11 @@ impl SpriteBank {
                 .value(kind, &format!("Weapon{}", u16::from(mode) + 1))?,
             None => self.rules_ini.value(kind, "Primary")?,
         };
+        self.weapon_flash(weapon, facing)
+    }
+
+    /// The muzzle clip of a weapon the caller has already chosen.
+    pub fn weapon_flash(&self, weapon: &str, facing: u8) -> Option<String> {
         let names: Vec<_> = self
             .rules_ini
             .value(weapon, "Anim")?
