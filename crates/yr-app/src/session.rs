@@ -95,7 +95,7 @@ pub struct Session {
     pub explored_terrain_fog: bool,
     /// Blend the edges of unexplored and fogged cells when masks are present.
     pub blended_fog: bool,
-    selection: Option<crate::selection::SelectionArt>,
+    pub(crate) selection: Option<crate::selection::SelectionArt>,
     pub cursor_art: crate::cursor::Art,
     pub(crate) services: crate::service::Services,
     /// Rules ids by sim `kind` tag (units and buildings); the first
@@ -876,6 +876,7 @@ pub struct SetupMode {
     crushing: bool,
     nearest_refinery: bool,
     explosions: bool,
+    veterancy: bool,
     walk_out: bool,
     roll_out: bool,
 }
@@ -889,6 +890,7 @@ impl From<MatchRules> for SetupMode {
             crushing: true,
             nearest_refinery: true,
             explosions: true,
+            veterancy: true,
             walk_out: true,
             roll_out: true,
         }
@@ -948,6 +950,7 @@ pub(crate) fn load_with_setup(
         crushing: mode.crushing,
         nearest_refinery: mode.nearest_refinery,
         explosions: mode.explosions,
+        veterancy: mode.veterancy,
         walk_out: mode.walk_out,
         roll_out: mode.roll_out,
         legacy_auto_starts: false,
@@ -1123,6 +1126,7 @@ pub fn setup(
             crushing: true,
             nearest_refinery: true,
             explosions: true,
+            veterancy: true,
             walk_out: true,
             roll_out: true,
             legacy_auto_starts: false,
@@ -1217,6 +1221,7 @@ struct MatchSetup<'a> {
     crushing: bool,
     nearest_refinery: bool,
     explosions: bool,
+    veterancy: bool,
     walk_out: bool,
     roll_out: bool,
     legacy_auto_starts: bool,
@@ -1242,6 +1247,7 @@ fn setup_profile(
         crushing,
         nearest_refinery,
         explosions,
+        veterancy,
         walk_out,
         roll_out,
         legacy_auto_starts,
@@ -1630,6 +1636,9 @@ fn setup_profile(
         }
         if explosions {
             sim.configure_explosions(&kinds, rules);
+        }
+        if veterancy {
+            sim.configure_veterancy(&kinds, rules);
         }
     }
     if use_turn_rates {
@@ -2576,6 +2585,7 @@ impl Session {
                 crushing: self.sim.crushes_infantry(),
                 nearest_refinery: self.sim.uses_nearest_refinery(),
                 explosions: self.sim.explodes_on_death(),
+                veterancy: self.sim.promotes_units(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
                 roll_out: self
                     .sim
@@ -3356,6 +3366,31 @@ pub(crate) mod save_tests {
             crate::snapshot::restore(&mut restored, &saved).unwrap();
             assert_eq!(restored.sim.crushes_infantry(), current);
             assert_eq!(restored.restart_mode().crushing, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_veterancy_rules() {
+        assert!(SetupMode::from(MatchRules::Current).veterancy);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[General]\nVeteranRatio=3.0\nVeteranCap=2\n[InfantryTypes]\n0=GI\n[GI]\nCost=200\n",
+            ),
+            &Default::default(),
+        );
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session.sim.configure_veterancy(&["GI".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.promotes_units(), current);
+            assert_eq!(restored.restart_mode().veterancy, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }

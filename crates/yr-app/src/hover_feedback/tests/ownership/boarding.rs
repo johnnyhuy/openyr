@@ -12,6 +12,7 @@ mod gunner;
 mod loss;
 mod mining;
 mod particles;
+mod ranks;
 mod steering;
 mod turn_crop;
 mod turret;
