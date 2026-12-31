@@ -3558,8 +3558,18 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       production clock while charging and `Ready` when charged, flashes
       the Defences tab when ready, and a targeting click fires it. The
       Superweapons choice in Skirmish setup can leave it out of a new
-      match and survives saves and restarts. Shield art on buildings, the
-      targeting cursor, sounds and computer player use are still open.
+      match and survives saves and restarts.
+- [x] Show and hear the Force Shield (#687). Targeting shows the Force
+      Shield cursor over owned buildings and the refused cursor elsewhere
+      on the map (`MOUSE.SHA` frames 450..470). Firing plays the configured
+      invoke animation once above the target building in world painter order
+      and tints covered buildings with the `[ColorAdd]` entry while the
+      simulation covers them, including after save/load, capture and packing
+      into a unit. The player hears the start sound, fade sound at 75 frames
+      left and both side-specific EVA lines, while sight applies and other
+      owners stay silent. Computer player use remains open
+      (`docs/formats/rules.md`, `docs/formats/cursors.md`,
+      `docs/formats/effects.md`, `docs/formats/audio.md`).
 - [x] Read retail task forces, scripts, teams and triggers from `AIMD.INI`
       (#797, #688). Allied Bombard - E1 keeps its two prism tanks, six
       verbatim script steps and the trigger row that names the team.

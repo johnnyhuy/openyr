@@ -47,6 +47,8 @@ building observations below cover part of #98.
 | Invalid repair | 190 | 1 | Slashed wrench |
 | Sell | 129 | 10 | Silver dollar sign |
 | Invalid sale | 149 | 1 | Slashed dollar sign |
+| Force Shield | 450 | 10 | Blue force shield target (`MOUSE.SHA`) |
+| Invalid Force Shield | 460 | 10 | Slashed blue force shield target (`MOUSE.SHA`) |
 
 The sheet does not encode action names, hotspots or frame durations.
 OpenYR places the arrow's authored origin at the hit point and centers
@@ -394,3 +396,22 @@ The installed-map test uses the middle exit from the [same barracks](radar.md#in
 In OpenYR the recruit appears on tick 154, reaches (63, 25) on tick 164
 and stops at (71, 25) on tick 243. Reloading on tick 154 reproduces the
 remaining state hashes and final save. These ticks describe OpenYR only.
+
+## Force Shield targeting (#687)
+
+The [Ares cursor list](https://ares-developers.github.io/Ares-docs/_downloads/MouseCursors.txt)
+records Yuri's Revenge defaults for the Force Shield in `MOUSE.SHA`:
+ten frames starting at 450 with a four-frame interval and centred hotspot
+for valid targets, and ten frames starting at 460 with the same interval
+and hotspot for refused targets.
+
+While Force Shield targeting is active over the map, OpenYR shares the
+building target check between hover and click: an owned building shows
+the Force Shield cursor and everywhere else on the map shows the refused
+cursor. Over the sidebar and radar the pointer stays neutral, and ending
+targeting restores ordinary world cursors. Both states use hotspot
+(27, 21) and the measured 15 changes per second tick rhythm (1, 1, 2 and
+4 ticks per frame across Slow, Normal, Fast and Very Fast). A 450-frame
+RA2 `MOUSE.SHP` lacks these rows and safely falls back to the system
+pointer. Direct original-game recordings of the Force Shield cursor look,
+hotspot and cadence have not been compared yet.

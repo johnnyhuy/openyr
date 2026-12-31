@@ -1757,3 +1757,38 @@ future frames and saved bytes. `OPENYR_DAMAGE_SMOKE_PROOF` with
 `cargo test -p yr-app retail_damage_smoke -- --nocapture` exports focused
 native frames and a controlled damaged EB1 save outside git. Original cadence,
 physics, palettes/lighting and physical Mac display calibration remain open.
+
+## Force Shield invoke animation and building tint (#687)
+
+Installed `RULESMD.INI` sets `[General] ForceShieldInvokeAnim=FORCSHLD` and
+`[AudioVisual] ForceShieldColor=6`, where entry 6 of `[ColorAdd]` is
+`HighBlue=0,0,24` in RGB565 channels. `ARTMD.INI` defines `[FORCSHLD]` with
+`Rate=450`, `Translucent=yes` and `Translucency=25`. `FORCSHLD.SHP` in
+`RA2MD.MIX/CONQMD.MIX` is 83,664 bytes with 22 frames on a 140x136 canvas,
+decoded with `ANIM.PAL` at straight alpha 191 (`255 * 75 / 100`). At
+`Rate=450` (two ticks per frame) the clip plays once across ages 0 through 43
+and expires at age 44.
+
+The [Ares Force Shield page](https://ares-developers.github.io/Ares-docs/new/superweapons/types/protect.html)
+notes that the invoke animation plays at a height of 5 above the target cell.
+OpenYR places the one-shot clip at the target cell centre with a five-pixel
+upward offset in native pixels and inherits the targeted building's foundation
+so world painter order draws it above the targeted building while foreground
+neighbours still occlude it. The clip is transient presentation state, never
+saved, and spawns only when the target cell is in local sight.
+
+While the simulation covers a building (`building_shield_ticks > 0`), OpenYR
+expands the validated `[ColorAdd]` RGB565 entry (`HighBlue` becomes additive
+RGB `[0, 0, 197]`) and adds it with saturation to every opaque body pixel of
+the building's sprite layers and to fallback building markers. Ground bibs,
+shadows and units stay untinted. Because the tint reads live simulation cover
+directly, it stays accurate on the first and last covered ticks, immediately
+after loading a save, after an engineer capture and when a covered building
+packs into a vehicle. Unseen enemy buildings and neutral exteriors outside
+current sight are not tinted. Missing artwork, missing `[ColorAdd]` entries or
+out-of-range indices leave the match playable and draw nothing extra.
+
+The exact vertical unit of height 5, the blending curve of the invoke dome,
+RGB565 versus 8-bit additive rounding and whether ground bibs or lighting
+interact with the tint in the original game have not been compared against
+original-game captures.
