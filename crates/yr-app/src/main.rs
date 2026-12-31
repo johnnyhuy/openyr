@@ -14,6 +14,8 @@
 
 mod all_selection;
 mod base_navigation;
+#[cfg(test)]
+mod beam_tests;
 mod camera;
 #[cfg(test)]
 mod combat_depth_tests;
@@ -1019,10 +1021,10 @@ impl App {
         }
         session.step(&cmds);
         let events = session.sim.drain_events();
-        if let Some(bank) = &self.sprites {
-            self.effects
-                .update(session, &events, &mut bank.borrow_mut());
-        }
+        let mut bank = self.sprites.as_ref().map(|b| b.borrow_mut());
+        self.effects
+            .update_with_bank(session, &events, bank.as_deref_mut());
+        drop(bank);
         if let Some(audio) = &mut self.audio {
             let balance = |world_x: f32| {
                 camera::field_pan((world_x - self.view.cam_x) * self.view.zoom, field_width)
@@ -1643,6 +1645,7 @@ impl App {
             Entity(usize),
             Projectile(&'a yr_app::animation::ProjectileFrame),
             Effect(&'a yr_app::effects::Effect),
+            Beam(&'a yr_app::effects::Beam),
             Trail(&'a yr_app::effects::Trail, (f32, f32)),
             Smoke(&'a yr_app::effects::DamageSmoke),
         }
@@ -1726,6 +1729,13 @@ impl App {
                 }),
         );
         world.extend(
+            self.effects
+                .beams
+                .iter()
+                .filter(|beam| tick >= beam.born && beam.style.alive(tick - beam.born))
+                .map(|beam| (beam.footprint(), WorldArt::Beam(beam))),
+        );
+        world.extend(
             self.session
                 .iter()
                 .flat_map(|s| &s.particles.smoke)
@@ -1807,6 +1817,25 @@ impl App {
         for &index in &order {
             let (footprint, art) = world[index];
             let WorldArt::Entity(index) = art else {
+                if let WorldArt::Beam(beam) = art {
+                    let house_color =
+                        beam_house_color(beam.owner, bank.as_deref(), self.session.as_ref());
+                    yr_app::beams::draw(
+                        frame,
+                        beam,
+                        tick,
+                        yr_app::beams::View {
+                            size: (fw, fh),
+                            viewport_width: fw.saturating_sub(SIDEBAR_W),
+                            map,
+                            zoom,
+                            house_color,
+                        },
+                        project,
+                        |cx, cy| self.session.as_ref().is_none_or(|s| s.sight().cell(cx, cy)),
+                    );
+                    continue;
+                }
                 if let WorldArt::Trail(trail, end) = art {
                     yr_app::trails::draw(
                         frame,
@@ -1868,7 +1897,9 @@ impl App {
                             (8.0 + tick.saturating_sub(p.born).min(240) as f32) * k,
                             (0., 0.),
                         ),
-                        WorldArt::Entity(_) | WorldArt::Trail(..) => unreachable!(),
+                        WorldArt::Entity(_) | WorldArt::Trail(..) | WorldArt::Beam(_) => {
+                            unreachable!()
+                        }
                     };
                     if let Some(sprite) = sprite {
                         let window = match art {
@@ -2125,6 +2156,19 @@ fn owner_remap(
         ),
         _ => bank.house_color(""),
     }
+}
+
+fn beam_house_color(
+    owner: u8,
+    bank: Option<&yr_render::sprites::SpriteBank>,
+    session: Option<&Session>,
+) -> [u8; 3] {
+    if let Some(bank) = bank {
+        return owner_remap(bank, owner, session);
+    }
+    session
+        .and_then(|s| s.owner_colors.get(usize::from(owner)).copied())
+        .unwrap_or([170; 3])
 }
 
 enum SpritePass<'a> {

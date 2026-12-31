@@ -1820,3 +1820,21 @@ and gated by the player's actual power balance, independently of enemy
 power. These are presentation metadata and do not alter simulation hashes
 or save compatibility. Retail providers, transition art, tests and remaining
 comparisons are recorded in [radar presentation](radar.md).
+
+## Weapon beam fields (#1805)
+
+`WeaponType` parses `IsLaser=`, `LaserDuration=`, `LaserInnerColor=`,
+`LaserOuterColor=`, `LaserOuterSpread=`, `IsHouseColor=`, `IsElectricBolt=`,
+`IsAlternateColor=` and `IsRadBeam=`. `WarheadType` parses `Temporal=`, and
+`Globals` parses `[Radiation] RadColor=` and `[AudioVisual] ChronoBeamColor=`.
+RGB triples require three comma-separated integers in `0..=255`; missing,
+out-of-range or malformed values stay `None` and cause `BeamStyle` resolution
+to draw nothing.
+
+In the installed `RULESMD.INI`, every `IsLaser=yes` weapon sets
+`LaserDuration=15`, `[Radiation] RadColor` is `0,255,0`, `[AudioVisual]
+ChronoBeamColor` is `128,200,255`, and `[ChronoBeam]` sets `Temporal=yes`.
+Every installed beam weapon uses an `Inviso=yes` projectile. These fields are
+presentation metadata and do not change simulation hashes or saves. Details of
+rendering, caps and uncalibrated choices live in
+[weapon beams](effects.md#weapon-beams-1805).

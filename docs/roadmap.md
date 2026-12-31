@@ -978,6 +978,13 @@ Johnny on 2026-10-31.
       the scene at its expected age. Restore three saved flights through trailer
       expiry and verify the refinery overlay during ore delivery
       (`docs/formats/shp.md`, `docs/formats/effects.md`).
+- [x] Draw laser beams, woven Tesla electric bolts and radiation or temporal
+      sine waves from muzzle to impact point with sight clipping, painter
+      depth, deterministic per-tick variation and zero simulation or save
+      impact (#1805). Magnetron beams, Dolphin waves, split shots (#1804) and
+      original-game visual calibration remain open. The Prism Tank draws
+      nothing until it can fire (#1807)
+      (`docs/formats/rules.md`, `docs/formats/effects.md`).
 
 ## M4: Simulation v1
 
@@ -1189,7 +1196,6 @@ Johnny on 2026-10-31.
       The original game's monument behaviour has not been measured.
 - [ ] Prism Towers help each other through `PrismSupport` (#1806, part 2).
 - [ ] Tesla Troopers charge a Tesla Coil (#1806, part 3).
-- [ ] Draw Tesla and Prism beams (#1805).
 - [x] Apply travelling projectile blast damage once per nearby ground unit
       or building, including spawned payloads and occupied firing slots (#1441).
 - [ ] Measure the distance curve, rounding and building footprint rules (#19).

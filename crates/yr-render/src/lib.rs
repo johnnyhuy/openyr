@@ -10,6 +10,11 @@
 //! this rasteriser is the correctness reference.
 
 mod anim_clock;
+mod beams;
+pub use beams::{
+    beam_hash, BeamStyle, LaserColor, DEFAULT_LASER_DURATION, ELECTRIC_BOLT_DURATION,
+    MAX_LASER_DURATION, RAD_BEAM_AMPLITUDE_LEPTONS, RAD_BEAM_DURATION,
+};
 mod boundary;
 pub use boundary::{
     boundary_edge, boundary_mask_pixel, boundary_sample, load_boundary_masks,

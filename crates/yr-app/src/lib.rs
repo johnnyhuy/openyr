@@ -3,6 +3,7 @@
 
 pub mod animation;
 pub mod audio;
+pub mod beams;
 pub mod cursor;
 pub mod effects;
 pub mod interaction;

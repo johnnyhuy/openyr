@@ -1121,8 +1121,8 @@ gets no splash yet, the same as for other bullets that hit at once. The electroc
 `InfDeath=5` already follows the lethal weapon, so a fatal `CoilBolt`
 hit uses it through the existing route.
 
-Drawing the beam itself is separate work in #1805. A Tesla Coil does
-not yet gain `OPCoilBolt` from charging Tesla Troopers, and a Prism
+Each shot draws its beam, as "Weapon beams" below describes. A Tesla Coil
+does not yet gain `OPCoilBolt` from charging Tesla Troopers, and a Prism
 Tower does not yet lend its shot to a neighbour through `PrismSupport`.
 Both are later parts of #1806.
 
@@ -1831,3 +1831,64 @@ The exact vertical unit of height 5, the blending curve of the invoke dome,
 RGB565 versus 8-bit additive rounding and whether ground bibs or lighting
 interact with the tint in the original game have not been compared against
 original-game captures.
+
+## Weapon beams (#1805)
+
+`yr-render::BeamStyle` resolves three instant-hit beam classes from merged
+rules and `PALETTE.PAL`, following ModEnc documentation for `IsLaser`,
+`LaserDuration`, `LaserOuterSpread`, `IsHouseColor`, `IsElectricBolt` and
+`IsRadBeam`.
+
+- `IsLaser=yes` draws a core and outer halo for `LaserDuration` frames (10 when
+  omitted, 15 in every installed laser weapon). `IsHouseColor=yes` uses the
+  owner's remap colour; otherwise `LaserInnerColor`, `LaserOuterColor` and
+  `LaserOuterSpread` supply the colours.
+- `IsElectricBolt=yes` draws three woven lightning strands using entries 10 and
+  15 of `PALETTE.PAL` (`[81, 81, 255]` and `[255, 255, 255]` in the retail
+  install), or entries 5 and 15 (`[255, 255, 85]` and `[255, 255, 255]`) when
+  `IsAlternateColor=yes`.
+- `IsRadBeam=yes` draws a sine wave for 15 frames with an amplitude of 40
+  leptons. The colour comes from `[Radiation] RadColor` (`[0, 255, 0]`), or
+  from `[AudioVisual] ChronoBeamColor` (`[128, 200, 255]`) when the weapon's
+  warhead sets `Temporal=yes`.
+
+Missing, unparseable or out-of-range values (including durations outside
+`1..=600`, invalid RGB triples, missing warheads or a missing `PALETTE.PAL` for
+electric bolts) resolve to `None` and draw nothing. `IsMagBeam` (Magnetron),
+`IsSonic` (Dolphin) and split shots (#1804) stay separate. The Prism Tank
+draws nothing because it cannot fire yet (#1807). Prism Towers and Tesla Coils
+draw one beam for each shot.
+
+`EffectScene` records active beams from `Event::Fired`, `Event::GarrisonFired`
+and instant `Event::Impact` events, preserving the impact point and pre-step
+poses when a shooter or target dies on the firing tick. At most 256 beams stay
+alive at once, evicting the oldest when full. A loaded match starts with no
+beams. Randomness for electric bolt vertices and `LaserOuterSpread` comes from
+a pure hash of the draw tick and shooter ID, never the simulation RNG, so
+redraws on the same tick match and drawing never alters state hashes or saves.
+
+Sight is checked per cell along the straight line from shooter to target, at
+creation and for every drawn pixel, so hidden shooters do not reveal their
+position and partly hidden beams show only their visible cells. The curve of a
+bolt or wave can reach a few pixels past the edge of a visible cell. A beam
+joins `yr_render::depth::painter_order` once, at its midpoint (promoted to a
+shooter or target building foundation when the midpoint falls inside that
+building). A building in front of the midpoint covers the whole beam, and one
+that a long beam crosses elsewhere can be drawn on the wrong side of it.
+
+Both ends stay where they were on the firing tick, so a beam does not follow a
+unit that drives on. A beam at an aircraft ends at the ground beneath it.
+`Lunarlaser` is the only installed beam weapon that may hit aircraft.
+
+These presentation choices have not been compared with the original game yet:
+laser line thickness, outer glow width, the outer glow at half the house
+colour and linear fade cadence; electric bolt duration (15 frames) without a
+fade, three-strand geometry and per-frame change rate;
+radiation wave cycle count, endpoint taper and phase step; and the exact
+drawing order of beams relative to overlapping sprites.
+
+Run `cargo test -p yr-render --lib -- beams::` for the rule and retail
+buildable beam table checks, and `cargo test -p yr-app --bin openyr --
+beam_tests::` for authored end-to-end tests. Setting
+`OPENYR_WORLD_FEEDBACK_PROOF` writes authored mid-life proof PNGs for house
+and fixed lasers, normal and alternate bolts, and radiation and temporal waves.

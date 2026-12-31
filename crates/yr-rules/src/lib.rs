@@ -263,7 +263,14 @@ pub struct WeaponType {
     pub burst: Option<i64>,
     pub missile: Option<Missile>,
     pub is_laser: Option<bool>,
+    pub laser_duration: Option<i64>,
+    pub laser_inner_color: Option<[u8; 3]>,
+    pub laser_outer_color: Option<[u8; 3]>,
+    pub laser_outer_spread: Option<[u8; 3]>,
+    pub is_house_color: Option<bool>,
     pub is_electric_bolt: Option<bool>,
+    pub is_alternate_color: Option<bool>,
+    pub is_rad_beam: Option<bool>,
     pub projectile: Option<String>,
     pub warhead: Option<String>,
     pub report: Vec<String>,
@@ -289,6 +296,7 @@ pub struct WarheadType {
     pub percent_at_max: Option<Decimal>,
     pub bullets: Option<bool>,
     pub mind_control: Option<bool>,
+    pub temporal: Option<bool>,
     pub wall: Option<bool>,
 }
 
@@ -646,6 +654,10 @@ pub struct Globals {
     /// `[ColorAdd]` RGB565 entries in first-seen key order. Invalid entries
     /// stay `None` so later indices keep their slot.
     pub color_add: Vec<Option<[u8; 3]>>,
+    /// `[Radiation] RadColor` as RGB.
+    pub rad_color: Option<[u8; 3]>,
+    /// `[AudioVisual] ChronoBeamColor` as RGB.
+    pub chrono_beam_color: Option<[u8; 3]>,
     /// Generic `Prerequisite=` tokens and the buildings that satisfy them,
     /// from `PrerequisitePower=` etc. (`POWER`, `FACTORY`, `BARRACKS`,
     /// `RADAR`, `TECH`, `PROC`; `PROC` also takes `PrerequisiteProcAlternate`).
@@ -971,6 +983,14 @@ fn int(sec: Option<&IniSection>, key: &str) -> Option<i64> {
     sec?.get_i64(key)
 }
 
+fn rgb(sec: Option<&IniSection>, key: &str) -> Option<[u8; 3]> {
+    let raw = sec?.get(key)?.split(';').next()?;
+    let mut parts = raw.split(',');
+    let mut next = || parts.next()?.trim().parse::<u8>().ok();
+    let color = [next()?, next()?, next()?];
+    parts.next().is_none().then_some(color)
+}
+
 /// Shared health threshold for damage smoke and building hit sounds.
 pub fn condition_yellow(rules: &IniFile) -> Option<Decimal> {
     let value = rules.value("AudioVisual", "ConditionYellow")?;
@@ -1216,7 +1236,14 @@ fn load_weapon(rules: &IniFile, id: &str) -> WeaponType {
         burst: int(sec, "Burst"),
         missile: None,
         is_laser: sec.and_then(|s| s.get_bool("IsLaser")),
+        laser_duration: int(sec, "LaserDuration"),
+        laser_inner_color: rgb(sec, "LaserInnerColor"),
+        laser_outer_color: rgb(sec, "LaserOuterColor"),
+        laser_outer_spread: rgb(sec, "LaserOuterSpread"),
+        is_house_color: sec.and_then(|s| s.get_bool("IsHouseColor")),
         is_electric_bolt: sec.and_then(|s| s.get_bool("IsElectricBolt")),
+        is_alternate_color: sec.and_then(|s| s.get_bool("IsAlternateColor")),
+        is_rad_beam: sec.and_then(|s| s.get_bool("IsRadBeam")),
         projectile: reference(sec, "Projectile"),
         warhead: reference(sec, "Warhead"),
         report: sec
@@ -1259,6 +1286,7 @@ fn load_warhead(rules: &IniFile, id: &str, issues: &mut Vec<Issue>) -> WarheadTy
         percent_at_max: dec(sec, "PercentAtMax"),
         bullets: sec.and_then(|s| s.get_bool("Bullets")),
         mind_control: sec.and_then(|s| s.get_bool("MindControl")),
+        temporal: sec.and_then(|s| s.get_bool("Temporal")),
         wall: sec.and_then(|s| s.get_bool("Wall")),
     }
 }
@@ -1437,6 +1465,8 @@ fn load_globals(rules: &IniFile) -> Globals {
         force_shield_play_fade_sound_time: int(g, "ForceShieldPlayFadeSoundTime"),
         force_shield_color: int(rules.section("AudioVisual"), "ForceShieldColor"),
         color_add: load_color_add(rules),
+        rad_color: rgb(rules.section("Radiation"), "RadColor"),
+        chrono_beam_color: rgb(rules.section("AudioVisual"), "ChronoBeamColor"),
         prerequisite_proc_alternates: list(g, "PrerequisiteProcAlternate"),
         prerequisite_groups: PREREQUISITE_GROUPS
             .iter()
@@ -2040,5 +2070,115 @@ VShift=10
                 fade_time: None,
             }
         );
+    }
+
+    #[test]
+    fn beam_weapon_warhead_and_global_fields_parse_valid_and_drop_hostile_values() {
+        let rules = Rules::load(
+            &IniFile::parse(
+                "[VehicleTypes]
+0=A
+1=B
+2=C
+3=D
+[A]
+Primary=FixedLaser
+Secondary=HouseLaser
+[B]
+Primary=BoltAlt
+[C]
+Primary=RadShot
+Secondary=ChronoShot
+[D]
+Primary=HostileBeam
+[FixedLaser]
+IsLaser=yes
+LaserDuration=15
+LaserInnerColor=216, 0, 184 ; magenta
+LaserOuterColor=80,0,88
+LaserOuterSpread=20,40,40
+IsHouseColor=no
+[HouseLaser]
+IsLaser=true
+IsHouseColor=true
+[BoltAlt]
+IsElectricBolt=true
+IsAlternateColor=true
+[RadShot]
+IsRadBeam=yes
+Warhead=RadWH
+[ChronoShot]
+IsRadBeam=yes
+Warhead=ChronoWH
+[HostileBeam]
+IsLaser=maybe
+LaserDuration=999999999999999999999
+LaserInnerColor=256,0,0
+LaserOuterColor=-1,0,0
+LaserOuterSpread=1,2
+IsHouseColor=2
+IsElectricBolt=maybe
+IsAlternateColor=maybe
+IsRadBeam=maybe
+Warhead=HostileWH
+[RadWH]
+Temporal=no
+[ChronoWH]
+Temporal=yes
+[HostileWH]
+Temporal=maybe
+[Radiation]
+RadColor=0,255,0 ; green
+[AudioVisual]
+ChronoBeamColor=128,200,255
+",
+            ),
+            &IniFile::default(),
+        );
+        let fixed = rules.weapons.get("FixedLaser").unwrap();
+        assert_eq!(fixed.is_laser, Some(true));
+        assert_eq!(fixed.laser_duration, Some(15));
+        assert_eq!(fixed.laser_inner_color, Some([216, 0, 184]));
+        assert_eq!(fixed.laser_outer_color, Some([80, 0, 88]));
+        assert_eq!(fixed.laser_outer_spread, Some([20, 40, 40]));
+        assert_eq!(fixed.is_house_color, Some(false));
+
+        let house = rules.weapons.get("HouseLaser").unwrap();
+        assert_eq!(house.is_laser, Some(true));
+        assert_eq!(house.laser_duration, None);
+        assert_eq!(house.is_house_color, Some(true));
+
+        let bolt = rules.weapons.get("BoltAlt").unwrap();
+        assert_eq!(bolt.is_electric_bolt, Some(true));
+        assert_eq!(bolt.is_alternate_color, Some(true));
+
+        let rad = rules.weapons.get("RadShot").unwrap();
+        assert_eq!(rad.is_rad_beam, Some(true));
+        assert_eq!(rules.warheads.get("RadWH").unwrap().temporal, Some(false));
+        assert_eq!(rules.warheads.get("ChronoWH").unwrap().temporal, Some(true));
+
+        assert_eq!(rules.globals.rad_color, Some([0, 255, 0]));
+        assert_eq!(rules.globals.chrono_beam_color, Some([128, 200, 255]));
+
+        let bad = rules.weapons.get("HostileBeam").unwrap();
+        assert_eq!(bad.is_laser, None);
+        assert_eq!(bad.laser_duration, None);
+        assert_eq!(bad.laser_inner_color, None);
+        assert_eq!(bad.laser_outer_color, None);
+        assert_eq!(bad.laser_outer_spread, None);
+        assert_eq!(bad.is_house_color, None);
+        assert_eq!(bad.is_electric_bolt, None);
+        assert_eq!(bad.is_alternate_color, None);
+        assert_eq!(bad.is_rad_beam, None);
+        assert_eq!(rules.warheads.get("HostileWH").unwrap().temporal, None);
+
+        let bad_globals = Rules::load(
+            &IniFile::parse(
+                "[Radiation]\nRadColor=0,255,0,1\n[AudioVisual]\nChronoBeamColor=abc,0,0\n",
+            ),
+            &IniFile::default(),
+        );
+        assert_eq!(bad_globals.globals.rad_color, None);
+        assert_eq!(bad_globals.globals.chrono_beam_color, None);
     }
 }
