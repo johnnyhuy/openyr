@@ -71,6 +71,21 @@ pub struct ArtInfo {
     pub remapable: Option<bool>,
 }
 
+/// Structure turret art from `Turret=yes` and `TurretAnim=`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuildingTurret {
+    /// Model or animation stem from `TurretAnim=`.
+    pub anim: String,
+    /// `TurretAnimIsVoxel=`: true for `.VXL`/`.HVA`, false for `.SHP`.
+    pub is_voxel: bool,
+    /// `TurretAnimX=`: horizontal offset in pixels from the building art anchor.
+    pub x: i32,
+    /// `TurretAnimY=`: vertical offset in pixels from the building art anchor.
+    pub y: i32,
+    /// `TurretAnimZAdjust=`: depth bias (negative draws towards the viewer).
+    pub z_adjust: i32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TechnoType {
     pub id: String,
@@ -223,6 +238,8 @@ pub struct TechnoType {
     /// `Image=`, defaulting to the ID.
     pub image: String,
     pub art: Option<ArtInfo>,
+    /// Separate turret art for structures with `Turret=yes` and `TurretAnim=`.
+    pub turret: Option<BuildingTurret>,
 }
 
 impl TechnoType {
@@ -1244,7 +1261,42 @@ fn load_techno(
         super_weapon: reference(sec, "SuperWeapon"),
         image,
         art: art_info,
+        turret: building_turret(kind, sec),
     }
+}
+
+fn building_turret(kind: TechnoKind, sec: Option<&IniSection>) -> Option<BuildingTurret> {
+    if kind != TechnoKind::Building {
+        return None;
+    }
+    let sec = sec?;
+    if sec.get_bool("Turret") != Some(true) {
+        return None;
+    }
+    let anim = sec.get("TurretAnim")?.trim();
+    if anim.is_empty()
+        || anim.len() > 64
+        || !anim
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    {
+        return None;
+    }
+    let coord = |key: &str, limit: i32| match sec.get(key) {
+        None => Some(0),
+        Some(raw) => raw
+            .trim()
+            .parse::<i32>()
+            .ok()
+            .filter(|v| v.checked_abs().is_some_and(|a| a <= limit)),
+    };
+    Some(BuildingTurret {
+        anim: anim.to_string(),
+        is_voxel: sec.get_bool("TurretAnimIsVoxel").unwrap_or(false),
+        x: coord("TurretAnimX", 512)?,
+        y: coord("TurretAnimY", 512)?,
+        z_adjust: coord("TurretAnimZAdjust", 4096)?,
+    })
 }
 
 fn load_weapon(rules: &IniFile, id: &str) -> WeaponType {
@@ -2289,5 +2341,54 @@ BuildLimit=99999999999999999999999999
         assert_eq!(rules.techno("TINY").unwrap().build_limit, Some(i64::MIN));
         assert_eq!(rules.techno("BAD").unwrap().build_limit, None);
         assert_eq!(rules.techno("OVER").unwrap().build_limit, None);
+    }
+
+    #[test]
+    fn building_turret_parses_valid_specs_and_rejects_hostile_values() {
+        let rules = Rules::load(
+            &IniFile::parse(
+                "[BuildingTypes]\n0=GUN\n1=SHP\n2=OFF\n3=EMPTY\n4=LONG\n5=PATH\n\
+                 6=HUGEX\n7=HUGEY\n8=HUGEZ\n9=BADX\n\
+                 [VehicleTypes]\n0=TANK\n\
+                 [GUN]\nTurret=yes\nTurretAnim=GTGCANTUR\nTurretAnimIsVoxel=true\n\
+                 TurretAnimX=3\nTurretAnimY=28\nTurretAnimZAdjust=-60\n\
+                 [SHP]\nTurret=yes\nTurretAnim=PILLTUR\n\
+                 [OFF]\nTurret=no\nTurretAnim=LASER\nTurretAnimIsVoxel=yes\n\
+                 [EMPTY]\nTurret=yes\nTurretAnim=   \nTurretAnimIsVoxel=yes\n\
+                 [LONG]\nTurret=yes\nTurretAnim=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nTurretAnimIsVoxel=yes\n\
+                 [PATH]\nTurret=yes\nTurretAnim=../LASER\nTurretAnimIsVoxel=yes\n\
+                 [HUGEX]\nTurret=yes\nTurretAnim=LASER\nTurretAnimIsVoxel=yes\nTurretAnimX=513\n\
+                 [HUGEY]\nTurret=yes\nTurretAnim=LASER\nTurretAnimIsVoxel=yes\nTurretAnimY=-999999\n\
+                 [HUGEZ]\nTurret=yes\nTurretAnim=LASER\nTurretAnimIsVoxel=yes\nTurretAnimZAdjust=-4097\n\
+                 [BADX]\nTurret=yes\nTurretAnim=LASER\nTurretAnimIsVoxel=yes\nTurretAnimX=nope\n\
+                 [TANK]\nTurret=yes\nTurretAnim=LASER\nTurretAnimIsVoxel=yes\n",
+            ),
+            &IniFile::default(),
+        );
+        assert_eq!(
+            rules.techno("GUN").unwrap().turret,
+            Some(BuildingTurret {
+                anim: "GTGCANTUR".into(),
+                is_voxel: true,
+                x: 3,
+                y: 28,
+                z_adjust: -60,
+            })
+        );
+        assert_eq!(
+            rules.techno("SHP").unwrap().turret,
+            Some(BuildingTurret {
+                anim: "PILLTUR".into(),
+                is_voxel: false,
+                x: 0,
+                y: 0,
+                z_adjust: 0,
+            })
+        );
+        for rejected in [
+            "OFF", "EMPTY", "LONG", "PATH", "HUGEX", "HUGEY", "HUGEZ", "BADX", "TANK",
+        ] {
+            assert_eq!(rules.techno(rejected).unwrap().turret, None, "{rejected}");
+        }
     }
 }
