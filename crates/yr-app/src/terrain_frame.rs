@@ -375,6 +375,11 @@ impl Viewport {
 }
 
 impl TerrainFrame {
+    #[cfg(test)]
+    pub(super) fn shroud_mask(&self) -> Option<&[u8]> {
+        self.shroud.as_deref()
+    }
+
     fn visibility(&mut self, app: &App, map: &yr_render::RenderedMap) -> Rc<Visibility> {
         let Some((session, coverage)) = app.session.as_ref().zip(map.terrain_coverage.as_ref())
         else {

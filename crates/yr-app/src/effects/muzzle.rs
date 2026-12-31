@@ -27,6 +27,7 @@ struct FiringPoints {
     weapon: String,
     source: u64,
     offsets: Option<[[i16; 3]; 2]>,
+    mount: Option<(f32, f32)>,
 }
 
 #[derive(Default)]
@@ -88,6 +89,16 @@ impl Muzzles {
         let section = art.section(&t.image);
         let get = |name: &str| section.and_then(|s| s.get(name));
         let shift = get("SecondSpawnOffset").and_then(coordinates);
+        let mount = t
+            .turret
+            .as_ref()
+            .filter(|turret| turret.is_voxel)
+            .map(|turret| {
+                yr_render::building_turret_mount(
+                    turret,
+                    t.art.as_ref().and_then(|a| a.foundation).unwrap_or((1, 1)),
+                )
+            });
         let mut add = |slot, key: &str, weapon: Option<&str>| {
             let Some(weapon) = weapon.and_then(|id| rules.weapons.get(id)) else {
                 return;
@@ -106,6 +117,7 @@ impl Muzzles {
                     weapon: weapon.id.clone(),
                     source: weapon.source_id(),
                     offsets,
+                    mount,
                 },
             );
         };
@@ -138,11 +150,16 @@ impl Muzzles {
         tilt: [i8; 2],
     ) -> Option<(u64, (f32, f32))> {
         let points = self.mount(kind, gun)?;
-        let offset = points.offsets?[usize::from(follow_up)];
-        Some((
-            points.source,
-            yr_render::tilted_firing_offset(facing, offset, tilt),
-        ))
+        let base = points.offsets.map(|pair| {
+            yr_render::tilted_firing_offset(facing, pair[usize::from(follow_up)], tilt)
+        });
+        let offset = match (base, points.mount) {
+            (Some((x, y)), Some((mx, my))) => (x + mx, y + my),
+            (Some(p), None) => p,
+            (None, Some(m)) => m,
+            (None, None) => return None,
+        };
+        Some((points.source, offset))
     }
 
     fn missile_mount(&self, launch: yr_sim::Launch, source: u64) -> (f32, f32) {
@@ -313,9 +330,12 @@ impl Path {
         if mount.source != weapon {
             return None;
         }
-        let origin = mount.offsets.map_or((0., 0.), |pair| {
+        let base = mount.offsets.map_or((0., 0.), |pair| {
             yr_render::tilted_firing_offset(facing, pair[usize::from(follow_up)], tilt)
         });
+        let origin = mount
+            .mount
+            .map_or(base, |(mx, my)| (base.0 + mx, base.1 + my));
         Some(Self {
             release_shift: (0., 0.),
             clipped: None,
@@ -1089,10 +1109,31 @@ mod tests {
                     &field
                 };
                 let offset = art.value(&t.image, field).map(|v| coordinates(v).unwrap());
+                let turret_mount =
+                    t.turret
+                        .as_ref()
+                        .filter(|turret| turret.is_voxel)
+                        .map(|turret| {
+                            yr_render::building_turret_mount(
+                                turret,
+                                t.art.as_ref().and_then(|a| a.foundation).unwrap_or((1, 1)),
+                            )
+                        });
                 for facing in (0..=255u8).step_by(32) {
+                    let expected = match (offset, turret_mount) {
+                        (Some(p), Some((mx, my))) => {
+                            let (x, y) = yr_render::firing_offset(facing, p);
+                            Some((weapon.source_id(), (x + mx, y + my)))
+                        }
+                        (Some(p), None) => {
+                            Some((weapon.source_id(), yr_render::firing_offset(facing, p)))
+                        }
+                        (None, Some(m)) => Some((weapon.source_id(), m)),
+                        (None, None) => None,
+                    };
                     assert_eq!(
                         bank.point(kind, facing, gun(mode, secondary), false, [0; 2]),
-                        offset.map(|p| (weapon.source_id(), yr_render::firing_offset(facing, p))),
+                        expected,
                         "{} {field} {} at {facing}",
                         t.id,
                         weapon.id
