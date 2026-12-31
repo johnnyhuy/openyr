@@ -965,6 +965,10 @@ fn eb1_sidebar_slots_produce_units() {
 }
 
 fn play_production(session: &mut yr_app::session::Session) {
+    // The scripted human plays with a larger credit pool. The computer's
+    // miner now pays for replacement defences (#1826), and an army capped
+    // by the shared starting credits loses the race to destroy its base.
+    session.sim.set_credits(30_000);
     let cmds = vec![session.produce(0).unwrap(), session.produce(4).unwrap()];
     session.step(&cmds);
     let mut produced = Vec::new();
@@ -996,10 +1000,26 @@ fn play_production(session: &mut yr_app::session::Session) {
         .filter_map(|&i| session.produce(i))
         .collect();
     session.step(&more);
+    // At the current speed the scripted human also sends its own miner out
+    // with a click, as a player does. Without that income the army is
+    // capped by the starting credits while the computer's miner pays for
+    // replacements (#1826). The legacy run below wins before that matters.
+    if session.sim.uses_field_timing() {
+        if let Some(id) = session
+            .sim
+            .units()
+            .iter()
+            .find(|u| u.owner == yr_sim::OWNER_PLAYER && u.role == yr_sim::Role::Harvester)
+            .map(|u| u.id)
+        {
+            session.step(&[Command::Harvest { id }]);
+        }
+    }
     // The computer defends its base, so a few units at a time do not win at
-    // this speed. They gather first.
+    // this speed. They gather first. Its miner now funds those defences
+    // (#1826), so the gathering takes longer than it did for #1813.
     let first = if session.sim.uses_field_timing() {
-        1800
+        2700
     } else {
         0
     };
@@ -1012,24 +1032,55 @@ fn play_production(session: &mut yr_app::session::Session) {
             .iter()
             .find(|b| b.owner == yr_sim::OWNER_ENEMY)
             .map(|b| b.centre());
+        // The gathered army leaves only once ten armed units stand, so the
+        // rest hold the base against the computer's waves in the meantime.
+        let army = session
+            .sim
+            .units()
+            .iter()
+            .filter(|u| {
+                u.owner == yr_sim::OWNER_PLAYER
+                    && u.weapon.is_some()
+                    && u.role == yr_sim::Role::Combat
+            })
+            .count();
         let mut orders: Vec<Command> = match target {
-            Some((x, y)) if ticks.is_multiple_of(450) && ticks >= first => session
-                .sim
-                .units()
-                .iter()
-                .filter(|u| {
-                    u.owner == yr_sim::OWNER_PLAYER
-                        && u.weapon.is_some()
-                        && u.role == yr_sim::Role::Combat
-                })
-                .map(|u| Command::AttackMove { id: u.id, x, y })
-                .collect(),
+            Some((x, y))
+                if ticks.is_multiple_of(450)
+                    && ticks >= first
+                    && (!session.sim.uses_field_timing() || army >= 10) =>
+            {
+                let ids: Vec<_> = session
+                    .sim
+                    .units()
+                    .iter()
+                    .filter(|u| {
+                        u.owner == yr_sim::OWNER_PLAYER
+                            && u.weapon.is_some()
+                            && u.role == yr_sim::Role::Combat
+                    })
+                    .map(|u| u.id)
+                    .collect();
+                // Three stay home at the current speed, where the computer's
+                // waves arrive while the army is away.
+                let away = if session.sim.uses_field_timing() {
+                    ids.len().saturating_sub(3)
+                } else {
+                    ids.len()
+                };
+                ids.iter()
+                    .take(away)
+                    .map(|&id| Command::AttackMove { id, x, y })
+                    .collect()
+            }
             _ => Vec::new(),
         };
         // At 60 Hz a trip spans more production cycles. Continue
         // funding both queues while the army crosses the map.
         if session.sim.uses_field_timing() && ticks.is_multiple_of(450) {
-            orders.extend([0, 4].into_iter().filter_map(|i| session.produce(i)));
+            // The computer's miner now funds its defences (#1826), so the
+            // scripted army brings one more tank each cycle.
+            orders.extend([0, 4, 4, 4].into_iter().filter_map(|i| session.produce(i)));
         }
         session.step(&orders);
     }
@@ -1536,9 +1587,15 @@ fn eb1_saved_match_resumes_to_the_same_win() {
         return;
     };
     let mut resumed = eb1_session(42).unwrap();
+    // The scripted human plays with a larger credit pool, as in the
+    // produced army playthrough. The computer's miner now pays for
+    // replacement defences (#1826).
+    original.sim.set_credits(30_000);
+    resumed.sim.set_credits(30_000);
     let plant = slot_of(&original, "GAPOWR");
     let tank = slot_of(&original, "MTNK");
     let infantry = slot_of(&original, "E1");
+    let pill = slot_of(&original, "GAPILL");
     let mut checkpoints = 0;
     for t in 2..=12000 {
         let mut commands = Vec::new();
@@ -1548,6 +1605,17 @@ fn eb1_saved_match_resumes_to_the_same_win() {
                     .iter()
                     .filter_map(|&s| original.produce(s)),
             );
+            // The scripted human sends its own miner out with a click, as a
+            // player does, so its army is not capped by the starting pool.
+            if let Some(id) = original
+                .sim
+                .units()
+                .iter()
+                .find(|u| u.owner == yr_sim::OWNER_PLAYER && u.role == yr_sim::Role::Harvester)
+                .map(|u| u.id)
+            {
+                commands.push(Command::Harvest { id });
+            }
         }
         if let Some(slot) = original.ready_structure() {
             let (_, spot) = spot_near_yard(&original, slot);
@@ -1557,7 +1625,7 @@ fn eb1_saved_match_resumes_to_the_same_win() {
             // Both owners now receive the configured starting force. Keep
             // using the player's economy and pursue units after the base falls.
             commands.extend(
-                [tank, infantry]
+                [tank, tank, infantry, pill]
                     .into_iter()
                     .filter_map(|slot| original.produce(slot)),
             );
@@ -1575,7 +1643,16 @@ fn eb1_saved_match_resumes_to_the_same_win() {
                         .find(|u| u.owner == yr_sim::OWNER_ENEMY)
                         .map(|u| (u.x, u.y))
                 });
-            if let Some((x, y)) = target {
+            // The army gathers to eight before it leaves, so the base is
+            // held while it crosses. It used to go a few at a time (#1813),
+            // which a funded defence now turns back (#1826).
+            let army = original
+                .sim
+                .units()
+                .iter()
+                .filter(|u| u.owner == yr_sim::OWNER_PLAYER && u.weapon.is_some())
+                .count();
+            if let Some((x, y)) = target.filter(|_| army >= 8) {
                 commands.extend(
                     original
                         .sim
