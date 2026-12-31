@@ -1255,8 +1255,7 @@ fn split_impacts_draw_beams_from_the_parent_impact_and_evict_the_oldest() {
             damage: 30,
         }),
     };
-    app.effects
-        .update_with_bank(s, &[split(2, 13)], None);
+    app.effects.update_with_bank(s, &[split(2, 13)], None);
     assert_eq!(app.effects.beams.len(), 1);
     let beam = app.effects.beams[0];
     assert_eq!(beam.from, from, "the beam starts at the parent impact");
@@ -1280,7 +1279,9 @@ fn split_beams_stay_hidden_without_sight() {
     let laser_kind = kind_id(&session, "LASERH");
     let spec = WeaponSpec::from_rules(&rules, "HouseLaser").unwrap();
     let source = spec.source.unwrap();
-    session.sim.enable_exploration(vec![2u8; session.kinds.len()]);
+    session
+        .sim
+        .enable_exploration(vec![2u8; session.kinds.len()]);
     session.explored_terrain_fog = true;
     session.sim.step(&[
         spawn_unit(laser_kind, 2, 2, 500, None),

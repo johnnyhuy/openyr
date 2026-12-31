@@ -300,11 +300,15 @@ fn split_impacts_play_the_split_weapons_report_at_the_split_target() {
     // Read from the installed rules by hand: TeslaFragment reports
     // TeslaCoilAttack, the comet fragments report nothing of their own.
     assert_eq!(
-        session.particle_sources.weapon_report(origin("TeslaFragment")),
+        session
+            .particle_sources
+            .weapon_report(origin("TeslaFragment")),
         Some("TeslaCoilAttack")
     );
     assert_eq!(
-        session.particle_sources.weapon_report(origin("CometFragment")),
+        session
+            .particle_sources
+            .weapon_report(origin("CometFragment")),
         None
     );
     let tesla = origin("TeslaFragment");

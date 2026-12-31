@@ -287,12 +287,7 @@ impl Sim {
         })
     }
 
-    fn candidates(
-        &self,
-        from: (Fix, Fix),
-        range: Fix,
-        firer_owner: Option<u8>,
-    ) -> Vec<Candidate> {
+    fn candidates(&self, from: (Fix, Fix), range: Fix, firer_owner: Option<u8>) -> Vec<Candidate> {
         let centre_cell = (from.0.to_int_floor(), from.1.to_int_floor());
         let radius = i64::from(range.raw());
         let within = |pos: (Fix, Fix)| {
@@ -386,7 +381,8 @@ impl Sim {
                 c if c > 0 => u32::try_from(c).unwrap_or(u32::MAX),
                 c => match firer {
                     Some((_, pos)) => {
-                        let from_cell = (volley.from.0.to_int_floor(), volley.from.1.to_int_floor());
+                        let from_cell =
+                            (volley.from.0.to_int_floor(), volley.from.1.to_int_floor());
                         let firer_cell = (pos.0.to_int_floor(), pos.1.to_int_floor());
                         let dist = (from_cell.0 - firer_cell.0)
                             .abs()
@@ -428,10 +424,7 @@ impl Sim {
                 }
             }
             let mut leftover = want.saturating_sub(fired);
-            let impact_cell = (
-                volley.from.0.to_int_floor(),
-                volley.from.1.to_int_floor(),
-            );
+            let impact_cell = (volley.from.0.to_int_floor(), volley.from.1.to_int_floor());
             while leftover > 0 && per_shot > 0 && budget.tick_left > 0 {
                 leftover -= 1;
                 per_shot -= 1;

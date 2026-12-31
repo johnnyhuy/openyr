@@ -45,9 +45,8 @@ fn installed_split_values_match_the_hand_read_table() {
     // but no weapon uses it, so it never reaches the projectile registry.
     let dir = retail_directory().unwrap();
     let fs = yr_assets::AssetFs::open(&dir).unwrap();
-    let ini = yr_formats::IniFile::parse(&String::from_utf8_lossy(
-        &fs.read("RULESMD.INI").unwrap(),
-    ));
+    let ini =
+        yr_formats::IniFile::parse(&String::from_utf8_lossy(&fs.read("RULESMD.INI").unwrap()));
     let blimp = ini.section("BlimpBombPE").unwrap();
     assert_eq!(blimp.get("ShrapnelWeapon"), Some("SuperCometFragment"));
     assert_eq!(blimp.get("ShrapnelCount"), Some("8"));
@@ -75,7 +74,12 @@ fn installed_split_values_match_the_hand_read_table() {
         rules.weapons.get("TeslaFragment").unwrap().report,
         ["TeslaCoilAttack"]
     );
-    assert!(rules.weapons.get("CometFragment").unwrap().report.is_empty());
+    assert!(rules
+        .weapons
+        .get("CometFragment")
+        .unwrap()
+        .report
+        .is_empty());
     assert!(rules
         .weapons
         .get("SuperCometFragment")

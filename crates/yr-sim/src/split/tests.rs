@@ -103,7 +103,10 @@ fn rules_with(extra: &str) -> Rules {
 }
 
 fn kinds() -> Vec<String> {
-    ["SREF", "Dummy", "Dummy"].into_iter().map(str::to_string).collect()
+    ["SREF", "Dummy", "Dummy"]
+        .into_iter()
+        .map(str::to_string)
+        .collect()
 }
 
 fn configured(extra: &str) -> (Sim, Rules) {
@@ -212,13 +215,21 @@ fn prism_hit_splits_to_five_others_once_each_in_fixed_order() {
     for id in &ids[..4] {
         assert_eq!(hp(&sim, *id), 970);
     }
-    assert_eq!(hp(&sim, ids[4]), 1000, "the ring two enemy is beyond the count");
+    assert_eq!(
+        hp(&sim, ids[4]),
+        1000,
+        "the ring two enemy is beyond the count"
+    );
     assert_eq!(hp(&sim, ids[5]), 1000, "far enemy is beyond the range");
 }
 
 #[test]
 fn split_order_is_the_same_on_every_run() {
-    let others = [(11, 9, OWNER_ENEMY), (11, 10, OWNER_ENEMY), (10, 11, OWNER_ENEMY)];
+    let others = [
+        (11, 9, OWNER_ENEMY),
+        (11, 10, OWNER_ENEMY),
+        (10, 11, OWNER_ENEMY),
+    ];
     let (_, _, _, _, first) = volley("", &others);
     let (_, _, _, _, second) = volley("", &others);
     assert_eq!(first, second);
@@ -260,8 +271,15 @@ fn hitting_a_building_does_not_split() {
             .any(|e| matches!(e, Event::Impact { target, .. } if *target == building)),
         "the building was hit: {events:?}"
     );
-    assert!(splits(&events).is_empty(), "a structure never triggers a split: {events:?}");
-    assert_eq!(sim.buildings()[0].hp, 900, "the building still takes the hit");
+    assert!(
+        splits(&events).is_empty(),
+        "a structure never triggers a split: {events:?}"
+    );
+    assert_eq!(
+        sim.buildings()[0].hp,
+        900,
+        "the building still takes the hit"
+    );
 }
 
 #[test]
@@ -342,7 +360,11 @@ fn bare_ground_below_an_air_target_does_not_split_but_a_unit_below_does() {
             .any(|e| matches!(e, Event::Impact { target: 1, .. })),
         "the air target was hit: {events:?}"
     );
-    assert_eq!(splits(&events).len(), 5, "a unit on the ground below triggers: {events:?}");
+    assert_eq!(
+        splits(&events).len(),
+        5,
+        "a unit on the ground below triggers: {events:?}"
+    );
     assert_eq!(hp(&sim, ids[0]), 970, "the unit below is a split target");
 }
 
@@ -366,7 +388,10 @@ fn left_over_shots_go_to_random_cells_in_the_5_by_5_area() {
             cells += 1;
             assert_eq!(from, (Fix::from_int(10), Fix::from_int(10)));
             let (cx, cy) = (x.to_int_floor(), y.to_int_floor());
-            assert!((8..=12).contains(&cx) && (8..=12).contains(&cy), "cell {cx},{cy}");
+            assert!(
+                (8..=12).contains(&cx) && (8..=12).contains(&cy),
+                "cell {cx},{cy}"
+            );
         }
     }
     assert_eq!(cells, 3, "three shots had no object");
@@ -433,7 +458,10 @@ fn allied_objects_are_never_chosen() {
     let others = [(11, 10, OWNER_PLAYER), (10, 11, OWNER_ENEMY)];
     let (sim, _s, _p, ids, events) = volley("", &others);
     let hit = splits(&events);
-    assert!(hit.iter().all(|&(t, _)| t != ids[0]), "ally skipped: {hit:?}");
+    assert!(
+        hit.iter().all(|&(t, _)| t != ids[0]),
+        "ally skipped: {hit:?}"
+    );
     assert_eq!(hp(&sim, ids[0]), 1000);
     assert_eq!(hp(&sim, ids[1]), 970);
 }
@@ -473,10 +501,18 @@ fn a_building_in_range_is_chosen_once_even_across_several_cells() {
 
 #[test]
 fn blocked_warheads_never_split() {
-    for flag in ["MindControl=yes", "Temporal=yes", "IvanBomb=yes", "Parasite=yes"] {
+    for flag in [
+        "MindControl=yes",
+        "Temporal=yes",
+        "IvanBomb=yes",
+        "Parasite=yes",
+    ] {
         let extra = format!("[BlockedWH]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n{flag}\n[Comet]\nWarhead=BlockedWH\n");
         let (_sim, _s, _p, _ids, events) = volley(&extra, &[(11, 10, OWNER_ENEMY)]);
-        assert!(splits(&events).is_empty(), "{flag} must not split: {events:?}");
+        assert!(
+            splits(&events).is_empty(),
+            "{flag} must not split: {events:?}"
+        );
     }
 }
 
@@ -491,18 +527,28 @@ fn direct_rocker_blocks_only_vehicle_targets() {
 #[test]
 fn count_zero_fires_once_per_object_in_range() {
     let extra = "[LargeCometP]\nShrapnelCount=0\n";
-    let others = [(11, 10, OWNER_ENEMY), (10, 11, OWNER_ENEMY), (20, 20, OWNER_ENEMY)];
+    let others = [
+        (11, 10, OWNER_ENEMY),
+        (10, 11, OWNER_ENEMY),
+        (20, 20, OWNER_ENEMY),
+    ];
     let (_s, _a, _p, _i, events) = volley(extra, &others);
     // Primary plus the two in range; the far one is out and nothing is left over.
     assert_eq!(splits(&events).len(), 3);
-    assert!(events.iter().all(|e| !matches!(e, Event::SplitImpact { target: 0, .. })));
+    assert!(events
+        .iter()
+        .all(|e| !matches!(e, Event::SplitImpact { target: 0, .. })));
 }
 
 #[test]
 fn negative_count_loses_the_distance_from_the_firer() {
     let extra = "[LargeCometP]\nShrapnelCount=-7\n";
     // Firer five cells from the impact, so two shots remain.
-    let others = [(11, 10, OWNER_ENEMY), (10, 11, OWNER_ENEMY), (11, 11, OWNER_ENEMY)];
+    let others = [
+        (11, 10, OWNER_ENEMY),
+        (10, 11, OWNER_ENEMY),
+        (11, 11, OWNER_ENEMY),
+    ];
     let (_s, _a, _p, _i, events) = volley(extra, &others);
     assert_eq!(splits(&events).len(), 2, "7 less 5 cells: {events:?}");
 }
@@ -513,7 +559,10 @@ fn a_split_weapon_with_one_cell_range_sends_every_shot_to_a_cell() {
     let (_s, _a, _p, _i, events) = volley(extra, &[(11, 10, OWNER_ENEMY)]);
     let hit = splits(&events);
     assert_eq!(hit.len(), 5);
-    assert!(hit.iter().all(|&(t, _)| t == 0), "no objects at range 1: {hit:?}");
+    assert!(
+        hit.iter().all(|&(t, _)| t == 0),
+        "no objects at range 1: {hit:?}"
+    );
 }
 
 #[test]
@@ -535,7 +584,10 @@ ShrapnelCount=4
 ";
     let (mut sim, rules) = configured(extra);
     let loopy = spec(&rules, "Loop");
-    let mut units = vec![(5, 10, OWNER_PLAYER, Some(loopy)), (10, 10, OWNER_ENEMY, None)];
+    let mut units = vec![
+        (5, 10, OWNER_PLAYER, Some(loopy)),
+        (10, 10, OWNER_ENEMY, None),
+    ];
     for x in 8..=12 {
         for y in 8..=12 {
             units.push((x, y, OWNER_ENEMY, None));
@@ -573,11 +625,18 @@ fn hostile_split_rules_resolve_to_no_split() {
         "[LargeCometP]\nShrapnelWeapon=CometFragment\nShrapnelCount=-9223372036854775808\n",
     ] {
         let (mut sim, rules) = configured(extra);
-        assert!(sim.validate_save().is_ok(), "hostile rules still save: {extra}");
+        assert!(
+            sim.validate_save().is_ok(),
+            "hostile rules still save: {extra}"
+        );
         let comet = spec(&rules, "Comet");
         let (ids, mut events) = spawn(
             &mut sim,
-            &[(5, 10, OWNER_PLAYER, Some(comet)), (10, 10, OWNER_ENEMY, None), (11, 10, OWNER_ENEMY, None)],
+            &[
+                (5, 10, OWNER_PLAYER, Some(comet)),
+                (10, 10, OWNER_ENEMY, None),
+                (11, 10, OWNER_ENEMY, None),
+            ],
         );
         sim.step(&[Command::Attack {
             id: ids[0],
@@ -605,7 +664,10 @@ fn a_match_where_nothing_splits_draws_no_random_numbers() {
     let setup = |sim: &mut Sim, weapon| {
         let (ids, mut events) = spawn(
             sim,
-            &[(5, 10, OWNER_PLAYER, Some(weapon)), (10, 10, OWNER_ENEMY, None)],
+            &[
+                (5, 10, OWNER_PLAYER, Some(weapon)),
+                (10, 10, OWNER_ENEMY, None),
+            ],
         );
         sim.step(&[Command::Attack {
             id: ids[0],
@@ -647,7 +709,10 @@ Secondary=CometPlain
     let comet = spec(&rules, "Comet");
     let plain_gun = spec(&rules, "CometPlain");
     let setup = |sim: &mut Sim, weapon| {
-        let mut units = vec![(5, 10, OWNER_PLAYER, Some(weapon)), (10, 10, OWNER_ENEMY, None)];
+        let mut units = vec![
+            (5, 10, OWNER_PLAYER, Some(weapon)),
+            (10, 10, OWNER_ENEMY, None),
+        ];
         units.extend(
             [(10, 9), (9, 10), (11, 10), (10, 11)]
                 .iter()
@@ -665,7 +730,11 @@ Secondary=CometPlain
     let plain_events = setup(&mut plain, plain_gun);
     assert_eq!(splits(&armed_events).len(), 5, "every shot found an object");
     assert!(splits(&plain_events).is_empty());
-    assert_eq!(armed.state_hash(), plain.state_hash(), "no draw, no other state change");
+    assert_eq!(
+        armed.state_hash(),
+        plain.state_hash(),
+        "no draw, no other state change"
+    );
 }
 
 #[test]
@@ -741,7 +810,10 @@ fn an_earlier_hit_in_the_same_phase_hides_its_dead_from_later_splits() {
         .iter()
         .filter(|&&(t, _)| t == ids[2])
         .count();
-    assert_eq!(on_corpse, 1, "only the first volley sees it alive: {events:?}");
+    assert_eq!(
+        on_corpse, 1,
+        "only the first volley sees it alive: {events:?}"
+    );
     assert_eq!(hp(&sim, ids[2]), -1, "it died to the first volley");
 }
 
@@ -751,12 +823,23 @@ fn old_matches_never_split_and_keep_their_hash() {
     let comet = spec(&rules, "Comet");
     let (ids, _) = spawn(
         &mut sim,
-        &[(5, 10, OWNER_PLAYER, Some(comet)), (10, 10, OWNER_ENEMY, None), (11, 10, OWNER_ENEMY, None)],
+        &[
+            (5, 10, OWNER_PLAYER, Some(comet)),
+            (10, 10, OWNER_ENEMY, None),
+            (11, 10, OWNER_ENEMY, None),
+        ],
     );
     let bytes = sim.save_bytes().unwrap();
     let mut loaded = Sim::from_save_bytes(&bytes).unwrap();
-    assert!(loaded.splits_shots(), "a new match stays armed after a reload");
-    assert_eq!(loaded.save_bytes().unwrap(), bytes, "bytes survive a round trip");
+    assert!(
+        loaded.splits_shots(),
+        "a new match stays armed after a reload"
+    );
+    assert_eq!(
+        loaded.save_bytes().unwrap(),
+        bytes,
+        "bytes survive a round trip"
+    );
     // The shooter is on cooldown from its first volley; wait it out.
     let mut found = 0;
     for _ in 0..150 {
@@ -899,4 +982,3 @@ fn decode_hex(text: &str) -> Vec<u8> {
         .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
         .collect()
 }
-
