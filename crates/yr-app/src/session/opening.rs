@@ -87,6 +87,7 @@ impl Start {
             vehicle,
             building,
             Role::ConstructionYard,
+            ctx.charge_turrets,
         )
         .ok_or_else(|| format!("Cannot deploy {vehicle} into {building} for this skirmish"))?;
         let (w, h) = (yard.building.w, yard.building.h);
@@ -410,6 +411,7 @@ pub(super) fn place_forces(
                     point,
                     base.owner,
                     commands,
+                    ctx.charge_turrets,
                 )
                 .ok_or_else(|| format!("Missing starting unit {}", group.kind))?;
             }

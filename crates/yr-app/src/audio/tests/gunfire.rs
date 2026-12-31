@@ -294,6 +294,54 @@ fn replies_and_announcements_stay_centred_with_a_camera() {
 }
 
 #[test]
+fn a_charge_turret_shot_plays_the_report_of_its_numbered_weapon() {
+    const RULES: &str = "[VehicleTypes]\n0=SREF\n[SREF]\nWeaponCount=1\n\
+        Weapon1=Comet\nEliteWeapon1=SuperComet\nIsChargeTurret=yes\n\
+        [Comet]\nDamage=100\nROF=100\nRange=10\nWarhead=AP\n\
+        Report=PrismTankAttack\n\
+        [SuperComet]\nDamage=150\nROF=100\nRange=10\nWarhead=AP\n\
+        Report=SuperCometAttack\n[AP]\n";
+    let rules = yr_rules::Rules::load(&IniFile::parse(RULES), &IniFile::default());
+    let named = "[PrismTankAttack]\nSounds=shot\n[SuperCometAttack]\nSounds=shot\n";
+    let shot = |elite| Event::Fired {
+        follow_up: false,
+        secondary: false,
+        elite,
+        shooter: 1,
+        target: 1,
+        mode: Some(0),
+    };
+    for (elite, expected) in [(false, "PrismTankAttack"), (true, "SuperCometAttack")] {
+        let mut session = drive_session("SREF");
+        let t = rules.techno("SREF").unwrap();
+        session
+            .particle_sources
+            .muzzles
+            .register(0, t, &rules, &IniFile::default());
+        let fs = AssetFs::from_files(vec![
+            ("RULESMD.INI".into(), RULES.into()),
+            ("SOUNDMD.INI".into(), named.into()),
+            ("shot.wav".into(), constant(2000)),
+        ]);
+        let dir = CaptureDir::new();
+        let mut scene = AudioScene::for_match(
+            SoundBank::new(fs, "", Side::Allied),
+            &session,
+            Output::Capture(Recorder::new(&dir.0).unwrap()),
+        );
+        scene.set_volumes([0, 10, 0]);
+        scene.update(&session, &[]);
+        scene.update(&session, &[shot(elite)]);
+        let (_, cues) = peaks(&dir, scene);
+        let heard: Vec<_> = ["PrismTankAttack", "SuperCometAttack"]
+            .into_iter()
+            .filter(|s| cues.contains(&format!("\tEffect\t{s}\tshot")))
+            .collect();
+        assert_eq!(heard, [expected], "elite={elite}");
+    }
+}
+
+#[test]
 fn an_elite_shot_plays_the_report_of_the_elite_weapon() {
     const RULES: &str = "[General]\nVeteranRatio=3.0\nVeteranCap=2\n\
         [VehicleTypes]\n0=VAN\n[InfantryTypes]\n0=GI\n\
