@@ -46,14 +46,14 @@ pub(crate) fn types<'a>(
 pub(crate) enum InstantFire {
     Bullet,
     Flak,
+    Beam,
 }
 
 /// Zero speed alone can also mean an incomplete definition or a special action.
+/// A laser or electric bolt on an invisible projectile is an instant beam.
+/// Its warhead need not declare bullets, because the beam itself is the hit.
 pub(crate) fn instant_fire(rules: &Rules, weapon: &yr_rules::WeaponType) -> Option<InstantFire> {
-    if weapon.missile.is_some()
-        || weapon.is_laser == Some(true)
-        || weapon.is_electric_bolt == Some(true)
-    {
+    if weapon.missile.is_some() {
         return None;
     }
     let p = rules.projectiles.get(weapon.projectile.as_deref()?)?;
@@ -64,6 +64,9 @@ pub(crate) fn instant_fire(rules: &Rules, weapon: &yr_rules::WeaponType) -> Opti
     if p.flak_scatter == Some(true) {
         return (p.anti_air == Some(true) && p.anti_ground == Some(false))
             .then_some(InstantFire::Flak);
+    }
+    if weapon.is_laser == Some(true) || weapon.is_electric_bolt == Some(true) {
+        return Some(InstantFire::Beam);
     }
     (wh.bullets == Some(true)).then_some(InstantFire::Bullet)
 }

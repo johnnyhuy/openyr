@@ -652,6 +652,8 @@ fn retail_instant_defences_distinguish_conventional_fire_from_special_abilities(
             "GAPILL" | "NALASR" => Some((Loco::Track, 50, 26)),
             "YAREFN" => Some((Loco::Track, 30, 20)),
             "NAFLAK" => Some((Loco::Fly, 40, 20)),
+            "TESLA" => Some((Loco::Track, 200, 80)),
+            "ATESLA" => Some((Loco::Track, 240, 45)),
             _ => None,
         };
         tested += 1;

@@ -1,7 +1,7 @@
 //! A structure's own primary weapon is independent of any occupant guns.
 use crate::{
     burst::{self, Pending},
-    combat::{instant_fire, PRIMARY},
+    combat::{instant_fire, InstantFire, PRIMARY},
     hash::Hasher,
     save::{require, SaveError},
     Building, Event, Shots, Sim, WeaponSpec, OWNER_NEUTRAL, OWNER_PLAYER,
@@ -95,10 +95,18 @@ impl Sim {
             let Some(weapon) = WeaponSpec::trigger(rules, &primary.id) else {
                 continue;
             };
+            let fire = instant_fire(rules, primary);
+            // Nobody has measured what a monument with a beam weapon does in
+            // the original game, so those stay silent. No side may own them
+            // or build them. A map can still ban a coil with the tech level
+            // alone, and coils it places keep firing.
+            let civilian_beam = fire == Some(InstantFire::Beam)
+                && t.owner.is_empty()
+                && t.tech_level.is_some_and(|level| level < 0);
             if primary.missile.is_some()
                 || !valid_gun(weapon)
-                || (weapon.projectile_speed == crate::Fix::ZERO
-                    && instant_fire(rules, primary).is_none())
+                || civilian_beam
+                || (weapon.projectile_speed == crate::Fix::ZERO && fire.is_none())
             {
                 continue;
             }

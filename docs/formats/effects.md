@@ -1091,9 +1091,11 @@ tower abilities are outside this path.
 
 Twelve of the 15 building primaries specify `Inviso=yes` in the installed
 projectile section. Three have a warhead with `Bullets=yes`. One has
-`FlakScatter=yes`, `AA=yes` and `AG=no` on its projectile. OpenYR enables
-those four guns for new matches. A zero speed alone does not qualify.
-Laser, electric bolt and mind control effects stay separate.
+`FlakScatter=yes`, `AA=yes` and `AG=no` on its projectile. Seven carry
+`IsLaser=yes` or `IsElectricBolt=yes` on the weapon, and five of those are
+civilian monuments. The last is mind control, which stays separate. OpenYR
+enables the first four guns and the two beams that are not on monuments,
+for new matches. A zero speed alone does not qualify.
 
 | Site | Primary | Target | Reload ticks | Needs power | Report |
 | --- | --- | --- | --- | --- | --- |
@@ -1101,10 +1103,46 @@ Laser, electric bolt and mind control effects stay separate.
 | NALASR | Vulcan | Ground | 26 | Yes | SentryGunAttack |
 | YAREFN | 20mmRapid | Ground | 20 | No | WarMinerAttack |
 | NAFLAK | FlakWeapon | Air | 20 | Yes | FlakCannonAttack |
+| TESLA | CoilBolt | Ground | 80 | Yes | TeslaCoilAttack |
+| ATESLA | PrismShot | Ground | 45 | Yes | PrismTowerAttack |
 
 The firing point and impact appear on the same tick. There is no flight,
 line trail or pending second round. A save retains the reload interval
 and any explicit target. Earlier saves retain their original gun tables.
+
+`CoilBolt` deals 200 damage before armour at seven cells. `PrismShot`
+deals 120 at eight cells, and the `PrismWarhead` verses double that
+against armour class none, so the installed test sees 240 on an
+unarmoured tank. Neither projectile allows air targets, so neither site
+fires at aircraft. The `Electric` and `PrismWarhead` warheads declare no
+`CellSpread` in the installed rules, so a beam hit has no area damage
+and no friendly spread. A mod that adds `CellSpread` to a beam warhead
+gets no splash yet, the same as for other bullets that hit at once. The electrocution death clip for
+`InfDeath=5` already follows the lethal weapon, so a fatal `CoilBolt`
+hit uses it through the existing route.
+
+Drawing the beam itself is separate work in #1805. A Tesla Coil does
+not yet gain `OPCoilBolt` from charging Tesla Troopers, and a Prism
+Tower does not yet lend its shot to a neighbour through `PrismSupport`.
+Both are later parts of #1806.
+
+The Paris Tower (`CAPARS01`, `EiffelBolt`), the Mayan pyramids
+(`MAYAN` and `CAMEX01`, `MayanPrism`) and the Easter Island statues
+(`CAEAST01` and `CAEAST02`, `PrismShot`) also name beam weapons. They
+stay silent whoever owns them. Guns belong to a building type, and a type
+gets no beam gun when it has a negative tech level and names no `Owner`.
+All five of these do. A Tesla Coil that a map bans with a negative tech
+level still names its owners, so it keeps firing when the map places one.
+That is the smaller change. What the original game does with a neutral, captured or
+player given monument has not been measured, so enabling 1,000 and
+2,000 damage monument guns on a guess would have risked a much larger
+behaviour change than the two player defences this slice set out to fix.
+
+A computer owned coil or tower fires through the same phase as a player
+owned one, so a placed computer base defends itself. The computer does
+not choose new buildings because of this change. Its build list comes
+from its side's base buildings, and the attack team quarry list already
+counted both sites as defences through `BaseNormal=no`.
 
 Instant anti-air flak applies the distance rule above to other flying
 units, including friendlies. It skips ground units and buildings. Against

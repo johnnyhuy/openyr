@@ -13,6 +13,8 @@ fn retail_instant_defences_play_one_report_at_the_site_without_a_flight() {
         ("NALASR", Loco::Track, "SentryGunAttack"),
         ("YAREFN", Loco::Track, "WarMinerAttack"),
         ("NAFLAK", Loco::Fly, "FlakCannonAttack"),
+        ("TESLA", Loco::Track, "TeslaCoilAttack"),
+        ("ATESLA", Loco::Track, "PrismTowerAttack"),
     ] {
         check_site(site, loco, cue, false);
     }
@@ -23,10 +25,17 @@ fn check_site(name: &str, loco: Loco, report: &str, travelling: bool) {
         return;
     };
     let root = dir.to_str().unwrap();
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = yr_rules::Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    let primary = rules.techno(name).unwrap().primary.as_deref().unwrap();
+    let source = rules.weapons.get(primary).unwrap().source_id();
     let map = "XMP29U2.MAP";
     let country = match name {
         "YAREFN" => Country::Yuri,
-        "NAFLAK" | "NALASR" => Country::Russia,
+        "NAFLAK" | "NALASR" | "TESLA" => Country::Russia,
         _ => Country::America,
     };
     // Leave out starting escorts so no other gun can fire at the target.
@@ -105,7 +114,7 @@ fn check_site(name: &str, loco: Loco, report: &str, travelling: bool) {
         assert!(events.iter().any(|e| matches!(
             e,
             Event::Impact { target: id, origin: Some(o), flight_from: None, .. }
-                if *id == target && o.shooter == shooter
+                if *id == target && o.shooter == shooter && o.weapon == Some(source)
         )));
     }
     let mut copy = new_match();

@@ -3534,3 +3534,75 @@ issue = 687
 groups = ["rendering", "audio"]
 target = "yr-app --lib"
 test = "retail_force_shield_presentation_matches_every_installed_table_entry"
+
+[[scenario]]
+scope = "A building with a laser or electric bolt weapon hits one ground target on the tick it fires, waits its reload, makes no projectile and splashes nobody, even when its warhead has a spread. Whether the original waits before firing has not been measured"
+state = "implemented"
+issue = 1806
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "beam_guns_hit_one_ground_target_and_reload_without_a_projectile"
+
+[[scenario]]
+scope = "A building's beam reaches exactly its weapon range and never fires at aircraft"
+state = "implemented"
+issue = 1806
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "beam_guns_stop_at_the_range_edge_and_never_fire_at_aircraft"
+
+[[scenario]]
+scope = "A building's beam stops when power fails and resumes when it returns, needs sight of its target, and also fires for the computer"
+state = "implemented"
+issue = 1806
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "beam_guns_follow_power_sight_and_the_computers_owner"
+
+[[scenario]]
+scope = "A building's beam takes attack and stop orders, and a sold or destroyed building does not fire again"
+state = "implemented"
+issue = 1806
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "beam_guns_take_manual_orders_stop_and_do_not_fire_after_sale_or_destruction"
+
+[[scenario]]
+scope = "A match with a beam defence saved on every tick continues with the same events and hash, and an older save without beam guns keeps its bytes and stays silent"
+state = "implemented"
+issue = 1806
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "beam_guns_survive_a_save_on_every_tick_and_reject_hostile_batteries"
+
+[[scenario]]
+scope = "A captured beam defence fires for its new owner"
+state = "implemented"
+issue = 1806
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_captured_beam_site_fires_for_its_new_owner"
+
+[[scenario]]
+scope = "Mind control, scattering flak, an undefined warhead and a civilian monument give a building no instant gun, while a coil banned by tech level alone keeps its beam"
+state = "implemented"
+issue = 1806
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "instant_guns_check_power_and_manual_range_and_reject_special_effects"
+
+[[scenario]]
+scope = "The installed Tesla Coil and Prism Tower deal their damage and reload against ground targets, and a player's Paris Tower, Mayan pyramid and Easter Island statue stay silent. What the original monuments do has not been measured"
+state = "implemented"
+issue = 1806
+groups = ["combat"]
+target = "yr-sim --test retail"
+test = "retail_instant_defences_distinguish_conventional_fire_from_special_abilities"
+
+[[scenario]]
+scope = "Tesla and Prism defences play their installed reports with no flight body or trail. Drawing the beam itself is missing"
+state = "implemented"
+issue = 1806
+groups = ["combat", "audio"]
+target = "yr-app --bin openyr"
+test = "retail_instant_defences_play_one_report_at_the_site_without_a_flight"
