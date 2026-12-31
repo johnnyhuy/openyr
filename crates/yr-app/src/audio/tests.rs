@@ -1805,8 +1805,12 @@ ForceShieldBlackoutDuration=120\nForceShieldPlayFadeSoundTime=75\n";
     pan_scene.finish().unwrap();
     let wav =
         yr_formats::audio::decode_wav(&std::fs::read(pan_out.join("audio.wav")).unwrap()).unwrap();
-    let (left_energy, right_energy) =
-        wav.samples.chunks_exact(2).fold((0i64, 0i64), |(l, r), f| {
+    let (left_energy, right_energy) = wav
+        .samples
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .fold((0i64, 0i64), |(l, r), f| {
             (l + i64::from(f[0]).abs(), r + i64::from(f[1]).abs())
         });
     assert!(
