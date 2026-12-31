@@ -954,3 +954,104 @@ fn retail_costs_decide_how_many_kills_a_rank_takes() {
         assert_eq!(reached, expected, "{id}");
     }
 }
+
+#[test]
+fn a_ranked_grizzly_fights_a_rhino_with_the_installed_bonuses() {
+    use yr_sim::{terrain::Loco, Rank, OWNER_ENEMY, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    let kinds = ["MTNK", "HTNK", "AMCV"].map(String::from);
+    let mut sim = Sim::new(9);
+    sim.configure_veterancy(&kinds, &rules);
+    sim.configure_rank_bonuses(&kinds, &rules);
+    assert!(sim.grants_rank_bonuses());
+    let armor = |id: &str| rules.techno(id).unwrap().armor.unwrap().index() as u8;
+    let gun = |name| WeaponSpec::from_rules(&rules, name);
+    let spawn = |sim: &mut Sim, kind: usize, x, owner, hp, weapon| {
+        let id = sim.next_id_peek();
+        let speed = rules.techno(&kinds[kind]).unwrap().speed.unwrap();
+        sim.step(&[
+            Command::Spawn {
+                kind: kind as u16,
+                x: Fix::from_int(x),
+                y: Fix::from_int(5),
+                loco: Loco::Track,
+                speed: Fix::from_raw((speed * 256 / 10) as i32),
+                hp,
+                armor: armor(&kinds[kind]),
+                weapon,
+            },
+            Command::AssignOwner { id, owner },
+        ]);
+        id
+    };
+    let grizzly = spawn(&mut sim, 0, 5, OWNER_PLAYER, 100_000, gun("105mm"));
+    let unit = |sim: &Sim, id| sim.units().iter().find(|u| u.id == id).cloned();
+    let mut rows = Vec::new();
+    for rank in [Rank::Rookie, Rank::Veteran, Rank::Elite] {
+        assert_eq!(sim.rank(&unit(&sim, grizzly).unwrap()), rank);
+        let rhino = spawn(&mut sim, 1, 8, OWNER_ENEMY, 100_000, gun("120mm"));
+        sim.drain_events();
+        let (mut fired, mut dealt, mut taken) = (Vec::new(), 0, 0);
+        while fired.len() < 3 {
+            sim.step(&[]);
+            assert!(sim.tick() < 5_000);
+            for event in sim.drain_events() {
+                match event {
+                    Event::Fired { shooter, .. } if shooter == grizzly => fired.push(sim.tick()),
+                    Event::Hit { target, damage, .. } if target == grizzly => taken = damage,
+                    Event::Hit { target, damage, .. } if target == rhino => dealt = damage,
+                    _ => {}
+                }
+            }
+        }
+        // The first shot can follow one from the previous rank.
+        let interval = fired[2] - fired[1];
+        sim.step(&[Command::Destroy { id: rhino }]);
+        let before = unit(&sim, grizzly).unwrap();
+        for _ in 0..150 {
+            sim.step(&[]);
+        }
+        let healed = unit(&sim, grizzly).unwrap().hp - before.hp;
+        let go = |x| Command::Move {
+            id: grizzly,
+            x: Fix::from_int(x),
+            y: Fix::from_int(5),
+        };
+        // One tick of travel, once the hull faces the way it goes.
+        sim.step(&[go(25)]);
+        for _ in 0..20 {
+            sim.step(&[]);
+        }
+        let from = unit(&sim, grizzly).unwrap().x;
+        sim.step(&[]);
+        let pace = (unit(&sim, grizzly).unwrap().x - from).raw();
+        while unit(&sim, grizzly).unwrap().x != Fix::from_int(5) {
+            sim.step(&[go(5)]);
+        }
+        rows.push((dealt, taken, interval, healed, pace));
+        // An MCV is worth 3000, more than three times a Grizzly's 700.
+        let mcv = spawn(&mut sim, 2, 8, OWNER_ENEMY, 1, None);
+        while unit(&sim, mcv).is_some() {
+            sim.step(&[]);
+            assert!(sim.tick() < 5_000);
+        }
+    }
+    // `105mm` does 65 and `120mm` 90, both at 100 percent against heavy.
+    // 65 * 1.1, 90 / 1.5, 60 * 0.6 and 179 * 1.2, each without its fraction.
+    assert_eq!(
+        rows,
+        [
+            (65, 90, 60, 0, 179),
+            (71, 60, 60, 0, 214),
+            (71, 60, 36, 10, 214)
+        ]
+    );
+}

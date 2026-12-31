@@ -471,6 +471,7 @@ impl Sim {
             .and_then(|rates| rates.get(usize::from(u.kind)))
             .copied()
             .unwrap_or(0);
+        let speed = self.veterancy.speed(u);
         if self.uses_field_timing() {
             // The fitted half turn takes 26 ticks. Keep the previous
             // estimate for other rates and for factory and transport exits.
@@ -479,7 +480,7 @@ impl Sim {
             } else {
                 ((u16::from(rate) * 4 + 2) / 5).min(128) as u8
             };
-            let stored = i64::from(u.speed.raw());
+            let stored = i64::from(speed.raw());
             let distance = if rate == 0 {
                 // Keep the earlier real-time pace for unmeasured types.
                 (stored + 2) / 4
@@ -492,14 +493,14 @@ impl Sim {
             );
         }
         if rate == 0 || !self.calibrated_vehicle_timing() {
-            return (rate, u.speed);
+            return (rate, speed);
         }
 
         // At 15 Hz the measured half turn takes eight steps at ROT 5.
         // A Speed 7 vehicle covers five diagonal cells in about 16 steps.
         // Keep the stored Speed/10 budget for old saves and production.
         let turn = ((u16::from(rate) * 16 + 2) / 5).min(128) as u8;
-        let distance = (i64::from(u.speed.raw()) * 5 + 4) / 8;
+        let distance = (i64::from(speed.raw()) * 5 + 4) / 8;
         (turn, Fix::from_raw(distance as i32))
     }
 

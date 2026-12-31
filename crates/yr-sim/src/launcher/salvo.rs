@@ -80,7 +80,7 @@ impl Rack {
         }
     }
 
-    fn valid(&self, spec: RackSpec, next_id: u32, u: &Unit, reload: u32) -> bool {
+    fn valid(&self, spec: RackSpec, next_id: u32, u: &Unit, reloads: [u32; 2]) -> bool {
         let regen = spec.regen.get();
         if self.left.iter().any(|&n| n > regen) || (!spec.paired() && self.left[1] != 0) {
             return false;
@@ -99,18 +99,26 @@ impl Rack {
             && next.wait > 0
             && self.left[0] == regen.saturating_sub(elapsed)
             && self.left[1] <= next.wait
-            && u.cooldown == reload.saturating_sub(u32::from(elapsed))
+            && reloads
+                .iter()
+                .any(|n| u.cooldown == n.saturating_sub(u32::from(elapsed)))
     }
 }
 
 impl Launchers {
-    pub fn validate_rack(&self, u: &Unit, next_id: u32) -> Result<(), SaveError> {
+    pub fn validate_rack(
+        &self,
+        u: &Unit,
+        next_id: u32,
+        ranks: &crate::veterancy::Veterancy,
+    ) -> Result<(), SaveError> {
         let Some(rack) = &u.rack else { return Ok(()) };
         require(
             self.0.get(&u.kind).is_some_and(|launcher| {
+                let reloads = ranks.reloads(u, launcher.weapon.rof_ticks);
                 launcher
                     .rack
-                    .is_some_and(|spec| rack.valid(spec, next_id, u, launcher.weapon.rof_ticks))
+                    .is_some_and(|spec| rack.valid(spec, next_id, u, reloads))
             }),
             "invalid missile rack",
         )

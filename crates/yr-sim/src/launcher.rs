@@ -160,6 +160,7 @@ impl Launchers {
         &self,
         p: &Projectile,
         blasts: &crate::blast::Blasts,
+        ranks: &crate::veterancy::Veterancy,
     ) -> Result<(), SaveError> {
         let Some(state) = p.launch else { return Ok(()) };
         crate::save::point(state.start)?;
@@ -170,14 +171,20 @@ impl Launchers {
                     (None, None) => true,
                     _ => false,
                 };
+                // The launcher may be gone, so accept either damage it could
+                // have fired with. The area always matches the hit.
+                let mut fired =
+                    std::iter::once(spec.weapon).chain(ranks.boosted(state.kind, spec.weapon));
                 valid
-                    && p.blast == blasts.key(state.kind, None, spec.secondary, spec.weapon)
                     && (!state.second || spec.rack.is_some_and(RackSpec::paired))
                     && state.remaining <= spec.delay
                     && (state.remaining == 0 || state.start == (p.x, p.y))
                     && p.speed == spec.weapon.projectile_speed
                     && p.origin.is_some_and(|o| {
-                        o.weapon == spec.weapon.source && o.damage == spec.weapon.damage
+                        fired.any(|w| {
+                            (o.weapon, o.damage) == (w.source, w.damage)
+                                && p.blast == blasts.key(state.kind, None, spec.secondary, w)
+                        })
                     })
             }),
             "invalid missile flight",

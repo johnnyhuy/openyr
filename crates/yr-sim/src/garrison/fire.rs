@@ -370,6 +370,7 @@ impl Sim {
             v.remaining = 0;
             if let Some((slot, w, target, armor)) = ordered.or_else(|| select(None)) {
                 let u = &group[slot];
+                let w = self.veterancy.armed(u, *w);
                 self.events.push(Event::GarrisonFired {
                     building: host,
                     shooter: u.id,
@@ -380,10 +381,10 @@ impl Sim {
                 shots.fire(
                     u.id,
                     b.centre(),
-                    *w,
+                    w,
                     (target, armor),
                     None,
-                    self.blasts.occupant(u.kind),
+                    self.blasts.occupant(u.kind, w),
                 );
                 fired.push((host, slot));
                 v.next = ((slot + 1) % group.len()) as u8;
@@ -391,7 +392,7 @@ impl Sim {
                 // even when the last tick finished the previous reload early.
                 v.remaining =
                     reload_ticks(w.rof_ticks, rules.rof_multiplier.unwrap_or(Decimal::ONE))
-                        .expect("validated occupant reload");
+                        .unwrap_or(u32::MAX);
             }
             self.garrisons.volleys.insert(host, v);
         }

@@ -1,5 +1,7 @@
 //! Units collect the value of what they destroy. One running total is
 //! stored per unit and its rank follows from the rules saved with the match.
+mod bonus;
+
 use crate::{
     hash::Hasher,
     save::{require, SaveError, MAX_STAT},
@@ -34,6 +36,8 @@ pub(crate) struct Veterancy {
     trainable: BTreeSet<u16>,
     /// Kinds with a value of their own that pay their killer nothing.
     unpaid: BTreeSet<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bonuses: Option<bonus::Bonuses>,
 }
 
 pub(crate) fn none(experience: &i64) -> bool {
@@ -90,6 +94,9 @@ impl Veterancy {
         h.write_u64(self.unpaid.len() as u64);
         for &kind in &self.unpaid {
             h.write_u64(kind.into());
+        }
+        if let Some(b) = &self.bonuses {
+            b.hash(h);
         }
     }
 }
@@ -160,6 +167,7 @@ impl Sim {
                     && (1..=MAX_LEVEL).contains(&t.cap.into())
                     && t.values.values().all(|v| (1..=MAX_STAT).contains(v))
                     && !t.trainable.is_empty()
+                    && t.bonuses.as_ref().is_none_or(|b| b.valid(t))
                     && (t.trainable.iter().chain(&t.unpaid)).all(|k| t.values.contains_key(k))),
             "invalid veterancy rules",
         )?;

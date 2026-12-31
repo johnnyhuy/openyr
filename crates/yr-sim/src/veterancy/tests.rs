@@ -6,6 +6,8 @@ use crate::{
 use yr_formats::IniFile;
 use Rank::*;
 
+mod bonuses;
+
 const KINDS: [&str; 14] = [
     "Tank", "Van", "Rifle", "Crate", "Vault", "Relic", "Drone", "Miner", "Camp", "Rack", "Office",
     "Truck", "Mortar", "Fitter",

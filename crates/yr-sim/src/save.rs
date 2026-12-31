@@ -287,7 +287,8 @@ impl Sim {
             "unit ids not ordered or next id stale",
         )?;
         for u in self.units.iter().chain(self.contained_units()) {
-            self.launchers.validate_rack(u, self.next_id)?;
+            self.launchers
+                .validate_rack(u, self.next_id, &self.veterancy)?;
             self.validate_burst(u)?;
             require(
                 u.turret_aim
@@ -628,7 +629,8 @@ impl Sim {
                 require(origin.shooter == p.owner, "shot source owner mismatch")?;
             }
             point((p.x, p.y))?;
-            self.launchers.validate_flight(p, &self.blasts)?;
+            self.launchers
+                .validate_flight(p, &self.blasts, &self.veterancy)?;
             self.blasts.validate_flight(p)?;
             require(
                 (0..=crate::combat::MAX_PROJECTILE_SPEED).contains(&p.speed.raw()),
