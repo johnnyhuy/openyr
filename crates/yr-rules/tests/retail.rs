@@ -533,3 +533,30 @@ fn explosion_flags_match_the_installed_types() {
         .range
         .is_none());
 }
+
+#[test]
+fn veterancy_settings_match_the_installed_types() {
+    let Some(rules) = retail() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    use yr_rules::TechnoKind;
+    assert_eq!(rules.globals.veteran_ratio, Some(Decimal::from_int(3)));
+    assert_eq!(rules.globals.veteran_cap, Some(2));
+    let of = |kind, value| {
+        let same = move |t: &&yr_rules::TechnoType| t.kind == kind && t.trainable == value;
+        rules.technos().filter(same)
+    };
+    // The deployed Slave Miner is the only structure that can be promoted.
+    let sites: Vec<_> = of(TechnoKind::Building, Some(true))
+        .map(|t| t.id.as_str())
+        .collect();
+    assert_eq!(sites, ["YAREFN"]);
+    let refused = [
+        TechnoKind::Infantry,
+        TechnoKind::Vehicle,
+        TechnoKind::Aircraft,
+    ]
+    .map(|kind| of(kind, Some(false)).count());
+    assert_eq!(refused, [38, 40, 4]);
+}

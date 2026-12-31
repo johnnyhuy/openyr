@@ -104,6 +104,8 @@ pub struct TechnoType {
     pub crushable: Option<bool>,
     /// `DeployedCrushable=`: overrides `Crushable=` in a firing position.
     pub deployed_crushable: Option<bool>,
+    /// `Trainable=`: can be promoted. Units default to yes, buildings to no.
+    pub trainable: Option<bool>,
     pub unsellable: Option<bool>,
     /// `Factory=`: what a building produces (`UnitType`, `InfantryType`,
     /// `BuildingType`, `AircraftType`).
@@ -572,6 +574,10 @@ pub struct Globals {
     pub occupy_damage_multiplier: Option<Decimal>,
     pub occupy_rof_multiplier: Option<Decimal>,
     pub occupy_weapon_range: Option<Decimal>,
+    /// `[General] VeteranRatio`: multiple of its own value a unit must destroy
+    /// for each level.
+    pub veteran_ratio: Option<Decimal>,
+    pub veteran_cap: Option<i64>,
     pub build_speed: Option<Decimal>,
     pub buildup_time: Option<Decimal>,
     pub low_power_penalty_modifier: Option<Decimal>,
@@ -1045,6 +1051,7 @@ fn load_techno(
         crusher: sec.and_then(|x| x.get_bool("Crusher")),
         crushable: sec.and_then(|x| x.get_bool("Crushable")),
         deployed_crushable: sec.and_then(|x| x.get_bool("DeployedCrushable")),
+        trainable: sec.and_then(|x| x.get_bool("Trainable")),
         unsellable: sec.and_then(|x| x.get_bool("Unsellable")),
         factory: string(sec, "Factory"),
         harvester: sec.and_then(|x| x.get_bool("Harvester")),
@@ -1311,6 +1318,8 @@ fn load_globals(rules: &IniFile) -> Globals {
         occupy_damage_multiplier: dec(c, "OccupyDamageMultiplier"),
         occupy_rof_multiplier: dec(c, "OccupyROFMultiplier"),
         occupy_weapon_range: dec(c, "OccupyWeaponRange"),
+        veteran_ratio: dec(g, "VeteranRatio"),
+        veteran_cap: int(g, "VeteranCap"),
         condition_red: dec(rules.section("AudioVisual"), "ConditionRed")
             .filter(|v| (Decimal::ZERO..=Decimal::ONE).contains(v)),
         build_speed: dec(g, "BuildSpeed"),
