@@ -613,12 +613,11 @@ timer decides which stage is in use.
 | Rates | `RateUp=1`, `RateDown=50`, `Powered=yes` at `Power=-50` |
 
 The three air weapons are the cannon's own. They were read from the
-installed file with `mix-dump rules`. On the ground only the warhead
-changes, as with the tank. In the air only the reload changes.
+installed file with `mix-dump rules`. In the air only the reload changes.
 
 On the ground only the warhead changes. A heavily armoured target takes 10,
-25 and 40 percent. Each of the 12 weapons has `Burst=2`, but OpenYR fires one
-round at a time from a weapon that hits at once.
+25 and 40 percent. Every stage weapon in these tables has `Burst=2`, but
+OpenYR fires one round at a time from a weapon that hits at once.
 
 ModEnc's [system page](https://modenc.renegadeprojects.com/Gattling_Weapon_System)
 and its pages for [IsGattling](https://modenc.renegadeprojects.com/IsGattling),
@@ -712,9 +711,15 @@ OpenYR makes where the pages and the installed files do not decide.
 - A powered structure without a working grid does not fire, and its timer
   falls at `RateDown` until power returns. Holding a stage the gun cannot
   use would leave it ready at full speed after a long blackout, and the
-  tank already falls back whenever it has no target in range. The blackout after a Force Shield works the same
-  way, because it cuts the owner's produced power to zero. The cover
-  itself does not stop the gun, and a shielded target does not either.
+  tank already falls back whenever it has no target in range. The
+  blackout after a Force Shield works the same way, because it cuts the
+  owner's produced power to zero. The cover itself does not stop the
+  gun, and a shielded target does not either.
+- An order whose target is gone is dropped at once, as a vehicle's is.
+  An order whose target is only out of range stays, because the target
+  may come back and dropping it would fight the player who gave it. The
+  timer rises while anything the gun can hit is in range and falls
+  otherwise, and the gun engages what it can hit meanwhile.
 - A structure's timer lives with its gun. Selling, destroying or
   capturing the structure takes the gun away, so the timer goes with it
   and the next owner starts from the first stage. A structure that has

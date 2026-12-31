@@ -1568,6 +1568,44 @@ fn the_installed_gattling_cannon_steps_through_its_stages() {
         owner: OWNER_PLAYER,
         role: Role::Combat,
     };
+    // The cannon first destroys two cheap targets. A structure without
+    // Trainable collects no rank from kills, so it stays a rookie and its
+    // elite weapons and elite stage ends stay unused.
+    {
+        let mut sim = base.clone();
+        sim.step(&[
+            site(index("YAGGUN"), 20, -50),
+            site(index("GAPOWR"), 24, 200),
+        ]);
+        for n in 0..2 {
+            let target = sim.next_id_peek();
+            sim.step(&[
+                Command::Spawn {
+                    kind: index("AMCV"),
+                    x: Fix::from_int(24),
+                    y: Fix::from_int(21),
+                    loco: Loco::Track,
+                    speed: Fix::ZERO,
+                    hp: 10,
+                    armor: 0,
+                    weapon: None,
+                },
+                Command::AssignOwner {
+                    id: target,
+                    owner: OWNER_ENEMY,
+                },
+            ]);
+            for _ in 0..40 {
+                if sim.units().iter().all(|u| u.id != target) {
+                    break;
+                }
+                sim.step(&[]);
+            }
+            assert!(sim.units().iter().all(|u| u.id != target), "kill {n}");
+        }
+        let cannon = &sim.buildings()[0];
+        assert_eq!(sim.building_rank(cannon), yr_sim::Rank::Rookie);
+    }
     // Heavy armour takes 10, 25 and 40 percent of 25 on the ground. In the
     // air an unarmoured target takes all of 30 at every stage, and only the
     // reload changes, from 16 to 8 to 4 ticks.

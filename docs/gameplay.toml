@@ -1564,6 +1564,129 @@ target = "yr-sim --test retail"
 test = "the_installed_gattling_cannon_steps_through_its_stages"
 
 [[scenario]]
+scope = "The stage table gains a structure only with its gun, so an older match restarts with the table it was saved with"
+state = "implemented"
+issue = 1808
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "the_stage_table_gains_a_structure_only_with_its_gun"
+
+[[scenario]]
+scope = "Restarting a Yuri match saved without a cannon gun reproduces its hash and bytes"
+state = "implemented"
+issue = 1808
+groups = ["combat", "save-load", "determinism"]
+target = "yr-app --lib"
+test = "restarting_an_older_match_does_not_add_the_cannon_stages"
+
+[[scenario]]
+scope = "A gattling cannon fires at an armour its first stage cannot hurt, and spins up until a later stage can"
+state = "approximate"
+issue = 1808
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_gattling_cannon_fires_when_one_armour_takes_no_damage_yet"
+
+[[scenario]]
+scope = "A gattling cannon obeys the minimum range of each of its weapons"
+state = "implemented"
+issue = 1808
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_gattling_cannon_respects_the_minimum_range_of_each_weapon"
+
+[[scenario]]
+scope = "A gattling cannon picks a nearer aircraft over a farther ground target"
+state = "implemented"
+issue = 1808
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_gattling_cannon_prefers_a_nearer_aircraft_to_a_farther_ground_target"
+
+[[scenario]]
+scope = "Losing power during a reload stops a gattling cannon and lets its timer fall"
+state = "approximate"
+issue = 1808
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "losing_power_during_a_reload_stops_a_gattling_cannon_and_lets_its_timer_fall"
+
+[[scenario]]
+scope = "A dead order costs a reloading gattling cannon none of its speed while another target is in range"
+state = "approximate"
+issue = 1808
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_dead_order_does_not_cost_a_reloading_gattling_cannon_its_speed"
+
+[[scenario]]
+scope = "A beam monument with no owner gets no gattling gun"
+state = "implemented"
+issue = 1808
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_beam_monument_gets_no_gattling_gun"
+
+[[scenario]]
+scope = "A gattling cannon with no usable weapon in its first stage gets no gun"
+state = "implemented"
+issue = 1808
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_gattling_cannon_with_no_weapon_in_its_first_stage_gets_no_gun"
+
+[[scenario]]
+scope = "A gattling cannon blast comes from the slot that fired"
+state = "implemented"
+issue = 1808
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_gattling_cannon_blast_uses_the_slot_that_fired"
+
+[[scenario]]
+scope = "The gattling tag of a defence gun counts towards the hash"
+state = "implemented"
+issue = 1808
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "the_gattling_tag_counts_towards_the_hash"
+
+[[scenario]]
+scope = "An older match with gattling tanks keeps its hash and bytes when its cannon save is read"
+state = "implemented"
+issue = 1808
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "an_older_match_with_gattling_tanks_keeps_its_hash_and_bytes"
+
+[[scenario]]
+scope = "A pending round from the air weapon at a ground target is refused in a save"
+state = "implemented"
+issue = 1808
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_pending_round_from_the_wrong_kind_of_weapon_is_refused"
+
+[[scenario]]
+scope = "A cannon flash is still in the effect history after a save and load"
+state = "implemented"
+issue = 1808
+groups = ["combat", "save-load"]
+target = "yr-app --lib"
+test = "a_cannon_flash_survives_a_save"
+
+[[scenario]]
+scope = "A cannon burst round keeps its launch slot after a save and load"
+state = "implemented"
+issue = 1808
+groups = ["combat", "save-load"]
+target = "yr-app --lib"
+test = "a_cannon_burst_round_keeps_its_launch_mode_across_a_save"
+
+[[scenario]]
 scope = "The rules in use decide which country gets each vehicle that a new match adds, after every earlier slot"
 state = "implemented"
 issue = 1814
