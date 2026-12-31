@@ -253,12 +253,19 @@ pub struct MatchConfig {
     /// Missing in saves made with prebuilt bases and in demonstration matches.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mobile_start: bool,
+    /// Missing in saves made before the Skirmish choice existed.
+    #[serde(default = "superweapons_enabled", skip_serializing_if = "is_enabled")]
+    pub superweapons: bool,
     pub speed: GameSpeed,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub second_computer: Option<Participant>,
 }
 
 fn repacks_enabled() -> bool {
+    true
+}
+
+fn superweapons_enabled() -> bool {
     true
 }
 
@@ -288,6 +295,7 @@ impl Default for MatchConfig {
             short_game: false,
             mcv_repacks: true,
             mobile_start: false,
+            superweapons: true,
             speed: GameSpeed::default(),
             second_computer: None,
         }
@@ -396,6 +404,25 @@ mod tests {
         assert!(config.validate().is_ok());
         config.players[0].start = Some(8);
         assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn superweapons_default_on_and_old_saves_reencode_the_same() {
+        assert!(MatchConfig::default().superweapons);
+        let old = serde_json::to_string(&MatchConfig::default()).unwrap();
+        assert!(!old.contains("superweapons"), "{old}");
+        let loaded: MatchConfig = serde_json::from_str(&old).unwrap();
+        assert!(loaded.superweapons);
+        assert_eq!(serde_json::to_string(&loaded).unwrap(), old);
+        let off = MatchConfig {
+            superweapons: false,
+            ..Default::default()
+        };
+        let saved = serde_json::to_string(&off).unwrap();
+        assert!(saved.contains("\"superweapons\":false"), "{saved}");
+        let loaded: MatchConfig = serde_json::from_str(&saved).unwrap();
+        assert!(!loaded.superweapons);
+        assert_eq!(serde_json::to_string(&loaded).unwrap(), saved);
     }
 
     #[test]

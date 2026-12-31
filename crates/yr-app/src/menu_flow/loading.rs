@@ -111,6 +111,11 @@ impl App {
             }
             _ => MatchRules::Current.into(),
         };
+        let setup = if self.menu.front {
+            setup.with_superweapons(self.menu.setup.config.superweapons)
+        } else {
+            setup
+        };
         // Choose once, before a request can wait behind a cancelled worker.
         let seed = if self.menu.front
             && self.menu.setup.config.mobile_start

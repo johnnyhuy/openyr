@@ -22,6 +22,7 @@ pub enum Field {
     Team(usize),
     ShortGame,
     McvRepacks,
+    Superweapons,
     Speed,
     FreeForAll,
 }
@@ -38,6 +39,7 @@ impl Field {
             Self::Team(row) => (546, 59 + row as i32 * 26, 39, 25),
             Self::ShortGame => (71, 286, 200, 18),
             Self::McvRepacks => (71, 314, 200, 18),
+            Self::Superweapons => (71, 371, 200, 18),
             Self::Speed => (404, 284, 131, 24),
             Self::FreeForAll => (71, 397, 200, 18),
         }
@@ -216,6 +218,7 @@ impl Setup {
             Field::Team(row) => self.participant(row).map_or(0, |p| i64::from(p.team)),
             Field::ShortGame => i64::from(self.config.short_game),
             Field::McvRepacks => i64::from(self.config.mcv_repacks),
+            Field::Superweapons => i64::from(self.config.superweapons),
             Field::FreeForAll => i64::from(self.config.second_computer.is_some()),
             Field::Speed => GameSpeed::ALL
                 .iter()
@@ -239,7 +242,9 @@ impl Setup {
             Field::Color(_) => (0, 7, 1),
             Field::Start(_) => (0, 8, 1),
             Field::Team(_) => (0, 4, 1),
-            Field::ShortGame | Field::McvRepacks | Field::FreeForAll => (0, 1, 1),
+            Field::ShortGame | Field::McvRepacks | Field::Superweapons | Field::FreeForAll => {
+                (0, 1, 1)
+            }
             Field::Speed => (0, GameSpeed::ALL.len() as i64 - 1, 1),
             Field::Name(_) => (0, 0, 1),
         }
@@ -263,6 +268,7 @@ impl Setup {
                 Field::Team(row) => self.participant_mut(row).unwrap().team = value as u8,
                 Field::ShortGame => self.config.short_game = value != 0,
                 Field::McvRepacks => self.config.mcv_repacks = value != 0,
+                Field::Superweapons => self.config.superweapons = value != 0,
                 Field::FreeForAll => self.set_free_for_all(value != 0),
                 Field::Speed => self.config.speed = GameSpeed::ALL[value as usize],
                 _ => {}
@@ -356,7 +362,7 @@ impl Setup {
                     self.name_selected = true;
                     self.popup = None;
                 }
-                Field::ShortGame | Field::McvRepacks | Field::FreeForAll => {
+                Field::ShortGame | Field::McvRepacks | Field::Superweapons | Field::FreeForAll => {
                     self.set(field, 1 - self.value(field));
                     self.popup = None;
                 }
@@ -431,7 +437,12 @@ impl Setup {
                 fields.push(Field::Team(row));
             }
         }
-        fields.extend([Field::ShortGame, Field::McvRepacks, Field::Speed]);
+        fields.extend([
+            Field::ShortGame,
+            Field::McvRepacks,
+            Field::Superweapons,
+            Field::Speed,
+        ]);
         fields
     }
 
@@ -520,7 +531,7 @@ impl Setup {
                     && index <= 4
                     && (index == 0 || usize::from(self.config.players[1 - row].team) != index)
             }
-            Field::ShortGame | Field::McvRepacks => index < 2,
+            Field::ShortGame | Field::McvRepacks | Field::Superweapons => index < 2,
             Field::FreeForAll => index < 2 && self.can_free_for_all(),
             Field::Speed => index < GameSpeed::ALL.len(),
             _ => false,
@@ -761,5 +772,18 @@ mod tests {
         assert_eq!(setup.value(Field::Units), 3);
         assert_eq!(setup.hit((404, 314)), Some(Field::Credits));
         assert_eq!(setup.hit((484, 314)), None);
+    }
+    #[test]
+    fn superweapons_checkbox_toggles_the_match_choice() {
+        let mut setup = Setup::default();
+        assert!(setup.config.superweapons);
+        assert_eq!(setup.value(Field::Superweapons), 1);
+        assert_eq!(setup.hit((80, 380)), Some(Field::Superweapons));
+        setup.press(Field::Superweapons, 80);
+        assert!(!setup.config.superweapons);
+        assert_eq!(setup.value(Field::Superweapons), 0);
+        setup.press(Field::Superweapons, 80);
+        assert!(setup.config.superweapons);
+        assert!(setup.active_fields().contains(&Field::Superweapons));
     }
 }

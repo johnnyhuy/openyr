@@ -904,6 +904,11 @@ impl From<MatchRules> for SetupMode {
 }
 
 impl SetupMode {
+    pub fn with_superweapons(mut self, enabled: bool) -> Self {
+        self.force_shield = enabled;
+        self
+    }
+
     pub(crate) fn saved(hash: u64) -> Self {
         Self {
             saved_setup: Some(hash),
@@ -2658,7 +2663,9 @@ impl Session {
         } else {
             MatchRules::UnscaledTurns
         };
-        rules.into()
+        let mut mode: SetupMode = rules.into();
+        mode.force_shield = self.sim.force_shield_enabled();
+        mode
     }
 
     fn can_build(&self, slot: usize) -> bool {
@@ -3555,6 +3562,30 @@ pub(crate) mod save_tests {
             assert_eq!(restored.restart_mode().force_shield, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
+    }
+
+    #[test]
+    fn superweapons_off_survives_a_save_and_a_restart() {
+        assert!(SetupMode::from(MatchRules::Current).force_shield);
+        assert!(
+            !SetupMode::from(MatchRules::Current)
+                .with_superweapons(false)
+                .force_shield
+        );
+        // A match started with the shield off has no table, so its save
+        // and its restart mode both stay off.
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        let saved = crate::snapshot::encode(&session).unwrap();
+        let mut restored = fresh("GI", 200, None);
+        crate::snapshot::restore(&mut restored, &saved).unwrap();
+        assert!(!restored.sim.force_shield_enabled());
+        assert!(!restored.restart_mode().force_shield);
+        assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        // An old save made before the choice existed encodes the same
+        // after a restore, because its config defaults the choice on and
+        // omits it again.
+        assert!(restored.match_config.superweapons);
     }
 
     #[test]

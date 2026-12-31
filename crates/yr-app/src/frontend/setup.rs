@@ -179,7 +179,14 @@ pub(super) fn draw(
             Some(Field::McvRepacks),
         ),
         (71, 341, 271, "GUI:CratesAppear", "Crates Appear", None),
-        (71, 371, 271, "GUI:Superweapons", "Superweapons", None),
+        (
+            71,
+            371,
+            271,
+            "GUI:Superweapons",
+            "Superweapons",
+            Some(Field::Superweapons),
+        ),
         (
             302,
             369,
