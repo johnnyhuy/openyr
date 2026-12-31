@@ -244,6 +244,180 @@ fn unreachable_ore_is_not_sent_to_again_and_again() {
     }
 }
 
+/// Ore at (20, 5) with a wall on all eight sides, the computer's refinery
+/// at (26, 4) and room for open ore at (10, 5).
+fn walled_world(open_ore: bool) -> Sim {
+    let mut sim = Sim::new(7);
+    let mut grid = TerrainGrid::new(0, 0, 40, 20);
+    grid.set_resource(20, 5, Overlay::Ore, 40);
+    for x in 19..=21 {
+        for y in 4..=6 {
+            if (x, y) != (20, 5) {
+                grid.set_overlay(x, y, Overlay::Wall);
+            }
+        }
+    }
+    if open_ore {
+        grid.set_resource(10, 5, Overlay::Ore, 40);
+    }
+    sim.set_terrain(grid);
+    sim.set_field_timing(vec![5]);
+    sim.enable_nearest_refinery();
+    sim.set_credits_of(E, 1000);
+    sim.step(&[refinery(E, 26, 4)]);
+    sim
+}
+
+#[test]
+fn walled_nearest_ore_sends_the_miner_to_open_ore_further_away() {
+    let mut sim = walled_world(true);
+    let id = idle_miner(&mut sim, (16, 5), E);
+    let mut ai = flagged();
+    look(&mut sim, &mut ai, 150);
+    assert_eq!(harvest_of(&sim, id), Harvest::ToOre(10, 5));
+    // The miner keeps working that patch and delivers, over later looks.
+    // After the first delivery it heads back to the same open patch, not
+    // to the walled one the nearest choice would name.
+    sim.set_ai(Some(ai));
+    let mut delivered = 0;
+    let mut back_to_open = false;
+    for _ in 0..12000 {
+        sim.step(&[]);
+        delivered += sim
+            .drain_events()
+            .iter()
+            .filter(|e| matches!(e, crate::Event::Unloaded { id: uid, .. } if *uid == id))
+            .count();
+        if delivered > 0 && harvest_of(&sim, id) == Harvest::ToOre(10, 5) {
+            back_to_open = true;
+        }
+        if delivered >= 2 && back_to_open {
+            break;
+        }
+    }
+    assert!(
+        delivered >= 2,
+        "the miner delivered twice from the open patch"
+    );
+    assert!(
+        back_to_open,
+        "after unloading it returned to the open patch"
+    );
+    assert!(sim.credits_of(E) > 1000);
+}
+
+#[test]
+fn a_part_load_goes_to_open_ore_or_home_when_none_can_be_reached() {
+    // Open ore further away: the miner tops up there first.
+    let mut sim = walled_world(true);
+    let id = idle_miner(&mut sim, (16, 5), E);
+    let u = sim.units.iter_mut().find(|u| u.id == id).unwrap();
+    u.bails = 5;
+    u.cargo = 5 * crate::BAIL_ORE;
+    let mut ai = flagged();
+    look(&mut sim, &mut ai, 150);
+    assert_eq!(harvest_of(&sim, id), Harvest::ToOre(10, 5));
+
+    // No ore it can reach: it goes home with what it carries.
+    let mut sim = walled_world(false);
+    let id = idle_miner(&mut sim, (16, 5), E);
+    let u = sim.units.iter_mut().find(|u| u.id == id).unwrap();
+    u.bails = 5;
+    u.cargo = 5 * crate::BAIL_ORE;
+    let mut ai = flagged();
+    look(&mut sim, &mut ai, 150);
+    assert!(matches!(harvest_of(&sim, id), Harvest::ToRefinery(..)));
+    sim.set_ai(Some(ai));
+    for _ in 0..3000 {
+        sim.step(&[]);
+        sim.drain_events();
+        if sim.credits_of(E) == 1125 {
+            break;
+        }
+    }
+    assert_eq!(sim.credits_of(E), 1125, "the part load was delivered");
+}
+
+#[test]
+fn one_closed_in_miner_stays_while_the_other_goes_out() {
+    let mut sim = walled_world(false);
+    // Open ore this time, on the far side of the walled patch.
+    let mut grid = sim.terrain().unwrap().clone();
+    grid.set_resource(30, 5, Overlay::Ore, 40);
+    sim.set_terrain(grid);
+    let free = idle_miner(&mut sim, (16, 5), E);
+    let closed = idle_miner(&mut sim, (35, 10), E);
+    // Wall the second miner in on all eight sides.
+    let mut grid = sim.terrain().unwrap().clone();
+    for x in 34..=36 {
+        for y in 9..=11 {
+            if (x, y) != (35, 10) {
+                grid.set_overlay(x, y, Overlay::Wall);
+            }
+        }
+    }
+    sim.set_terrain(grid);
+    let mut ai = flagged();
+    for tick in [150, 300] {
+        look(&mut sim, &mut ai, tick);
+        assert_eq!(harvest_of(&sim, closed), Harvest::Idle, "tick {tick}");
+        assert_ne!(harvest_of(&sim, free), Harvest::Idle, "tick {tick}");
+    }
+}
+
+#[test]
+fn ore_behind_a_wall_that_falls_is_used_at_the_next_look() {
+    let mut sim = walled_world(false);
+    let id = idle_miner(&mut sim, (16, 5), E);
+    let mut ai = flagged();
+    look(&mut sim, &mut ai, 150);
+    assert_eq!(harvest_of(&sim, id), Harvest::Idle);
+    let mut grid = sim.terrain().unwrap().clone();
+    for x in 19..=21 {
+        for y in 4..=6 {
+            if (x, y) != (20, 5) {
+                grid.set_overlay(x, y, Overlay::None);
+            }
+        }
+    }
+    sim.set_terrain(grid);
+    look(&mut sim, &mut ai, 300);
+    assert_ne!(harvest_of(&sim, id), Harvest::Idle);
+}
+
+#[test]
+fn no_reachable_ore_costs_one_shared_search_per_miner_group_and_look() {
+    let mut sim = Sim::new(7);
+    let mut grid = TerrainGrid::new(0, 0, 40, 20);
+    grid.set_resource(30, 5, Overlay::Ore, 40);
+    for y in 0..20 {
+        grid.set_overlay(24, y, Overlay::Wall);
+    }
+    sim.set_terrain(grid);
+    sim.set_field_timing(vec![5]);
+    sim.enable_nearest_refinery();
+    sim.set_credits_of(E, 1000);
+    sim.step(&[refinery(E, 10, 4)]);
+    // Four miners west of the wall share one enclosed side.
+    let mut ids = Vec::new();
+    for cell in [(16, 5), (18, 7), (16, 9), (18, 11)] {
+        ids.push(idle_miner(&mut sim, cell, E));
+    }
+    let mut ai = flagged();
+    for tick in [150, 300, 450] {
+        let before = crate::path::SEARCHES.get();
+        look(&mut sim, &mut ai, tick);
+        assert_eq!(
+            crate::path::SEARCHES.get() - before,
+            2,
+            "tick {tick}: one reach check and one outward search, shared by all four"
+        );
+        for id in &ids {
+            assert_eq!(harvest_of(&sim, *id), Harvest::Idle, "tick {tick}");
+        }
+    }
+}
+
 #[test]
 fn ore_that_appears_after_an_empty_look_sends_the_miner() {
     let mut sim = world();

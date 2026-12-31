@@ -498,10 +498,12 @@ impl SkirmishAi {
     }
 
     /// Send each idle miner through the order a player gives. A miner with
-    /// no live refinery stays put, even when a replacement is on offer, and
-    /// one whose nearest ore cannot be reached stays put until the next
-    /// look. A full miner goes back whatever the ore looks like, and a
-    /// partly loaded one goes when there is no ore left to find.
+    /// no live refinery stays put, even when a replacement is on offer.
+    /// When the nearest ore cannot be reached, one outward search finds
+    /// the nearest ore that can be, and the miner is ordered to that cell
+    /// and keeps working it after each delivery. A full miner goes back
+    /// whatever the ore looks like, and a partly loaded one with no ore
+    /// it can reach goes home with its load.
     fn send_idle_miners(&self, sim: &mut Sim) {
         let has_refinery = sim
             .buildings
@@ -526,22 +528,50 @@ impl SkirmishAi {
             .collect();
         let nearest = sim.terrain().unwrap().nearest_resources(&starts);
         let routes = sim.routes();
-        let send: Vec<u32> = idle
-            .iter()
-            .zip(nearest)
-            .filter(|(&i, ore)| {
-                let u = &sim.units[i];
-                u.bails >= sim.carry_limit(i)
-                    || match *ore {
-                        Some((x, y, _)) => routes.can_harvest_at(u, (x, y)),
-                        None => u.bails > 0,
-                    }
-            })
-            .map(|(&i, _)| sim.units[i].id)
-            .collect();
+        enum Order {
+            /// The order a player gives with no cell in mind.
+            Auto,
+            /// A named patch, when the nearest ore cannot be reached.
+            To((u16, u16)),
+            /// Home with a part load and no ore in reach.
+            Home,
+        }
+        let mut orders: Vec<(u32, Order)> = Vec::new();
+        for (&i, ore) in idle.iter().zip(&nearest) {
+            let u = &sim.units[i];
+            let order = if u.bails >= sim.carry_limit(i) {
+                Some(Order::Auto)
+            } else {
+                match *ore {
+                    Some((x, y, _)) if routes.can_harvest_at(u, (x, y)) => Some(Order::Auto),
+                    Some(_) => match routes.nearest_reachable_resource(u) {
+                        Some(cell) => Some(Order::To(cell)),
+                        None => (u.bails > 0).then_some(Order::Home),
+                    },
+                    None => (u.bails > 0).then_some(Order::Auto),
+                }
+            };
+            if let Some(order) = order {
+                orders.push((u.id, order));
+            }
+        }
         drop(routes);
-        for id in send {
-            sim.order_harvest(id, None, PlayerSight::Current);
+        for (id, order) in orders {
+            match order {
+                Order::Auto => sim.order_harvest(id, None, PlayerSight::Current),
+                Order::To(cell) => {
+                    sim.order_harvest(id, Some(cell), PlayerSight::Current);
+                    // Keep working the chosen patch after each delivery.
+                    // Choosing again by nearest ore would name the patch
+                    // that cannot be reached.
+                    if let Some(u) = sim.units.iter_mut().find(|u| u.id == id) {
+                        if u.harvest == Harvest::ToOre(cell.0, cell.1) {
+                            u.resume_ore = Some(cell);
+                        }
+                    }
+                }
+                Order::Home => sim.order_return_to_refinery(id),
+            }
         }
     }
 

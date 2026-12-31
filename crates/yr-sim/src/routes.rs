@@ -103,6 +103,30 @@ impl Routes<'_> {
             && (start == goal || self.moves.can_reach(view, unit.loco, start, goal))
     }
 
+    /// The nearest ore or gem cell this gatherer can step onto, searching
+    /// outwards from where it stands. Searches on one view share a dry
+    /// result, so gatherers in the same enclosed area pay for one search.
+    pub fn nearest_reachable_resource(&self, unit: &Unit) -> Option<(u16, u16)> {
+        let grid = self.sim.terrain()?;
+        if unit.role != crate::Role::Harvester || unit.hp <= 0 || unit.stance.is_some() {
+            return None;
+        }
+        let start = crate::garrison::cell(unit);
+        let view = self.grid(grid);
+        self.moves.nearest_resource(view, unit.loco, start, |cell| {
+            self.sight
+                .is_none_or(|s| s.cell(self.sim, cell.0.into(), cell.1.into()))
+                && grid.cell(cell.0, cell.1).is_some_and(|c| {
+                    c.resource > 0
+                        && matches!(
+                            c.overlay,
+                            crate::terrain::Overlay::Ore | crate::terrain::Overlay::Gem
+                        )
+                })
+                && view.passable(unit.loco, cell.0, cell.1)
+        })
+    }
+
     pub fn can_move_to(&self, id: u32, tx: Fix, ty: Fix) -> bool {
         let Some(unit) = self.sim.units.iter().find(|u| u.id == id && u.hp > 0) else {
             return false;

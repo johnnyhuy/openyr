@@ -65,4 +65,19 @@ impl Sim {
             u.harvest = Harvest::ToOre(x, y);
         }
     }
+
+    /// Send a loaded gatherer home without a new gathering trip. This is
+    /// the same state the harvest order enters for a full load, so the
+    /// delivery itself follows the ordinary loop.
+    pub(super) fn order_return_to_refinery(&mut self, id: u32) {
+        let Some(u) = self.interrupt_unit(id) else {
+            return;
+        };
+        garrison::stop_entry(u);
+        u.guard = None;
+        u.attack = None;
+        u.cancel_salvo();
+        u.resume_ore = None;
+        u.harvest = Harvest::ToRefinery(u16::MAX, u16::MAX);
+    }
 }
