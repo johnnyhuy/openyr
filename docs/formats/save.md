@@ -613,6 +613,12 @@ A save from before elite weapons omits the object. Its elites keep their
 ordinary weapons, and it re-encodes byte for byte with the same state hash.
 Restart keeps it that way. Older builds can reject a save containing it.
 
+New matches also save an `elite_missiles` object in the same shape for kinds
+whose missile rules give an elite damage or warhead (#1803). It has its own
+state hash tag. A save from before it omits the object, keeps every byte and
+hash, and fires ordinary missiles even if it already has `elites`. Restart
+keeps that choice.
+
 ## Building occupants
 
 New skirmishes with eligible structures store a per-kind garrison table,
