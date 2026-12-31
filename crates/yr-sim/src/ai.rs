@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use yr_rules::Decimal;
 
 mod defences;
+mod stuck;
 pub use defences::BasePlan;
 
 #[cfg(test)]
@@ -65,6 +66,9 @@ pub struct SkirmishAi {
     /// carry the flag and never send them.
     #[serde(default, skip_serializing_if = "is_false")]
     idle_miners: bool,
+    /// Recovery when a finished structure has no room. Absent on older saves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stuck_builds: Option<Box<stuck::StuckBuilds>>,
 }
 
 // A single controller keeps the existing JSON object shape. A local free-for-all
@@ -201,6 +205,9 @@ impl SkirmishAi {
         if let Some(plan) = &self.base_plan {
             plan.validate(sim, self)?;
         }
+        if let Some(stuck) = &self.stuck_builds {
+            stuck.validate(sim, self)?;
+        }
         for b in &self.builds {
             require(
                 b.unit_prerequisites
@@ -235,6 +242,7 @@ impl SkirmishAi {
             opening: None,
             base_plan: None,
             idle_miners: false,
+            stuck_builds: None,
         }
     }
 
@@ -634,8 +642,15 @@ impl SkirmishAi {
     }
 
     /// A computer with a plan leaves its defences to that.
-    fn build(&self, sim: &mut Sim, plan: Option<&BasePlan>) {
+    fn build(&mut self, sim: &mut Sim, plan: Option<&BasePlan>) {
         let skipped = |factory| plan.is_some() && factory == Factory::Defence;
+        let has_yard = sim
+            .production_host(self.owner, Role::ConstructionYard)
+            .is_some();
+        let mut stuck = self.stuck_builds.take();
+        if let Some(sb) = stuck.as_deref_mut() {
+            sb.sync(sim, self.owner, plan, has_yard);
+        }
         // A blocked site on one page must not prevent placement from the other.
         for factory in [Factory::Building, Factory::Defence] {
             if skipped(factory) {
@@ -649,36 +664,16 @@ impl SkirmishAi {
             else {
                 continue;
             };
-            if let Product::Building(spec) = order.product {
-                // Bounded search in building id order, then rings, rows and
-                // columns. Use the same placement rules as the human player.
-                let bases: Vec<_> = sim
-                    .buildings
-                    .iter()
-                    .filter(|b| b.owner == self.owner && b.base_normal)
-                    .map(|b| b.cell)
-                    .collect();
-                'sites: for (bx, by) in bases {
-                    for r in 1..=16i32 {
-                        for dy in -r..=r {
-                            for dx in -r..=r {
-                                if dx.abs().max(dy.abs()) != r {
-                                    continue;
-                                }
-                                let (Ok(x), Ok(y)) = (
-                                    u16::try_from(i32::from(bx) + dx),
-                                    u16::try_from(i32::from(by) + dy),
-                                ) else {
-                                    continue;
-                                };
-                                if sim.can_place(self.owner, &spec, x, y) {
-                                    sim.place_produced(self.owner, order.kind, x, y);
-                                    break 'sites;
-                                }
-                            }
-                        }
-                    }
+            let Product::Building(spec) = order.product else {
+                continue;
+            };
+            let planned = plan.is_some_and(|p| p.handles(sim, self.owner, factory, order.kind));
+            if let Some(sb) = stuck.as_deref_mut().filter(|_| !planned) {
+                if has_yard {
+                    sb.place(sim, self.owner, factory, order.kind, &spec);
                 }
+            } else if let Some((x, y)) = stuck::find_site(sim, self.owner, &spec) {
+                sim.place_produced(self.owner, order.kind, x, y);
             }
         }
         let saves = plan.is_some_and(|plan| plan.saves_for_plant(sim, self));
@@ -721,15 +716,19 @@ impl SkirmishAi {
                     && self.allowed(sim, b)
                     && !plan.is_some_and(|plan| plan.takes(b))
                     && (!factory.uses_yard()
-                        || !sim
+                        || (!sim
                             .buildings
                             .iter()
-                            .any(|owned| owned.owner == self.owner && owned.kind == b.kind))
+                            .any(|owned| owned.owner == self.owner && owned.kind == b.kind)
+                            && stuck
+                                .as_deref_mut()
+                                .is_none_or(|sb| sb.can_order(sim, self.owner, b))))
             });
             if let Some(b) = choice {
                 sim.queue_produce(self.owner, b.factory, b.kind, b.product, b.cost, b.ticks);
             }
         }
+        self.stuck_builds = stuck;
     }
 
     /// Living units plus unit orders of this kind. Building orders do not count.
@@ -810,6 +809,9 @@ impl SkirmishAi {
         }
         if self.idle_miners {
             h.write_u64(u64::from_be_bytes(*b"IDLEMINR"));
+        }
+        if let Some(stuck) = &self.stuck_builds {
+            stuck.hash(h);
         }
     }
 }
