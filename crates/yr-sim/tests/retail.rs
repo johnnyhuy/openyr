@@ -1516,3 +1516,134 @@ fn the_installed_gattling_tank_steps_through_its_stages() {
         }
     }
 }
+
+#[test]
+fn installed_build_limits_cover_all_rules_entries_and_cap_structure_and_yuri_prime() {
+    use yr_sim::{terrain::Loco, Role, TerrainGrid, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    let kinds: Vec<String> = rules.technos().map(|t| t.id.clone()).collect();
+    let index = |id: &str| kinds.iter().position(|s| s == id).unwrap() as u16;
+    let limited: Vec<(&str, yr_rules::TechnoKind, i64)> = rules
+        .technos()
+        .filter_map(|t| Some((t.id.as_str(), t.kind, t.build_limit?)))
+        .collect();
+    let building_count = limited
+        .iter()
+        .filter(|(_, k, _)| *k == yr_rules::TechnoKind::Building)
+        .count();
+    let infantry_count = limited
+        .iter()
+        .filter(|(_, k, _)| *k == yr_rules::TechnoKind::Infantry)
+        .count();
+    assert_eq!((building_count, infantry_count, limited.len()), (9, 3, 12));
+
+    let mut sim = Sim::new(71);
+    sim.set_terrain(TerrainGrid::new(0, 0, 32, 32));
+    sim.set_credits(50_000);
+    sim.configure_build_limits(&kinds, &rules);
+    assert!(sim.enforces_build_limits());
+    for &(id, _, expected) in &limited {
+        assert_eq!(sim.build_limit(index(id)), Some(expected as i32), "{id}");
+    }
+
+    let yard = index("YACNST");
+    let barracks = index("YABRCK");
+    let yuri = index("YURIPR");
+    let (site_id, _, _) = limited
+        .iter()
+        .find(|(_, k, _)| *k == yr_rules::TechnoKind::Building)
+        .copied()
+        .expect("at least one limited structure in installed rules");
+    let site = index(site_id);
+    sim.step(&[
+        Command::PlaceBuilding {
+            kind: yard,
+            x: 2,
+            y: 2,
+            w: 4,
+            h: 4,
+            hp: 1000,
+            armor: 0,
+            power: 1000,
+            owner: OWNER_PLAYER,
+            role: Role::ConstructionYard,
+        },
+        Command::PlaceBuilding {
+            kind: barracks,
+            x: 8,
+            y: 2,
+            w: 3,
+            h: 2,
+            hp: 500,
+            armor: 0,
+            power: 0,
+            owner: OWNER_PLAYER,
+            role: Role::Barracks,
+        },
+    ]);
+
+    let order_yuri = Command::Produce {
+        factory: yr_sim::Factory::Infantry,
+        kind: yuri,
+        product: yr_sim::Product::Unit(yr_sim::UnitSpec {
+            loco: Loco::Foot,
+            speed: Fix::from_raw(64),
+            hp: 150,
+            armor: 0,
+            weapon: None,
+            role: Role::Combat,
+        }),
+        cost: 1500,
+        ticks: 2,
+    };
+    let order_site = Command::Produce {
+        factory: yr_sim::Factory::Building,
+        kind: site,
+        product: yr_sim::Product::Building(yr_sim::BuildingSpec {
+            w: 2,
+            h: 2,
+            hp: 1000,
+            armor: 0,
+            power: 0,
+            role: Role::Combat,
+            adjacent: 4,
+            base_normal: true,
+            free_unit: None,
+            slaves: None,
+        }),
+        cost: 2500,
+        ticks: 2,
+    };
+
+    // Build both Yuri Prime and the limited structure up to BuildLimit=1.
+    sim.step(&[order_yuri, order_yuri, order_site, order_site]);
+    assert_eq!(sim.production().len(), 2);
+    for _ in 0..4 {
+        sim.step(&[]);
+    }
+    assert!(sim
+        .units()
+        .iter()
+        .any(|u| u.owner == OWNER_PLAYER && u.kind == yuri));
+    sim.step(&[Command::PlaceProduced {
+        kind: site,
+        x: 2,
+        y: 8,
+    }]);
+    assert!(sim
+        .buildings()
+        .iter()
+        .any(|b| b.owner == OWNER_PLAYER && b.kind == site));
+    assert!(!sim.within_build_limit(OWNER_PLAYER, yuri));
+    assert!(!sim.within_build_limit(OWNER_PLAYER, site));
+    sim.step(&[order_yuri, order_site]);
+    assert!(sim.production().is_empty());
+}

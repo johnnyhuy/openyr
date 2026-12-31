@@ -37,6 +37,7 @@ mod transport;
 mod veterancy;
 use deployment::YardOrder;
 mod blast;
+mod build_limit;
 mod burst;
 mod charge;
 mod explode;
@@ -791,6 +792,9 @@ pub struct Sim {
     /// Saves without this table leave buildings unshielded.
     #[serde(default, skip_serializing_if = "force_shield::ForceShield::empty")]
     force_shield: force_shield::ForceShield,
+    /// Saves without this table keep unlimited construction.
+    #[serde(default, skip_serializing_if = "build_limit::BuildLimits::empty")]
+    build_limits: build_limit::BuildLimits,
     events: Vec<Event>,
     economies: std::collections::BTreeMap<u8, Economy>,
     ai: Option<ai::ComputerPlayers>,
@@ -885,6 +889,7 @@ impl Sim {
             charge_turrets: Default::default(),
             gattlings: Default::default(),
             force_shield: Default::default(),
+            build_limits: Default::default(),
             events: Vec::new(),
             economies: std::collections::BTreeMap::new(),
             ai: None,
@@ -966,7 +971,16 @@ impl Sim {
             u.advance_stance();
         }
         let group_moves = self.group_moves(commands, sight);
+        let mut limits_dirty = false;
         for cmd in commands {
+            if !matches!(
+                cmd,
+                Command::Produce { .. }
+                    | Command::HoldProduce { .. }
+                    | Command::CancelProduce { .. }
+            ) {
+                limits_dirty = true;
+            }
             match *cmd {
                 Command::Engineer {
                     id,
@@ -1263,9 +1277,23 @@ impl Sim {
                 Command::FireForceShield { owner, x, y } => {
                     self.fire_force_shield(owner, (x, y));
                 }
-                Command::Produce { .. }
-                | Command::HoldProduce { .. }
-                | Command::CancelProduce { .. } => {
+                Command::Produce { kind, .. } => {
+                    if limits_dirty {
+                        self.build_limits.invalidate();
+                        limits_dirty = false;
+                    }
+                    if self.can_queue_build_limit(
+                        OWNER_PLAYER,
+                        kind,
+                        self.production_of(OWNER_PLAYER),
+                    ) {
+                        let economy = self.economies.entry(OWNER_PLAYER).or_default();
+                        if let Some(event) = production::apply(&mut economy.production, *cmd) {
+                            self.events.push(event);
+                        }
+                    }
+                }
+                Command::HoldProduce { .. } | Command::CancelProduce { .. } => {
                     let economy = self.economies.entry(OWNER_PLAYER).or_default();
                     if let Some(event) = production::apply(&mut economy.production, *cmd) {
                         if let Event::ProductionCancelled { refund } = event {
@@ -1404,6 +1432,7 @@ impl Sim {
         self.force_shield_phase();
         self.refresh_exploration();
         self.tick += 1;
+        self.build_limits.invalidate();
     }
 
     /// Move in ID order, following A* waypoints when terrain is available.
@@ -2527,6 +2556,11 @@ impl Sim {
     pub fn production_with_pending(&self, commands: &[Command]) -> Vec<BuildOrder> {
         let mut queue = self.production().to_vec();
         for &command in commands {
+            if let Command::Produce { kind, .. } = command {
+                if !self.can_queue_build_limit(OWNER_PLAYER, kind, &queue) {
+                    continue;
+                }
+            }
             production::apply(&mut queue, command);
         }
         queue
@@ -2552,6 +2586,7 @@ impl Sim {
             return;
         }
         self.economies.get_mut(&owner).unwrap().production.remove(i);
+        self.record_built(owner, kind);
         let id = self.place_structure(kind, x, y, &spec, owner);
         self.events.push(Event::Placed {
             id,
@@ -2621,6 +2656,7 @@ impl Sim {
                     unit.target = Some(garrison::centre(cell));
                 }
                 self.economies.get_mut(&owner).unwrap().production.remove(i);
+                self.record_built(owner, order.kind);
                 self.events.push(Event::Produced {
                     id,
                     kind: order.kind,
