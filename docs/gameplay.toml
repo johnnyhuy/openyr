@@ -4239,3 +4239,81 @@ issue = 1815
 groups = ["audio"]
 target = "yr-app --lib"
 test = "an_order_after_a_sale_in_the_same_tick_is_accepted_and_spoken"
+
+[[scenario]]
+scope = "Voxel building turrets draw at TurretAnimX/Y offsets with facing rotation, owner colours and bounded cache reuse"
+state = "implemented"
+issue = 1818
+groups = ["rendering"]
+target = "yr-render --lib"
+test = "building_turret_draws_with_offsets_facing_and_owner_colour"
+
+[[scenario]]
+scope = "Voxel building turrets attach matching BARL models and drop broken or oversized barrels cleanly"
+state = "implemented"
+issue = 1818
+groups = ["rendering"]
+target = "yr-render --lib"
+test = "building_turret_attaches_barrel_and_falls_back_on_broken_or_oversized_barrel"
+
+[[scenario]]
+scope = "Building turrets hide during construction, stay intact on damage, follow Force Shield tint, local light posts, positive ZAdjust and expanded idle extent"
+state = "implemented"
+issue = 1818
+groups = ["rendering"]
+target = "yr-render --lib"
+test = "building_turret_handles_construction_damage_shield_lighting_z_adjust_and_extent"
+
+[[scenario]]
+scope = "Missing, broken, oversized, sheet-only or hostile building turret specs fail once at load and still draw the base structure"
+state = "implemented"
+issue = 1818
+groups = ["rendering"]
+target = "yr-render --lib"
+test = "building_turret_rejects_missing_broken_enormous_sheet_and_hostile_specs_once"
+
+[[scenario]]
+scope = "All eight installed turret structures resolve their voxel models and draw above the bare platform"
+state = "implemented"
+issue = 1818
+groups = ["rendering"]
+target = "yr-render --lib"
+test = "retail_all_eight_turret_buildings_draw_their_models"
+
+[[scenario]]
+scope = "Installed line-weapon turrets align muzzle launch points with building turret mounts and weapon FLH slots"
+state = "approximate"
+issue = 1818
+evidence = "docs/formats/vxl.md"
+groups = ["rendering", "combat"]
+target = "yr-app --lib"
+test = "retail_line_launchers_use_their_own_slots_or_the_ground_anchor"
+
+[[scenario]]
+scope = "Live building turrets hide during buildup, sort behind and in front of units, aim on fire with turret-mounted muzzles, keep terrain cache and saves intact, recolour on engineer capture and vanish on sale"
+state = "approximate"
+issue = 1818
+evidence = "docs/formats/vxl.md"
+groups = ["rendering", "combat"]
+target = "yr-app --bin openyr"
+test = "building_turret_follows_depth_construction_firing_capture_sale_and_terrain_cache"
+
+[[scenario]]
+scope = "Shrouded neutral building turrets draw their remembered copy over exposed ground and clip cleanly at the black shroud edge"
+state = "implemented"
+issue = 1818
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "building_turret_under_shroud_draws_exposed_copy_and_clips_at_black_edge"
+
+[[scenario]]
+scope = "Armed structure turrets turn smoothly at ROT before firing instead of jumping on shot"
+state = "missing"
+issue = 1818
+groups = ["combat", "rendering"]
+
+[[scenario]]
+scope = "Sheet-based structure turrets with TurretAnimIsVoxel=no"
+state = "missing"
+issue = 1818
+groups = ["rendering"]

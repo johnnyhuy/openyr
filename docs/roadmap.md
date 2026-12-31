@@ -516,6 +516,14 @@ Johnny on 2026-10-31.
 - [x] Building active/production overlays and damaged variants from retail
       art, refinery/war-factory bibs below live objects, unioned ground
       shadows and foundation-based adjacent-structure ordering (#6).
+- [x] Draw voxel turrets and attached barrels on structures with
+      `Turret=yes` and `TurretAnim=` (#1818, part 1). Covers all eight
+      installed structures, `TurretAnimX/Y/ZAdjust`, owner remap, lighting,
+      Force Shield tint, shroud clipping, muzzle-mount alignment and static
+      map previews without changing `yr-sim` saves or hashes. Sheet turrets
+      (`TurretAnimIsVoxel=no`) remain unsupported and turret direction jumps
+      on fire until part 2 (`docs/formats/vxl.md`, `docs/formats/rules.md`).
+- [ ] Turn armed structure turrets at `ROT` before firing (#1818, part 2).
 - [x] Play the [yard crane](formats/shp.md#yard-placement-animation-1210)
       once on accepted placement from either page (#1210, #6). Keep the
       idle pose through payment and Ready. Resume mid-motion on load.

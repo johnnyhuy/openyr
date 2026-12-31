@@ -748,3 +748,100 @@ groups crossed a pixel boundary at each step.
 The mean horizontal step changed sign twice even though none of the 180
 points reversed. These are OpenYR measurements at tick zero. Comparing
 slow turns with independent observations remains open in #983.
+
+## Structure turrets (#1818)
+
+Eight structures in the installed `RULESMD.INI` set `Turret=yes` and
+`TurretAnim=`. All eight set `TurretAnimIsVoxel=true` in rules and
+`NewTheater=yes` in `ARTMD.INI`. None ship a damaged turret model or
+theater-specific VXL files; all live in `LOCAL.MIX` or `LOCALMD.MIX` and
+use the theater unit palette (`UNIT*.PAL`) with `VOXELS.VPL`.
+
+| Type | TurretAnim | X | Y | ZAdjust | Installed VXL / HVA files | Limbs / frames | Remap voxels |
+| --- | --- | ---: | ---: | ---: | --- | --- | ---: |
+| `NALASR` | `LASER` | none (0) | 10 | -20 | `LASER.VXL`, `LASER.HVA` | 1 / 1 | 621 |
+| `NASAM` | `SAM` | none (0) | none (0) | -20 | `SAM.VXL`, `SAM.HVA` | 1 / 1 | 590 |
+| `GTGCAN` | `GTGCANTUR` | 3 | 28 | -60 | `GTGCANTUR.VXL/HVA`, `GTGCANBARL.VXL/HVA` | 1 / 1 + 1 / 1 | 2,676 + 1,033 |
+| `NAFLAK` | `FLAKTUR` | 0 | 2 | -40 | `FLAKTUR.VXL`, `FLAKTUR.HVA` | 1 / 1 | 862 |
+| `YAGGUN` | `YAGGUN` | 0 | 15 | -40 | `YAGGUN.VXL`, `YAGGUN.HVA` | 3 / 2 | 1,163 |
+| `YAREFN` | `SMINTUR` | -25 | 15 | -50 | `SMINTUR.VXL`, `SMINTUR.HVA` | 1 / 1 | 0 |
+| `CAOUTP` | `OUTP` | -30 | 14 | -140 | `OUTP.VXL`, `OUTP.HVA` | 1 / 1 | 590 |
+| `CAEAST02` | `CAHEAD` | 0 | -45 | -150 | `CAHEAD.VXL`, `CAHEAD.HVA` | 1 / 1 | 0 |
+
+`GTGCAN` is the only installed structure with a separate barrel file. Its
+`TurretAnim` ends in `TUR`, and the archive holds `GTGCANBARL.VXL` and
+`GTGCANBARL.HVA` with the same HVA translation as `GTGCANTUR.HVA`,
+extending the gun barrel along positive X from 21.46 to 74.79 model units.
+OpenYR probes `<TurretAnim>BARL`, `<TurretAnim without TUR>BARL`, and
+`<Image>BARL` in order and keeps the first barrel that parses and fits the
+unit sprite size cap. A broken or oversized barrel is dropped while the
+turret body still draws.
+
+`YAGGUN.HVA` holds two frames across three limbs where frame 1 rotates the
+twin barrels by 60 degrees. OpenYR draws frame 0 at rest; spinning the
+barrels during fire is not wired yet. `CAEAST02` sets `Remapable=no` in
+`ARTMD.INI` and `CAHEAD.VXL` and `SMINTUR.VXL` contain zero voxels in the
+16..31 remap range.
+
+### Anchor, depth and drawing policy
+
+`TurretAnimX` and `TurretAnimY` are screen-pixel offsets from the building
+SHP canvas centre (`(0, -15)` from the top-left footprint cell centre), the
+same anchor used by `ActiveAnimX` and `ActiveAnimY`. Each structure turret
+renders without a ground shadow (`VoxelStyle::Vehicle { shadow: None }`),
+uses building cell lighting and local light posts (`ObjectLights::building`),
+applies the building Force Shield additive tint, and uses
+`SpriteCanvas::Projected` so its anchor stays steady at fractional zoom.
+Decoded sprites sit in a bounded 512-entry cache keyed by building id,
+owner colour, facing, light level and shield tint.
+
+During construction and sale (`BuildingAnimation::construction`), the turret
+is hidden so it never floats over a half-built or half-sold buildup sheet.
+Fallen debris is drawn by the destruction effect rather than the building
+sprite, and placement ghosts and selection boxes use the footprint and base
+dimensions. On damage, the base switches to its damaged frame while the
+turret model stays intact. A positive `TurretAnimZAdjust` inserts the turret
+behind the base layer; zero or negative values draw it above the base and
+active overlays. `BuildingArt::idle_extent` expands by the turret offset and
+model reach so a shrouded neutral structure with an overhanging turret
+still clips cleanly at the shroud edge. Static map previews (`render_map_with_objects`)
+also draw structure turrets.
+
+### Barrel tip against muzzle flash (16 facings)
+
+`Muzzles` previously anchored building firing points at `b.centre()`, which
+diverged from offset turrets on multi-cell bases like `YAREFN` and `CAOUTP`.
+OpenYR now shifts building `FiringPoints` for voxel-turret structures to
+`building_turret_mount`, converting `CANVAS_OFFSET + (TurretAnimX, TurretAnimY)`
+relative to the building foundation centre. Measuring the pixel distance
+between the projected forward tip of each installed turret model and the
+`Muzzles` launch point across 16 evenly spaced facings (0, 16, ..., 240) gives:
+
+| Type | Before mount (min-max, avg px) | After mount (min-max, avg px) | Notes |
+| --- | ---: | ---: | --- |
+| `NALASR` | 2.4-5.4 (4.2) | 2.7-6.9 (5.6) | 1x1 base, `Y=10` |
+| `NASAM` | 11.0-19.4 (16.3) | 0.2-0.9 (0.7) | 1x1 base, `Y=0` |
+| `NAFLAK` | 16.5-19.7 (18.2) | 3.5-6.7 (5.6) | 1x1 base, `Y=2` |
+| `YAGGUN` | 2.0-11.9 (9.1) | 4.3-6.6 (5.7) | Twin side barrels; 5.7 px from side tip |
+| `YAREFN` | 28.9-30.6 (29.7) | 0.6-1.6 (1.3) | 4x3 base, `X=-25, Y=15` |
+| `CAOUTP` | 45.1-66.6 (56.0) | 2.7-9.1 (7.2) | 4x4 base, `X=-30, Y=14` |
+| `GTGCAN` | 14.8-35.3 (25.0) | 12.5-32.5 (25.1) | Retail `ARTMD.INI` sets `PrimaryFireFLH=250,0,230` (41.4 model units) while `GTGCANBARL.VXL` reaches 74.8 model units; left unmodified |
+
+### Missing behaviour and unverified items
+
+Sheet turrets (`TurretAnimIsVoxel=no`) are not supported because none of
+the installed structures use them and no installed fixture establishes their
+frame count or facing order. They are skipped at load time so the base
+structure still draws.
+
+Part 1 is drawing only and leaves `yr-sim`, saves and state hashes
+unchanged. Defence turrets therefore jump directly to the firing direction
+on each shot (`Sim::defence_facing`, defaulting to 0 before the first shot)
+instead of turning at `ROT` before firing; turning is deferred to part 2.
+
+The following items have not been compared against recordings of the
+original game: initial rest facing before the first shot, whether idle
+turrets return to a rest heading, `YAGGUN` barrel spin cadence while firing,
+exact Z-buffer vs painter ordering against units and tall neighbours,
+terrain-height lighting on structure models (currently only world ambient
+and local light posts apply), and exact muzzle flash offset on `GTGCAN`.
