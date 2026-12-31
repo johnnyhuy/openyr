@@ -632,6 +632,46 @@ fn hostile_turn_rates_and_headings_are_refused() {
     assert!(legacy.save_bytes().is_ok());
 }
 
+#[test]
+fn hostile_kept_targets_are_refused() {
+    let mut s = turning("");
+    let foe = spawn(&s, SOUTH, OWNER_ENEMY);
+    trace(&mut s, &foe, 3);
+    let text = String::from_utf8(s.save_bytes().unwrap()[12..].to_vec()).unwrap();
+    assert!(text.contains("\"aim\":3"));
+    let with = |change: &dyn Fn(&mut Sim)| {
+        let mut changed = s.clone();
+        change(&mut changed);
+        assert_ne!(changed.state_hash(), s.state_hash());
+        changed.save_bytes().is_ok()
+    };
+    fn gun(s: &mut Sim) -> &mut Battery {
+        s.defences.active.get_mut(&1).unwrap()
+    }
+    // Any earlier object could have been the target, dead or alive.
+    assert!(with(&|s| gun(s).aim = Some(2)));
+    assert!(with(&|s| gun(s).aim = None));
+    assert!(!with(&|s| gun(s).aim = Some(0)));
+    assert!(!with(&|s| gun(s).aim = Some(1)));
+    assert!(!with(&|s| gun(s).aim = Some(4)));
+    assert!(!with(&|s| gun(s).order = Some(3)));
+    assert!(!with(&|s| s.defences.guns.get_mut(&0).unwrap().rot = 0));
+    // An order replaces the kept target at once, and so does its end.
+    let mut ordered = s.clone();
+    ordered.defences.order(1, 3);
+    assert_eq!(gun(&mut ordered).aim, None);
+    assert!(ordered.save_bytes().is_ok());
+    let mut stopped = s.clone();
+    stopped.stop_defence_attack(1);
+    assert_eq!(gun(&mut stopped).aim, None);
+    // A gun that waits for nothing leaves no trace in the save.
+    let mut quiet = configured("[Gun]\nROT=0", OWNER_PLAYER, true);
+    let foe = spawn(&quiet, SOUTH, OWNER_ENEMY);
+    trace(&mut quiet, &foe, 3);
+    let text = String::from_utf8(quiet.save_bytes().unwrap()[12..].to_vec()).unwrap();
+    assert!(!text.contains("\"aim\""));
+}
+
 /// Shots at a vehicle that drives past from east to west, `gap` cells south
 /// of the gun at the closest. The gun starts out pointing at `from`.
 fn drive_past(rot: u8, speed: i32, gap: i32, from: u8) -> usize {
@@ -686,4 +726,180 @@ fn a_slow_gun_still_fires_at_a_vehicle_that_drives_past() {
     // One that points the wrong way can miss the whole pass.
     assert_eq!(drive_past(1, 41, 2, 0), 0);
     assert!(drive_past(10, 41, 2, 0) > 0);
+}
+
+/// Two targets east and west take turns at being the nearest.
+fn swap(first: u32, tick: usize, period: usize) -> Vec<Command> {
+    let near = (tick / period % 2) as u32;
+    (0..2)
+        .map(|n| {
+            let away = if n == near { 5 } else { 8 };
+            Command::Move {
+                id: first + n,
+                x: Fix::from_int(if n == 0 { 9 - away } else { 9 + away }),
+                y: Fix::from_int(9),
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn a_gun_keeps_its_target_until_it_has_fired_at_it() {
+    let mut s = turning("[Gun]\nROT=1");
+    // A target due south is the nearest at first. One due east comes closer
+    // from the fourth tick on.
+    let (south, east) = (s.next_id_peek(), s.next_id_peek() + 1);
+    let foe = spawn(&s, SOUTH, OWNER_ENEMY);
+    assert_eq!(trace(&mut s, &foe, 3), [(1, 0), (2, 0), (3, 0)]);
+    let foe = spawn(&s, (12, 9), OWNER_ENEMY);
+    // It needs 124 of the 128 units, and 121 are left.
+    let log = trace(&mut s, &foe, 121);
+    assert_eq!(log[119], (123, 0));
+    assert_eq!(log[120], (124, 1));
+    assert_eq!(s.defences.active[&1].remaining, 20);
+    // Now it chooses again, and 124 to 64 is 60 units back.
+    let log: Vec<_> = (0..60).map(|_| step(&mut s, &[])).collect();
+    assert_eq!(heading(&s), 68 - 4);
+    let first = log.iter().position(|fired| !fired.is_empty());
+    assert_eq!((first, &log[first.unwrap()]), (Some(55), &vec![east]));
+    assert_ne!(south, east);
+}
+
+#[test]
+fn a_kept_target_is_given_up_when_the_gun_cannot_hit_it() {
+    // Every way out starts with a gun that has turned 3 ticks to the south,
+    // while another target is nearer in the east.
+    let rules = "[Gun]\nROT=5\n[Round]\nMinimumRange=2\nRange=6";
+    for end in ["dies", "goes", "joins", "far", "near", "hidden", "order"] {
+        let mut s = turning(rules);
+        let (south, east) = (s.next_id_peek(), s.next_id_peek() + 1);
+        let foe = spawn_raw((9 * 256, 14 * 256), 256 * 8, Loco::Fly, &s, OWNER_ENEMY);
+        trace(&mut s, &foe, 2);
+        let foe = spawn(&s, EAST, OWNER_ENEMY);
+        trace(&mut s, &foe, 1);
+        assert_eq!((heading(&s), s.defences.active[&1].aim), (15, Some(south)));
+        let go = |y| Command::Move {
+            id: south,
+            x: Fix::from_int(9),
+            y: Fix::from_int(y),
+        };
+        if end == "hidden" {
+            s.enable_exploration(vec![4; 4]);
+        }
+        let command = match end {
+            "dies" => vec![Command::Destroy { id: south }],
+            "goes" => vec![Command::Remove { id: south }],
+            "joins" => vec![Command::AssignOwner {
+                id: south,
+                owner: OWNER_PLAYER,
+            }],
+            "far" => vec![go(22)],
+            "near" => vec![go(10)],
+            "hidden" => vec![],
+            _ => vec![Command::Attack {
+                id: 1,
+                target: east,
+            }],
+        };
+        let mut log = trace(&mut s, &command, 1);
+        while s.units()[0].target.is_some() && s.units()[0].id == south && log.len() < 9 {
+            log.extend(trace(&mut s, &[], 1));
+        }
+        let aim = s.defences.active[&1].aim;
+        let expected = (end != "order").then_some(east);
+        assert_eq!(aim, expected, "{end} {log:?}");
+        let fired = (0..12).flat_map(|_| step(&mut s, &[])).next();
+        assert_eq!(fired, Some(east), "{end}");
+    }
+}
+
+#[test]
+fn targets_that_trade_places_do_not_stop_the_gun() {
+    for (rot, limit) in [(1, 260), (5, 60), (10, 45)] {
+        for period in [2, 5, 20, 60] {
+            let mut s = turning(&format!("[Gun]\nROT={rot}"));
+            let first = s.next_id_peek();
+            let mut commands = Vec::new();
+            for (n, at) in [(4, 9), (17, 9)].into_iter().enumerate() {
+                let at = (at.0 * 256, at.1 * 256);
+                let [spawn, _] = spawn_raw(at, 5_120, Loco::Fly, &s, OWNER_ENEMY);
+                commands.push(spawn);
+                commands.push(Command::AssignOwner {
+                    id: first + n as u32,
+                    owner: OWNER_ENEMY,
+                });
+            }
+            let mut last = 0;
+            for tick in 0..1_200 {
+                if tick > 0 {
+                    commands = swap(first, tick, period);
+                }
+                s.step(&commands);
+                if (s.drain_events().iter()).any(|e| matches!(e, Event::Fired { shooter: 1, .. })) {
+                    last = tick;
+                }
+                let wait = tick - last;
+                assert!(wait <= limit, "ROT {rot} period {period} waited {wait}");
+            }
+        }
+    }
+}
+
+/// Shots in 12 runs of 1,200 ticks at vehicles that drive about within 8
+/// cells of the gun.
+fn shots_at_a_crowd(rot: u8, reload: u32, crowd: u32) -> usize {
+    let mut shots = 0;
+    for seed in 0..12u32 {
+        let mut s = turning(&format!("[Gun]\nROT={rot}\n[Round]\nROF={reload}"));
+        let mut noise = seed * 7_919 + 1;
+        let mut cell = || loop {
+            let mut next = || {
+                noise = noise.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                (noise >> 16) as i32 % 17 - 8
+            };
+            let (x, y) = (next(), next());
+            if (4..=64).contains(&(x * x + y * y)) {
+                return (9 + x.max(-8), 9 + y.max(-8));
+            }
+        };
+        let first = s.next_id_peek();
+        for id in first..first + crowd {
+            let (x, y) = cell();
+            let [spawn, _] = spawn_raw((x * 256, y * 256), 179, Loco::Track, &s, OWNER_ENEMY);
+            let owner = OWNER_ENEMY;
+            s.step(&[spawn, Command::AssignOwner { id, owner }]);
+        }
+        s.drain_events();
+        for tick in 0..1_200 {
+            let commands: Vec<_> = (first..first + crowd)
+                .filter(|id| (tick + id * 13) % 60 == 0)
+                .map(|id| {
+                    let (x, y) = cell();
+                    let (x, y) = (Fix::from_int(x), Fix::from_int(y));
+                    Command::Move { id, x, y }
+                })
+                .collect();
+            s.step(&commands);
+            shots += (s.drain_events().iter())
+                .filter(|e| matches!(e, Event::Fired { shooter: 1, .. }))
+                .count();
+        }
+    }
+    shots
+}
+
+/// The table in `docs/formats/rules.md`.
+#[test]
+fn more_targets_do_not_mean_fewer_shots() {
+    for (rot, reload) in [(1, 120), (8, 40), (10, 26)] {
+        let counts = [1, 2, 4, 8, 16].map(|crowd| shots_at_a_crowd(rot, reload, crowd));
+        let still = shots_at_a_crowd(0, reload, 1);
+        println!("ROT {rot} reload {reload}: {counts:?}, without turning {still}");
+        // The slowest gun has a longer way to its next target than to one it
+        // already follows. For the others the reload is long enough.
+        let share = if rot == 1 { 85 } else { 98 };
+        let least = *counts.iter().min().unwrap();
+        assert!(least * 100 >= counts[0] * share, "ROT {rot}: {counts:?}");
+        assert!(least <= still);
+    }
 }

@@ -36,6 +36,9 @@ struct Battery {
     remaining: u32,
     pending: Option<Pending>,
     facing: u8,
+    /// What a gun that turns has chosen and not fired at yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    aim: Option<u32>,
     /// How far a gattling gun has spun up. Absent at rest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     spin: Option<Spin>,
@@ -130,6 +133,7 @@ impl Defences {
         if state.pending.is_some_and(|next| next.target() != target) {
             state.pending = None;
         }
+        state.aim = None;
         state.order = Some(target);
     }
 
@@ -159,6 +163,10 @@ impl Defences {
             h.write_u64(state.facing.into());
             if let Some(p) = state.pending {
                 p.hash(h);
+            }
+            if let Some(target) = state.aim {
+                h.write_u64(u64::from_be_bytes(*b"GUNAIMS1"));
+                h.write_u64(target.into());
             }
             if let Some(spin) = state.spin {
                 spin.hash(h);
@@ -296,6 +304,17 @@ impl Sim {
         self.defences.guns.values().any(|gun| gun.rot != 0)
     }
 
+    /// Whether the guns of this save turn as they do in a fresh match. A
+    /// match without rates fits, and so does a gun only one of them has.
+    pub fn fits_defence_turns(&self, setup: &Sim) -> bool {
+        !self.turns_defences()
+            || !setup.turns_defences()
+            || self.defences.guns.iter().all(|(kind, gun)| {
+                let fresh = setup.defences.guns.get(kind);
+                fresh.is_none_or(|fresh| fresh.rot == gun.rot)
+            })
+    }
+
     fn primary_targets(&self, kind: u16) -> bool {
         self.target_rules.primary(kind, false) || self.target_rules.primary(kind, true)
     }
@@ -349,6 +368,12 @@ impl Sim {
                     && state
                         .order
                         .is_none_or(|target| b.owner == OWNER_PLAYER && valid(target))
+                    && state.aim.is_none_or(|target| {
+                        gun.rot != 0
+                            && valid(target)
+                            && state.order.is_none()
+                            && state.pending.is_none()
+                    })
                     && state.pending.is_none_or(|p| {
                         let travelling = if gun.gattling {
                             self.defence_pair(b.kind, state.spin.unwrap_or_default())
@@ -522,6 +547,7 @@ impl Sim {
             if let Some(state) = self.defences.active.get_mut(&id) {
                 state.order = None;
                 state.pending = None;
+                state.aim = None;
             }
         }
     }
@@ -557,11 +583,15 @@ impl Sim {
                 let online = !gun.powered
                     || *grid[usize::from(b.owner)].get_or_insert_with(|| self.grid_online(b.owner));
                 if gun.rot != 0 && online {
-                    // Follow the next target through the reload. The order
-                    // is only given up when the gun could fire.
-                    let next = (state.order)
+                    // Choose the next target now and follow it through the
+                    // reload. The order is only given up when the gun could
+                    // fire.
+                    let next = (state.order.or(state.aim))
                         .and_then(|id| self.defence_shot(b, gun, state.spin, Some(id)))
                         .or_else(|| self.defence_shot(b, gun, state.spin, None));
+                    state.aim = next
+                        .map(|shot| shot.target)
+                        .filter(|_| state.order.is_none());
                     if let Some(pos) = next.and_then(|shot| self.target_pos(shot.target)) {
                         state.facing = gun.swing(state.facing, offset(b, pos)).0;
                     }
@@ -600,7 +630,9 @@ impl Sim {
             }
             let pending = state.pending.take();
             // A burst cannot transfer its remaining shots to another target.
-            let request = pending.map(Pending::target).or(state.order);
+            // A gun that turns keeps the target it chose until it has fired.
+            let kept = state.aim.take();
+            let request = pending.map(Pending::target).or(state.order).or(kept);
             let mut shot = self.defence_shot(b, gun, state.spin, request);
             if shot.is_none() && request.is_some() {
                 state.order = None;
@@ -615,6 +647,9 @@ impl Sim {
             // target a tick ago. Any other round waits for the gun.
             if let Some((heading, false)) = swing.filter(|_| pending.is_none()) {
                 state.facing = heading;
+                if state.order.is_none() {
+                    state.aim = shot.map(|found| found.target);
+                }
                 if gun.gattling {
                     // The target is in range, so the timer rises.
                     state.spin =

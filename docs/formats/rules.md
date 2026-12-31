@@ -2272,21 +2272,21 @@ In the installed `RULESMD.INI`, eight structures carry a valid spec:
 `CAEAST02`, `CAOUTP`, `GTGCAN`, `NAFLAK`, `NALASR`, `NASAM`, `YAGGUN`, and
 `YAREFN`, all with `TurretAnimIsVoxel=true`. `ATESLA` and `TESLA` set
 `Turret=no` and `TurretAnimZAdjust=-100` without `TurretAnim`, so they
-resolve to `None`. The `TurretAnim` fields are presentation-only and do not alter
-simulation hashes or saves. See [structure turrets](vxl.md#structure-turrets-1818).
+resolve to `None`. The `TurretAnim` fields are presentation-only and do not
+alter simulation hashes or saves. See [structure turrets](vxl.md#structure-turrets-1818).
 
 ### Structure guns that turn before they fire
 
 In a new match a structure's gun turns towards its target and holds its fire
-until it points there. [ModEnc on `ROT`](https://modenc.renegadeprojects.com/ROT)
-says the value is the rate of turn of the object and its turret, that
+until it points there.
+[ModEnc on `ROT`](https://modenc.renegadeprojects.com/ROT) says the value is the rate of turn of the object and its turret, that
 buildings turn at once at `ROT=0`, and that 0 is the default.
 [ModEnc on `Turret`](https://modenc.renegadeprojects.com/Turret) says it
 defaults to yes on structures. So a structure's gun turns when `Turret` is not
 `no` and `ROT` is above zero.
 
-The guns share the clock of the hulls in [vehicle movement](#vehicle-movement-885-to-888),
-the measured variant of new matches included. Only its value at `ROT=5` was
+The guns share the clock of the hulls in
+[vehicle movement](#vehicle-movement-885-to-888), the measured variant of new matches included. Only its value at `ROT=5` was
 ever timed, on a vehicle. The others are the older estimate of four fifths.
 
 | Structure | `Turret` | `ROT` | Units a tick | Ticks to the first shot after a quarter turn |
@@ -2311,15 +2311,20 @@ are choices, and none has been compared with the original game.
   where the simulation does.
 - The turn and the shot can share a tick, so a turn of one unit or none
   delays nothing. An exact half turn goes clockwise, as a hull does.
-- The reload goes on while the gun turns, and the gun follows its next
-  target through the reload.
+- A gun chooses the nearest target as before, and then keeps it until it has
+  fired at it. It gives the target up when it cannot hit it any more, because
+  it died, left the range, came inside the minimum range, went out of sight
+  or changed sides. An order replaces it at once. Units of the original game
+  are known to stay on a target, but that is common knowledge and no
+  measurement.
+- The reload goes on while the gun turns. The gun chooses its next target on
+  the first tick of the reload, and has the rest of it to come round.
 - A burst that has begun goes on without another check. The gun keeps
   turning between its rounds.
 - When the target dies, leaves the range or joins the owner, the gun starts
   on the next one from where it is. Without a target, or without the power it
   needs, it stays where it points.
-- The choice of target is the same as before. A gun does not prefer one it
-  already points at.
+- A gun does not prefer a target it already points at.
 - A captured gun keeps its heading. It loses its orders and its reload, as
   it did before.
 - The timer of a gattling rises while a target is in range, so also while the
@@ -2327,9 +2332,30 @@ are choices, and none has been compared with the original game.
 - A target exactly on top of the gun has no bearing. The gun fires at it
   without turning.
 
+More targets should not mean fewer shots. The table counts the shots of one
+gun at vehicles that drive about within 8 cells of it, over 12 runs of 1,200
+ticks. The first line of each pair chose the nearest target again on every
+tick, and the second one keeps its choice. Choosing again during the reload
+only gave 498 shots for the last gun and four targets.
+
+| `ROT` | Reload | Choice | 1 target | 2 | 4 | 8 | 16 | Without turning |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 120 | every tick | 91 | 86 | 81 | 95 | 93 | 120 |
+| 1 | 120 | kept | 91 | 84 | 87 | 81 | 83 | 120 |
+| 8 | 40 | every tick | 355 | 332 | 313 | 310 | 304 | 360 |
+| 8 | 40 | kept | 355 | 354 | 355 | 352 | 353 | 360 |
+| 10 | 26 | every tick | 552 | 517 | 484 | 459 | 455 | 552 |
+| 10 | 26 | kept | 552 | 549 | 550 | 549 | 550 | 552 |
+
+A gun with `ROT=1` needs up to 124 ticks for the way to its next target,
+which is longer than its reload. With one target it is on the way already.
+In a crowd of 8 or more the other choice gave it more shots, because some
+target was always in front of it.
+A target that circles faster than the gun turns can still escape it.
+
 The Grand Cannon is the slowest gun. A vehicle drives past south of an
 installed cannon that starts out pointing north, and then drives back. Speed
-10 is the fastest vehicle in the rules. The cannon reloads for 120 ticks.
+10 is the fastest vehicle on the ground. The cannon reloads for 120 ticks.
 
 | Speed | Closest, in cells | Shots, first pass | Shots, way back |
 | ---: | ---: | ---: | ---: |
