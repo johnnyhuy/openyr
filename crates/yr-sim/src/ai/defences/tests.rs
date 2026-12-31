@@ -507,7 +507,7 @@ fn short_of_power() -> Sim {
 fn fight(s: &mut Sim, ticks: u64) {
     for _ in 0..ticks {
         let fights = |u: &&crate::Unit| u.owner == E && u.role == Role::Combat;
-        let lost = (s.units.iter().find(fights)).filter(|_| s.tick() % 300 == 0);
+        let lost = (s.units.iter().find(fights)).filter(|_| s.tick().is_multiple_of(300));
         let lost: Vec<_> = lost
             .map(|u| Command::Destroy { id: u.id })
             .into_iter()
