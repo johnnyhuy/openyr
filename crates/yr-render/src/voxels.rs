@@ -209,7 +209,7 @@ impl VoxelModel {
         };
         let anim = anim.to_ascii_uppercase();
         let building_image = building_image.to_ascii_uppercase();
-        let mut parts = vec![load(&anim)?];
+        let mut turret = load(&anim)?;
         let mut candidates = vec![format!("{anim}BARL")];
         if let Some(stem) = anim.strip_suffix("TUR") {
             if !stem.is_empty() {
@@ -220,19 +220,21 @@ impl VoxelModel {
         if !candidates.contains(&image_barl) {
             candidates.push(image_barl);
         }
-        if let Some(barrel) = candidates
-            .iter()
-            .find_map(|stem| load(stem).filter(has_voxels))
-        {
-            parts.push(barrel);
-            let with_barrel = Self { parts };
-            if with_barrel.fits_unit_sprite() {
-                return Some(with_barrel);
+        for stem in &candidates {
+            let Some(barrel) = load(stem).filter(has_voxels) else {
+                continue;
+            };
+            let mut armed = Self {
+                parts: vec![turret, barrel],
+            };
+            if armed.fits_unit_sprite() {
+                return Some(armed);
             }
-            parts = with_barrel.parts;
-            parts.truncate(1);
+            turret = armed.parts.swap_remove(0);
         }
-        let model = Self { parts };
+        let model = Self {
+            parts: vec![turret],
+        };
         model.fits_unit_sprite().then_some(model)
     }
 

@@ -1261,12 +1261,18 @@ fn load_techno(
         super_weapon: reference(sec, "SuperWeapon"),
         image,
         art: art_info,
-        turret: building_turret(kind, sec),
+        turret: building_turret(kind, sec, art_sec),
     }
 }
 
-fn building_turret(kind: TechnoKind, sec: Option<&IniSection>) -> Option<BuildingTurret> {
-    if kind != TechnoKind::Building {
+/// ModEnc: a turret is drawn only when the structure's art sets
+/// `NewTheater=yes`. All eight installed types do.
+fn building_turret(
+    kind: TechnoKind,
+    sec: Option<&IniSection>,
+    art: Option<&IniSection>,
+) -> Option<BuildingTurret> {
+    if kind != TechnoKind::Building || art?.get_bool("NewTheater") != Some(true) {
         return None;
     }
     let sec = sec?;
@@ -2348,7 +2354,7 @@ BuildLimit=99999999999999999999999999
         let rules = Rules::load(
             &IniFile::parse(
                 "[BuildingTypes]\n0=GUN\n1=SHP\n2=OFF\n3=EMPTY\n4=LONG\n5=PATH\n\
-                 6=HUGEX\n7=HUGEY\n8=HUGEZ\n9=BADX\n\
+                 6=HUGEX\n7=HUGEY\n8=HUGEZ\n9=BADX\n10=ONEART\n11=NOKEY\n12=NOART\n\
                  [VehicleTypes]\n0=TANK\n\
                  [GUN]\nTurret=yes\nTurretAnim=GTGCANTUR\nTurretAnimIsVoxel=true\n\
                  TurretAnimX=3\nTurretAnimY=28\nTurretAnimZAdjust=-60\n\
@@ -2361,9 +2367,20 @@ BuildLimit=99999999999999999999999999
                  [HUGEY]\nTurret=yes\nTurretAnim=LASER\nTurretAnimIsVoxel=yes\nTurretAnimY=-999999\n\
                  [HUGEZ]\nTurret=yes\nTurretAnim=LASER\nTurretAnimIsVoxel=yes\nTurretAnimZAdjust=-4097\n\
                  [BADX]\nTurret=yes\nTurretAnim=LASER\nTurretAnimIsVoxel=yes\nTurretAnimX=nope\n\
+                 [ONEART]\nTurret=yes\nTurretAnim=LASER\nTurretAnimIsVoxel=yes\n\
+                 [NOKEY]\nTurret=yes\nTurretAnim=LASER\nTurretAnimIsVoxel=yes\n\
+                 [NOART]\nTurret=yes\nTurretAnim=LASER\nTurretAnimIsVoxel=yes\n\
                  [TANK]\nTurret=yes\nTurretAnim=LASER\nTurretAnimIsVoxel=yes\n",
             ),
-            &IniFile::default(),
+            &IniFile::parse(
+                &([
+                    "GUN", "SHP", "OFF", "EMPTY", "LONG", "PATH", "HUGEX", "HUGEY", "HUGEZ",
+                    "BADX", "TANK",
+                ]
+                .map(|id| format!("[{id}]\nNewTheater=yes\n"))
+                .concat()
+                    + ("[ONEART]\nNewTheater=no\n[NOKEY]\nFoundation=1x1\n")),
+            ),
         );
         assert_eq!(
             rules.techno("GUN").unwrap().turret,
@@ -2386,7 +2403,8 @@ BuildLimit=99999999999999999999999999
             })
         );
         for rejected in [
-            "OFF", "EMPTY", "LONG", "PATH", "HUGEX", "HUGEY", "HUGEZ", "BADX", "TANK",
+            "OFF", "EMPTY", "LONG", "PATH", "HUGEX", "HUGEY", "HUGEZ", "BADX", "TANK", "ONEART",
+            "NOKEY", "NOART",
         ] {
             assert_eq!(rules.techno(rejected).unwrap().turret, None, "{rejected}");
         }

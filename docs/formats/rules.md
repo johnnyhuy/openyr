@@ -2060,8 +2060,8 @@ affected.
 ## Structure turret rules (#1818)
 
 `TechnoType` parses structure turret presentation metadata into
-`turret: Option<BuildingTurret>` when `Turret=yes` and `TurretAnim=` is
-present: `TurretAnim`, `TurretAnimIsVoxel` (default `false`),
+`turret: Option<BuildingTurret>` when `Turret=yes`, `TurretAnim=` is present
+and the art section sets `NewTheater=yes`: `TurretAnim`, `TurretAnimIsVoxel` (default `false`),
 `TurretAnimX`, `TurretAnimY`, and `TurretAnimZAdjust` (all default `0`).
 Values are validated as hostile input: `TurretAnim` must be non-empty,
 at most 64 bytes, and ASCII alphanumeric plus `_` or `-`; `TurretAnimX` and

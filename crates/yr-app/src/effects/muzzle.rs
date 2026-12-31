@@ -27,7 +27,6 @@ struct FiringPoints {
     weapon: String,
     source: u64,
     offsets: Option<[[i16; 3]; 2]>,
-    mount: Option<(f32, f32)>,
 }
 
 #[derive(Default)]
@@ -38,6 +37,8 @@ pub(crate) struct Muzzles {
     ordinary_windows: BTreeMap<u16, u64>,
     elite_window_sources: BTreeMap<u16, u64>,
     elite_windows: BTreeMap<u16, String>,
+    /// Where a structure's drawn turret stands, from its foundation centre.
+    turrets: BTreeMap<u16, (f32, f32)>,
 }
 
 fn coordinates(value: &str) -> Option<[i16; 3]> {
@@ -89,16 +90,6 @@ impl Muzzles {
         let section = art.section(&t.image);
         let get = |name: &str| section.and_then(|s| s.get(name));
         let shift = get("SecondSpawnOffset").and_then(coordinates);
-        let mount = t
-            .turret
-            .as_ref()
-            .filter(|turret| turret.is_voxel)
-            .map(|turret| {
-                yr_render::building_turret_mount(
-                    turret,
-                    t.art.as_ref().and_then(|a| a.foundation).unwrap_or((1, 1)),
-                )
-            });
         let mut add = |slot, key: &str, weapon: Option<&str>| {
             let Some(weapon) = weapon.and_then(|id| rules.weapons.get(id)) else {
                 return;
@@ -117,7 +108,6 @@ impl Muzzles {
                     weapon: weapon.id.clone(),
                     source: weapon.source_id(),
                     offsets,
-                    mount,
                 },
             );
         };
@@ -141,6 +131,17 @@ impl Muzzles {
         }
     }
 
+    /// Fire every gun of this type from its turret.
+    pub(super) fn mount_turret(&mut self, kind: u16, mount: Option<(f32, f32)>) {
+        if let Some(mount) = mount {
+            self.turrets.insert(kind, mount);
+        }
+    }
+
+    fn turret_mount(&self, kind: u16) -> Option<(f32, f32)> {
+        self.turrets.get(&kind).copied()
+    }
+
     pub(super) fn point(
         &self,
         kind: u16,
@@ -153,7 +154,7 @@ impl Muzzles {
         let base = points.offsets.map(|pair| {
             yr_render::tilted_firing_offset(facing, pair[usize::from(follow_up)], tilt)
         });
-        let offset = match (base, points.mount) {
+        let offset = match (base, self.turret_mount(kind)) {
             (Some((x, y)), Some((mx, my))) => (x + mx, y + my),
             (Some(p), None) => p,
             (None, Some(m)) => m,
@@ -333,8 +334,8 @@ impl Path {
         let base = mount.offsets.map_or((0., 0.), |pair| {
             yr_render::tilted_firing_offset(facing, pair[usize::from(follow_up)], tilt)
         });
-        let origin = mount
-            .mount
+        let origin = muzzles
+            .turret_mount(kind)
             .map_or(base, |(mx, my)| (base.0 + mx, base.1 + my));
         Some(Self {
             release_shift: (0., 0.),
@@ -1068,11 +1069,29 @@ mod tests {
         let ini = fs.read_ini("RULESMD.INI").unwrap();
         let art = fs.read_ini("ARTMD.INI").unwrap();
         let rules = Rules::load(&ini, &art);
+        // Worked out by hand from each `Foundation`, `TurretAnimX` and
+        // `TurretAnimY`: the canvas centre sits half a cell (15 pixels) above
+        // the first cell, and each further cell moves the centre 30 across
+        // and 15 down, half of that per side.
+        let mounts = BTreeMap::from([
+            ("NALASR", (0., -5.)),
+            ("NASAM", (0., -15.)),
+            ("GTGCAN", (3., -2.)),
+            ("NAFLAK", (0., -13.)),
+            ("YAGGUN", (0., 0.)),
+            ("YAREFN", (-25., -15.)),
+            ("CAOUTP", (-45., -38.5)),
+            ("CAEAST02", (0., -75.)),
+        ]);
         let mut bank = Muzzles::default();
         let mut checked = 0;
         for (kind, t) in rules.technos().enumerate() {
             let kind = u16::try_from(kind).unwrap();
             bank.register(kind, t, &rules, &art);
+            let turret_mount = mounts.get(t.id.as_str()).copied();
+            let found = yr_render::building_turret_mount(&fs, t);
+            assert_eq!(found, turret_mount, "{} turret mount", t.id);
+            bank.mount_turret(kind, found);
             let named = [
                 (None, false, t.primary.as_ref(), "PrimaryFireFLH".to_owned()),
                 (
@@ -1109,16 +1128,6 @@ mod tests {
                     &field
                 };
                 let offset = art.value(&t.image, field).map(|v| coordinates(v).unwrap());
-                let turret_mount =
-                    t.turret
-                        .as_ref()
-                        .filter(|turret| turret.is_voxel)
-                        .map(|turret| {
-                            yr_render::building_turret_mount(
-                                turret,
-                                t.art.as_ref().and_then(|a| a.foundation).unwrap_or((1, 1)),
-                            )
-                        });
                 for facing in (0..=255u8).step_by(32) {
                     let expected = match (offset, turret_mount) {
                         (Some(p), Some((mx, my))) => {

@@ -506,15 +506,9 @@ fn building_turret_follows_depth_construction_firing_capture_sale_and_terrain_ca
         .iter()
         .find(|e| e.foundation.is_some())
         .unwrap();
-    let turret = yr_rules::BuildingTurret {
-        anim: "TOWTUR".into(),
-        is_voxel: true,
-        x: 0,
-        y: 4,
-        z_adjust: -20,
-    };
     let (fx, fy) = yr_render::firing_offset(aimed, [80, 0, 40]);
-    let (mx, my) = yr_render::building_turret_mount(&turret, (1, 1));
+    // Half a cell above the only cell, then `TurretAnimY=4` back down.
+    let (mx, my) = (0., -11.);
     assert!((flash.offset.0 - (fx + mx)).abs() < 0.01 && (flash.offset.1 - (fy + my)).abs() < 0.01);
 
     // Sale removes both base and turret.

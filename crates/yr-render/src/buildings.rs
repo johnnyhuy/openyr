@@ -10,19 +10,24 @@ use yr_formats::{IniFile, IniSection, ShpFile};
 pub(crate) const CANVAS_OFFSET: (i32, i32) = (0, -crate::HALF_H);
 
 /// Screen offset from a building's foundation centre (`b.centre()`) to its
-/// turret mount origin, in native pixels.
-pub fn building_turret_mount(
-    turret: &yr_rules::BuildingTurret,
-    foundation: (u8, u8),
-) -> (f32, f32) {
+/// turret mount origin, in native pixels. A structure whose turret cannot be
+/// drawn has no mount, so its shots keep leaving from the centre.
+pub fn building_turret_mount(vfs: &AssetFs, techno: &yr_rules::TechnoType) -> Option<(f32, f32)> {
+    let turret = techno.turret.as_ref().filter(|turret| turret.is_voxel)?;
+    load_turret(vfs, &techno.image, turret)?;
+    let foundation = techno
+        .art
+        .as_ref()
+        .and_then(|art| art.foundation)
+        .unwrap_or((1, 1));
     let dcx = (f32::from(foundation.0.max(1)) - 1.0) * 0.5;
     let dcy = (f32::from(foundation.1.max(1)) - 1.0) * 0.5;
     let centre_x = (dcx - dcy) * crate::HALF_W as f32;
     let centre_y = (dcx + dcy) * crate::HALF_H as f32;
-    (
+    Some((
         (CANVAS_OFFSET.0 + turret.x) as f32 - centre_x,
         (CANVAS_OFFSET.1 + turret.y) as f32 - centre_y,
-    )
+    ))
 }
 
 /// State sampled from the simulation when a building is drawn.

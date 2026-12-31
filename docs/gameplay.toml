@@ -4249,7 +4249,7 @@ target = "yr-render --lib"
 test = "building_turret_draws_with_offsets_facing_and_owner_colour"
 
 [[scenario]]
-scope = "Voxel building turrets attach matching BARL models and drop broken or oversized barrels cleanly"
+scope = "Voxel building turrets attach matching BARL models and draw the body alone when the only barrel is broken or oversized"
 state = "implemented"
 issue = 1818
 groups = ["rendering"]
@@ -4270,15 +4270,56 @@ state = "implemented"
 issue = 1818
 groups = ["rendering"]
 target = "yr-render --lib"
-test = "building_turret_rejects_missing_broken_enormous_sheet_and_hostile_specs_once"
+test = "building_turret_failures_and_hostile_specs_still_draw_base_and_resolve_once"
 
 [[scenario]]
-scope = "All eight installed turret structures resolve their voxel models and draw above the bare platform"
+scope = "All eight installed turret structures resolve their voxel models, turn with the heading, take the owner's colours and hide during construction"
 state = "implemented"
 issue = 1818
 groups = ["rendering"]
 target = "yr-render --lib"
 test = "retail_all_eight_turret_buildings_draw_their_models"
+
+[[scenario]]
+scope = "A structure turret and its barrel are drawn along the heading it fires on, at the authored offset"
+state = "implemented"
+issue = 1818
+groups = ["rendering"]
+target = "yr-render --lib"
+test = "building_turret_and_barrel_point_along_the_firing_heading"
+
+[[scenario]]
+scope = "Static map previews draw structure turrets at their placed heading and offset, and none without NewTheater=yes or a readable model"
+state = "implemented"
+issue = 1818
+groups = ["rendering"]
+target = "yr-render --lib"
+test = "static_map_preview_draws_building_turrets_at_their_placed_heading"
+
+[[scenario]]
+scope = "A barrel file that is broken or too big gives way to the next name in the search order"
+state = "implemented"
+issue = 1818
+groups = ["rendering"]
+target = "yr-render --lib"
+test = "building_turret_tries_the_next_barrel_file_when_one_is_too_big"
+
+[[scenario]]
+scope = "Structures fire from the turret origin only when the turret model can be drawn"
+state = "implemented"
+issue = 1818
+groups = ["rendering", "combat"]
+target = "yr-render --lib"
+test = "building_turret_mount_needs_a_model_that_draws"
+
+[[scenario]]
+scope = "The seven installed turret structures with a firing point start their shots on the drawn gun at sixteen headings"
+state = "approximate"
+issue = 1818
+evidence = "docs/formats/vxl.md"
+groups = ["rendering", "combat"]
+target = "yr-render --lib"
+test = "retail_firing_points_start_on_the_drawn_gun"
 
 [[scenario]]
 scope = "Installed line-weapon turrets align muzzle launch points with building turret mounts and weapon FLH slots"

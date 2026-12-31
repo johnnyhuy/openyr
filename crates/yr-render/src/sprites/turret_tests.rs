@@ -366,6 +366,234 @@ fn building_turret_handles_construction_damage_shield_lighting_z_adjust_and_exte
     assert_eq!((b.layers.len(), b.turret_index), (2, Some(0)));
 }
 
+/// Where the middle of an authored gun must land for one heading. Heading 0
+/// is one cell towards -Y, headings run clockwise, a cell is 30 * sqrt(2)
+/// model units wide and draws 30 pixels across and 15 down.
+fn gun_middle(heading: u8, forward: f32, up: f32) -> (f32, f32) {
+    let diagonal = std::f32::consts::FRAC_1_SQRT_2;
+    let (dx, dy) = match heading {
+        0 => (0., -1.),
+        32 => (diagonal, -diagonal),
+        64 => (1., 0.),
+        96 => (diagonal, diagonal),
+        128 => (0., 1.),
+        160 => (-diagonal, diagonal),
+        192 => (-1., 0.),
+        224 => (-diagonal, -diagonal),
+        other => panic!("no worked direction for {other}"),
+    };
+    let cells = forward / (30. * std::f32::consts::SQRT_2);
+    (
+        (dx - dy) * 30. * cells,
+        (dx + dy) * 15. * cells - up * 3f32.sqrt() / 2.,
+    )
+}
+
+fn middle(points: impl Iterator<Item = (usize, usize)>) -> (f32, f32) {
+    let (mut x, mut y, mut n) = (0., 0., 0.);
+    for (px, py) in points {
+        x += px as f32 + 0.5;
+        y += py as f32 + 0.5;
+        n += 1.;
+    }
+    assert!(n > 20., "only {n} gun pixels");
+    (x / n, y / n)
+}
+
+const GUN_RULES: &str = "[GUNSITE]\nStrength=400\nTurret=yes\nTurretAnim=GUNTUR\n\
+     TurretAnimIsVoxel=yes\nTurretAnimX=6\nTurretAnimY=-4\n";
+
+#[test]
+fn building_turret_and_barrel_point_along_the_firing_heading() {
+    // The turret is a small block and the barrel reaches 44 units forward, so
+    // the drawing's middle moves with the barrel.
+    let mut bank = turret_bank(
+        GUN_RULES,
+        "",
+        vec![
+            ("GUNTUR.VXL".into(), bar_vxl(-1., 2, 0., 18)),
+            ("GUNTURBARL.VXL".into(), bar_vxl(4., 40, 0., 42)),
+        ],
+    );
+    for facing in (0..=255u8).step_by(32) {
+        let sprites = bank
+            .get_building(
+                "GUNSITE",
+                [220, 30, 30],
+                BuildingAnimation {
+                    turret_facing: facing,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let s = sprites.layers[sprites.turret_index.unwrap()];
+        let got = middle(
+            (0..s.h as usize)
+                .flat_map(|y| (0..s.w as usize).map(move |x| (x, y)))
+                .filter(|(x, y)| s.rgba[(y * s.w as usize + x) * 4 + 3] == 255),
+        );
+        let got = (got.0 - s.ax as f32, got.1 - s.ay as f32);
+        // The block at the origin is a few of the pixels: allow the middle to
+        // sit up to two short of the barrel's own.
+        let (x, y) = gun_middle(facing, 24., 1.5);
+        let want = (6. + x, -15. - 4. + y);
+        assert!(
+            (got.0 - want.0).abs() < 2.5 && (got.1 - want.1).abs() < 2.5,
+            "heading {facing}: drawn {got:?}, expected {want:?}"
+        );
+    }
+}
+
+#[test]
+fn static_map_preview_draws_building_turrets_at_their_placed_heading() {
+    let mut pal = vec![0u8; 768];
+    pal[13 * 3..13 * 3 + 3].copy_from_slice(&[10, 14, 8]);
+    pal[42 * 3..42 * 3 + 3].copy_from_slice(&[60, 60, 10]);
+    pal[50 * 3..50 * 3 + 3].copy_from_slice(&[30, 30, 30]);
+    let mut tile = Vec::new();
+    for v in [1u32, 1, 60, 30, 20] {
+        tile.extend(v.to_le_bytes());
+    }
+    tile.extend([0; 52]);
+    tile[61] = 13;
+    tile.extend([1; 900]);
+    let render = |heading: u8, gun: Option<Vec<u8>>, art: &str| {
+        let mut files = vec![
+            (
+                "RULESMD.INI".into(),
+                format!("[BuildingTypes]\n0=GUNSITE\n{GUN_RULES}").into_bytes(),
+            ),
+            (
+                "ARTMD.INI".into(),
+                format!("[GUNSITE]\nFoundation=1x1\n{art}").into_bytes(),
+            ),
+            (
+                "TEMPERATMD.INI".into(),
+                b"[TileSet0000]\nFileName=Clear\nTilesInSet=1\n".to_vec(),
+            ),
+            ("CLEAR01.TEM".into(), tile.clone()),
+            ("ISOTEM.PAL".into(), pal.clone()),
+            ("UNITTEM.PAL".into(), pal.clone()),
+            ("GUNSITE.SHP".into(), shp_sheet(2, 50)),
+        ];
+        files.extend(gun.map(|gun| ("GUNTUR.VXL".to_owned(), gun)));
+        let mut map = yr_formats::MapFile::parse(&format!(
+            "[Map]\nTheater=TEMPERATE\nSize=0,0,16,16\nLocalSize=0,0,16,16\n\
+             [IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n[Structures]\n\
+             0=Neutral,GUNSITE,256,12,12,{heading},None,0,0,1,0,0,None,None,None,0,0\n"
+        ))
+        .unwrap();
+        for (x, y) in (8..=16).flat_map(|x| (8..=16).map(move |y| (x, y))) {
+            map.tiles.push(yr_formats::map::IsoTile {
+                x,
+                y,
+                tile: Some(0),
+                subtile: 0,
+                level: 0,
+            });
+        }
+        crate::render_parsed_map_with_cancel(
+            &mut AssetFs::from_files(files),
+            &map,
+            "GUN.MAP",
+            1,
+            crate::MapLayers::Full,
+            &|| false,
+        )
+        .unwrap()
+    };
+    let gun = || Some(bar_vxl(4., 40, 0., 42));
+    let bare = render(0, None, "NewTheater=yes\n");
+    let changed = |other: &crate::RenderedMap| -> Vec<(usize, usize)> {
+        assert_eq!(
+            (other.width, other.height, other.origin_x, other.origin_y),
+            (bare.width, bare.height, bare.origin_x, bare.origin_y)
+        );
+        (bare.rgba.as_chunks::<4>().0.iter())
+            .zip(other.rgba.as_chunks::<4>().0)
+            .enumerate()
+            .filter(|(_, (a, b))| a != b)
+            .map(|(i, _)| (i % bare.width as usize, i / bare.width as usize))
+            .collect()
+    };
+    for heading in (0..=255u8).step_by(32) {
+        let (x, y) = middle(changed(&render(heading, gun(), "NewTheater=yes\n")).into_iter());
+        // Cell 12,12 has its top vertex at pixel (0, 24 * 15) of the map.
+        let got = (x + bare.origin_x as f32, y + bare.origin_y as f32 - 360.);
+        let (x, y) = gun_middle(heading, 24., 1.5);
+        let want = (6. + x, -4. + y);
+        assert!(
+            (got.0 - want.0).abs() < 1.5 && (got.1 - want.1).abs() < 1.5,
+            "heading {heading}: drawn {got:?}, expected {want:?}"
+        );
+    }
+    // Without `NewTheater=yes` the turret is not drawn at all.
+    for art in ["NewTheater=no\n", ""] {
+        assert_eq!(changed(&render(64, gun(), art)), [], "{art:?}");
+    }
+    assert_eq!(
+        changed(&render(64, Some(b"bad".to_vec()), "NewTheater=yes\n")),
+        []
+    );
+}
+
+#[test]
+fn building_turret_mount_needs_a_model_that_draws() {
+    let mount = |art: &str, extra: &str, files: Vec<(String, Vec<u8>)>| {
+        let rules = Rules::load(
+            &IniFile::parse(&format!("[BuildingTypes]\n0=GUNSITE\n{GUN_RULES}{extra}")),
+            &IniFile::parse(&format!("[GUNSITE]\n{art}")),
+        );
+        crate::building_turret_mount(
+            &AssetFs::from_files(files),
+            rules.techno("GUNSITE").unwrap(),
+        )
+    };
+    let gun = || vec![("GUNTUR.VXL".to_owned(), bar_vxl(4., 10, 0., 42))];
+    let one = "Foundation=1x1\nNewTheater=yes\n";
+    // Half a cell above the first cell, plus the authored (6, -4).
+    assert_eq!(mount(one, "", gun()), Some((6., -19.)));
+    // The centre of a 4x3 footprint is 15 across and 37.5 below that cell.
+    assert_eq!(
+        mount("Foundation=4x3\nNewTheater=yes\n", "", gun()),
+        Some((-9., -56.5))
+    );
+    // Nothing is drawn, so the shot keeps leaving from the centre.
+    assert_eq!(mount("Foundation=1x1\n", "", gun()), None);
+    assert_eq!(mount(one, "", Vec::new()), None);
+    let broken = vec![("GUNTUR.VXL".to_owned(), b"bad".to_vec())];
+    assert_eq!(mount(one, "", broken), None);
+}
+
+#[test]
+fn building_turret_tries_the_next_barrel_file_when_one_is_too_big() {
+    let rules =
+        "[GUNSITE]\nStrength=400\nTurret=yes\nTurretAnim=CANNONTUR\nTurretAnimIsVoxel=yes\n";
+    let turret = || ("CANNONTUR.VXL".to_owned(), bar_vxl(-4., 8, 4., 18));
+    let barrel = |name: &str| (name.to_owned(), bar_vxl(4., 18, 4., 42));
+    let draw = |files| {
+        turret_bank(rules, "", files)
+            .get_building("GUNSITE", [220, 30, 30], BuildingAnimation::default())
+            .unwrap()
+            .layers[1]
+            .rgba
+            .clone()
+    };
+    let wanted = draw(vec![turret(), barrel("CANNONTURBARL.VXL")]);
+    assert_ne!(wanted, draw(vec![turret()]));
+    let huge = box_vxl([400., 400., 0.], [410., 410., 10.], [1, 1, 1], 42);
+    for next in ["CANNONBARL.VXL", "GUNSITEBARL.VXL"] {
+        for unusable in [huge.clone(), b"corrupt".to_vec()] {
+            let files = vec![
+                turret(),
+                ("CANNONTURBARL.VXL".into(), unusable),
+                barrel(next),
+            ];
+            assert_eq!(draw(files), wanted, "{next}");
+        }
+    }
+}
+
 #[test]
 fn building_turret_failures_and_hostile_specs_still_draw_base_and_resolve_once() {
     let valid = bar_vxl(0., 10, 4., 18);
@@ -500,4 +728,64 @@ fn retail_all_eight_turret_buildings_draw_their_models() {
             .expect("GTGCAN turret")
             .has_attachments()
     );
+}
+
+#[test]
+fn retail_firing_points_start_on_the_drawn_gun() {
+    let Some(dir) = install_dir() else {
+        return;
+    };
+    let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
+    // The farthest a shot may start from the nearest pixel the turret draws,
+    // and the least it was off at worst when shots left the centre instead.
+    for (id, on, centre) in [
+        ("NALASR", 2.5, 0.),
+        ("NASAM", 1., 9.),
+        ("GTGCAN", 1., 0.),
+        ("NAFLAK", 1., 3.5),
+        ("YAGGUN", 3.5, 0.),
+        ("YAREFN", 1., 28.),
+        ("CAOUTP", 1., 50.),
+    ] {
+        let techno = bank.rules.techno(id).unwrap().clone();
+        let point: Vec<i16> = bank
+            .art_ini
+            .value(&techno.image, "PrimaryFireFLH")
+            .and_then(|v| v.split(';').next())
+            .unwrap()
+            .split(',')
+            .map(|n| n.trim().parse().unwrap())
+            .collect();
+        let mount = crate::building_turret_mount(&bank.vfs, &techno).unwrap();
+        let (w, h) = techno.art.unwrap().foundation.unwrap();
+        // Sprites are placed from the first cell, shots from the middle.
+        let middle = (
+            (f32::from(w) - f32::from(h)) * 15.,
+            (f32::from(w) + f32::from(h) - 2.) * 7.5,
+        );
+        let mut worst = [0f32; 2];
+        for facing in (0..=255u8).step_by(16) {
+            let animation = BuildingAnimation {
+                turret_facing: facing,
+                ..Default::default()
+            };
+            let sprites = bank.get_building(id, [220, 30, 30], animation).unwrap();
+            let s = sprites.layers[sprites.turret_index.unwrap()];
+            let (px, py) = crate::firing_offset(facing, [point[0], point[1], point[2]]);
+            for (worst, (mx, my)) in worst.iter_mut().zip([mount, (0., 0.)]) {
+                let (fx, fy) = (middle.0 + mx + px, middle.1 + my + py);
+                let nearest = (0..s.h as i32)
+                    .flat_map(|y| (0..s.w as i32).map(move |x| (x, y)))
+                    .filter(|&(x, y)| s.rgba[((y * s.w as i32 + x) * 4 + 3) as usize] == 255)
+                    .map(|(x, y)| {
+                        let (x, y) = ((x - s.ax) as f32 + 0.5, (y - s.ay) as f32 + 0.5);
+                        (x - fx).hypot(y - fy)
+                    })
+                    .fold(f32::MAX, f32::min);
+                *worst = worst.max(nearest);
+            }
+        }
+        println!("{id}: {:.1} from the gun, {:.1} before", worst[0], worst[1]);
+        assert!(worst[0] <= on && worst[1] >= centre, "{id}: {worst:?}");
+    }
 }
