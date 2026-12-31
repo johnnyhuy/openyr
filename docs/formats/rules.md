@@ -1619,11 +1619,11 @@ an assumption. With `IsPowered=true` the charge pauses, without losing
 progress, while the owner is low on power.
 
 `FireForceShield` carries the owner and a target cell. The simulation
-refuses the order unless the charge is ready, a lab still stands and the
-cell is on the map. A refused order keeps the charge. Firing covers the
-owner's own buildings whose footprint has any cell within
-`ForceShieldRadius` Chebyshev cells of the target. Allied buildings are
-left out. Units are not covered. Cover lasts `ForceShieldDuration` ticks,
+refuses the order unless the charge is ready, a lab still stands and one
+of the owner's buildings covers the cell. A refused order keeps the
+charge. Firing covers the owner's own buildings whose footprint has any
+cell within `ForceShieldRadius` Chebyshev cells of the target. Units are
+not covered. Cover lasts `ForceShieldDuration` ticks,
 counting the firing tick. A covered building loses no health from a
 direct hit, area damage or a death explosion. Selling, capture, repair
 and a destroy order still work. Capture leaves the remaining cover on
@@ -1635,8 +1635,15 @@ slows production and takes powered defences offline. Recharge stays at
 zero through the blackout, then starts again. Losing the last lab drops
 the charge. Cover already up runs to its end.
 
-The original recharge length, radius, allied cover and shroud refusal
-have not been measured.
+The [game manual](https://archive.org/stream/Command_Conquer_RED_ALERT_2_YURI_S_REVENGE/Command__Conquer_RED_ALERT_2_YURI_S_REVENGE_djvu.txt)
+says the shield "can be used on any friendly structure or group of
+structures, including those of an ally". The
+[Ares notes](https://ares-developers.github.io/Ares-docs/new/superweapons/types/protect.html)
+give a building of the own team as its required target and as what it
+covers. No OpenYR match has allied sides yet, so every other owner is
+refused and left uncovered. Allied cover has to come with them. The
+original recharge length and the shape of the area have not been
+measured.
 
 The player fires it from the sidebar. While the player owns a standing
 lab the button is the first entry of the Defences list only, ahead of
@@ -1662,10 +1669,12 @@ through the production cameo path. Without installed art it draws a
 simple authored fallback. While charging, the production clock covers
 the cameo, with a thin progress bar when no clock sheet is present.
 When the charge completes the button shows the existing `Ready` label
-and the Defences tab flashes. The flash is an inference from the
-VERA20k note about stopping that tab flashing once powers move off it,
-not a measurement. The exact look of the clock and the ready state in
-the stock game is still unmeasured.
+and the Defences tab flashes for `FlashSidebarTabFrames=120` ticks.
+[ModEnc FlashSidebarTabFrames](https://modenc.renegadeprojects.com/FlashSidebarTabFrames)
+gives that meaning. The comment beside the installed value says a missing
+one flashes always and 0 never does. The count is not saved, so loading a
+match with a ready shield flashes the tab again. The rhythm of the flash and the exact look of the clock and
+the ready state in the stock game are still unmeasured.
 
 Clicking a ready button starts targeting, stops the camera following a
 unit and ends repair, sell, placement and attack-move. Starting any of
@@ -1677,11 +1686,10 @@ once, even if the pointer then moves, and so does Escape. The charge stays
 intact. A click on the sidebar or radar cancels instead of firing at the
 cell under the panel. Scrolling keeps targeting. Until the shot reaches the simulation on the next tick,
 clicking the button again does nothing. Losing the lab or the charge ends
-targeting on the next tick. A click off the map keeps the player in
-targeting, because the simulation would refuse it and keep the charge.
-Firing on shrouded ground is allowed. The original shroud refusal is
-unmeasured, so that stays an assumption. Targeting is presentation state
-and is not saved.
+targeting on the next tick. A click off the map, on bare ground or on
+somebody else's building keeps the player in targeting, because the
+simulation would refuse it and keep the charge. A click on a roof counts
+as that building. Targeting is presentation state and is not saved.
 
 `DisableableFromShell=yes` on the superweapon is now wired to the
 Superweapons checkbox in Skirmish setup, at its existing row. Turning it

@@ -627,6 +627,10 @@ mod tests {
             assert_eq!(session.sim.force_shield_enabled(), on);
             assert_eq!(session.match_config.superweapons, on);
             assert_eq!(session.force_shield_cameo.is_some(), on);
+            assert_eq!(
+                session.force_shield_flash,
+                yr_app::sidebar::ShieldFlash::new(Some(120))
+            );
             assert_eq!(session.restart_mode().superweapons_enabled(), on);
         }
         println!("A new match has the Force Shield only with Superweapons on.");

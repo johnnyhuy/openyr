@@ -164,8 +164,12 @@ fn a_refused_fire_leaves_the_match_as_it_was() {
         fired
     };
     let (mut sim, lab_id, _) = ready_base();
-    let kept = refused(&sim, fire(OWNER_PLAYER, 40, 4));
-    assert!(kept.force_shield_ready(OWNER_PLAYER));
+    sim.step(&[house(8, 4, OWNER_ENEMY), house(9, 4, OWNER_NEUTRAL)]);
+    // Off the map, bare ground beside the house, and other owners' buildings.
+    for x in [40, 7, 8, 9] {
+        let kept = refused(&sim, fire(OWNER_PLAYER, x, 4));
+        assert!(kept.force_shield_ready(OWNER_PLAYER), "{x}");
+    }
     for owner in [OWNER_ENEMY, 9, OWNER_NEUTRAL] {
         let kept = refused(&sim, fire(owner, 4, 4));
         assert!(kept.force_shield_ready(OWNER_PLAYER));
@@ -184,9 +188,11 @@ fn any_cell_of_a_building_in_the_radius_covers_all_of_it() {
         place(HOUSE, (8, 4), (2, 2), 200, 0, OWNER_PLAYER),
         house(8, 7, OWNER_PLAYER),
         place(HOUSE, (13, 2), (2, 2), 200, 0, OWNER_PLAYER),
+        place(HOUSE, (10, 5), (2, 1), 200, 0, OWNER_PLAYER),
     ]);
     let [wide, near, corner] = [3, 4, 5].map(|i| sim.buildings()[i].id);
-    // Only the right column of the wide house is within two cells.
+    // Aim at the far cell of the last house. Only the right column of the
+    // wide house is within two cells of it.
     sim.step(&[fire(OWNER_PLAYER, 11, 5)]);
     assert_eq!(sim.building_shield_ticks(wide), 3);
     assert_eq!(sim.building_shield_ticks(near), 0);
@@ -254,7 +260,7 @@ fn every_field_changes_the_state_hash() {
 }
 
 #[test]
-fn firing_covers_own_buildings_in_radius_and_skips_units_allies_and_outsiders() {
+fn firing_covers_own_buildings_in_radius_and_skips_units_and_other_owners() {
     let mut sim = setup(true);
     sim.step(&[
         plant(OWNER_PLAYER),
@@ -269,7 +275,7 @@ fn firing_covers_own_buildings_in_radius_and_skips_units_allies_and_outsiders() 
     let own = sim.buildings()[2].id;
     let half = sim.buildings()[3].id;
     let far = sim.buildings()[4].id;
-    let ally = sim.buildings()[5].id;
+    let enemy = sim.buildings()[5].id;
     charge_ready(&mut sim, OWNER_PLAYER);
     sim.step(&[Command::Spawn {
         kind: 0,
@@ -290,16 +296,16 @@ fn firing_covers_own_buildings_in_radius_and_skips_units_allies_and_outsiders() 
     assert!(sim.building_shield_ticks(own) > 0);
     assert!(sim.building_shield_ticks(half) > 0);
     assert_eq!(sim.building_shield_ticks(far), 0);
-    assert_eq!(sim.building_shield_ticks(ally), 0);
+    assert_eq!(sim.building_shield_ticks(enemy), 0);
     sim.apply_impact(own, 40, None, None);
     sim.apply_impact(half, 40, None, None);
     sim.apply_impact(far, 40, None, None);
-    sim.apply_impact(ally, 40, None, None);
+    sim.apply_impact(enemy, 40, None, None);
     sim.apply_impact(unit, 40, None, None);
     assert_eq!(hp(&sim, own), Some(200));
     assert_eq!(hp(&sim, half), Some(200));
     assert_eq!(hp(&sim, far), Some(160));
-    assert_eq!(hp(&sim, ally), Some(160));
+    assert_eq!(hp(&sim, enemy), Some(160));
     assert_eq!(sim.units()[0].hp, 60);
 }
 

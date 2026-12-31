@@ -273,14 +273,34 @@ pub fn slot_at(
         })
 }
 
+/// How long a charged Force Shield has flashed its sidebar tab.
+/// This is presentation only and is not saved, so loading starts it again.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ShieldFlash {
+    /// `FlashSidebarTabFrames`. Without it the tab flashes until the shot.
+    frames: Option<i64>,
+    ticks: i64,
+}
+
+impl ShieldFlash {
+    pub fn new(frames: Option<i64>) -> Self {
+        Self { frames, ticks: 0 }
+    }
+
+    pub(crate) fn advance(&mut self, ready: bool) {
+        self.ticks = if ready { self.ticks + 1 } else { 0 };
+    }
+
+    fn on(&self) -> bool {
+        self.frames.is_none_or(|n| self.ticks.max(1) <= n)
+    }
+}
+
 pub fn ready_categories(session: &Session) -> impl Iterator<Item = Category> + '_ {
-    // A ready shield flashes the Defences tab. That is an inference
-    // from the VERA20k description of moving powers off that tab, not
-    // a measurement of the stock game.
-    let shield = session
-        .sim
-        .force_shield_ready(yr_sim::OWNER_PLAYER)
-        .then_some(Category::Defences);
+    // `FlashSidebarTabFrames` limits how long a charged shield flashes its tab.
+    let shield = (session.force_shield_flash.on()
+        && session.sim.force_shield_ready(yr_sim::OWNER_PLAYER))
+    .then_some(Category::Defences);
     shield.into_iter().chain(
         session
             .ready_structures()

@@ -2886,12 +2886,12 @@ target = "yr-sim --lib"
 test = "a_refused_fire_leaves_the_match_as_it_was"
 
 [[scenario]]
-scope = "Firing covers own buildings in radius, including a footprint half inside, and skips units and allies"
+scope = "Firing covers own buildings in radius, including a footprint half inside, and skips units and other owners. No match has allied sides yet"
 state = "approximate"
 issue = 687
 groups = ["combat"]
 target = "yr-sim --lib"
-test = "firing_covers_own_buildings_in_radius_and_skips_units_allies_and_outsiders"
+test = "firing_covers_own_buildings_in_radius_and_skips_units_and_other_owners"
 
 [[scenario]]
 scope = "One cell of a building inside the radius covers all of it"
@@ -3054,12 +3054,12 @@ target = "yr-app --bin openyr"
 test = "force_shield_targeting_ends_on_lab_loss_pause_finish_and_sidebar_clicks"
 
 [[scenario]]
-scope = "An off map Force Shield click keeps targeting and a later on map click fires. Firing on shrouded ground is allowed as an assumption"
+scope = "A Force Shield click off the map, on bare ground or on an enemy building keeps targeting, and a click on an own building fires"
 state = "approximate"
 issue = 687
 groups = ["combat"]
 target = "yr-app --bin openyr"
-test = "force_shield_off_map_click_keeps_targeting_and_shroud_is_allowed"
+test = "force_shield_clicks_away_from_own_buildings_keep_targeting"
 
 [[scenario]]
 scope = "The installed FORCICON cameo loads through the production cameo path"
@@ -3086,7 +3086,7 @@ target = "yr-app --bin openyr"
 test = "force_shield_scrolls_with_the_defences_list_and_stays_above_the_cap"
 
 [[scenario]]
-scope = "A lab alone enables the Defences tab and a ready shield flashes it. The flash is an inference, not a measurement"
+scope = "A lab alone enables the Defences tab and a ready shield flashes it for the 120 frames the rules name. The rhythm is not measured"
 state = "approximate"
 issue = 687
 groups = ["combat"]

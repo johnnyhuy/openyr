@@ -90,6 +90,7 @@ pub struct Session {
     pub buildables: Vec<Buildable>,
     /// Force Shield cameo as RGBA (w, h, pixels) when the art resolved.
     pub force_shield_cameo: Option<(u32, u32, Vec<u8>)>,
+    pub force_shield_flash: crate::sidebar::ShieldFlash,
     pub sidebar_art: crate::sidebar::SidebarArt,
     pub(crate) credit_counter: crate::sidebar::credits::Counter,
     pub radar: crate::sidebar::radar::Radar,
@@ -1834,6 +1835,9 @@ fn setup_profile(
         had_enemy,
         buildables,
         force_shield_cameo,
+        force_shield_flash: crate::sidebar::ShieldFlash::new(
+            force_shield_type(rules, &kinds).and_then(|sw| sw.flash_sidebar_tab_frames),
+        ),
         deployments,
         stances,
         sidebar_art: crate::sidebar::SidebarArt::load_for_side_with_cancel(
@@ -2420,6 +2424,19 @@ fn catalog_buildables(
     Ok((out, kinds))
 }
 
+/// The Force Shield superweapon that a building of this match grants.
+fn force_shield_type<'a>(
+    rules: &'a Rules,
+    kinds: &[String],
+) -> Option<&'a yr_rules::SuperWeaponType> {
+    kinds
+        .iter()
+        .filter_map(|name| rules.techno(name))
+        .filter_map(|t| t.super_weapon.as_deref())
+        .filter_map(|id| rules.superweapons.get(id))
+        .find(|sw| sw.kind.as_deref() == Some("ForceShield"))
+}
+
 /// The Force Shield cameo named by the superweapon's `SidebarImage=`,
 /// decoded through the same cameo path as the production slots.
 fn load_force_shield_cameo(
@@ -2428,13 +2445,7 @@ fn load_force_shield_cameo(
     kinds: &[String],
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Option<(u32, u32, Vec<u8>)>, String> {
-    let image = kinds
-        .iter()
-        .filter_map(|name| rules.techno(name))
-        .filter_map(|t| t.super_weapon.as_deref())
-        .filter_map(|id| rules.superweapons.get(id))
-        .find(|sw| sw.kind.as_deref() == Some("ForceShield"))
-        .and_then(|sw| sw.sidebar_image.clone());
+    let image = force_shield_type(rules, kinds).and_then(|sw| sw.sidebar_image.clone());
     let Some(image) = image else { return Ok(None) };
     let palette = ["CAMEO.PAL", "CAMEOMD.PAL"]
         .iter()
@@ -2908,6 +2919,8 @@ impl Session {
         self.sim
             .step_with_player_sight(commands, self.sight().policy);
         self.credit_counter.advance(displayed, self.sim.credits());
+        self.force_shield_flash
+            .advance(self.sim.force_shield_ready(PLAYER));
         self.construction.update(&self.sim, first_event);
         self.powered_loops.update(&self.sim);
         let sight = crate::visibility::Sight::new(&self.sim, self.explored_terrain_fog);
@@ -3376,6 +3389,7 @@ pub(crate) mod save_tests {
             had_enemy: false,
             buildables,
             force_shield_cameo: None,
+            force_shield_flash: Default::default(),
             deployments: Vec::new(),
             stances: HashMap::new(),
             sidebar_art: Default::default(),

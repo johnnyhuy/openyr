@@ -735,11 +735,10 @@ impl App {
         self.view.dirty = true;
     }
 
-    /// Fire at the clicked cell. A click the simulation would refuse,
-    /// such as off the map, keeps the player in targeting. Shrouded
-    /// ground is allowed; that is an assumption, not a measurement.
+    /// Fire at the clicked building. A click the simulation would refuse,
+    /// such as bare ground, keeps the player in targeting.
     fn force_shield_click(&mut self, point: (f64, f64)) {
-        let Some(cell) = self.window_to_cell(point) else {
+        let Some(cell) = self.order_point(point).map(|hit| hit.ground) else {
             return;
         };
         let (Ok(x), Ok(y)) = (
@@ -748,13 +747,12 @@ impl App {
         ) else {
             return;
         };
-        let on_map = self.session.as_ref().is_some_and(|session| {
+        let accepted = self.session.as_ref().is_some_and(|session| {
             session
                 .sim
-                .terrain()
-                .is_some_and(|grid| grid.cell(x, y).is_some())
+                .force_shield_target(yr_sim::OWNER_PLAYER, (x, y))
         });
-        if !on_map {
+        if !accepted {
             return;
         }
         // The simulation trusts this owner, so send only the player's own.

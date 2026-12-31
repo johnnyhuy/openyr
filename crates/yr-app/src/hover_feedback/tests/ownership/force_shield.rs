@@ -4,9 +4,14 @@ use yr_app::session::Outcome;
 const SIZE: (u32, u32) = (800, 600);
 const RULES: &str = "[BuildingTypes]\n0=GATECH\n[GATECH]\nSuperWeapon=ForceShieldSpecial\n\
 [ForceShieldSpecial]\nType=ForceShield\nRechargeTime=.01\nIsPowered=true\nSidebarImage=FORCICON\n\
+FlashSidebarTabFrames=120\n\
 [General]\nForceShieldRadius=4\nForceShieldDuration=500\nForceShieldBlackoutDuration=1000\n";
 
 fn place(app: &mut App, name: &str, cell: (u16, u16), power: i64) -> u32 {
+    place_for(app, yr_sim::OWNER_PLAYER, name, cell, power)
+}
+
+fn place_for(app: &mut App, owner: u8, name: &str, cell: (u16, u16), power: i64) -> u32 {
     let s = app.session.as_mut().unwrap();
     let kind = s.kinds.iter().position(|k| k == name).unwrap() as u16;
     let id = s.sim.next_id_peek();
@@ -19,7 +24,7 @@ fn place(app: &mut App, name: &str, cell: (u16, u16), power: i64) -> u32 {
         hp: 400,
         armor: 0,
         power,
-        owner: yr_sim::OWNER_PLAYER,
+        owner,
         role: yr_sim::Role::Combat,
     }]);
     id
@@ -38,6 +43,13 @@ fn arm(app: &mut App) {
         &yr_formats::IniFile::default(),
     );
     s.sim.configure_force_shield(&kinds, &rules);
+    s.force_shield_flash = sidebar::ShieldFlash::new(
+        rules
+            .superweapons
+            .get("ForceShieldSpecial")
+            .unwrap()
+            .flash_sidebar_tab_frames,
+    );
     assert!(s.sim.force_shield_enabled());
 }
 
@@ -199,7 +211,7 @@ fn force_shield_targeting_cancels_by_right_click_escape_and_sidebar_right_click(
         click_shield(&mut app);
         match route {
             0 => {
-                point_cell(&mut app, (12.0, 12.0), SIZE);
+                point_cell(&mut app, (22.0, 20.0), SIZE);
                 app.pointer_button(ElementState::Pressed, MouseButton::Right);
                 app.pointer_button(ElementState::Released, MouseButton::Right);
             }
@@ -524,7 +536,7 @@ fn force_shield_scrolls_with_the_defences_list_and_stays_above_the_cap() {
 
 #[test]
 fn a_lab_alone_enables_the_defences_tab_and_a_ready_shield_flashes_it() {
-    let (mut app, _lab, _house) = shield_app();
+    let (mut app, lab, _house) = shield_app();
     app.session.as_mut().unwrap().match_config.mobile_start = true;
     let session = app.session.as_ref().unwrap();
     assert_eq!(
@@ -539,27 +551,56 @@ fn a_lab_alone_enables_the_defences_tab_and_a_ready_shield_flashes_it() {
         !sidebar::ready_categories(session).any(|c| c == sidebar::Category::Defences),
         "a charging shield must not flash the tab"
     );
-    charge(&mut app);
-    assert!(
+    let flashing = |app: &App| {
         sidebar::ready_categories(app.session.as_ref().unwrap())
-            .any(|c| c == sidebar::Category::Defences),
-        "a ready shield must flash the Defences tab"
-    );
-    println!("A lab alone enables the Defences tab and a ready shield flashes it.");
+            .any(|c| c == sidebar::Category::Defences)
+    };
+    let flash = |app: &mut App| {
+        charge(app);
+        let mut ticks = 0;
+        while flashing(app) {
+            ticks += 1;
+            assert!(ticks <= 120, "the tab must stop flashing");
+            app.tick_session();
+        }
+        let s = app.session.as_ref().unwrap();
+        assert!(s.sim.force_shield_ready(yr_sim::OWNER_PLAYER));
+        ticks
+    };
+    assert_eq!(flash(&mut app), 120);
+    for _ in 0..200 {
+        app.tick_session();
+        assert!(!flashing(&app), "one charge flashes the tab once");
+    }
+    // A new lab charges again, so the tab flashes again.
+    let s = app.session.as_mut().unwrap();
+    s.sim.step(&[Command::Destroy { id: lab }]);
+    app.tick_session();
+    assert!(!flashing(&app));
+    place(&mut app, "GATECH", (20, 20), -50);
+    assert_eq!(flash(&mut app), 120);
+    println!("A lab alone enables the Defences tab and a ready shield flashes it for 120 ticks.");
 }
 
 #[test]
-fn force_shield_off_map_click_keeps_targeting_and_shroud_is_allowed() {
+fn force_shield_clicks_away_from_own_buildings_keep_targeting() {
     let (mut app, _lab, house) = shield_app();
+    place_for(&mut app, yr_sim::OWNER_ENEMY, "GAREFN", (24, 20), 0);
     charge(&mut app);
     click_shield(&mut app);
-    point_cell(&mut app, (100.0, 100.0), SIZE);
-    click(&mut app);
-    assert!(app.pending.is_empty(), "an off map click spent the charge");
-    // The player is still targeting, so an on map click now fires.
+    for (cell, name) in [
+        ((100.0, 100.0), "off the map"),
+        ((14.0, 14.0), "bare ground"),
+        ((24.0, 20.0), "an enemy building"),
+    ] {
+        point_cell(&mut app, cell, SIZE);
+        click(&mut app);
+        assert!(app.pending.is_empty(), "{name} spent the charge");
+    }
+    // The player is still targeting, so a click on their building fires.
     point_cell(&mut app, (22.0, 20.0), SIZE);
     click(&mut app);
-    assert!(fire_pending(&app), "an off map click ended targeting");
+    assert!(fire_pending(&app), "a refused click ended targeting");
     app.tick_session();
     assert!(
         app.session
@@ -569,7 +610,7 @@ fn force_shield_off_map_click_keeps_targeting_and_shroud_is_allowed() {
             .building_shield_ticks(house)
             > 0
     );
-    println!("An off map click keeps targeting and a later on map click fires.");
+    println!("Clicks away from the player's buildings keep targeting.");
 }
 
 #[test]
