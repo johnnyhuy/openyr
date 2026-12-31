@@ -30,6 +30,8 @@ pub struct BuildingAnimation {
     pub red_health: bool,
     pub damaged: bool,
     pub powered: bool,
+    /// True while Force Shield protection covers the building.
+    pub shielded: bool,
 }
 
 #[derive(Clone)]

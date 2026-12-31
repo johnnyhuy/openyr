@@ -585,6 +585,7 @@ fn building_layers_match_retail_canvases() {
                         damaged,
                         red_health: damaged,
                         powered: true,
+                        shielded: false,
                     };
                     let sprites = bank.get_building(id, remap, state).unwrap();
                     let mut expected = vec![(format!("{image}.SHP"), d, true)];

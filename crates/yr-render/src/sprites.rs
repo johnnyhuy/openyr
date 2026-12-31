@@ -340,6 +340,7 @@ struct LayerKey {
     shadow: bool,
     remap: [u8; 3],
     offset: (i32, i32),
+    tint: Option<[u8; 3]>,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -712,6 +713,11 @@ impl SpriteBank {
         self.effects.alive(&self.vfs, &self.art_ini, name, ticks)
     }
 
+    /// Configured `[General] ForceShieldInvokeAnim` name, if present.
+    pub fn force_shield_invoke_anim(&self) -> Option<&str> {
+        self.rules.globals.force_shield_invoke_anim.as_deref()
+    }
+
     pub fn get_window_effect(&mut self, name: &str, ticks: u64) -> Option<&Sprite> {
         self.effects.window(&self.vfs, &self.art_ini, name, ticks)
     }
@@ -840,6 +846,7 @@ impl SpriteBank {
             key.remap,
             key.offset,
             self.lights.building(key.light_level),
+            key.tint,
         );
         // Cache pressure can omit a valid frame without triggering fallback.
         let decoded = sprite.is_some();
@@ -869,6 +876,7 @@ impl SpriteBank {
             shadow: base.shadow,
             remap,
             offset: base.offset,
+            tint: None,
         };
         self.cache_layer(&key, &[]);
         self.layers.get(&key)?.as_ref()
@@ -908,6 +916,15 @@ impl SpriteBank {
         let light_level = animation
             .cell
             .and_then(|cell| self.lights.building_level(cell));
+        let tint = animation
+            .shielded
+            .then(|| {
+                self.rules
+                    .force_shield_color_add()
+                    .map(crate::colours::color_add_rgb)
+            })
+            .flatten()
+            .filter(|&rgb| rgb != [0, 0, 0]);
         let key = |layer: &Layer, frame| LayerKey {
             light_level,
             file: layer.file.clone(),
@@ -915,6 +932,11 @@ impl SpriteBank {
             shadow: layer.shadow,
             remap,
             offset: layer.offset,
+            tint,
+        };
+        let bib_key = |layer: &Layer, frame| LayerKey {
+            tint: None,
+            ..key(layer, frame)
         };
         let construction = animation
             .construction
@@ -951,7 +973,13 @@ impl SpriteBank {
             occupied.then(|| key(&art.base, 2)),
         ];
         let health_keys = state_keys(&art.base);
-        let bib_keys = art.bib.as_ref().map(state_keys);
+        let bib_keys = art.bib.as_ref().map(|layer| {
+            let frame = state_frame(layer);
+            [
+                Some(bib_key(layer, frame)),
+                (frame != 0).then(|| bib_key(layer, 0)),
+            ]
+        });
         // Factory shells are health states, not looping clips. Retail
         // Allied roof art has two body frames despite a LoopEnd of 9.
         // UnderDoorAnim contains the exposed floor and inner door.
@@ -1291,9 +1319,11 @@ impl SpriteBank {
             remap,
             offset,
             self.lights.at_level(t.kind, level),
+            None,
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn decode_shp(
         &self,
         file: &str,
@@ -1302,6 +1332,7 @@ impl SpriteBank {
         remap: [u8; 3],
         offset: (i32, i32),
         light: Option<&crate::MapLighting>,
+        tint: Option<[u8; 3]>,
     ) -> Option<Sprite> {
         let shp = ShpFile::parse(self.vfs.read(file)?).ok()?;
         let body_frames = if shadow {
@@ -1333,7 +1364,13 @@ impl SpriteBank {
         );
         for (p, &i) in canvas.iter().enumerate() {
             if i != 0 {
-                rgba[p * 4..p * 4 + 4].copy_from_slice(&colours.rgba(i));
+                let mut pixel = colours.rgba(i);
+                if let Some([r, g, b]) = tint {
+                    pixel[0] = pixel[0].saturating_add(r);
+                    pixel[1] = pixel[1].saturating_add(g);
+                    pixel[2] = pixel[2].saturating_add(b);
+                }
+                rgba[p * 4..p * 4 + 4].copy_from_slice(&pixel);
             }
         }
         Some(Sprite {

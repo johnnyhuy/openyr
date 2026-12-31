@@ -236,6 +236,13 @@ fn superweapons_match_retail() {
     assert_eq!(shield.special_sound.as_deref(), Some("ForceShieldFading"));
     assert_eq!(shield.start_sound.as_deref(), Some("ForceShieldStarting"));
     assert_eq!(shield.flash_sidebar_tab_frames, Some(120));
+    assert_eq!(
+        r.globals.force_shield_invoke_anim.as_deref(),
+        Some("FORCSHLD")
+    );
+    assert_eq!(r.globals.force_shield_play_fade_sound_time, Some(75));
+    assert_eq!(r.globals.force_shield_color, Some(6));
+    assert_eq!(r.force_shield_color_add(), Some([0, 0, 24]));
     // Building grants resolve to the same registry entries.
     assert_eq!(
         r.techno("NAMISL").unwrap().super_weapon.as_deref(),

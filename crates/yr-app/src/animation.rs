@@ -53,6 +53,7 @@ pub fn building_animation(
         red_health: sim.red_health(building),
         damaged: i128::from(building.hp) * 2 <= i128::from(building.max_hp),
         powered: produced >= drained,
+        shielded: sim.building_shield_ticks(building.id) > 0,
     }
 }
 
@@ -130,6 +131,7 @@ impl<'a> BuildingAnimations<'a> {
             red_health: self.sim.red_health(b),
             damaged: i128::from(b.hp) * 2 <= i128::from(b.max_hp),
             powered: owner.is_none_or(|o| o.power.0 >= o.power.1),
+            shielded: self.sim.building_shield_ticks(b.id) > 0,
         }
     }
 }
