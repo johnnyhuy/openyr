@@ -1,0 +1,289 @@
+use super::*;
+use yr_formats::audio::{decode_wav, encode_wav, Pcm};
+use yr_sim::OWNER_ENEMY;
+
+fn constant(level: i16) -> Vec<u8> {
+    encode_wav(&Pcm {
+        sample_rate: 22050,
+        channels: 1,
+        samples: vec![level; 4410],
+    })
+    .unwrap()
+}
+
+fn gun_bank() -> SoundBank {
+    let fs = AssetFs::from_files(vec![
+        (
+            "RULESMD.INI".into(),
+            b"[Shooter]\nPrimary=GunA\nSecondary=GunB\nVoiceMove=Reply\n[GunA]\nReport=ShotA\n[GunB]\nReport=ShotB"
+                .to_vec(),
+        ),
+        (
+            "SOUNDMD.INI".into(),
+            b"[ShotA]\nSounds=shot\n[ShotB]\nSounds=shot\n[Reply]\nSounds=voice".to_vec(),
+        ),
+        (
+            "EVAMD.INI".into(),
+            b"[EVA_UnitReady]\nAllied=ready".to_vec(),
+        ),
+        ("shot.wav".into(), constant(2000)),
+        ("voice.wav".into(), constant(2000)),
+        ("ready.wav".into(), constant(2000)),
+    ]);
+    SoundBank::new(fs, "", Side::Allied)
+}
+
+/// The app camera balance for a 1344-wide field, clamped at the edges.
+/// `camera::field_pan` in the binary applies the same measured 0.78 law.
+fn field_balance(x: f32) -> f32 {
+    (2.0 * x / 1344.0 - 1.0).clamp(-1.0, 1.0) * 0.78
+}
+
+fn fired(secondary: bool, follow_up: bool) -> Event {
+    Event::Fired {
+        follow_up,
+        secondary,
+        shooter: 1,
+        target: 1,
+        mode: None,
+    }
+}
+
+/// Peak stereo levels of the rendered capture and its cue log.
+fn peaks(dir: &CaptureDir, scene: AudioScene) -> ([i16; 2], String) {
+    scene.finish().unwrap();
+    let wav = decode_wav(&std::fs::read(dir.0.join("audio.wav")).unwrap()).unwrap();
+    let mut levels = [0i16; 2];
+    for frame in wav.samples.as_chunks::<2>().0 {
+        for (level, sample) in levels.iter_mut().zip(frame) {
+            *level = (*level).max(sample.abs());
+        }
+    }
+    let cues = std::fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+    (levels, cues)
+}
+
+fn assert_levels(actual: [i16; 2], expected: [i16; 2]) {
+    for (level, target) in actual.iter().zip(expected) {
+        assert!(level.abs_diff(target) <= 2, "{actual:?} != {expected:?}");
+    }
+}
+
+/// Fire one shot after priming the scene, with the camera balance taken
+/// from `screen_x` on a 1344-wide field. `None` means no camera.
+fn record_shot(screen_x: Option<f32>, event: Event) -> ([i16; 2], String) {
+    let session = drive_session("Shooter");
+    let dir = CaptureDir::new();
+    let mut scene = AudioScene::for_match(
+        gun_bank(),
+        &session,
+        Output::Capture(Recorder::new(&dir.0).unwrap()),
+    );
+    scene.set_volumes([0, 10, 0]);
+    let pan = |_: u32, _: Option<u8>| field_balance(screen_x.unwrap_or(672.0));
+    match screen_x {
+        Some(_) => {
+            scene.update_with_pan(&session, &[], pan);
+            scene.update_with_pan(&session, &[event], pan);
+        }
+        None => {
+            scene.update(&session, &[]);
+            scene.update(&session, &[event]);
+        }
+    }
+    peaks(&dir, scene)
+}
+
+#[test]
+fn unit_gunfire_follows_its_place_on_the_screen() {
+    // Centre, both edges and past both edges keep the measured clamp.
+    for (x, expected) in [
+        (672.0, [1000, 1000]),
+        (0.0, [1000, 220]),
+        (1344.0, [220, 1000]),
+        (-400.0, [1000, 220]),
+        (2000.0, [220, 1000]),
+    ] {
+        let (levels, cues) = record_shot(Some(x), fired(false, false));
+        assert_levels(levels, expected);
+        assert!(cues.contains("\tEffect\tShotA\tshot"), "x={x} {cues}");
+    }
+    // Without a camera the shot stays centred.
+    let (levels, cues) = record_shot(None, fired(false, false));
+    assert_levels(levels, [1000, 1000]);
+    assert!(cues.contains("\tEffect\tShotA\tshot"), "{cues}");
+}
+
+#[test]
+fn unit_gunfire_pans_for_the_secondary_slot_and_burst_follow_ups() {
+    let (levels, cues) = record_shot(Some(0.0), fired(true, false));
+    assert_levels(levels, [1000, 220]);
+    assert!(cues.contains("\tEffect\tShotB\tshot"), "{cues}");
+
+    let (levels, cues) = record_shot(Some(1344.0), fired(false, true));
+    assert_levels(levels, [220, 1000]);
+    assert!(cues.contains("\tEffect\tShotA\tshot"), "{cues}");
+}
+
+#[test]
+fn unit_gunfire_keeps_the_firing_position_when_the_shooter_dies() {
+    let mut session = drive_session("Shooter");
+    let dir = CaptureDir::new();
+    let mut scene = AudioScene::for_match(
+        gun_bank(),
+        &session,
+        Output::Capture(Recorder::new(&dir.0).unwrap()),
+    );
+    scene.set_volumes([0, 10, 0]);
+    // The first tick after a load has no earlier update to rely on.
+    let fired_from = session.sim.target_pos(1).unwrap();
+    session.sim.step(&[Command::Destroy { id: 1 }]);
+    session.sim.drain_events();
+    assert!(session.sim.target_pos(1).is_none());
+    // Like the app camera, centre a host that has gone. The last position
+    // is at the left edge of the view on the tick it fires.
+    scene.update_spatial(
+        &session,
+        &[fired(false, false)],
+        |_, _| 0.0,
+        |_, x, y| {
+            assert_eq!((x, y), fired_from);
+            field_balance(0.0)
+        },
+    );
+    let (levels, cues) = peaks(&dir, scene);
+    assert_levels(levels, [1000, 220]);
+    assert!(cues.contains("\tEffect\tShotA\tshot"), "{cues}");
+}
+
+#[test]
+fn unit_gunfire_uses_the_position_on_the_firing_tick() {
+    use yr_sim::Fix;
+    let mut session = drive_session("Shooter");
+    let dir = CaptureDir::new();
+    let mut scene = AudioScene::for_match(
+        gun_bank(),
+        &session,
+        Output::Capture(Recorder::new(&dir.0).unwrap()),
+    );
+    scene.set_volumes([0, 10, 0]);
+    scene.update(&session, &[]);
+    let start = session.sim.target_pos(1).unwrap();
+    let route = Command::Move {
+        id: 1,
+        x: start.0 + Fix::from_int(3),
+        y: start.1,
+    };
+    session.sim.step(&[route]);
+    for _ in 0..200 {
+        session.sim.step(&[]);
+    }
+    session.sim.drain_events();
+    let now = session.sim.target_pos(1).unwrap();
+    assert_ne!(now, start);
+    let calls = std::cell::Cell::new(0);
+    scene.update_spatial(
+        &session,
+        &[fired(false, false)],
+        |_, _| 0.0,
+        |id, x, y| {
+            calls.set(calls.get() + 1);
+            assert_eq!((id, (x, y)), (1, now));
+            field_balance(1344.0)
+        },
+    );
+    // Only the shot needs a balance, however many units are in the match.
+    assert_eq!(calls.get(), 1);
+    let (levels, _) = peaks(&dir, scene);
+    assert_levels(levels, [220, 1000]);
+}
+
+#[test]
+fn unit_gunfire_stays_silent_when_the_shooter_is_hidden_by_fog() {
+    use yr_sim::{terrain::Loco, Fix};
+    let mut session = drive_session("Shooter");
+    session
+        .sim
+        .set_terrain(yr_sim::TerrainGrid::new(0, 0, 40, 40));
+    let enemy = session.sim.next_id_peek();
+    session.sim.step(&[
+        Command::Spawn {
+            kind: 0,
+            x: Fix::from_int(30),
+            y: Fix::from_int(30),
+            loco: Loco::Track,
+            speed: Fix::ZERO,
+            hp: 100,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: enemy,
+            owner: OWNER_ENEMY,
+        },
+    ]);
+    session.sim.enable_exploration(vec![2; session.kinds.len()]);
+    session.sim.step(&[]);
+    session.sim.drain_events();
+    let unit = session.sim.units().iter().find(|u| u.id == enemy).unwrap();
+    assert!(!session.sight().unit(unit), "enemy unexpectedly visible");
+
+    let dir = CaptureDir::new();
+    let mut scene = AudioScene::for_match(
+        gun_bank(),
+        &session,
+        Output::Capture(Recorder::new(&dir.0).unwrap()),
+    );
+    scene.set_volumes([0, 10, 0]);
+    let event = Event::Fired {
+        follow_up: false,
+        secondary: false,
+        shooter: enemy,
+        target: 1,
+        mode: None,
+    };
+    scene.update_with_pan(&session, &[event], |_, _| field_balance(0.0));
+    let (levels, cues) = peaks(&dir, scene);
+    assert_levels(levels, [0, 0]);
+    assert!(!cues.contains("ShotA"), "{cues}");
+}
+
+#[test]
+fn replies_and_announcements_stay_centred_with_a_camera() {
+    // Order reply on the Sound bus.
+    let session = drive_session("Shooter");
+    let dir = CaptureDir::new();
+    let mut scene = AudioScene::for_match(
+        gun_bank(),
+        &session,
+        Output::Capture(Recorder::new(&dir.0).unwrap()),
+    );
+    scene.set_volumes([0, 10, 0]);
+    scene.commands(
+        &session,
+        &[Command::Move {
+            id: 1,
+            x: yr_sim::Fix::from_int(5),
+            y: yr_sim::Fix::ZERO,
+        }],
+    );
+    scene.update_with_pan(&session, &[], |_, _| field_balance(0.0));
+    let (levels, cues) = peaks(&dir, scene);
+    assert_levels(levels, [1600, 1600]);
+    assert!(cues.contains("\tResponse\tReply\tvoice"), "{cues}");
+
+    // Announcement on the Voice bus.
+    let session = drive_session("Shooter");
+    let dir = CaptureDir::new();
+    let mut scene = AudioScene::for_match(
+        gun_bank(),
+        &session,
+        Output::Capture(Recorder::new(&dir.0).unwrap()),
+    );
+    scene.set_volumes([0, 0, 10]);
+    scene.event(session.sim.tick(), "EVA_UnitReady", Bus::Eva, 0);
+    scene.update_with_pan(&session, &[], |_, _| field_balance(0.0));
+    let (levels, cues) = peaks(&dir, scene);
+    assert_levels(levels, [1600, 1600]);
+    assert!(cues.contains("\tEva\tEVA_UnitReady\tready"), "{cues}");
+}

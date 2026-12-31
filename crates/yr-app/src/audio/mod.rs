@@ -849,10 +849,13 @@ impl AudioScene {
                         })
                         .map(str::to_owned)
                     {
-                        let balance = match *event {
-                            Event::GarrisonFired { slot, .. } => pan(shooter, Some(slot)),
-                            _ if entity.is_building || missile.is_some() => pan(shooter, None),
-                            _ => 0.0,
+                        // A unit can die on the tick it fires. Its last
+                        // position needs no search through the match.
+                        let position = entity.motion.as_ref().map(|m| m.position);
+                        let balance = match (*event, position) {
+                            (Event::GarrisonFired { slot, .. }, _) => pan(shooter, Some(slot)),
+                            (_, Some((x, y))) => impact_pan(shooter, x, y),
+                            _ => pan(shooter, None),
                         };
                         for name in report.split(',').map(str::trim) {
                             self.spatial_effect(tick, name, balance);
