@@ -1478,7 +1478,7 @@ target = "yr-app --lib"
 test = "a_missing_roster_is_the_first_list_and_stays_missing"
 
 [[scenario]]
-scope = "Older matches of every starting layout load with the vehicles, setup key and bytes they had"
+scope = "Matches of the older kinds with a construction vehicle to deploy and every starting layout load with their vehicles, setup key and bytes"
 state = "implemented"
 issue = 1814
 groups = ["save-load", "determinism"]
@@ -1486,12 +1486,60 @@ target = "yr-app --lib"
 test = "an_older_mobile_match"
 
 [[scenario]]
-scope = "Older matches with an add-on vehicle and two computers load with the vehicles, setup key and bytes they had"
+scope = "Matches of the older kinds with a base already built load with their vehicles, setup key and bytes"
+state = "implemented"
+issue = 1814
+groups = ["save-load", "determinism"]
+target = "yr-app --lib"
+test = "an_older_prebuilt_match"
+
+[[scenario]]
+scope = "Matches of the older kinds with a construction vehicle to deploy and two computers load with their vehicles, setup key and bytes"
+state = "implemented"
+issue = 1814
+groups = ["save-load", "determinism"]
+target = "yr-app --lib"
+test = "an_older_mobile_with_two_computers"
+
+[[scenario]]
+scope = "Matches of the older kinds with a base already built and two computers load with their vehicles, setup key and bytes"
+state = "implemented"
+issue = 1814
+groups = ["save-load", "determinism"]
+target = "yr-app --lib"
+test = "an_older_prebuilt_with_two_computers"
+
+[[scenario]]
+scope = "Matches of the older kinds with a construction vehicle to deploy and an add-on vehicle load with their vehicles, setup key and bytes"
+state = "implemented"
+issue = 1814
+groups = ["save-load", "determinism"]
+target = "yr-app --lib"
+test = "an_older_mobile_with_an_addon"
+
+[[scenario]]
+scope = "Matches of the older kinds with a base already built and an add-on vehicle load with their vehicles, setup key and bytes"
+state = "implemented"
+issue = 1814
+groups = ["save-load", "determinism"]
+target = "yr-app --lib"
+test = "an_older_prebuilt_with_an_addon"
+
+[[scenario]]
+scope = "Matches of the older kinds with a construction vehicle to deploy, an add-on vehicle and two computers load with their vehicles, setup key and bytes"
 state = "implemented"
 issue = 1814
 groups = ["save-load", "determinism"]
 target = "yr-app --lib"
 test = "an_older_mobile_with_an_addon_and_two_computers"
+
+[[scenario]]
+scope = "Matches of the older kinds with a base already built, an add-on vehicle and two computers load with their vehicles, setup key and bytes"
+state = "implemented"
+issue = 1814
+groups = ["save-load", "determinism"]
+target = "yr-app --lib"
+test = "an_older_prebuilt_with_an_addon_and_two_computers"
 
 [[scenario]]
 scope = "A save and a restart keep the vehicle list of their match"

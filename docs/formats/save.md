@@ -62,11 +62,13 @@ match therefore writes version 4 or 5 even with every other setting at its
 version 3 value. A number above 1 is refused as a newer save, and an OpenYR
 from before #1814 refuses the field.
 
-Commit `891d4cb8` wrote 128 saves to check this, with every starting layout
-for Germany and about a third of the layouts for Russia and Yuri. They cover
-one and two computers, both starts, and an add-on vehicle or none. All of
-them loaded with the same key, vehicles and bytes, and had the same state
-hash 200 ticks later.
+The tests build a match of each older kind with the current code and the first
+list, then save and load it. The review of #1814 also loaded 156 real saves
+from commit `489d2c3f`, for Germany, Russia and Yuri, with one and two
+computers, both starts, and an add-on vehicle or none. Each kept its key and
+vehicles. Each also kept its bytes, apart from matches older than transports,
+which gain the transport rules on loading as they did before #1814. Those saves
+hold game data, so they are not in the repository.
 
 New mobile skirmishes set the flag (#935). An omitted flag selects the
 prebuilt setup and remains omitted when written again. A computer waiting
