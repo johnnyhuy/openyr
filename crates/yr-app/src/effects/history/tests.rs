@@ -477,3 +477,153 @@ fn infantry_death_needs_a_visible_victim_and_a_known_lethal_weapon() {
         }
     ));
 }
+
+fn cannon_session(travelling: bool) -> crate::session::Session {
+    use yr_formats::IniFile;
+    use yr_sim::{terrain::Loco, Fix, Role, TerrainGrid};
+    let weapons = if travelling {
+        "[G1]\nDamage=1\nROF=8\nBurst=3\nRange=6\nSpeed=100\nProjectile=Dart\nWarhead=AP\n\
+         [G2]\nDamage=1\nROF=8\nBurst=3\nRange=6\nSpeed=100\nProjectile=Dart\nWarhead=AP\n\
+         [G3]\nDamage=1\nROF=8\nBurst=3\nRange=6\nSpeed=100\nProjectile=Dart\nWarhead=AP\n\
+         [A1]\nDamage=1\nROF=8\nBurst=3\nRange=9\nSpeed=100\nProjectile=Dart\nWarhead=AP\n\
+         [A2]\nDamage=1\nROF=8\nBurst=3\nRange=9\nSpeed=100\nProjectile=Dart\nWarhead=AP\n\
+         [A3]\nDamage=1\nROF=8\nBurst=3\nRange=9\nSpeed=100\nProjectile=Dart\nWarhead=AP\n\
+         [Dart]\nImage=Dart\nAA=yes\n"
+    } else {
+        "[G1]\nDamage=1\nROF=1\nRange=6\nProjectile=Low\nWarhead=AP\n\
+         [G2]\nDamage=1\nROF=1\nRange=6\nProjectile=Low\nWarhead=AP\n\
+         [G3]\nDamage=1\nROF=1\nRange=6\nProjectile=Low\nWarhead=AP\n\
+         [A1]\nDamage=1\nROF=1\nRange=9\nProjectile=High\nWarhead=AP\n\
+         [A2]\nDamage=1\nROF=1\nRange=9\nProjectile=High\nWarhead=AP\n\
+         [A3]\nDamage=1\nROF=1\nRange=9\nProjectile=High\nWarhead=AP\n\
+         [Low]\nInviso=yes\n[High]\nInviso=yes\nAA=yes\nAG=no\n"
+    };
+    let text = format!(
+        "[BuildingTypes]\n0=Cannon\n1=Plant\n\
+         [Cannon]\nPowered=yes\nIsGattling=yes\nWeaponCount=6\nWeaponStages=3\n\
+         Weapon1=G1\nWeapon2=A1\nWeapon3=G2\nWeapon4=A2\nWeapon5=G3\nWeapon6=A3\n\
+         Stage1=30\nStage2=60\nStage3=90\nRateUp=1\nRateDown=1\n[Plant]\n{weapons}[AP]\nBullets=yes\n"
+    );
+    let rules = yr_rules::Rules::load(&IniFile::parse(&text), &IniFile::default());
+    let mut session = fresh("Cannon", 200, None);
+    session.kinds = ["Cannon", "Plant", "Target"].map(str::to_owned).to_vec();
+    session.sim.set_terrain(TerrainGrid::new(0, 0, 32, 32));
+    let kinds = session.kinds.clone();
+    session.sim.configure_target_rules(&kinds, &rules);
+    session.sim.configure_minimum_ranges(&kinds, &rules);
+    session.sim.configure_bursts(&kinds, &rules);
+    session.sim.configure_gattlings(&kinds, &rules);
+    session.sim.configure_defences(&kinds, &rules);
+    session.sim.configure_defence_gattlings(&kinds, &rules);
+    let site = |kind, x, power| yr_sim::Command::PlaceBuilding {
+        kind,
+        x,
+        y: 8,
+        w: 2,
+        h: 2,
+        hp: 500,
+        armor: 0,
+        power,
+        owner: yr_sim::OWNER_PLAYER,
+        role: Role::Combat,
+    };
+    session.step(&[site(0, 8, -50), site(1, 2, 50)]);
+    let target = session.sim.next_id_peek();
+    session.step(&[yr_sim::Command::Spawn {
+        kind: 2,
+        x: Fix::from_int(14),
+        y: Fix::from_int(9),
+        loco: Loco::Track,
+        speed: Fix::ZERO,
+        hp: 100_000,
+        armor: 0,
+        weapon: None,
+    }]);
+    session.step(&[yr_sim::Command::AssignOwner {
+        id: target,
+        owner: yr_sim::OWNER_ENEMY,
+    }]);
+    session
+}
+
+#[test]
+fn a_cannon_flash_survives_a_save() {
+    let mut s = cannon_session(false);
+    // The first stage fires and its flash enters the history.
+    for _ in 0..5 {
+        if !s.effect_history.cues.is_empty() {
+            break;
+        }
+        s.step(&[]);
+    }
+    let recorded = s.effect_history.cues.len();
+    assert!(recorded >= 1);
+    assert!(matches!(
+        s.effect_history.cues[0].source,
+        Source::Unit {
+            site: Some(1),
+            mode: Some(0),
+            follow_up: false,
+            ..
+        }
+    ));
+    let saved = snapshot::encode(&s).unwrap();
+    let mut copy = fresh("Cannon", 200, None);
+    snapshot::restore(&mut copy, &saved).unwrap();
+    assert_eq!(copy.effect_history.cues.len(), recorded);
+    assert!(matches!(
+        copy.effect_history.cues[0].source,
+        Source::Unit {
+            site: Some(1),
+            mode: Some(0),
+            ..
+        }
+    ));
+    assert_eq!(snapshot::encode(&copy).unwrap(), saved);
+}
+
+#[test]
+fn a_cannon_burst_round_keeps_its_launch_mode_across_a_save() {
+    let mut s = cannon_session(true);
+    // Fire until a follow-up round leaves, so its launch point is a cue.
+    let mut follow_up = false;
+    for _ in 0..10 {
+        s.step(&[]);
+        if s.sim.events().iter().any(|e| {
+            matches!(
+                e,
+                Event::Fired {
+                    shooter: 1,
+                    follow_up: true,
+                    ..
+                }
+            )
+        }) {
+            follow_up = true;
+            break;
+        }
+    }
+    assert!(follow_up);
+    assert!(s.effect_history.cues.iter().any(|cue| matches!(
+        cue.source,
+        Source::Unit {
+            site: Some(1),
+            mode: Some(0),
+            follow_up: true,
+            ..
+        }
+    )));
+    let saved = snapshot::encode(&s).unwrap();
+    let mut copy = fresh("Cannon", 200, None);
+    snapshot::restore(&mut copy, &saved).unwrap();
+    assert!(copy.effect_history.cues.iter().any(|cue| matches!(
+        cue.source,
+        Source::Unit {
+            site: Some(1),
+            mode: Some(0),
+            follow_up: true,
+            ..
+        }
+    )));
+    assert_eq!(snapshot::encode(&copy).unwrap(), saved);
+}

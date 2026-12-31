@@ -1146,7 +1146,11 @@ Johnny on 2026-10-31.
       when it stops, in new matches (#1808). Older saves keep the first
       weapon. Reloading counts as firing. That choice and the falling back
       have not been compared with the original.
-- [ ] Let the Gattling Cannon `YAGGUN` fire, with the same stages (#1808).
+- [x] Let the Gattling Cannon `YAGGUN` fire, with the same stages (#1808).
+      It fires at ground and air targets in new matches, loses its timer
+      when it is sold, captured or destroyed, and falls back while its
+      grid is down. Matches saved before this keep the cannon silent.
+      None of the cannon timing has been compared with the original.
 - [x] Offer the Gattling Tank to Yuri, the Tank Destroyer to Germany, the
       Tesla Tank to Russia, the Mirage Tank to the Allied countries and each
       side's construction vehicle in new matches (#1814, part 1). The rules

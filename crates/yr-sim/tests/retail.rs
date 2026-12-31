@@ -1518,6 +1518,165 @@ fn the_installed_gattling_tank_steps_through_its_stages() {
 }
 
 #[test]
+fn the_installed_gattling_cannon_steps_through_its_stages() {
+    use yr_sim::{terrain::Loco, Role, TerrainGrid, OWNER_ENEMY, OWNER_NEUTRAL, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    // Read by hand from rulesmd.ini: the cannon has no primary weapon, its
+    // ground weapons deal 25 with the GattWH, SA and SSA warheads and its
+    // air weapons deal 30, all with Burst=2 that OpenYR fires one at a time.
+    let cannon = rules.techno("YAGGUN").unwrap();
+    assert!(cannon.primary.is_none() && cannon.secondary.is_none());
+    assert_eq!(cannon.powered, Some(true));
+    assert_eq!(cannon.power, Some(-50));
+    let g = cannon.gattling.as_ref().unwrap();
+    let ends: Vec<_> = (g.stages.iter())
+        .map(|s| (s.end.unwrap(), s.elite_end.unwrap()))
+        .collect();
+    assert_eq!(ends, [(200, 100), (400, 200), (600, 300)]);
+    assert_eq!((g.rate_up, g.rate_down), (1, 50));
+    let kinds: Vec<_> = rules.technos().map(|t| t.id.clone()).collect();
+    let index = |id: &str| kinds.iter().position(|s| s == id).unwrap() as u16;
+    let mut base = Sim::new(3);
+    base.set_terrain(TerrainGrid::new(0, 0, 64, 64));
+    base.configure_minimum_ranges(&kinds, &rules);
+    base.configure_bursts(&kinds, &rules);
+    base.configure_target_rules(&kinds, &rules);
+    base.configure_veterancy(&kinds, &rules);
+    base.configure_gattlings(&kinds, &rules);
+    base.configure_blasts(&kinds, &rules);
+    base.configure_elite_weapons(&kinds, &rules);
+    base.configure_defences(&kinds, &rules);
+    base.configure_defence_gattlings(&kinds, &rules);
+    assert!(base.spins_defence_gattlings());
+    let site = |kind, x, power| Command::PlaceBuilding {
+        kind,
+        x,
+        y: 20,
+        w: 1,
+        h: 1,
+        hp: 1_000,
+        armor: 0,
+        power,
+        owner: OWNER_PLAYER,
+        role: Role::Combat,
+    };
+    // The cannon first destroys two cheap targets. A structure without
+    // Trainable collects no rank from kills, so it stays a rookie and its
+    // elite weapons and elite stage ends stay unused.
+    {
+        let mut sim = base.clone();
+        sim.step(&[
+            site(index("YAGGUN"), 20, -50),
+            site(index("GAPOWR"), 24, 200),
+        ]);
+        for n in 0..2 {
+            let target = sim.next_id_peek();
+            sim.step(&[
+                Command::Spawn {
+                    kind: index("AMCV"),
+                    x: Fix::from_int(24),
+                    y: Fix::from_int(21),
+                    loco: Loco::Track,
+                    speed: Fix::ZERO,
+                    hp: 10,
+                    armor: 0,
+                    weapon: None,
+                },
+                Command::AssignOwner {
+                    id: target,
+                    owner: OWNER_ENEMY,
+                },
+            ]);
+            for _ in 0..40 {
+                if sim.units().iter().all(|u| u.id != target) {
+                    break;
+                }
+                sim.step(&[]);
+            }
+            assert!(sim.units().iter().all(|u| u.id != target), "kill {n}");
+        }
+        let cannon = &sim.buildings()[0];
+        assert_eq!(sim.building_rank(cannon), yr_sim::Rank::Rookie);
+    }
+    // Heavy armour takes 10, 25 and 40 percent of 25 on the ground. In the
+    // air an unarmoured target takes all of 30 at every stage, and only the
+    // reload changes, from 16 to 8 to 4 ticks.
+    for (loco, armor, expected) in [
+        (Loco::Track, 5, [(1, 16, 2), (209, 16, 6), (401, 16, 10)]),
+        (Loco::Fly, 0, [(1, 16, 30), (209, 8, 30), (401, 4, 30)]),
+    ] {
+        let mut sim = base.clone();
+        sim.step(&[
+            site(index("YAGGUN"), 20, -50),
+            site(index("GAPOWR"), 24, 200),
+        ]);
+        let target = sim.next_id_peek();
+        sim.step(&[Command::Spawn {
+            kind: index("AMCV"),
+            x: Fix::from_int(24),
+            y: Fix::from_int(21),
+            loco,
+            speed: Fix::ZERO,
+            hp: 100_000,
+            armor,
+            weapon: None,
+        }]);
+        sim.drain_events();
+        let mut shots = Vec::new();
+        for tick in 1..=440 {
+            let activate = [Command::AssignOwner {
+                id: target,
+                owner: OWNER_ENEMY,
+            }];
+            let neutral =
+                sim.units().iter().find(|u| u.id == target).unwrap().owner == OWNER_NEUTRAL;
+            sim.step(if tick == 1 && neutral { &activate } else { &[] });
+            let events = sim.drain_events();
+            let mode = events.iter().find_map(|e| match *e {
+                Event::Fired { mode, elite, .. } => {
+                    assert!(!elite, "a structure never fires an elite weapon");
+                    mode
+                }
+                _ => None,
+            });
+            let damage = events.iter().find_map(|e| match *e {
+                Event::Hit { damage, .. } => Some(damage),
+                _ => None,
+            });
+            assert_eq!(mode.is_some(), damage.is_some(), "{loco:?} {tick}");
+            if let (Some(mode), Some(damage)) = (mode, damage) {
+                assert_eq!(mode % 2 == 1, loco == Loco::Fly);
+                shots.push((tick, mode / 2, damage));
+            }
+            if tick % 60 == 0 {
+                let bytes = sim.save_bytes().unwrap();
+                assert_eq!(
+                    Sim::from_save_bytes(&bytes).unwrap().state_hash(),
+                    sim.state_hash()
+                );
+            }
+        }
+        for (stage, (first, reload, damage)) in expected.into_iter().enumerate() {
+            let own: Vec<_> = (shots.iter())
+                .filter(|s| usize::from(s.1) == stage)
+                .collect();
+            assert!(!own.is_empty(), "{loco:?} {stage}");
+            assert_eq!(own[0].0, first, "{loco:?} {stage}");
+            assert!(own.iter().all(|s| s.2 == damage), "{own:?}");
+            assert!(own.windows(2).all(|p| p[1].0 - p[0].0 == reload), "{own:?}");
+        }
+    }
+}
+
+#[test]
 fn installed_build_limits_cover_all_rules_entries_and_cap_structure_and_yuri_prime() {
     use yr_sim::{terrain::Loco, Role, TerrainGrid, OWNER_PLAYER};
     let Some(dir) = retail_directory() else {

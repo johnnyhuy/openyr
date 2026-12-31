@@ -104,6 +104,13 @@ impl MinimumRanges {
         self.0.get(&kind).map_or(0, |entry| entry.primary.into())
     }
 
+    pub fn numbered(&self, kind: u16, slot: u8) -> i64 {
+        self.0
+            .get(&kind)
+            .and_then(|entry| entry.numbered.get(&slot))
+            .map_or(0, |&n| n.into())
+    }
+
     pub fn occupant(&self, kind: u16) -> i64 {
         self.0.get(&kind).map_or(0, |entry| entry.occupant.into())
     }

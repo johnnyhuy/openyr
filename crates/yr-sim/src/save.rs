@@ -603,13 +603,14 @@ impl Sim {
         self.bursts.validate()?;
         self.blasts.validate(&self.veterancy)?;
         self.target_rules.validate()?;
+        // The stage table first, so the defence checks can trust its slots.
+        self.validate_gattlings()?;
         self.validate_defences()?;
         self.validate_crushing()?;
         self.validate_explosions()?;
         self.validate_veterancy()?;
         self.validate_elites()?;
         self.charge_turrets.validate()?;
-        self.validate_gattlings()?;
         self.validate_force_shield()?;
         self.validate_build_limits()?;
         for (&id, job) in &self.repairs {

@@ -25,7 +25,7 @@ pub(crate) struct Gattlings(BTreeMap<u16, Gattling>);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Gattling {
+pub(crate) struct Gattling {
     rate_up: i32,
     /// Zero resets the timer.
     rate_down: i32,
@@ -60,6 +60,16 @@ impl Spin {
         h.write_i64(self.timer.into());
         h.write_u64(self.stage.into());
     }
+
+    #[cfg(test)]
+    pub(crate) fn timer(self) -> i32 {
+        self.timer
+    }
+
+    #[cfg(test)]
+    pub(crate) fn stage(self) -> u8 {
+        self.stage
+    }
 }
 
 impl Stage {
@@ -73,9 +83,66 @@ impl Stage {
 }
 
 impl Gattling {
-    fn load(t: &TechnoType, rules: &Rules) -> Option<Self> {
+    pub(crate) fn first_weapon(&self) -> Option<WeaponSpec> {
+        self.weapons.values().next().copied()
+    }
+
+    pub(crate) fn weapons(&self) -> impl Iterator<Item = (u8, &WeaponSpec)> {
+        self.weapons.iter().map(|(&slot, w)| (slot, w))
+    }
+
+    pub(crate) fn spin_valid(&self, spin: Spin) -> bool {
+        spin != Spin::default()
+            && usize::from(spin.stage) < self.stages.len()
+            && (0..=self.limit(false)).contains(&spin.timer)
+    }
+
+    fn slot_can_hit(&self, stage: &Stage, profile: Option<&Profile>, air: bool) -> bool {
+        let Some(slot) = stage.slot.checked_add(u8::from(air)) else {
+            return false;
+        };
+        self.weapons
+            .get(&slot)
+            .is_some_and(|w| Profile::select(profile, Some(slot), false, w, air).is_some())
+    }
+
+    /// Whether some stage can hit this kind of target. The stages before a
+    /// stage stand in for it, so the union over every stage is the answer.
+    pub(crate) fn can_hit(&self, profile: Option<&Profile>, air: bool) -> bool {
+        self.stages
+            .iter()
+            .any(|s| self.slot_can_hit(s, profile, air))
+    }
+
+    /// Whether the first stage itself can hit either kind of target. A
+    /// timer only rises while the gun fires, so nothing later can save it.
+    pub(crate) fn first_stage_can_hit(&self, profile: Option<&Profile>) -> bool {
+        let Some(first) = self.stages.first() else {
+            return false;
+        };
+        [false, true]
+            .into_iter()
+            .any(|air| self.slot_can_hit(first, profile, air))
+    }
+
+    pub(crate) fn load(t: &TechnoType, rules: &Rules) -> Option<Self> {
+        Self::load_as(t, rules, false)
+    }
+
+    /// The stages of a structure, read only when it is given a gun, so a
+    /// match without one keeps the table the older code wrote.
+    pub(crate) fn load_structure(t: &TechnoType, rules: &Rules) -> Option<Self> {
+        Self::load_as(t, rules, true)
+    }
+
+    fn load_as(t: &TechnoType, rules: &Rules, structure: bool) -> Option<Self> {
         // A gunner already chooses among the numbered weapons.
-        if t.kind != TechnoKind::Vehicle || t.gunner {
+        let kind = if structure {
+            TechnoKind::Building
+        } else {
+            TechnoKind::Vehicle
+        };
+        if t.kind != kind || t.gunner {
             return None;
         }
         let g = t.gattling.as_ref()?;
@@ -193,17 +260,76 @@ impl Sim {
     /// What the current stage fires at each kind of target. The stages before
     /// it stand in for a weapon that cannot attack one.
     pub(crate) fn gattling_pair(&self, u: &Unit, rank: Rank) -> Option<Pair<'_>> {
-        let g = self.gattlings.0.get(&u.kind)?;
-        let profile = self.tables_at(u.kind, rank).target_rules.get(u.kind);
-        let stage = usize::from(u.spin.unwrap_or_default().stage);
+        self.pair_at(u.kind, u.spin.unwrap_or_default(), rank)
+    }
+
+    fn pair_at(&self, kind: u16, spin: Spin, rank: Rank) -> Option<Pair<'_>> {
+        let g = self.gattlings.0.get(&kind)?;
+        let profile = self.tables_at(kind, rank).target_rules.get(kind);
+        let stage = usize::from(spin.stage);
         Some([false, true].map(|air| {
             g.stages.iter().take(stage + 1).rev().find_map(|s| {
-                let slot = s.slot + u8::from(air);
-                let w = self.stage_weapon(u.kind, rank, slot)?;
+                let slot = s.slot.checked_add(u8::from(air))?;
+                let w = self.stage_weapon(kind, rank, slot)?;
                 let (w, _) = Profile::select(profile, Some(slot), false, w, air)?;
                 Some((slot, w))
             })
         }))
+    }
+
+    /// The pair a structure fires. Structures use the ordinary weapons and
+    /// stage ends, because no structure is given elite weapons.
+    pub(crate) fn defence_pair(&self, kind: u16, spin: Spin) -> Option<Pair<'_>> {
+        self.pair_at(kind, spin, Rank::Rookie)
+    }
+
+    /// Advance a structure's timer by the same rule as a vehicle's.
+    pub(crate) fn turn_defence_spin(
+        &self,
+        kind: u16,
+        spin: Spin,
+        firing: bool,
+        mid_burst: bool,
+    ) -> Option<Spin> {
+        let g = self.gattlings.0.get(&kind)?;
+        let next = g.turn(spin, false, firing, mid_burst);
+        (next != Spin::default()).then_some(next)
+    }
+
+    pub(crate) fn gattling_can_hit(&self, kind: u16, air: bool) -> bool {
+        let Some(g) = self.gattlings.0.get(&kind) else {
+            return false;
+        };
+        let profile = self.tables_at(kind, Rank::Rookie).target_rules.get(kind);
+        g.can_hit(profile, air)
+    }
+
+    /// The longest reload among the weapons any stage can pick, with the
+    /// stages before it standing in.
+    pub(crate) fn defence_pickable_rof(&self, kind: u16) -> u32 {
+        let Some(g) = self.gattlings.0.get(&kind) else {
+            return 0;
+        };
+        (0..g.stages.len())
+            .flat_map(|stage| {
+                let spin = Spin {
+                    timer: 0,
+                    stage: stage as u8,
+                };
+                self.defence_pair(kind, spin)
+            })
+            .flatten()
+            .flatten()
+            .map(|(_, w)| w.rof_ticks)
+            .max()
+            .unwrap_or(0)
+    }
+
+    pub(crate) fn defence_spin_valid(&self, kind: u16, spin: Spin) -> bool {
+        self.gattlings
+            .0
+            .get(&kind)
+            .is_some_and(|g| g.spin_valid(spin))
     }
 
     /// Run after every unit has had its chance to fire this tick. The time
@@ -273,6 +399,14 @@ impl Sim {
 }
 
 impl Gattlings {
+    pub(crate) fn insert(&mut self, kind: u16, gattling: Gattling) {
+        self.0.insert(kind, gattling);
+    }
+
+    pub(crate) fn table(&self, kind: u16) -> Option<&Gattling> {
+        self.0.get(&kind)
+    }
+
     pub(crate) fn empty(&self) -> bool {
         self.0.is_empty()
     }

@@ -1437,6 +1437,298 @@ target = "yr-app --bin openyr"
 test = "retail_gattling_tank_changes_its_report_with_the_stage"
 
 [[scenario]]
+scope = "A gattling cannon changes stage on the tick after its timer reaches the end of one, on the ground and in the air, at the stage weapons of each kind"
+state = "approximate"
+issue = 1808
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_gattling_cannon_steps_through_its_stages_on_the_ground_and_in_the_air"
+
+[[scenario]]
+scope = "A gattling cannon that loses its target falls back through its stages at RateDown"
+state = "approximate"
+issue = 1808
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_gattling_cannon_falls_back_when_its_target_is_gone"
+
+[[scenario]]
+scope = "A gattling cannon reaches a ground target with the ground weapon and an aircraft with the air weapon, each at its own range"
+state = "implemented"
+issue = 1808
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_gattling_cannon_uses_the_range_of_the_weapon_for_the_target"
+
+[[scenario]]
+scope = "A gattling cannon without power stops firing and its timer falls until power returns"
+state = "approximate"
+issue = 1808
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "losing_power_stops_a_gattling_cannon_and_lets_its_timer_fall"
+
+[[scenario]]
+scope = "A gattling cannon keeps its stage across an order to the other kind of target, a stop order and the next target after a kill"
+state = "approximate"
+issue = 1808
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_gattling_cannon_keeps_its_stage_across_orders_kinds_and_kills"
+
+[[scenario]]
+scope = "A gattling cannon burst finishes with the weapon that began it, and the timer keeps rising through the reload"
+state = "approximate"
+issue = 1808
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_gattling_cannon_burst_finishes_with_the_weapon_that_began_it"
+
+[[scenario]]
+scope = "A sold or destroyed gattling cannon loses its timer and never fires again"
+state = "implemented"
+issue = 1808
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_sold_or_destroyed_gattling_cannon_loses_its_timer"
+
+[[scenario]]
+scope = "A captured gattling cannon loses its timer and fires from the first stage for its new owner"
+state = "implemented"
+issue = 1808
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_captured_gattling_cannon_loses_its_timer_and_fires_for_its_new_owner"
+
+[[scenario]]
+scope = "A gattling cannon under a Force Shield waits out the blackout with its timer falling, then fires under the cover"
+state = "approximate"
+issue = 1808
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_gattling_cannon_under_a_force_shield_waits_out_the_blackout"
+
+[[scenario]]
+scope = "A gattling cannon skips a stage without a usable end, and a RateDown of zero resets its timer at once"
+state = "implemented"
+issue = 1808
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_gattling_cannon_skips_a_stage_without_an_end_and_resets_at_rate_down_zero"
+
+[[scenario]]
+scope = "A match saved before the cannon could fire keeps every byte and hash and leaves the cannon silent"
+state = "implemented"
+issue = 1808
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_gattling_cannon_save_from_before_it_could_fire_stays_quiet"
+
+[[scenario]]
+scope = "Saves with a broken gattling cannon gun or timer are refused"
+state = "implemented"
+issue = 1808
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "hostile_gattling_cannon_state_is_refused"
+
+[[scenario]]
+scope = "Restarting a restored match keeps a cannon silent if that is how it was saved"
+state = "implemented"
+issue = 1808
+groups = ["combat", "save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_a_cannon_that_never_fires"
+
+[[scenario]]
+scope = "The report of a gattling cannon shot follows the stage that fired it, on the ground and in the air"
+state = "implemented"
+issue = 1808
+groups = ["combat", "audio"]
+target = "yr-app --lib"
+test = "a_gattling_cannon_plays_the_report_of_the_stage_that_fired"
+
+[[scenario]]
+scope = "The installed Gattling Cannon steps through its stages with the damage, reload and first shot worked out from the rules, and never fires an elite weapon"
+state = "approximate"
+issue = 1808
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --test retail"
+test = "the_installed_gattling_cannon_steps_through_its_stages"
+
+[[scenario]]
+scope = "The stage table gains a structure only with its gun, so an older match restarts with the table it was saved with"
+state = "implemented"
+issue = 1808
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "the_stage_table_gains_a_structure_only_with_its_gun"
+
+[[scenario]]
+scope = "Restarting a Yuri match saved without a cannon gun reproduces its hash and bytes"
+state = "implemented"
+issue = 1808
+groups = ["combat", "save-load", "determinism"]
+target = "yr-app --lib"
+test = "restarting_an_older_match_does_not_add_the_cannon_stages"
+
+[[scenario]]
+scope = "A gattling cannon fires at an armour its first stage cannot hurt, and spins up until a later stage can"
+state = "approximate"
+issue = 1808
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_gattling_cannon_fires_when_one_armour_takes_no_damage_yet"
+
+[[scenario]]
+scope = "A gattling cannon obeys the minimum range of each of its weapons"
+state = "implemented"
+issue = 1808
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_gattling_cannon_respects_the_minimum_range_of_each_weapon"
+
+[[scenario]]
+scope = "A gattling cannon picks a nearer aircraft over a farther ground target"
+state = "implemented"
+issue = 1808
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_gattling_cannon_prefers_a_nearer_aircraft_to_a_farther_ground_target"
+
+[[scenario]]
+scope = "Losing power during a reload stops a gattling cannon and lets its timer fall"
+state = "approximate"
+issue = 1808
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "losing_power_during_a_reload_stops_a_gattling_cannon_and_lets_its_timer_fall"
+
+[[scenario]]
+scope = "A dead order costs a reloading gattling cannon none of its speed while another target is in range"
+state = "approximate"
+issue = 1808
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_dead_order_does_not_cost_a_reloading_gattling_cannon_its_speed"
+
+[[scenario]]
+scope = "A defence drops an order when its target leaves the range, and a save on every tick loads"
+state = "implemented"
+issue = 1808
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "an_order_ends_when_its_target_leaves_the_range"
+
+[[scenario]]
+scope = "A burst whose target dies does not slow a Gattling Cannon while another enemy is in range"
+state = "approximate"
+issue = 1808
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_burst_whose_target_dies_does_not_slow_a_gattling_cannon"
+
+[[scenario]]
+scope = "A Gattling Cannon ordered to attack a structure keeps turning while it reloads"
+state = "approximate"
+issue = 1808
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "an_ordered_structure_keeps_a_reloading_gattling_cannon_turning"
+
+[[scenario]]
+scope = "A burst that kills its target before its last round leaves can still be saved"
+state = "implemented"
+issue = 1808
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_burst_that_kills_its_target_can_still_be_saved"
+
+[[scenario]]
+scope = "A beam monument with no owner gets no gattling gun"
+state = "implemented"
+issue = 1808
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_beam_monument_gets_no_gattling_gun"
+
+[[scenario]]
+scope = "A gattling cannon with no usable weapon in its first stage gets no gun"
+state = "implemented"
+issue = 1808
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_gattling_cannon_with_no_weapon_in_its_first_stage_gets_no_gun"
+
+[[scenario]]
+scope = "A gattling cannon blast comes from the slot that fired"
+state = "implemented"
+issue = 1808
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_gattling_cannon_blast_uses_the_slot_that_fired"
+
+[[scenario]]
+scope = "The gattling tag of a defence gun counts towards the hash"
+state = "implemented"
+issue = 1808
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "the_gattling_tag_counts_towards_the_hash"
+
+[[scenario]]
+scope = "An older match with gattling tanks keeps its hash and bytes when its cannon save is read"
+state = "implemented"
+issue = 1808
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "an_older_match_with_gattling_tanks_keeps_its_hash_and_bytes"
+
+[[scenario]]
+scope = "A pending round from the air weapon at a ground target is refused in a save"
+state = "implemented"
+issue = 1808
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_pending_round_from_the_wrong_kind_of_weapon_is_refused"
+
+[[scenario]]
+scope = "A cannon flash is still in the effect history after a save and load"
+state = "implemented"
+issue = 1808
+groups = ["combat", "save-load"]
+target = "yr-app --lib"
+test = "a_cannon_flash_survives_a_save"
+
+[[scenario]]
+scope = "A cannon burst round keeps its launch slot after a save and load"
+state = "implemented"
+issue = 1808
+groups = ["combat", "save-load"]
+target = "yr-app --lib"
+test = "a_cannon_burst_round_keeps_its_launch_mode_across_a_save"
+
+[[scenario]]
+scope = "A gattling cannon whose stage weapon has no speed and does not hit at once gets no gun"
+state = "implemented"
+issue = 1808
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_gattling_cannon_with_a_weapon_a_defence_cannot_fire_gets_no_gun"
+
+[[scenario]]
 scope = "The rules in use decide which country gets each vehicle that a new match adds, after every earlier slot"
 state = "implemented"
 issue = 1814
@@ -1639,12 +1931,6 @@ scope = "The order of the vehicles in the sidebar"
 state = "missing"
 issue = 1814
 groups = ["rendering"]
-
-[[scenario]]
-scope = "The Gattling Cannon, which has the same stages and does not fire yet"
-state = "missing"
-issue = 1808
-groups = ["combat"]
 
 [[scenario]]
 scope = "The split shots of Electricbounce and SuperCometP"

@@ -315,11 +315,10 @@ impl Cue {
                         && site.is_none_or(|id| {
                             tilt == [0; 2]
                                 && valid_id(id)
-                                && mode.is_none()
                                 && !secondary
                                 && !elite
                                 && (!follow_up
-                                    || sim.has_projectile_burst(kind, None, false, false))
+                                    || sim.has_projectile_burst(kind, mode, false, elite))
                                 && building(sim, id).is_none_or(|b| {
                                     b.kind == kind && b.centre() == (self.x, self.y)
                                 })
