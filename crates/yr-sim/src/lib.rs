@@ -14,6 +14,7 @@
 pub mod ai;
 pub mod building;
 pub mod combat;
+mod crush;
 mod defence;
 mod deployment;
 mod engineer;
@@ -433,6 +434,15 @@ pub enum Event {
     Died {
         id: u32,
     },
+    /// A vehicle drove over this infantry unit. No weapon was involved.
+    /// Its ordinary `Died` follows on the same tick.
+    Crushed {
+        id: u32,
+        by: u32,
+        kind: u16,
+        x: Fix,
+        y: Fix,
+    },
     /// Keep each surviving hit distinct even if another lands on this tick.
     BuildingDamaged {
         target: u32,
@@ -723,6 +733,9 @@ pub struct Sim {
     target_rules: targets::TargetRules,
     #[serde(default, skip_serializing_if = "defence::Defences::empty")]
     defences: defence::Defences,
+    /// Saves without this table keep infantry as an obstacle to vehicles.
+    #[serde(default, skip_serializing_if = "crush::Crushing::empty")]
+    crushing: crush::Crushing,
     events: Vec<Event>,
     economies: std::collections::BTreeMap<u8, Economy>,
     ai: Option<ai::ComputerPlayers>,
@@ -810,6 +823,7 @@ impl Sim {
             blasts: Default::default(),
             target_rules: Default::default(),
             defences: Default::default(),
+            crushing: Default::default(),
             events: Vec::new(),
             economies: std::collections::BTreeMap::new(),
             ai: None,
@@ -1319,57 +1333,81 @@ impl Sim {
     /// Move in ID order, following A* waypoints when terrain is available.
     fn movement_phase(&mut self, terrain: Option<&TerrainGrid>, first_new_id: u32, legacy: bool) {
         let mut routes = terrain.map(path::MoveRoutes::new);
-        for i in 0..self.units.len() {
-            let leg = self.units[i].drive_leg.take();
-            if let Some(landing) = self.units[i].landing {
-                // Units keep their reserved landing until their first
-                // outdoor step is complete, even when Stop clears the route.
-                if self.units[i].id < first_new_id {
-                    self.walk_out(i, landing, terrain);
-                }
-                continue;
+        let mut i = 0;
+        while let Some(u) = self.units.get(i) {
+            let (id, from) = (u.id, (u.x, u.y));
+            if id < first_new_id || !u.walking_out() {
+                self.move_unit(i, routes.as_mut(), terrain, legacy);
             }
-            // Finish the current heading even if Stop has cleared the route.
-            // A replacement route can travel on that heading this tick,
-            // but must wait for the next tick to turn again.
-            if self.units[i].steering() || self.units[i].target.is_some() {
-                self.units[i].turret_aim = None;
-            }
-            let drive = if let Some(goal) = self.units[i].drive_turn {
-                let (rate, _) = self.drive_step(i);
-                if !self.units[i].turn_towards(goal, rate) {
+            let moved = (self.units[i].x, self.units[i].y) != from;
+            if moved && self.crushes_infantry() {
+                self.crush_underneath(i);
+                // Remove the dead now. They cannot act later in this tick or
+                // hold the tile against the next unit to move.
+                if self.units.iter().any(|u| u.hp <= 0) {
+                    self.reap_dead();
+                    i = self.units.partition_point(|u| u.id <= id);
                     continue;
                 }
-                self.units[i].drive_turn = None;
-                movement::Drive::Turned
-            } else {
-                leg.map_or(movement::Drive::Start, movement::Drive::Continue)
-            };
-            let Some((tx, ty)) = self.units[i].target else {
-                continue;
-            };
-            match &mut routes {
-                Some(routes) => self.move_on_grid(i, routes, tx, ty, drive),
-                None => {
-                    let (rate, speed) = self.drive_step(i);
-                    if !legacy && !self.align_for_drive(i, (tx, ty), rate, drive) {
-                        continue;
-                    }
-                    let field = self.uses_field_timing();
-                    let u = &mut self.units[i];
-                    let approach = if legacy {
-                        native::legacy_approach
-                    } else {
-                        native::approach
-                    };
-                    let (nx, ny) = approach(u.x, u.y, tx, ty, speed);
-                    u.x = nx;
-                    u.y = ny;
-                    if u.x == tx && u.y == ty {
-                        u.target = None;
-                    } else if !legacy && field && rate != 0 {
-                        u.keep_course((tx, ty));
-                    }
+            }
+            i += 1;
+        }
+    }
+
+    fn move_unit(
+        &mut self,
+        i: usize,
+        routes: Option<&mut path::MoveRoutes<'_>>,
+        terrain: Option<&TerrainGrid>,
+        legacy: bool,
+    ) {
+        let leg = self.units[i].drive_leg.take();
+        if let Some(landing) = self.units[i].landing {
+            // Units keep their reserved landing until their first
+            // outdoor step is complete, even when Stop clears the route.
+            self.walk_out(i, landing, terrain);
+            return;
+        }
+        // Finish the current heading even if Stop has cleared the route.
+        // A replacement route can travel on that heading this tick,
+        // but must wait for the next tick to turn again.
+        if self.units[i].steering() || self.units[i].target.is_some() {
+            self.units[i].turret_aim = None;
+        }
+        let drive = if let Some(goal) = self.units[i].drive_turn {
+            let (rate, _) = self.drive_step(i);
+            if !self.units[i].turn_towards(goal, rate) {
+                return;
+            }
+            self.units[i].drive_turn = None;
+            movement::Drive::Turned
+        } else {
+            leg.map_or(movement::Drive::Start, movement::Drive::Continue)
+        };
+        let Some((tx, ty)) = self.units[i].target else {
+            return;
+        };
+        match routes {
+            Some(routes) => self.move_on_grid(i, routes, tx, ty, drive),
+            None => {
+                let (rate, speed) = self.drive_step(i);
+                if !legacy && !self.align_for_drive(i, (tx, ty), rate, drive) {
+                    return;
+                }
+                let field = self.uses_field_timing();
+                let u = &mut self.units[i];
+                let approach = if legacy {
+                    native::legacy_approach
+                } else {
+                    native::approach
+                };
+                let (nx, ny) = approach(u.x, u.y, tx, ty, speed);
+                u.x = nx;
+                u.y = ny;
+                if u.x == tx && u.y == ty {
+                    u.target = None;
+                } else if !legacy && field && rate != 0 {
+                    u.keep_course((tx, ty));
                 }
             }
         }
@@ -2817,6 +2855,7 @@ impl Sim {
             .iter()
             .enumerate()
             .filter(|(j, o)| *j != i && o.loco != terrain::Loco::Fly)
+            .filter(|(_, o)| !self.drives_over(&self.units[i], o))
             .map(|(_, o)| garrison::cell(o))
             .collect()
     }
@@ -2863,6 +2902,7 @@ impl Sim {
                 o.id != walker.id
                     && o.loco != terrain::Loco::Fly
                     && garrison::cell(o) == (wx, wy)
+                    && !self.drives_over(walker, o)
                     && !(walker.path.len() == 1
                         && self.uses_field_timing()
                         && walker.can_stand_beside(o, goal))

@@ -1425,3 +1425,99 @@ fn retail_yard_turn_plays_the_visible_engine_then_placement_once() {
         .collect();
     assert_eq!(cues, ["34"]);
 }
+
+#[test]
+fn retail_tank_crushes_a_soldier_and_plays_infantry_squish() {
+    let install = super::retail_directory();
+    if !install.is_dir() {
+        return;
+    }
+    use yr_sim::{terrain::Loco, Fix};
+    let gamedir = install.to_str().unwrap();
+    // TANY is one of the types that refuse to be crushed.
+    for (victim, expected) in [("E1", true), ("TANY", false)] {
+        let mut session = crate::session::load(gamedir, "EB1.MMX", 42).unwrap();
+        session.sim.set_ai(None);
+        let victim = session.kinds.iter().position(|k| k == victim).unwrap() as u16;
+        let tank = session.kinds.iter().position(|k| k == "MTNK").unwrap() as u16;
+        let centre = |c: u16| Fix::from_int(i32::from(c)) + Fix::from_raw(128);
+        // Five open tiles in a row, away from everything already placed.
+        let grid = session.sim.terrain().unwrap();
+        let open = |x: u16, y: u16| {
+            grid.passable(Loco::Track, x, y)
+                && session.sim.units().iter().all(|u| {
+                    u.x.to_int_floor().abs_diff(i32::from(x)) > 8
+                        || u.y.to_int_floor().abs_diff(i32::from(y)) > 8
+                })
+        };
+        let (x, y) = (10..120)
+            .flat_map(|y| (10..120).map(move |x| (x, y)))
+            .find(|&(x, y)| {
+                (0..5).all(|d| open(x + d, y))
+                    && yr_sim::path::find_path(grid, Loco::Track, (x, y), (x + 4, y))
+                        .is_some_and(|p| p == [1, 2, 3, 4].map(|d| (x + d, y)))
+            })
+            .expect("an open lane");
+        let id = session.sim.next_id_peek();
+        let mut place = Vec::new();
+        for (i, (kind, dx, loco, owner)) in [
+            (tank, 0, Loco::Track, OWNER_PLAYER),
+            (victim, 2, Loco::Foot, yr_sim::OWNER_ENEMY),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let id = id + i as u32;
+            place.extend([
+                Command::Spawn {
+                    kind,
+                    x: centre(x + dx),
+                    y: centre(y),
+                    loco,
+                    speed: Fix::from_raw(179),
+                    hp: 100,
+                    armor: 0,
+                    weapon: None,
+                },
+                Command::AssignOwner { id, owner },
+                Command::SetMapUnitFacing { id, facing: 64 },
+            ]);
+        }
+        session.step(&place);
+        session.sim.drain_events();
+        let dir = CaptureDir::new();
+        let mut scene =
+            AudioScene::capture(gamedir, "EB1.MMX", &session, dir.0.to_str().unwrap()).unwrap();
+        let mut contact = None;
+        for step in 0..60 {
+            let drive = [Command::Move {
+                id,
+                x: centre(x + 4),
+                y: centre(y),
+            }];
+            session.step(if step == 0 { &drive } else { &[] });
+            let events = session.sim.drain_events();
+            if events
+                .iter()
+                .any(|e| matches!(e, Event::Crushed { by, .. } if *by == id))
+            {
+                contact = Some(session.sim.tick());
+            }
+            scene.update(&session, &events);
+        }
+        scene.finish().unwrap();
+        let log = std::fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+        let squish: Vec<_> = log.lines().filter(|l| l.contains("Squish")).collect();
+        println!("Lane ({x}, {y}) contact {contact:?}: {squish:?}");
+        assert_eq!(contact.is_some(), expected);
+        assert_eq!(
+            squish,
+            contact
+                .map(|t| format!("{t}\tEffect\tInfantrySquish\tigensqua"))
+                .into_iter()
+                .collect::<Vec<_>>()
+        );
+        let dies = |l: &&str| l.contains("Die");
+        assert_eq!(log.lines().filter(dies).count(), 0);
+    }
+}

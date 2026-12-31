@@ -402,6 +402,7 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
             h.write_u64(u64::from(kind));
         }
     }
+    sim.crushing.hash(&mut h);
     h.finish()
 }
 

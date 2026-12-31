@@ -462,3 +462,33 @@ fn allied_bombard_weight_deltas_match_retail_rules() {
         Some(Decimal::ONE)
     );
 }
+
+#[test]
+fn crushing_flags_match_the_installed_types() {
+    let Some(rules) = retail() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    use yr_rules::TechnoKind;
+    let of = |kind| rules.technos().filter(move |t| t.kind == kind);
+    let crushers = of(TechnoKind::Vehicle).filter(|t| t.crusher == Some(true));
+    assert_eq!(crushers.count(), 29);
+    let mut refused: Vec<_> = of(TechnoKind::Infantry)
+        .filter(|t| t.crushable == Some(false))
+        .map(|t| t.id.as_str())
+        .collect();
+    refused.sort_unstable();
+    assert_eq!(
+        refused,
+        [
+            "ALL", "BORIS", "BRUTE", "CAML", "CCOMAND", "CIVAN", "CLEG", "COW", "DESO", "DNOA",
+            "DNOB", "JOSH", "POLARB", "PTROOP", "SHK", "TANY", "YURIPR"
+        ]
+    );
+    // The Conscript has no entry. GGI is the only type with its own deployed flag.
+    assert_eq!(rules.techno("E2").unwrap().crushable, None);
+    let deployed: Vec<_> = of(TechnoKind::Infantry)
+        .filter_map(|t| Some((t.id.as_str(), t.crushable, t.deployed_crushable?)))
+        .collect();
+    assert_eq!(deployed, [("GGI", Some(true), false)]);
+}

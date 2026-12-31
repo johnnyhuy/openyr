@@ -102,6 +102,12 @@ impl Entity {
         }
     }
 
+    /// A crushed soldier plays its own cue instead of the ordinary death.
+    /// An explicit empty value is silent. A missing one is not a cue.
+    fn crush_sound<'a>(&self, rules: &'a yr_formats::IniFile) -> Option<&'a str> {
+        rules.value(&self.kind, "CrushSound")
+    }
+
     fn death_sound<'a>(&self, rules: &'a yr_formats::IniFile) -> Option<&'a str> {
         match rules.value(&self.kind, "DieSound") {
             None if self.is_building => rules.value("AudioVisual", "BuildingDieSound"),
@@ -691,6 +697,7 @@ impl AudioScene {
     ) {
         self.remember(session, false, events, &|id| pan(id, None));
         let tick = session.sim.tick();
+        let mut crushed = Vec::new();
         for event in events {
             match *event {
                 // Each arrival has one Impact even if the blast causes many Hits.
@@ -922,11 +929,25 @@ impl AudioScene {
                         self.effect(tick, &name);
                     }
                 }
+                Event::Crushed { id, x, y, .. } => {
+                    let Some(name) = self
+                        .entities
+                        .get(&id)
+                        .and_then(|e| e.crush_sound(&self.bank.rules))
+                        .map(str::to_owned)
+                    else {
+                        continue;
+                    };
+                    crushed.push(id);
+                    if self.entities[&id].in_sight {
+                        self.spatial_effect(tick, &name, impact_pan(id, x, y));
+                    }
+                }
                 Event::Died { id } => {
                     let sound = self
                         .entities
                         .get(&id)
-                        .filter(|e| e.in_sight)
+                        .filter(|e| e.in_sight && !crushed.contains(&id))
                         .and_then(|e| e.death_sound(&self.bank.rules))
                         .map(str::to_string);
                     if let Some(name) = sound {

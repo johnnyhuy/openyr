@@ -558,7 +558,10 @@ impl Sim {
             return;
         }
         if self.units.iter().any(|other| {
-            other.id != u.id && other.loco != Loco::Fly && crate::garrison::cell(other) == landed
+            other.id != u.id
+                && other.loco != Loco::Fly
+                && crate::garrison::cell(other) == landed
+                && !self.drives_over(u, other)
         }) {
             // Redirect the ground-adjusted stride towards the shared corner.
             // Keep the waypoint and check occupancy again next tick.
@@ -693,6 +696,8 @@ impl Sim {
                 u.target = None;
                 return;
             }
+            // The rest of this step can carry the hull into another tile.
+            self.crush_underneath(i);
             remaining = remaining - stride_length(dx, dy);
             if remaining <= Fix::ZERO {
                 return;
