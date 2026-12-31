@@ -114,3 +114,115 @@ cargo test -p yr-app --test retail eb1_builds_allied_bombard_prism_tanks -- --no
 mix-dump rules <gamedir> 0A6E452C-G
 cargo test -p yr-rules --test retail --locked allied_bombard_team_matches_retail_aimd -- --nocapture
 ```
+
+## Base defences
+
+In a new match a computer builds defences round its base (#1813). Older
+saves have no plan and build none. A plan belongs to its controller, so two
+computers each plan their own base.
+
+### What the rules give
+
+| Key | Allied | Soviet | Third side |
+| --- | --- | --- | --- |
+| `[AI]` list | `GAPILL`, `ATESLA`, `NASAM` | `NALASR`, `NABNKR`, `TESLA`, `NAFLAK` | `YAGGUN`, `YAPSYT`, `NATBNK` |
+| `[General]` counts | 25, 20, 6 | 25, 22, 6 | 25, 22, 6 |
+
+The keys are `AlliedBaseDefenses`, `SovietBaseDefenses` and
+`ThirdBaseDefenses`, then the same names ending in `DefenseCounts`.
+`AIForcePredictionFudge=5,25,80` is a percentage and `PowerSurplus=50` is an
+amount of power. Each type carries `AntiArmorValue`, `AntiInfantryValue` and
+`AntiAirValue`, which are 0 when missing.
+
+ModEnc's pages for the
+[Allied](https://modenc.renegadeprojects.com/AlliedBaseDefenseCounts),
+[Soviet](https://modenc.renegadeprojects.com/SovietBaseDefenseCounts) and
+[third](https://modenc.renegadeprojects.com/ThirdBaseDefenseCounts) counts
+order the three numbers from the hardest difficulty to the easiest. The
+Soviet page calls them the most a computer builds. Its page for
+[AIForcePredictionFudge](https://modenc.renegadeprojects.com/AIForcePredictionFudge)
+and the comment beside that key in `rulesmd.ini` describe the choice.
+
+- The computer adds up the money its enemy has in armour, infantry and
+  aircraft. Each sum is off by a random amount, up to the fudge either way.
+- It answers the largest. Each defence it can build is as likely as its value
+  against that force.
+- Rocketeers, airships and V3s count as aircraft.
+  `ConsideredAircraft=yes` marks all of them except the V3, so OpenYR counts
+  any unit that launches a missile as well.
+
+These pages do not say when a computer builds the first one, where it goes,
+how far apart they stand or how it pays for them.
+
+### What OpenYR chose
+
+A match has no difficulty setting, so every computer uses the middle number.
+A defence is planned only if it can fire in OpenYR. None on the third list
+can yet, so a Yuri computer plans nothing.
+
+The other choices are constants in `ai/defences.rs` and `ai/defences/sites.rs`.
+
+| Choice | Value |
+| --- | --- |
+| Before the first | A refinery, a barracks and a war factory stand, and the army has 12 units or orders |
+| Most at once | 3 for each other building in the base, up to the count |
+| Money kept back | 2,000 credits after every order is paid for |
+| Between two | 300 ticks, and 300 more after a search that finds nothing |
+| Saving for one choice | 2,700 ticks, then the enemy is weighed again |
+| Radar or battle lab | Bought only for a defence that needs it, and saved for in the same way once 3 defences stand |
+| Bunkers | One at a time until soldiers fill it |
+| Spread | At least 6 cells apart while there is room, nearest the enemy first |
+| Kept clear | 3 cells before a factory door, 2 round a refinery and a line from it to the nearest ore |
+| Round each one | A ring that a tank can drive, with no ore in it |
+| After a loss | Nothing within 4 cells of that spot for 2,700 ticks. The last 16 losses count |
+
+A shortage of power is answered with a power plant before anything else. An
+extra plant also comes before a defence that would leave less than
+`PowerSurplus` spare. The first plant goes where it always did. Extra ones go
+on the side away from the enemy.
+
+Only a new choice draws from the match's random numbers, and then four times,
+or once when the fudge is 0. The computer does not keep to a type's build
+limit. Limits hold rules that ask for hundreds of defences or for negative and
+huge values. The search for a spot looks at no more than 4,096 cells.
+
+### What was measured
+
+None of this has been compared with the original game. These runs compare
+OpenYR with itself, before and after the change. Each side played ten seeds on
+six installed maps from a mobile start. The human's side sat still behind one
+guard post.
+
+| After 20 minutes | Allied before | Allied after | Soviet before | Soviet after |
+| --- | --- | --- | --- | --- |
+| Defences | 0 | 1.8 | 0 | 6.6 |
+| Credits | 4,682 | 2,585 | 11,228 | 2,591 |
+| Ticks short of power | 12,716 | 1,116 | 0 | 0 |
+| Units | 13.7 | 13.7 | 12.9 | 12.8 |
+| Attack waves | 3.0 | 3.0 | 2.1 | 2.1 |
+
+A Yuri computer played the same match as before.
+
+In a harder set the human's side also sent four tanks every two minutes. At
+ten minutes 12 tanks attacked together. The Soviet computer destroyed all 12
+in 60 matches out of 60, against 54 before. It kept its yard in 50, against
+49. The Allied computer did so in 10 out of 53, against 13 before.
+
+The Allied computer is a little weaker under steady attack. It earns about
+1,500 credits in five minutes from one miner, and defences and power plants
+take some of what its army would use. Without the 12 tanks it still had its
+yard after 20 minutes in 22 matches out of 60, against 25.
+
+### Left for later
+
+- Walls in place of a gun (`AIPickWallDefensePercent`).
+- Sending units home to answer an attack.
+- The third side's list, once those defences work (#1808).
+- A difficulty setting, which would choose the other two counts.
+
+```sh
+cargo test -p yr-rules base_defence
+cargo test -p yr-rules --test retail base_defences_and_their_values
+cargo test -p yr-sim ai::defences
+cargo test -p yr-app --lib session::base_defences
+```

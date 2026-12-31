@@ -1933,6 +1933,113 @@ issue = 1814
 groups = ["rendering"]
 
 [[scenario]]
+scope = "A computer in a new match builds defences up to the count for the middle difficulty and keeps its power on. When it starts and how it pays are OpenYR choices"
+state = "approximate"
+issue = 1813
+evidence = "docs/formats/ai.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_base_gains_defences_up_to_the_count_for_its_level_and_keeps_its_power_on"
+
+[[scenario]]
+scope = "A computer's choice of defence follows the kind of unit its enemy has spent most on, weighted by the values in the rules"
+state = "approximate"
+issue = 1813
+evidence = "docs/formats/ai.md"
+groups = ["combat", "determinism"]
+target = "yr-sim --lib"
+test = "the_choice_follows_what_the_enemy_has_spent_most_on"
+
+[[scenario]]
+scope = "A computer fills its army before it orders a defence. The original order is unmeasured"
+state = "approximate"
+issue = 1813
+evidence = "docs/formats/ai.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "the_army_is_filled_before_a_defence_is_ordered"
+
+[[scenario]]
+scope = "A computer saves for a dear defence and weighs the enemy again after a limit. The limit is an OpenYR choice"
+state = "approximate"
+issue = 1813
+evidence = "docs/formats/ai.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_dear_choice_is_saved_for_and_weighed_again_in_time"
+
+[[scenario]]
+scope = "Computer defences stand apart and leave room for a tank to drive round each one. The spacing is an OpenYR choice"
+state = "approximate"
+issue = 1813
+evidence = "docs/formats/ai.md"
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "defences_are_spread_out_and_leave_room_to_drive_round_them"
+
+[[scenario]]
+scope = "A computer replaces a lost defence away from the spot where it fell. The distance and time are OpenYR choices"
+state = "approximate"
+issue = 1813
+evidence = "docs/formats/ai.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_lost_defence_is_built_again_somewhere_else_first"
+
+[[scenario]]
+scope = "Matches without a base defence plan draw the same random numbers as before and build none"
+state = "implemented"
+issue = 1813
+groups = ["determinism", "save-load"]
+target = "yr-sim --lib"
+test = "only_a_decision_draws_from_the_match"
+
+[[scenario]]
+scope = "A base defence plan carries on from a save and is part of the state hash"
+state = "implemented"
+issue = 1813
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_plan_carries_on_from_a_save_and_changes_the_hash"
+
+[[scenario]]
+scope = "Saves with a broken base defence plan are refused"
+state = "implemented"
+issue = 1813
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_hostile_save_is_refused"
+
+[[scenario]]
+scope = "An installed Allied or Soviet computer plans every listed defence that can fire, and a Yuri computer plans none"
+state = "approximate"
+issue = 1813
+evidence = "docs/formats/ai.md"
+groups = ["combat"]
+target = "yr-app --lib"
+test = "each_side_plans_the_listed_defences_that_can_fire"
+
+[[scenario]]
+scope = "Restarting a match keeps its computers with or without base defences, as it was saved"
+state = "implemented"
+issue = 1813
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "a_plan_leaves_the_setup_key_alone_and_a_restart_keeps_it"
+
+[[scenario]]
+scope = "Yuri computers building base defences, which waits for the ones on their list to fire"
+state = "missing"
+issue = 1813
+groups = ["combat"]
+
+[[scenario]]
+scope = "Computers building walls in place of a gun or sending units home to answer an attack"
+state = "missing"
+issue = 1813
+groups = ["combat"]
+
+[[scenario]]
 scope = "The split shots of Electricbounce and SuperCometP"
 state = "implemented"
 issue = 1804

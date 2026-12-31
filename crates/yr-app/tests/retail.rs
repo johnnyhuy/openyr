@@ -787,6 +787,19 @@ fn eb1_builds_allied_bombard_prism_tanks() {
         Command::Attack { id: tank, target },
     ]);
     let events = session.sim.drain_events();
+    // A defence of the same base can be in range as well.
+    let hits: Vec<_> = (events.iter())
+        .filter_map(|event| match event {
+            yr_sim::Event::Hit {
+                target: hit,
+                damage,
+                ..
+            } if *hit == target => Some(*damage),
+            _ => None,
+        })
+        .collect();
+    // Its first split shot takes the target again (#1804).
+    assert!(hits.contains(&100) && hits.contains(&30), "{hits:?}");
     assert!(events.iter().any(|event| matches!(
         event,
         yr_sim::Event::Fired {
@@ -822,7 +835,7 @@ fn eb1_builds_allied_bombard_prism_tanks() {
             .find(|unit| unit.id == target)
             .unwrap()
             .hp,
-        870
+        1000 - hits.iter().sum::<i64>()
     );
     let saved = session.sim.save_bytes().unwrap();
     assert_eq!(
@@ -982,6 +995,13 @@ fn play_production(session: &mut yr_app::session::Session) {
         .filter_map(|&i| session.produce(i))
         .collect();
     session.step(&more);
+    // The computer defends its base, so a few units at a time do not win at
+    // this speed. They gather first.
+    let first = if session.sim.uses_field_timing() {
+        1800
+    } else {
+        0
+    };
     let mut ticks = 0u64;
     while session.outcome == Outcome::Ongoing && ticks < 10 * 60 * 15 {
         ticks += 1;
@@ -992,7 +1012,7 @@ fn play_production(session: &mut yr_app::session::Session) {
             .find(|b| b.owner == yr_sim::OWNER_ENEMY)
             .map(|b| b.centre());
         let mut orders: Vec<Command> = match target {
-            Some((x, y)) if ticks.is_multiple_of(450) => session
+            Some((x, y)) if ticks.is_multiple_of(450) && ticks >= first => session
                 .sim
                 .units()
                 .iter()

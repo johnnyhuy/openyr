@@ -3680,6 +3680,16 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       the battle lab are offered after the setup fingerprint so the
       retail prerequisites can be met. Two fielded tanks release the
       factory. Earlier saves still match (`docs/formats/ai.md`).
+- [x] Have a computer build base defences in new matches (#1813). It follows
+      its side's list, count and values from the rules and leans towards
+      what answers the enemy's units. The economy, the army and the power
+      come first. Older saves stay as they were. When it builds, where and
+      how it pays are OpenYR choices that have not been compared with the
+      original (`docs/formats/ai.md`).
+- [ ] Give a Yuri computer base defences once the ones on its list can fire
+      (#1808).
+- [ ] Let a computer build walls in place of a gun and send units home to
+      answer an attack (#1813).
 - [x] Compare an authored command stream across independent simulation runs
       and detect the first changed tick when two orders are reversed (#689).
 - [ ] Capture a controlled retail match recording, verify its format and

@@ -313,6 +313,16 @@ state hash when present and is omitted from the setup fingerprint. Existing
 saves omit this field and keep their building-only decisions and state hashes
 when loaded. An older reader rejects a new save that uses the field.
 
+In a new match a computer that plans base defences also stores `base_plan`
+(#1813). It holds the choices with their values, the count, fudge and
+surplus, the plant, the structures bought to unlock a defence, the worth of
+each unit kind, the cells of standing defences, recent losses, the choice
+being saved for and the tick of the next order. It has its own state hash
+tag. A save without it keeps its bytes and hash, builds no defences and stays
+that way after a restart. Loading rejects an empty or repeated choice list,
+more than 100 defences, 32 choices or 16 losses, a value over 1,000,000, a
+fudge over 100 and a tick too far ahead.
+
 The simulation's `ai` payload stores `null`, one controller object, or
 a two-element array for a local free-for-all (#695). The pair uses
 ascending owner order, distinct computer owners and the human as the
