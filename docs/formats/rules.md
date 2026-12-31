@@ -85,10 +85,11 @@ north. Its frame and clickable pixels match a direct aim north. Eight
 slower steering steps trace the same headings. This checks consistency
 within OpenYR. The original game's intermediate poses remain unmeasured.
 
-In the five-diagonal-cell fixture, the first movement occurs at step 32
-and arrival at step 95. The previous calibration (#933) used 16 heading
-steps and 112 leptons per tick at Normal, giving steps 8 and 24. Older
-saves keep their own turn and travel budgets.
+In the five-diagonal-cell fixture, the first movement occurs at step 26
+and arrival at step 89. Field matches started before #1761 give steps 32
+and 95. The previous calibration (#933) used 16 heading steps and 112
+leptons per tick at Normal, giving steps 8 and 24. Older saves keep
+their own turn and travel budgets.
 
 In an offline skirmish a Flak Track drove right, then received a
 leftward order and Stop about 0.15 seconds apart (#1261). The hull
