@@ -841,6 +841,54 @@ fn installed_defences_have_these_turrets_and_turn_rates() {
 }
 
 #[test]
+fn installed_vehicles_have_these_turrets_turn_rates_and_weapons_without_aim() {
+    let Some(r) = retail() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    // Read by hand from rulesmd.ini.
+    for (id, has_turret, rot) in [
+        ("HTNK", true, 5),
+        ("SREF", true, 5),
+        ("FV", true, 5),
+        ("YTNK", true, 10),
+        ("V3", false, 5),
+        ("TNKD", false, 5),
+        ("CAOS", false, 40),
+        ("AEGIS", false, 1),
+        ("DEST", false, 5),
+    ] {
+        let t = r.techno(id).unwrap();
+        assert_eq!((t.has_turret, t.rot), (has_turret, Some(rot)), "{id}");
+    }
+    let mut free: Vec<_> = (r.weapons.iter())
+        .filter(|w| w.omni_fire)
+        .map(|w| w.id.as_str())
+        .collect();
+    free.sort_unstable();
+    println!("{free:?}");
+    for id in [
+        "Medusa",
+        "DredLauncher",
+        "MultipleMindControlTank",
+        "HornetLauncher",
+    ] {
+        assert!(free.contains(&id), "{id}");
+    }
+    for id in ["120mm", "V3Launcher", "HoverMissile", "GrandCannonWeapon"] {
+        assert!(!free.contains(&id), "{id}");
+    }
+    // No structure has one, so the guns of structures need no such list.
+    let primary = |id: &str| r.techno(id).and_then(|t| t.primary.clone());
+    for id in ["GTGCAN", "NALASR", "NASAM", "NAFLAK", "GAPILL", "YAGGUN"] {
+        assert!(
+            primary(id).is_none_or(|w| !free.contains(&w.as_str())),
+            "{id}"
+        );
+    }
+}
+
+#[test]
 fn retail_building_turrets_match_the_eight_installed_structures() {
     let Some(r) = retail() else {
         eprintln!("skip: retail install not present");
