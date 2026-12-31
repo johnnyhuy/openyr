@@ -2,6 +2,7 @@
 use yr_assets::AssetFs;
 use yr_formats::{Palette, ShpFile};
 use yr_rules::TechnoKind;
+use yr_sim::Rank;
 
 mod building;
 pub(crate) use building::BuildingUi;
@@ -36,6 +37,8 @@ fn decode_icon(
 pub(crate) struct SelectionArt {
     infantry: Indicator,
     vehicle: Indicator,
+    /// One chevron, then three. Both stand on the same baseline.
+    ranks: Option<[Icon; 2]>,
 }
 
 /// Screen-space pixels relative to the centre of the unit.
@@ -69,7 +72,12 @@ impl SelectionArt {
         // The two canvases share a horizontal origin at the end of the bar.
         infantry.benefit = decode_icon(&sheet, &palette, 13, (4, 6));
         vehicle.benefit = decode_icon(&sheet, &palette, 20, (4, 2));
-        Some(Self { infantry, vehicle })
+        let rank = |frame| decode_icon(&sheet, &palette, frame, (4, 14));
+        Some(Self {
+            infantry,
+            vehicle,
+            ranks: rank(14).zip(rank(15)).map(<[Icon; 2]>::from),
+        })
     }
 
     pub(crate) fn for_class(&self, class: TechnoKind) -> Option<&Indicator> {
@@ -213,7 +221,69 @@ impl Indicator {
     }
 }
 
+/// Fixed screen pixels at the lower right of the body. The offset follows the
+/// zoom. Its distance from the unit is an OpenYR choice.
+fn draw_rank(
+    art: Option<&[Icon; 2]>,
+    frame: &mut [u8],
+    (w, h): (u32, u32),
+    rank: Rank,
+    infantry: bool,
+    centre: (f32, f32),
+    scale: f32,
+) {
+    let (icon, chevrons) = match rank {
+        Rank::Rookie => return,
+        Rank::Veteran => (0, 1),
+        Rank::Elite => (1, 3),
+    };
+    if !centre.0.is_finite() || !centre.1.is_finite() || !scale.is_finite() || scale <= 0.0 {
+        return;
+    }
+    let (right, down) = if infantry { (6.0, 3.0) } else { (18.0, 8.0) };
+    let left = i64::from((centre.0 + right * scale).round() as i32);
+    let bottom = i64::from((centre.1 + down * scale).round() as i32);
+    let world = i64::from(w.saturating_sub(crate::sidebar::WIDTH));
+    let mut put = |x: i32, y: i32, colour: Colour| {
+        let (x, y) = (left + i64::from(x), bottom + i64::from(y));
+        if (0..world).contains(&x) && (0..i64::from(h)).contains(&y) {
+            let at = (y as usize * w as usize + x as usize) * 4;
+            if let Some(pixel) = frame.get_mut(at..at + 4) {
+                pixel.copy_from_slice(&colour);
+            }
+        }
+    };
+    if let Some(ranks) = art {
+        for &(x, y, colour) in &ranks[icon] {
+            put(x, y, colour);
+        }
+        return;
+    }
+    for (row, colour) in [(1, [24, 22, 15, 255]), (0, [255, 222, 83, 255])] {
+        for n in 0..chevrons {
+            for x in 0..7 {
+                let y = (x - 3i32).abs() - 5 - 4 * n + row;
+                put(x, y, colour);
+                put(x, y + 1, colour);
+            }
+        }
+    }
+}
+
 impl crate::session::Session {
+    pub fn draw_rank(
+        &self,
+        frame: &mut [u8],
+        size: (u32, u32),
+        rank: Rank,
+        infantry: bool,
+        centre: (f32, f32),
+        scale: f32,
+    ) {
+        let art = self.selection.as_ref().and_then(|art| art.ranks.as_ref());
+        draw_rank(art, frame, size, rank, infantry, centre, scale);
+    }
+
     pub fn draw_passengers(&self, frame: &mut [u8], size: (u32, u32), id: u32, centre: (f32, f32)) {
         if self.sim.transport_rules().is_none() {
             return;

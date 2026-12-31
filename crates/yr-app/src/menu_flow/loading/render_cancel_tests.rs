@@ -693,7 +693,8 @@ fn restart_keeps_the_saved_match_simulation_rules() {
     let mut rules_ini = std::fs::read_to_string(&rules_path).unwrap();
     rules_ini.push_str(
         "[MTNK]\nCost=700\nROT=5\nCrusher=yes\nExplodes=yes\nDeathWeapon=Burst\n[E1]\nCost=200\n\
-         [Burst]\nDamage=80\nWarhead=Boom\n[Boom]\nCellSpread=1\n",
+         [Burst]\nDamage=80\nWarhead=Boom\n[Boom]\nCellSpread=1\n\
+         [General]\nVeteranRatio=3.0\nVeteranCap=2\n",
     );
     std::fs::write(rules_path, rules_ini).unwrap();
     let directory = fixture.0.to_str().unwrap();
@@ -714,8 +715,8 @@ fn restart_keeps_the_saved_match_simulation_rules() {
     };
 
     // How many of the later rules a save has. They arrived in this order,
-    // the steering in #1761, crushing in #1783, refineries in #1789 and
-    // explosions in #1788.
+    // the steering in #1761, crushing in #1783, refineries in #1789,
+    // explosions in #1788 and ranks in #1785.
     for (label, rules, later) in [
         ("SplitMix", MatchRules::SplitMix, 0),
         ("Random2 without turn rates", MatchRules::InstantTurns, 0),
@@ -734,9 +735,10 @@ fn restart_keeps_the_saved_match_simulation_rules() {
             2,
         ),
         ("Field timing with silent deaths", MatchRules::Current, 3),
-        ("Field timing", MatchRules::Current, 4),
+        ("Field timing without ranks", MatchRules::Current, 4),
+        ("Field timing", MatchRules::Current, 5),
     ] {
-        let [measured, crushing, nearest, explosions] = [1, 2, 3, 4].map(|n| later >= n);
+        let [measured, crushing, nearest, explosions, ranks] = [1, 2, 3, 4, 5].map(|n| later >= n);
         let legacy = rules == MatchRules::SplitMix;
         let mut initial = yr_app::session::load_with_map_and_rules(
             directory,
@@ -781,7 +783,8 @@ fn restart_keeps_the_saved_match_simulation_rules() {
             initial.sim.explodes_on_death(),
             rules == MatchRules::Current
         );
-        if rules == MatchRules::Current && !explosions {
+        assert_eq!(initial.sim.promotes_units(), rules == MatchRules::Current);
+        if rules == MatchRules::Current && !ranks {
             let mut bytes = initial.sim.save_bytes().unwrap();
             let find = |bytes: &[u8], text: &[u8]| {
                 bytes.windows(text.len()).position(|w| w == text).unwrap()
@@ -796,27 +799,32 @@ fn restart_keeps_the_saved_match_simulation_rules() {
             if !measured {
                 strip(br#","measured_steering":true"#);
             }
-            let at = find(&bytes, br#","explosions":{"#);
-            let mut depth = 0;
-            let end = at
-                + bytes[at..]
-                    .iter()
-                    .position(|b| {
-                        depth += i32::from(*b == b'{') - i32::from(*b == b'}');
-                        *b == b'}' && depth == 0
-                    })
-                    .unwrap();
-            bytes.drain(at..=end);
-            if !crushing {
-                let at = find(&bytes, br#","crushing":{"#);
-                let end = at + find(&bytes[at..], b"}");
+            for (kept, field) in [
+                (crushing, &br#","crushing":{"#[..]),
+                (explosions, br#","explosions":{"#),
+                (ranks, br#","veterancy":{"#),
+            ] {
+                if kept {
+                    continue;
+                }
+                let at = find(&bytes, field);
+                let mut depth = 0;
+                let end = at
+                    + bytes[at..]
+                        .iter()
+                        .position(|b| {
+                            depth += i32::from(*b == b'{') - i32::from(*b == b'}');
+                            *b == b'}' && depth == 0
+                        })
+                        .unwrap();
                 bytes.drain(at..=end);
             }
             initial.sim = yr_sim::Sim::from_save_bytes(&bytes).unwrap();
             assert_eq!(initial.sim.uses_measured_steering(), measured);
             assert_eq!(initial.sim.crushes_infantry(), crushing);
             assert_eq!(initial.sim.uses_nearest_refinery(), nearest);
-            assert!(!initial.sim.explodes_on_death());
+            assert_eq!(initial.sim.explodes_on_death(), explosions);
+            assert_eq!(initial.sim.promotes_units(), ranks);
         }
         let start_bytes = yr_app::snapshot::encode(&initial).unwrap();
         initial.sim.next_random();
@@ -836,6 +844,7 @@ fn restart_keeps_the_saved_match_simulation_rules() {
         assert_eq!(loaded.sim.crushes_infantry(), crushing);
         assert_eq!(loaded.sim.uses_nearest_refinery(), nearest);
         assert_eq!(loaded.sim.explodes_on_death(), explosions);
+        assert_eq!(loaded.sim.promotes_units(), ranks);
         assert_eq!(yr_app::snapshot::encode(loaded).unwrap(), saved_bytes);
         app.open_menu(Page::Abort);
         let activate = |app: &mut App| {
@@ -866,6 +875,7 @@ fn restart_keeps_the_saved_match_simulation_rules() {
         assert_eq!(restarted.sim.crushes_infantry(), crushing);
         assert_eq!(restarted.sim.uses_nearest_refinery(), nearest);
         assert_eq!(restarted.sim.explodes_on_death(), explosions);
+        assert_eq!(restarted.sim.promotes_units(), ranks);
         assert_eq!(yr_app::snapshot::encode(restarted).unwrap(), start_bytes);
         assert_eq!(std::fs::read(&checkpoint).unwrap(), saved_bytes);
         println!("{label} restart rebuilt the exact starting save. Cancellation kept the active match and saved file.");
@@ -881,7 +891,7 @@ fn restart_keeps_the_saved_match_simulation_rules() {
     let fresh = &app.session.as_ref().unwrap().sim;
     assert!(!fresh.uses_legacy_kernels() && fresh.uses_measured_steering());
     assert!(fresh.crushes_infantry() && fresh.uses_nearest_refinery());
-    assert!(fresh.explodes_on_death());
+    assert!(fresh.explodes_on_death() && fresh.promotes_units());
     println!("A fresh Skirmish used Random2 and measured steering.");
 }
 

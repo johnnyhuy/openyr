@@ -1104,6 +1104,12 @@ Johnny on 2026-10-31.
       distance is unmeasured.
 - [ ] Add OmniCrusher against vehicles, crushable walls, computer players
       choosing to crush and infantry scattering out of the way (#1792).
+- [x] Count kills and promote units to veteran and elite in new matches,
+      with a marker on the unit (#1785). Older saves never promote. The
+      thresholds come from the installed rules and have not been compared
+      with the original.
+- [ ] Apply the rank bonuses, listed abilities, elite weapons and promotion
+      sounds (#1785).
 - [x] Send a loaded harvester to the nearest refinery it can reach in new
       matches (#1789). Older saves keep the refinery built first. Nearest
       first has not been compared with the original.

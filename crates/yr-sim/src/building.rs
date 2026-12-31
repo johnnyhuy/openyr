@@ -64,6 +64,9 @@ pub struct Building {
     /// The yard keeps its footprint until the last packing tick has been drawn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub packing: Option<Box<YardPacking>>,
+    /// Carried from the vehicle that deployed here, and back when it packs up.
+    #[serde(default, skip_serializing_if = "crate::veterancy::none")]
+    pub(crate) experience: i64,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -126,6 +129,7 @@ mod tests {
             rally: None,
             slaves: None,
             packing: None,
+            experience: 0,
         }
     }
 

@@ -1294,6 +1294,7 @@ impl App {
         let mut markers: Vec<Marker> = Vec::new();
         let mut ramps = std::collections::BTreeMap::new();
         let mut building_status = Vec::new();
+        let mut ranks = Vec::new();
         // Placement ghost: window centres of the footprint cells.
         let mut ghost: Vec<(f32, f32)> = Vec::new();
         let mut ghost_ok = false;
@@ -1367,6 +1368,9 @@ impl App {
                         .rally
                         .map(|(x, y)| to_win(f32::from(x) + 0.5, f32::from(y) + 0.5));
                     building_status.push((b, (wx, wy), rally));
+                }
+                if contact {
+                    ranks.push((sim.building_rank(b), false, (wx, wy)));
                 }
                 // Static buildings still have live selection and status overlays.
                 let kind = session.kinds.get(usize::from(b.kind));
@@ -1461,6 +1465,7 @@ impl App {
                         ramps.insert(markers.len(), index);
                     }
                 }
+                ranks.push((sim.rank(u), u.loco == yr_sim::terrain::Loco::Foot, (wx, wy)));
                 markers.push(Marker {
                     object_id: u.id,
                     footprint: yr_render::depth::Footprint {
@@ -1886,6 +1891,9 @@ impl App {
             }
         }
         if let Some(session) = &self.session {
+            for (rank, infantry, centre) in ranks {
+                session.draw_rank(frame, (fw, fh), rank, infantry, centre, k);
+            }
             for (b, pos, rally) in building_status {
                 if let Some(end) = rally {
                     order_feedback::draw_rally_line(frame, (fw, fh), pos, end, tick);

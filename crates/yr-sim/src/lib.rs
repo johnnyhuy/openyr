@@ -31,6 +31,7 @@ mod movement;
 mod stance;
 pub use stance::{FiringStance, InfantryPhase};
 mod transport;
+mod veterancy;
 use deployment::YardOrder;
 mod blast;
 mod burst;
@@ -61,6 +62,7 @@ pub use rng::Rng;
 pub use service::RepairSpec;
 pub use terrain::TerrainGrid;
 pub use transport::TransportRules;
+pub use veterancy::Rank;
 
 /// One cell in leptons: positions are in leptons (256 per cell), the
 /// original game's sub-cell unit.
@@ -580,6 +582,9 @@ pub struct Unit {
     pub armor: u8,
     pub weapon: Option<WeaponSpec>,
     pub cooldown: u32,
+    /// Credits of enemies destroyed, up to what the highest rank needs.
+    #[serde(default, skip_serializing_if = "veterancy::none")]
+    experience: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     rack: Option<Box<launcher::Rack>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -748,6 +753,9 @@ pub struct Sim {
     /// Saves without this table leave a destroyed object with no area damage.
     #[serde(default, skip_serializing_if = "explode::Explosions::empty")]
     explosions: explode::Explosions,
+    /// Saves without this table never promote a unit.
+    #[serde(default, skip_serializing_if = "veterancy::Veterancy::empty")]
+    veterancy: veterancy::Veterancy,
     events: Vec<Event>,
     economies: std::collections::BTreeMap<u8, Economy>,
     ai: Option<ai::ComputerPlayers>,
@@ -837,6 +845,7 @@ impl Sim {
             defences: Default::default(),
             crushing: Default::default(),
             explosions: Default::default(),
+            veterancy: Default::default(),
             events: Vec::new(),
             economies: std::collections::BTreeMap::new(),
             ai: None,
@@ -964,6 +973,7 @@ impl Sim {
                         armor,
                         weapon,
                         cooldown: 0,
+                        experience: 0,
                         rack: None,
                         burst: None,
                         attack: None,
@@ -2113,11 +2123,13 @@ impl Sim {
         self.garrison_fire_phase(&mut shots);
         self.projectiles.extend(shots.spawned);
         for hit in shots.instant {
+            let seen = self.events.len();
             let origin = Some(hit.origin);
             let centre = self.apply_impact(hit.target, hit.damage, origin, None);
             if let (Some(key), Some(pos)) = (hit.blast, centre) {
                 self.apply_blast(key, hit.target, pos, origin);
             }
+            self.credit_kills(seen, hit.origin.shooter);
         }
         self.reap_dead();
     }
@@ -2185,10 +2197,12 @@ impl Sim {
         }
         self.projectiles = alive;
         for (p, from) in hits {
+            let seen = self.events.len();
             self.apply_impact(p.target, p.damage, p.origin, Some(from));
             if let Some(key) = p.blast {
                 self.apply_blast(key, p.target, (p.x, p.y), p.origin);
             }
+            self.credit_kills(seen, p.owner);
         }
         self.reap_dead();
     }
@@ -2573,6 +2587,7 @@ impl Sim {
             armor: s.armor,
             weapon: s.weapon,
             cooldown: 0,
+            experience: 0,
             rack: None,
             burst: None,
             attack: None,
@@ -2630,6 +2645,7 @@ impl Sim {
             base_normal: spec.base_normal,
             rally: None,
             packing: None,
+            experience: 0,
             slaves: spec
                 .slaves
                 .filter(|roster| roster.sane())
@@ -2711,9 +2727,12 @@ impl Sim {
         building.hp = building.hp.clamp(1, i64::from(i32::MAX));
         let hp = i128::from(building.hp) * i128::from(unit.hp.min(unit.max_hp))
             / i128::from(unit.max_hp);
-        let vehicle_id = self.units.remove(index).id;
+        let vehicle = self.units.remove(index);
+        let vehicle_id = vehicle.id;
         let id = self.place_structure(building_kind, x, y, &building, owner);
-        self.buildings.last_mut().unwrap().hp = (hp as i64).max(1);
+        let placed = self.buildings.last_mut().unwrap();
+        placed.hp = (hp as i64).max(1);
+        placed.experience = vehicle.experience;
         self.events.push(Event::Placed {
             id,
             kind: building_kind,

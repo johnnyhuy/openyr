@@ -69,6 +69,42 @@ fn zoom_lifts_the_bar_while_clipping_the_selection_to_the_world() {
 }
 
 #[test]
+fn each_rank_draws_its_own_marker_with_and_without_the_installed_one() {
+    let art = [vec![(1, -2, [7; 4])], vec![(1, -2, [9; 4])]];
+    let paint = |art, rank, centre, scale| {
+        let mut frame = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+        draw_rank(art, &mut frame, SIZE, rank, true, centre, scale);
+        frame
+    };
+    let near = (20.0, 60.0);
+    let painted = |f: &[u8]| {
+        f.as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| **p != [0; 4])
+            .count()
+    };
+    for (rank, colour, drawn) in [(Rank::Veteran, 7, 14), (Rank::Elite, 9, 42)] {
+        let installed = paint(Some(&art), rank, near, 1.0);
+        assert_eq!(at(&installed, 27, 61), [colour; 4]);
+        assert_eq!(painted(&installed), 1);
+        let gold = paint(None, rank, near, 1.0);
+        let gold = gold.as_chunks::<4>().0.iter();
+        assert_eq!(gold.filter(|p| p[..3] == [255, 222, 83]).count(), drawn);
+    }
+    assert_eq!(painted(&paint(Some(&art), Rank::Rookie, near, 1.0)), 0);
+    for (centre, scale) in [
+        ((f32::NAN, 60.0), 1.0),
+        ((f32::MAX, 60.0), 1.0),
+        ((20.0, f32::NEG_INFINITY), 1.0),
+        (near, f32::NAN),
+        (near, 0.0),
+    ] {
+        assert_eq!(painted(&paint(None, Rank::Elite, centre, scale)), 0);
+    }
+}
+
+#[test]
 fn missing_or_truncated_art_requests_native_fallback() {
     assert!(SelectionArt::load(&AssetFs::from_files(vec![])).is_none());
     let fs = AssetFs::from_files(vec![
@@ -290,6 +326,58 @@ fn retail_benefit_icons_follow_the_rounded_bar_at_all_zooms() {
                 assert_eq!(drawn.len(), pixels);
                 assert_eq!(drawn, expected);
             }
+        }
+    }
+}
+
+#[test]
+fn retail_rank_frames_are_one_and_three_gold_chevrons() {
+    let dir = crate::retail_directory();
+    if !dir.is_dir() {
+        return;
+    }
+    let fs = AssetFs::open(&dir).unwrap();
+    let pips = ShpFile::parse(fs.read("PIPS.SHP").unwrap()).unwrap();
+    assert_eq!(pips.frames.len(), 21);
+    // Other yellow frames share some of the four gold palette entries. Only
+    // these two are painted with nothing else, apart from a dot of four pixels.
+    let gold = |i| {
+        let canvas = pips.decode_frame_canvas(i).unwrap();
+        let used: Vec<_> = canvas.into_iter().filter(|&v| v != 0).collect();
+        let n = used.iter().filter(|v| (156..160).contains(*v)).count();
+        (n, used.len())
+    };
+    for i in 0..pips.frames.len() {
+        let (n, all) = gold(i);
+        let marker = n == all && all > 4;
+        assert_eq!(marker, [14, 15].contains(&i), "frame {i}: {n} of {all}");
+    }
+    let boxes = [14, 15].map(|i| {
+        let f = &pips.frames[i];
+        (f.x, f.y, f.width, f.height)
+    });
+    assert_eq!(boxes, [(4, 8, 8, 5), (4, 1, 8, 13)]);
+    // The elite frame repeats the veteran outline every four rows. A bright
+    // point in the middle of the feet belongs to the chevron underneath.
+    let solid = |i, row: usize| {
+        let canvas = pips.decode_frame_canvas(i).unwrap();
+        let ink = |x: usize| canvas[row * 16 + 4 + x] != 0;
+        std::array::from_fn::<_, 8, _>(ink)
+    };
+    for (n, top) in [1, 5, 9].into_iter().enumerate() {
+        for row in usize::from(n > 0)..4 {
+            assert_eq!(solid(15, top + row), solid(14, 8 + row));
+        }
+    }
+
+    let art = SelectionArt::load(&fs).unwrap();
+    let palette = Palette::parse(fs.read("PALETTE.PAL").unwrap()).unwrap();
+    for (icon, i) in art.ranks.unwrap().iter().zip([14, 15]) {
+        let canvas = pips.decode_frame_canvas(i).unwrap();
+        assert_eq!(icon.len(), gold(i).1);
+        for &(x, y, colour) in icon {
+            let at = ((y + 14) * 16 + x + 4) as usize;
+            assert_eq!(colour, palette.rgba(canvas[at]));
         }
     }
 }

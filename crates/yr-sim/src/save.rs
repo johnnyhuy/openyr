@@ -10,7 +10,7 @@ const VERSION_WITH_TWO_VIEWPOINTS: u32 = 5;
 const VERSION_WITHOUT_EXPLORATION: u32 = 4;
 pub const MAX_SAVE_BYTES: usize = 64 * 1024 * 1024;
 const DECODE_CHUNK_BYTES: usize = 64 * 1024;
-const MAX_STAT: i64 = i32::MAX as i64;
+pub(crate) const MAX_STAT: i64 = i32::MAX as i64;
 const MAX_COORD: i32 = 1 << 24;
 const MAX_VERSE_UNITS: i64 = 1_000_000_000;
 // Applied flight damage includes the largest supported armor multiplier.
@@ -90,6 +90,10 @@ impl Sim {
         setup.defences = Default::default();
         setup.crushing = Default::default();
         setup.explosions = Default::default();
+        setup.veterancy = Default::default();
+        for building in &mut setup.buildings {
+            building.experience = 0;
+        }
         for unit in &mut setup.units {
             unit.rack = None;
             unit.burst = None;
@@ -100,6 +104,7 @@ impl Sim {
             unit.drive_leg = None;
             unit.turret_aim = None;
             unit.refinery = None;
+            unit.experience = 0;
             if let Some(weapon) = &mut unit.weapon {
                 weapon.source = None;
             }
@@ -595,6 +600,7 @@ impl Sim {
         self.validate_defences()?;
         self.validate_crushing()?;
         self.validate_explosions()?;
+        self.validate_veterancy()?;
         for (&id, job) in &self.repairs {
             let b = self.buildings.iter().find(|b| {
                 b.id == id && b.owner == crate::OWNER_PLAYER && b.hp > 0 && b.hp < b.max_hp
