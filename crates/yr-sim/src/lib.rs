@@ -55,6 +55,7 @@ pub mod save;
 pub mod service;
 pub mod terrain;
 
+pub use build_limit::QueuePreview;
 pub use building::Building;
 pub use building::SlaveMiner;
 pub use combat::WeaponSpec;
@@ -1286,6 +1287,7 @@ impl Sim {
                         OWNER_PLAYER,
                         kind,
                         self.production_of(OWNER_PLAYER),
+                        0,
                     ) {
                         let economy = self.economies.entry(OWNER_PLAYER).or_default();
                         if let Some(event) = production::apply(&mut economy.production, *cmd) {
@@ -2552,18 +2554,9 @@ impl Sim {
     }
 
     /// Project pending queue controls without ticking, spending or changing RNG.
-    /// Other pending command types, including placement, are ignored here.
+    /// Placement and other commands that do not touch the queue are ignored.
     pub fn production_with_pending(&self, commands: &[Command]) -> Vec<BuildOrder> {
-        let mut queue = self.production().to_vec();
-        for &command in commands {
-            if let Command::Produce { kind, .. } = command {
-                if !self.can_queue_build_limit(OWNER_PLAYER, kind, &queue) {
-                    continue;
-                }
-            }
-            production::apply(&mut queue, command);
-        }
-        queue
+        self.queue_preview(commands).queue().to_vec()
     }
 
     fn place_produced(&mut self, owner: u8, kind: u16, x: u16, y: u16) {

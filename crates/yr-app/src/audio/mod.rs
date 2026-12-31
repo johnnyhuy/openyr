@@ -688,35 +688,31 @@ impl AudioScene {
         }) {
             self.voice(tick, id, Bus::Response, keys);
         }
-        let mut preview: Option<Vec<yr_sim::BuildOrder>> = None;
-        for (index, cmd) in commands.iter().enumerate() {
-            if let Command::Produce { factory, kind, .. } = *cmd {
-                let queue = preview
-                    .get_or_insert_with(|| session.sim.production_with_pending(&commands[..index]));
-                if session.sim.can_queue_build_limit(OWNER_PLAYER, kind, queue) {
-                    let role = factory.role();
-                    if session
+        if !commands
+            .iter()
+            .any(|cmd| matches!(cmd, Command::Produce { .. }))
+        {
+            return;
+        }
+        let mut preview = session.sim.queue_preview(&[]);
+        for &cmd in commands {
+            let queued = preview.apply(cmd);
+            if let Command::Produce { factory, .. } = cmd {
+                let role = factory.role();
+                if queued
+                    && session
                         .sim
                         .buildings()
                         .iter()
                         .any(|b| b.owner == OWNER_PLAYER && b.role == role)
-                    {
-                        let name = if factory == Factory::Infantry {
-                            "EVA_Training"
-                        } else {
-                            "EVA_Building"
-                        };
-                        self.event(tick, name, Bus::Eva, 15);
-                    }
+                {
+                    let name = if factory == Factory::Infantry {
+                        "EVA_Training"
+                    } else {
+                        "EVA_Building"
+                    };
+                    self.event(tick, name, Bus::Eva, 15);
                 }
-                preview = Some(session.sim.production_with_pending(&commands[..=index]));
-            } else if preview.is_some()
-                && matches!(
-                    cmd,
-                    Command::HoldProduce { .. } | Command::CancelProduce { .. }
-                )
-            {
-                preview = Some(session.sim.production_with_pending(&commands[..=index]));
             }
         }
     }

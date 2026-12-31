@@ -5,8 +5,9 @@
 
 use crate::{
     hash::Hasher,
+    production,
     save::{require, SaveError},
-    BuildOrder, Sim, OWNER_PLAYER,
+    BuildOrder, Command, Sim, OWNER_PLAYER,
 };
 use serde::{Deserialize, Serialize};
 use std::{cell::OnceCell, collections::BTreeMap};
@@ -59,7 +60,64 @@ impl BuildLimits {
     }
 }
 
+/// The player's queue as pending commands will leave it, for the sidebar and
+/// the announcer. It follows orders and sales. It does not follow a vehicle
+/// that deploys in the same tick, so the simulation can still refuse an order
+/// for the structure that vehicle becomes.
+pub struct QueuePreview<'a> {
+    sim: &'a Sim,
+    queue: Vec<BuildOrder>,
+    sold: Vec<u32>,
+}
+
+impl QueuePreview<'_> {
+    pub fn queue(&self) -> &[BuildOrder] {
+        &self.queue
+    }
+
+    /// Whether the build limit leaves room for another order of `kind`.
+    pub fn within_limit(&self, kind: u16) -> bool {
+        let sold = self.sold.iter().filter(|&&id| {
+            let buildings = self.sim.buildings();
+            buildings
+                .binary_search_by_key(&id, |b| b.id)
+                .is_ok_and(|i| buildings[i].kind == kind)
+        });
+        self.sim
+            .can_queue_build_limit(OWNER_PLAYER, kind, &self.queue, sold.count() as u32)
+    }
+
+    /// Returns whether the command put a new order in the queue.
+    pub fn apply(&mut self, command: Command) -> bool {
+        match command {
+            Command::Sell { id, cost, percent }
+                if !self.sold.contains(&id) && self.sim.sale(id, cost, percent).is_some() =>
+            {
+                self.sold.push(id);
+            }
+            Command::Produce { kind, .. } if !self.within_limit(kind) => return false,
+            _ => {}
+        }
+        let before = self.queue.len();
+        production::apply(&mut self.queue, command);
+        self.queue.len() > before
+    }
+}
+
 impl Sim {
+    /// Follow pending commands without ticking, spending or changing RNG.
+    pub fn queue_preview(&self, commands: &[Command]) -> QueuePreview<'_> {
+        let mut preview = QueuePreview {
+            sim: self,
+            queue: self.production().to_vec(),
+            sold: Vec::new(),
+        };
+        for &command in commands {
+            preview.apply(command);
+        }
+        preview
+    }
+
     /// New matches only, after the setup fingerprint. Saves without this table
     /// keep unlimited construction and identical bytes and hash.
     pub fn configure_build_limits(&mut self, kinds: &[String], rules: &Rules) {
@@ -92,12 +150,18 @@ impl Sim {
 
     /// Whether `owner` may queue another order of `kind` given the current queue.
     pub fn within_build_limit(&self, owner: u8, kind: u16) -> bool {
-        self.can_queue_build_limit(owner, kind, self.production_of(owner))
+        self.can_queue_build_limit(owner, kind, self.production_of(owner), 0)
     }
 
-    /// Whether `owner` may queue another order of `kind` onto `queue`.
-    /// Computer players are not held to build limits.
-    pub fn can_queue_build_limit(&self, owner: u8, kind: u16, queue: &[BuildOrder]) -> bool {
+    /// Whether `owner` may queue another order of `kind` onto `queue` once it
+    /// has given up `sold` of them. Computer players are not held to limits.
+    pub(crate) fn can_queue_build_limit(
+        &self,
+        owner: u8,
+        kind: u16,
+        queue: &[BuildOrder],
+        sold: u32,
+    ) -> bool {
         if owner != OWNER_PLAYER {
             return true;
         }
@@ -116,7 +180,7 @@ impl Sim {
             let built = self.build_limits.built.get(&kind).copied().unwrap_or(0);
             built.saturating_add(queued) < limit.unsigned_abs()
         } else {
-            let owned = self.limited_owned_count(kind);
+            let owned = self.limited_owned_count(kind).saturating_sub(sold);
             owned.saturating_add(queued) < limit as u32
         }
     }

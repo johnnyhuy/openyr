@@ -2038,3 +2038,77 @@ fn refused_build_limit_order_does_not_play_accepted_sound() {
         "refused order at build limit must not play EVA_Training: {cues2}"
     );
 }
+
+#[test]
+fn an_order_after_a_sale_in_the_same_tick_is_accepted_and_spoken() {
+    use yr_formats::audio::{encode_wav, Pcm};
+    use yr_sim::{Command, Role};
+    let wav = encode_wav(&Pcm {
+        sample_rate: 22050,
+        channels: 1,
+        samples: vec![1200; 128],
+    })
+    .unwrap();
+    let mut session = crate::session::save_tests::fresh("Hero", 200, None);
+    session
+        .sim
+        .set_terrain(yr_sim::TerrainGrid::new(0, 0, 16, 16));
+    session.sim.set_credits(10_000);
+    let site = |kind, x, role| Command::PlaceBuilding {
+        kind,
+        x,
+        y: 4,
+        w: 3,
+        h: 2,
+        hp: 500,
+        armor: 0,
+        power: 500,
+        owner: OWNER_PLAYER,
+        role,
+    };
+    let rules = yr_rules::Rules::load(
+        &yr_formats::IniFile::parse("[InfantryTypes]\n0=E1\n[E1]\nCost=200\nBuildLimit=1\n"),
+        &Default::default(),
+    );
+    session.sim.configure_build_limits(&session.kinds, &rules);
+    session.sim.step(&[site(99, 4, Role::Barracks)]);
+    let order = session.produce(0).expect("nothing is owned yet");
+    // The count goes by kind, so a structure can stand in for the unit.
+    session.sim.step(&[site(0, 8, Role::Combat)]);
+    let standing = session.sim.buildings().last().unwrap().id;
+    let sale = Command::Sell {
+        id: standing,
+        cost: 100,
+        percent: yr_rules::Decimal::HALF,
+    };
+    assert_eq!(session.production_click(0, false, &[]), None);
+    assert_eq!(session.production_click(0, false, &[sale]), Some(order));
+    assert_eq!(session.production_click(0, false, &[sale, order]), None);
+
+    for (commands, spoken) in [
+        (vec![order], 0),
+        (vec![order, sale], 0),
+        (vec![sale, order], 1),
+    ] {
+        let directory = CaptureDir::new();
+        let files = AssetFs::from_files(vec![
+            (
+                "EVAMD.INI".into(),
+                b"[DialogList]\n0=EVA_Training\n[EVA_Training]\nAllied=train\n".to_vec(),
+            ),
+            ("train.wav".into(), wav.clone()),
+        ]);
+        let mut scene = AudioScene::for_match(
+            SoundBank::new(files, "", Side::Allied),
+            &session,
+            Output::Capture(Recorder::new(&directory.0).unwrap()),
+        );
+        scene.commands(&session, &commands);
+        scene.finish().unwrap();
+        let cues = std::fs::read_to_string(directory.0.join("audio-cues.tsv")).unwrap();
+        assert_eq!(cues.matches("EVA_Training").count(), spoken, "{commands:?}");
+        let mut sim = session.sim.clone();
+        sim.step(&commands);
+        assert_eq!(sim.production().len(), spoken, "{commands:?}");
+    }
+}

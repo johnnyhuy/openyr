@@ -2792,10 +2792,10 @@ impl Session {
     /// Queue sidebar slot `slot`. `None` when out of range, when its
     /// prerequisites are missing, or its yard queue already has an order.
     pub fn produce(&self, slot: usize) -> Option<Command> {
-        self.produce_in(slot, self.sim.production())
+        self.produce_after(slot, &self.sim.queue_preview(&[]))
     }
 
-    fn produce_in(&self, slot: usize, queue: &[yr_sim::BuildOrder]) -> Option<Command> {
+    fn produce_after(&self, slot: usize, preview: &yr_sim::QueuePreview<'_>) -> Option<Command> {
         let b = self.buildables.get(slot)?;
         let kind = u16::try_from(slot).ok()?;
         if self.match_config.mobile_start {
@@ -2805,8 +2805,7 @@ impl Session {
         } else if !self.prerequisites_met(slot) {
             return None;
         }
-        if b.factory.yard_queue_full(queue) || !self.sim.can_queue_build_limit(PLAYER, kind, queue)
-        {
+        if b.factory.yard_queue_full(preview.queue()) || !preview.within_limit(kind) {
             return None;
         }
         Some(Command::Produce {
@@ -2941,8 +2940,9 @@ impl Session {
         pending: &[Command],
     ) -> Option<Command> {
         let b = self.buildables.get(slot)?;
-        let queue = self.sim.production_with_pending(pending);
-        if let Some(head) = queue
+        let preview = self.sim.queue_preview(pending);
+        if let Some(head) = preview
+            .queue()
             .iter()
             .find(|o| o.factory == b.factory)
             .filter(|o| usize::from(o.kind) == slot && !o.done())
@@ -2958,7 +2958,7 @@ impl Session {
         if right {
             self.cancel(slot)
         } else {
-            self.produce_in(slot, &queue)
+            self.produce_after(slot, &preview)
         }
     }
 

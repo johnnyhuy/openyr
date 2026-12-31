@@ -4121,7 +4121,7 @@ target = "yr-sim --lib"
 test = "positive_structure_limit_blocks_building_held_ready_and_standing_then_reopens_on_cancel_sell_and_loss"
 
 [[scenario]]
-scope = "Owned build-limit counts include transport passengers, garrison occupants, factory exits, packing yards, and kind changes on deploy"
+scope = "Owned build-limit counts include transport passengers, garrison occupants, packing yards, and kind changes on deploy"
 state = "implemented"
 issue = 1815
 groups = ["movement", "determinism"]
@@ -4145,12 +4145,20 @@ target = "yr-sim --lib"
 test = "limit_of_two_negative_limits_and_zero_limit_behave_as_specified"
 
 [[scenario]]
-scope = "Computer players still build past positive, zero, and negative build limits with unchanged choices"
+scope = "Computer players build past positive, zero, and negative limits, with every saved value but the limits unchanged over five seeds, and do not spend the human player's match cap"
 state = "implemented"
 issue = 1815
 groups = ["determinism"]
 target = "yr-sim --lib"
-test = "computer_players_build_past_positive_zero_and_negative_limits"
+test = "computer_players_ignore_every_limit_and_do_not_spend_the_players"
+
+[[scenario]]
+scope = "An order in the same tick as a sale, loss or change of owner meets the new count, and the queue preview for a sale agrees with the simulation"
+state = "implemented"
+issue = 1815
+groups = ["determinism"]
+target = "yr-sim --lib"
+test = "an_order_after_a_change_of_ownership_sees_the_new_count"
 
 [[scenario]]
 scope = "Capturing an enemy structure goes past BuildLimit and allows an already-queued order to finish and place"
@@ -4161,7 +4169,7 @@ target = "yr-sim --lib"
 test = "capture_goes_past_the_limit_and_keeps_an_already_queued_order"
 
 [[scenario]]
-scope = "A build-limited match saves and reloads with identical bytes and state hash on every tick"
+scope = "A match with limited types ordered, cancelled, placed, sold and lost saves and reloads with identical events, bytes and state hash on each of 120 ticks over four seeds"
 state = "implemented"
 issue = 1815
 groups = ["save-load", "determinism"]
@@ -4169,12 +4177,12 @@ target = "yr-sim --lib"
 test = "save_and_reload_on_every_tick_matches_exactly"
 
 [[scenario]]
-scope = "An older save without build limits keeps its bytes, hash, multiple standing copies, and unlimited construction"
+scope = "A match without the build limit table keeps its bytes, hash, multiple standing copies, and unlimited construction"
 state = "implemented"
 issue = 1815
 groups = ["save-load", "determinism"]
 target = "yr-sim --lib"
-test = "older_save_keeps_bytes_hash_two_standing_and_unlimited_construction"
+test = "a_match_without_limits_keeps_its_bytes_and_two_of_the_same_structure"
 
 [[scenario]]
 scope = "Hostile BuildLimit rule values clamp safely and tampered build-limit saves are rejected"
@@ -4223,3 +4231,11 @@ issue = 1815
 groups = ["audio"]
 target = "yr-app --lib"
 test = "refused_build_limit_order_does_not_play_accepted_sound"
+
+[[scenario]]
+scope = "Selling a limited structure and ordering it again in one tick is allowed by the sidebar and spoken once"
+state = "implemented"
+issue = 1815
+groups = ["audio"]
+target = "yr-app --lib"
+test = "an_order_after_a_sale_in_the_same_tick_is_accepted_and_spoken"

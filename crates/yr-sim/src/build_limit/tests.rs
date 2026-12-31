@@ -4,6 +4,7 @@ use crate::{
     BuildingSpec, Command, EngineerAction, Event, Factory, FiringStance, Fix, GarrisonType,
     Product, Role, Sim, TerrainGrid, UnitSpec, OWNER_ENEMY, OWNER_PLAYER,
 };
+use std::collections::BTreeMap;
 use yr_formats::IniFile;
 use yr_rules::{Decimal, Rules};
 
@@ -685,79 +686,193 @@ fn limit_of_two_negative_limits_and_zero_limit_behave_as_specified() {
 }
 
 #[test]
-fn computer_players_build_past_positive_zero_and_negative_limits() {
-    let run = |with_limits: bool| {
-        let mut sim = Sim::new(19);
+fn computer_players_ignore_every_limit_and_do_not_spend_the_players() {
+    let start = |seed: u64, kind: u16, with_limits: bool| {
+        let mut sim = Sim::new(seed);
         sim.set_terrain(TerrainGrid::new(0, 0, 24, 24));
         sim.set_credits_of(OWNER_ENEMY, 50_000);
         if with_limits {
             sim.configure_build_limits(&kinds(), &rules());
         }
+        let site = |kind, x, y, owner, role| Command::PlaceBuilding {
+            kind,
+            x,
+            y,
+            w: 2,
+            h: 2,
+            hp: 1000,
+            armor: 0,
+            power: 500,
+            owner,
+            role,
+        };
         sim.step(&[
-            Command::PlaceBuilding {
-                kind: YARD,
-                x: 2,
-                y: 2,
-                w: 2,
-                h: 2,
-                hp: 1000,
-                armor: 0,
-                power: 500,
-                owner: OWNER_PLAYER,
-                role: Role::ConstructionYard,
-            },
-            Command::PlaceBuilding {
-                kind: BARRACKS,
-                x: 12,
-                y: 12,
-                w: 3,
-                h: 2,
-                hp: 500,
-                armor: 0,
-                power: 500,
-                owner: OWNER_ENEMY,
-                role: Role::Barracks,
-            },
+            site(YARD, 2, 2, OWNER_PLAYER, Role::ConstructionYard),
+            site(BARRACKS, 12, 12, OWNER_ENEMY, Role::Barracks),
         ]);
-        let ai = SkirmishAi::new(
+        // It always takes the first build a factory allows, so give it one.
+        let build = AiBuild {
+            factory: Factory::Infantry,
+            kind,
+            product: Product::Unit(infantry_spec()),
+            cost: 100,
+            ticks: 2,
+            prerequisites: Vec::new(),
+            unit_prerequisites: Default::default(),
+        };
+        sim.set_ai(Some(SkirmishAi::new(
             OWNER_ENEMY,
             OWNER_PLAYER,
-            vec![
-                AiBuild {
-                    factory: Factory::Infantry,
-                    kind: HERO,
-                    product: Product::Unit(infantry_spec()),
-                    cost: 100,
-                    ticks: 2,
-                    prerequisites: Vec::new(),
-                    unit_prerequisites: std::collections::BTreeMap::new(),
-                },
-                AiBuild {
-                    factory: Factory::Infantry,
-                    kind: ZERO_UNIT,
-                    product: Product::Unit(infantry_spec()),
-                    cost: 100,
-                    ticks: 2,
-                    prerequisites: Vec::new(),
-                    unit_prerequisites: std::collections::BTreeMap::new(),
-                },
-            ],
-        );
-        sim.set_ai(Some(ai));
-        for _ in 0..120 {
-            sim.step(&[]);
-        }
-        let heroes = sim
-            .units()
-            .iter()
-            .filter(|u| u.owner == OWNER_ENEMY && u.kind == HERO)
-            .count();
-        (heroes, sim.units().len())
+            vec![build],
+        )));
+        sim
     };
-    let without = run(false);
-    let with = run(true);
-    assert!(with.0 >= 3, "computer built multiple heroes: {with:?}");
-    assert_eq!(with, without, "computer production choices did not change");
+    // Everything a save holds apart from the limits, so money, orders, random
+    // numbers and positions are all compared.
+    let state = |sim: &Sim| {
+        let bytes = sim.save_bytes().unwrap();
+        let mut json: serde_json::Value = serde_json::from_slice(&bytes[12..]).unwrap();
+        json.as_object_mut().unwrap().remove("build_limits");
+        json
+    };
+    for (seed, kind) in (19..24).flat_map(|s| [HERO, ZERO_UNIT, ONCE_UNIT].map(|k| (s, k))) {
+        let at = format!("seed {seed} kind {kind}");
+        let [mut without, mut with] = [false, true].map(|limits| start(seed, kind, limits));
+        for _ in 0..12 {
+            for _ in 0..10 {
+                without.step(&[]);
+                with.step(&[]);
+            }
+            assert_eq!(state(&with), state(&without), "{at}");
+        }
+        let units = with.units().iter();
+        let owned = units.filter(|u| u.owner == OWNER_ENEMY && u.kind == kind);
+        assert!(owned.count() >= 3, "{at}");
+        assert!(with.build_limits.built.is_empty(), "{at}");
+        assert_eq!(
+            with.within_build_limit(OWNER_PLAYER, kind),
+            kind != ZERO_UNIT,
+            "{at}"
+        );
+    }
+}
+
+/// Owned counts are cached between ticks, so each case reads them first, as
+/// drawing the sidebar does.
+#[test]
+fn an_order_after_a_change_of_ownership_sees_the_new_count() {
+    let stand = |sim: &mut Sim, kind, x, owner| {
+        sim.step(&[Command::PlaceBuilding {
+            kind,
+            x,
+            y: 8,
+            w: 2,
+            h: 2,
+            hp: 800,
+            armor: 0,
+            power: 0,
+            owner,
+            role: Role::Combat,
+        }]);
+        sim.buildings().last().unwrap().id
+    };
+    let sell = |id, cost| Command::Sell {
+        id,
+        cost,
+        percent: Decimal::HALF,
+    };
+    let order = produce_building(SUPER, 900);
+    let mut base = base_sim();
+    let mine = stand(&mut base, SUPER, 2, OWNER_PLAYER);
+    let theirs = stand(&mut base, SUPER, 8, OWNER_ENEMY);
+    let place = Command::PlaceProduced {
+        kind: SUPER,
+        x: 2,
+        y: 12,
+    };
+    for (name, commands, queued) in [
+        ("at the limit", vec![order], 0),
+        ("sold first", vec![sell(mine, 100), order], 1),
+        ("sold after", vec![order, sell(mine, 100)], 0),
+        (
+            "sold twice",
+            vec![sell(mine, 100), sell(mine, 100), order],
+            1,
+        ),
+        ("two orders", vec![sell(mine, 100), order, order], 1),
+        ("refused sale", vec![sell(mine, -1), order], 0),
+        ("someone else's", vec![sell(theirs, 100), order], 0),
+        ("no such place", vec![sell(9999, 100), order], 0),
+        ("nothing to place", vec![place, order], 0),
+        (
+            "cancelled and ordered again",
+            vec![
+                sell(mine, 100),
+                order,
+                Command::CancelProduce {
+                    factory: Factory::Building,
+                    kind: SUPER,
+                },
+                order,
+            ],
+            1,
+        ),
+    ] {
+        let mut sim = base.clone();
+        assert!(!sim.within_build_limit(OWNER_PLAYER, SUPER), "{name}");
+        let preview: Vec<_> = sim.production_with_pending(&commands);
+        sim.step(&commands);
+        assert_eq!(sim.production().len(), queued, "{name}");
+        let kinds = |orders: &[crate::BuildOrder]| -> Vec<_> {
+            orders.iter().map(|o| (o.factory, o.kind)).collect()
+        };
+        assert_eq!(kinds(&preview), kinds(sim.production()), "{name}");
+    }
+
+    // Losses, arrivals and changes of owner have no preview, but the
+    // simulation must still count them before the order that follows.
+    let mut sim = base_sim();
+    for kind in [HERO, PAIR] {
+        sim.step(&[Command::Spawn {
+            kind,
+            x: Fix::from_int(20),
+            y: Fix::from_int(20),
+            loco: Loco::Foot,
+            speed: Fix::ZERO,
+            hp: 100,
+            armor: 0,
+            weapon: None,
+        }]);
+    }
+    let id = |kind| sim.units().iter().find(|u| u.kind == kind).unwrap().id;
+    let (hero, pair) = (id(HERO), id(PAIR));
+    sim.step(&[
+        Command::AssignOwner {
+            id: hero,
+            owner: OWNER_ENEMY,
+        },
+        Command::AssignOwner {
+            id: pair,
+            owner: OWNER_PLAYER,
+        },
+    ]);
+    let queued = |commands: &[Command]| {
+        let mut sim = sim.clone();
+        assert!(sim.within_build_limit(OWNER_PLAYER, HERO));
+        sim.step(commands);
+        sim.production().len()
+    };
+    let (hero_order, pair_order) = (produce_unit(HERO, 900), produce_unit(PAIR, 900));
+    let take = Command::AssignOwner {
+        id: hero,
+        owner: OWNER_PLAYER,
+    };
+    assert_eq!(queued(&[hero_order]), 1);
+    assert_eq!(queued(&[take, hero_order]), 0);
+    assert_eq!(queued(&[pair_order, pair_order]), 1);
+    let lose = Command::Destroy { id: pair };
+    assert_eq!(queued(&[lose, pair_order, pair_order]), 2);
+    assert_eq!(queued(&[pair_order, lose, pair_order]), 2);
 }
 
 #[test]
@@ -852,54 +967,71 @@ fn capture_goes_past_the_limit_and_keeps_an_already_queued_order() {
 
 #[test]
 fn save_and_reload_on_every_tick_matches_exactly() {
-    let mut continuous = base_sim();
-    let mut reloaded = continuous.clone();
-    let script: &[(u64, Vec<Command>)] = &[
-        (0, vec![produce_unit(HERO, 2), produce_unit(ONCE_UNIT, 2)]),
-        (1, vec![produce_building(TWICE_SITE, 2)]),
-        (
-            5,
-            vec![Command::PlaceProduced {
-                kind: TWICE_SITE,
-                x: 2,
-                y: 6,
-            }],
-        ),
-        (6, vec![produce_building(TWICE_SITE, 2)]),
-        (
-            10,
-            vec![Command::PlaceProduced {
-                kind: TWICE_SITE,
-                x: 6,
-                y: 6,
-            }],
-        ),
-    ];
-    for tick in 0..14u64 {
-        let cmds = script
-            .iter()
-            .find(|(t, _)| *t == tick)
-            .map_or(&[][..], |(_, c)| c.as_slice());
-        continuous.step(cmds);
-        reloaded.step(cmds);
-        assert_eq!(
-            continuous.state_hash(),
-            reloaded.state_hash(),
-            "tick {tick}"
-        );
-        let bytes = reloaded.save_bytes().unwrap();
-        let next = Sim::from_save_bytes(&bytes).unwrap();
-        assert_eq!(next.state_hash(), continuous.state_hash(), "tick {tick}");
-        assert_eq!(next.save_bytes().unwrap(), bytes, "tick {tick}");
-        reloaded = next;
+    let mut spent = BTreeMap::new();
+    for seed in 1..=4 {
+        let mut rng = crate::Rng::new(seed);
+        let mut continuous = base_sim();
+        let mut reloaded = continuous.clone();
+        let mut refused = 0;
+        for tick in 0..120u64 {
+            // Order, cancel, place, sell and lose limited types in a random order.
+            let site = [SUPER, TWICE_SITE][rng.below(2) as usize];
+            let (x, y) = (2 + 3 * rng.below(8) as u16, 8 + 3 * rng.below(6) as u16);
+            let limited = |kind: u16| [HERO, SUPER, PAIR, ONCE_UNIT, TWICE_SITE].contains(&kind);
+            let ready = continuous.production().iter().find(|o| {
+                let building = matches!(o.product, Product::Building(_));
+                building && o.done()
+            });
+            let stood = continuous.buildings().iter().find(|b| limited(b.kind));
+            let alive = continuous.units().iter().find(|u| limited(u.kind));
+            let command = match rng.below(9) {
+                0..=2 => Some(produce_unit(
+                    [HERO, PAIR, ONCE_UNIT, ZERO_UNIT][rng.below(4) as usize],
+                    3,
+                )),
+                3 => Some(produce_building(site, 3)),
+                4 | 5 => ready.map(|o| Command::PlaceProduced { kind: o.kind, x, y }),
+                6 => stood.map(|b| Command::Sell {
+                    id: b.id,
+                    cost: 100,
+                    percent: Decimal::HALF,
+                }),
+                7 => alive.map(|u| Command::Destroy { id: u.id }),
+                _ => Some(Command::CancelProduce {
+                    factory: Factory::Infantry,
+                    kind: PAIR,
+                }),
+            };
+            let queued = continuous.production().len();
+            if let Some(Command::Produce { kind, .. }) = command {
+                refused += u32::from(!continuous.within_build_limit(OWNER_PLAYER, kind));
+            }
+            continuous.step(command.as_slice());
+            reloaded.step(command.as_slice());
+            assert!(continuous.production().len() <= queued + 1);
+            let at = format!("seed {seed} tick {tick}");
+            assert_eq!(continuous.drain_events(), reloaded.drain_events(), "{at}");
+            let bytes = continuous.save_bytes().unwrap();
+            assert_eq!(reloaded.save_bytes().unwrap(), bytes, "{at}");
+            reloaded = Sim::from_save_bytes(&bytes).unwrap();
+            assert_eq!(reloaded.state_hash(), continuous.state_hash(), "{at}");
+            assert_eq!(reloaded.save_bytes().unwrap(), bytes, "{at}");
+            for (kind, limit) in [(HERO, 1), (SUPER, 1), (PAIR, 2)] {
+                assert!(continuous.limited_owned_count(kind) <= limit, "{at}");
+            }
+        }
+        assert!(refused > 10, "seed {seed} refused {refused}");
+        for (kind, count) in continuous.build_limits.built {
+            let most = spent.entry(kind).or_insert(0);
+            *most = count.max(*most);
+        }
     }
-    assert!(reloaded.build_limit_hides(OWNER_PLAYER, ONCE_UNIT));
-    assert!(reloaded.build_limit_hides(OWNER_PLAYER, TWICE_SITE));
-    assert!(!reloaded.within_build_limit(OWNER_PLAYER, HERO));
+    // Both match caps were used up in at least one of the matches.
+    assert_eq!(spent, [(ONCE_UNIT, 1), (TWICE_SITE, 2)].into());
 }
 
 #[test]
-fn older_save_keeps_bytes_hash_two_standing_and_unlimited_construction() {
+fn a_match_without_limits_keeps_its_bytes_and_two_of_the_same_structure() {
     let mut sim = Sim::new(42);
     sim.set_terrain(TerrainGrid::new(0, 0, 24, 24));
     sim.set_credits(50_000);

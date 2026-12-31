@@ -2020,9 +2020,11 @@ original game.
   passengers, garrison occupants, standing buildings, and structures currently
   packing. A construction vehicle deploying into a yard or a yard finishing
   packing changes kind, so each kind is counted separately. Only ordinary
-  construction (`Command::Produce`) is refused. While at or above the limit,
-  the sidebar icon stays visible, shades dark, refuses clicks, and plays no
-  accepted-order EVA line. Cancelling, selling, or losing an owned copy opens
+  construction (`Command::Produce`) is refused. At the limit the sidebar icon
+  stays visible and dark, refuses new orders, and plays no accepted-order EVA
+  line. While that type is being built the icon shows its clock instead, a
+  finished structure can still be placed, and a right click still holds or
+  cancels. Cancelling, selling, or losing an owned copy opens
   construction again on the tick the count drops below the limit. Selling
   removes a structure immediately in `yr-sim`, and temporary control (mind
   control) is not yet implemented, so ownership counts `owner` directly.
@@ -2043,6 +2045,14 @@ original game.
   permanently even if built copies are later lost or sold.
 - A zero limit refuses all human construction and never shows a sidebar icon.
 
-Owned counts for positive limits are cached lazily in a single pass per tick
-and invalidated whenever state mutates, so redrawing every sidebar icon avoids
-scanning all units and buildings per icon.
+Owned counts for positive limits are cached on first use, so redrawing the
+sidebar scans units and buildings once rather than once per icon. The cache is
+cleared at the end of each tick. Within a tick it is cleared before an order
+that follows any command outside the queue, since that command may have changed
+what is owned.
+
+The sidebar and the announcer judge an order before the tick runs, from the
+orders and sales still waiting (`QueuePreview`). They do not foresee a vehicle
+that deploys in that same tick. If its structure has a limit, a click can be
+taken and spoken and then refused by the simulation. No installed type is
+affected.
