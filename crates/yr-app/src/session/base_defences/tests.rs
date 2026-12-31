@@ -62,10 +62,12 @@ fn each_side_plans_the_listed_defences_that_can_fire() {
         session.sim.ai().unwrap().offered().any(named)
     };
     assert!(offers(&soviet, "NARADR") && offers(&soviet, "TESLA"));
-    // None of the three on this list can fire yet, so none is planned or offered.
+    // The cannon fires its numbered weapons (#1808). The other two on this list
+    // cannot fire yet, so neither they nor their radar are planned or offered.
     let yuri = load(&directory, Country::Yuri, true);
-    assert_eq!(planned(&yuri), None);
-    for id in ["YAGGUN", "YAPSYT", "NATBNK", "NAPSIS"] {
+    assert_eq!(planned(&yuri), Some((22, vec!["YAGGUN"])));
+    assert!(offers(&yuri, "YAGGUN"));
+    for id in ["YAPSYT", "NATBNK", "NAPSIS"] {
         assert!(!offers(&yuri, id), "{id}");
     }
 }
