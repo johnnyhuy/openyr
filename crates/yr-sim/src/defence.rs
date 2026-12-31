@@ -2,6 +2,7 @@
 use crate::{
     burst::{self, Pending},
     combat::{instant_fire, InstantFire, PRIMARY},
+    gattling::{Gattling, Spin},
     hash::Hasher,
     save::{require, SaveError},
     Building, Event, Shots, Sim, WeaponSpec, OWNER_NEUTRAL, OWNER_PLAYER,
@@ -10,11 +11,18 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use yr_rules::{Rules, TechnoKind};
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Gun {
     weapon: WeaponSpec,
     powered: bool,
+    /// The numbered weapons of a gattling stage table, not this one, fire.
+    #[serde(default, skip_serializing_if = "is_false")]
+    gattling: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
@@ -24,6 +32,18 @@ struct Battery {
     remaining: u32,
     pending: Option<Pending>,
     facing: u8,
+    /// How far a gattling gun has spun up. Absent at rest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    spin: Option<Spin>,
+}
+
+/// The weapon one shot leaves with. A gattling names its numbered slot.
+#[derive(Clone, Copy)]
+struct Shot {
+    target: u32,
+    armor: u8,
+    weapon: WeaponSpec,
+    slot: Option<u8>,
 }
 
 #[derive(Default, Debug, Clone, Serialize, Deserialize)]
@@ -64,6 +84,9 @@ impl Defences {
             h.write_u64(kind.into());
             gun.weapon.hash(h);
             h.write_u64(gun.powered.into());
+            if gun.gattling {
+                h.write_u64(u64::from_be_bytes(*b"GATTLING"));
+            }
         }
         h.write_u64(self.active.len() as u64);
         for (&id, state) in &self.active {
@@ -73,6 +96,9 @@ impl Defences {
             h.write_u64(state.facing.into());
             if let Some(p) = state.pending {
                 p.hash(h);
+            }
+            if let Some(spin) = state.spin {
+                spin.hash(h);
             }
         }
     }
@@ -115,6 +141,7 @@ impl Sim {
                 Gun {
                     weapon,
                     powered: t.powered == Some(true),
+                    gattling: false,
                 },
             );
         }
@@ -124,8 +151,60 @@ impl Sim {
         };
     }
 
+    /// Give a structure with staged numbered weapons a gun in new matches.
+    /// The stages themselves live in the gattling table, so a match whose
+    /// defence table has no such gun keeps the cannon silent. A type with a
+    /// primary weapon keeps firing that one.
+    pub fn configure_defence_gattlings(&mut self, kinds: &[String], rules: &Rules) {
+        for (index, name) in kinds.iter().enumerate() {
+            let (Ok(kind), Some(t)) = (u16::try_from(index), rules.techno(name)) else {
+                continue;
+            };
+            if t.kind != TechnoKind::Building || self.defences.guns.contains_key(&kind) {
+                continue;
+            }
+            let Some(g) = Gattling::load(t, rules) else {
+                continue;
+            };
+            // A monument with only beam weapons stays silent, as it does
+            // with a primary beam. No side may own it or build it.
+            let all_beam = !t.weapons.is_empty()
+                && t.weapons.values().all(|id| {
+                    rules
+                        .weapons
+                        .get(id.as_str())
+                        .is_some_and(|w| instant_fire(rules, w) == Some(InstantFire::Beam))
+                });
+            if all_beam && t.owner.is_empty() && t.tech_level.is_some_and(|level| level < 0) {
+                continue;
+            }
+            let profile = self.target_rules.get(kind);
+            if !g.can_hit(profile, false, |_, _| true) && !g.can_hit(profile, true, |_, _| true) {
+                continue;
+            }
+            let Some(weapon) = g.first_weapon().filter(|w| valid_gun(*w)) else {
+                continue;
+            };
+            self.defences.guns.insert(
+                kind,
+                Gun {
+                    weapon,
+                    powered: t.powered == Some(true),
+                    gattling: true,
+                },
+            );
+        }
+    }
+
+    pub fn spins_defence_gattlings(&self) -> bool {
+        self.defences.guns.values().any(|gun| gun.gattling)
+    }
+
     fn defence_targets(&self, kind: u16) -> bool {
-        self.target_rules.primary(kind, false) || self.target_rules.primary(kind, true)
+        self.target_rules.primary(kind, false)
+            || self.target_rules.primary(kind, true)
+            || self.gattling_can_hit(kind, false)
+            || self.gattling_can_hit(kind, true)
     }
 
     pub(crate) fn validate_defences(&self) -> Result<(), SaveError> {
@@ -136,6 +215,13 @@ impl Sim {
                 valid_gun(w) && self.defence_targets(kind),
                 "invalid defence weapon",
             )?;
+            if gun.gattling {
+                let stages = self.gattlings.table(kind);
+                require(
+                    stages.is_none_or(|g| g.first_weapon() == Some(w)),
+                    "invalid defence gattling weapon",
+                )?;
+            }
         }
         for (&id, state) in &self.defences.active {
             let b = self
@@ -147,19 +233,47 @@ impl Sim {
                 .get(&b.kind)
                 .ok_or_else(|| SaveError("missing defence weapon".into()))?;
             let valid = |target| (1..self.next_id).contains(&target) && target != id;
+            let rof = if gun.gattling {
+                self.gattlings.table(b.kind).map_or(0, |g| g.max_rof())
+            } else {
+                gun.weapon.rof_ticks
+            };
             require(
                 b.owner != OWNER_NEUTRAL
-                    && state.remaining <= gun.weapon.rof_ticks
+                    && state.remaining <= rof
                     && state
                         .order
                         .is_none_or(|target| b.owner == OWNER_PLAYER && valid(target))
                     && state.pending.is_none_or(|p| {
-                        burst::travelling(gun.weapon)
-                            && self.bursts.valid_primary(b.kind, p)
-                            && state.remaining == gun.weapon.rof_ticks
+                        let travelling = if gun.gattling {
+                            self.defence_pair(b.kind, state.spin.unwrap_or_default())
+                                .and_then(|pair| {
+                                    pair.into_iter().flatten().find(|(slot, _)| *slot == p.slot())
+                                })
+                                .is_some_and(|(_, w)| burst::travelling(*w))
+                                && self.bursts.valid_slot(b.kind, p)
+                        } else {
+                            burst::travelling(gun.weapon) && self.bursts.valid_primary(b.kind, p)
+                        };
+                        let pending_rof = if gun.gattling {
+                            self.gattlings
+                                .weapon(b.kind, p.slot())
+                                .map_or(0, |w| w.rof_ticks)
+                        } else {
+                            gun.weapon.rof_ticks
+                        };
+                        travelling
+                            && state.remaining == pending_rof
                             && valid(p.target())
                             && state.order.is_none_or(|target| target == p.target())
-                    }),
+                    })
+                    && if gun.gattling {
+                        state
+                            .spin
+                            .is_none_or(|spin| self.defence_spin_valid(b.kind, spin))
+                    } else {
+                        state.spin.is_none()
+                    },
                 "invalid defence firing order",
             )?;
         }
@@ -187,13 +301,75 @@ impl Sim {
         )
     }
 
+    /// The shot for this order or the nearest target. A gattling picks the
+    /// weapon of its stage for the target's kind, so the ground and air
+    /// weapons keep their own ranges.
+    fn defence_shot(
+        &self,
+        b: &Building,
+        gun: &Gun,
+        spin: Option<Spin>,
+        order: Option<u32>,
+    ) -> Option<Shot> {
+        if !gun.gattling {
+            let (target, armor) = self.defence_target(b, gun, order)?;
+            return Some(Shot {
+                target,
+                armor,
+                weapon: gun.weapon,
+                slot: None,
+            });
+        }
+        let pair = self.defence_pair(b.kind, spin.unwrap_or_default())?;
+        let scored = |air: bool, order: Option<u32>| {
+            let (slot, weapon) = pair[usize::from(air)]?;
+            let (distance, target, armor, _) = self.site_target_scored(
+                b,
+                b.owner,
+                weapon,
+                self.minimum_ranges.numbered(b.kind, slot),
+                order,
+                |seen| seen == air,
+            )?;
+            Some((
+                distance,
+                Shot {
+                    target,
+                    armor,
+                    weapon: *weapon,
+                    slot: Some(slot),
+                },
+            ))
+        };
+        if let Some(id) = order {
+            let air = self.target_info(id)?.air;
+            return scored(air, Some(id)).map(|(_, shot)| shot);
+        }
+        match (scored(false, None), scored(true, None)) {
+            (Some(g), Some(a)) => Some(if (a.0, a.1.target) < (g.0, g.1.target) {
+                a.1
+            } else {
+                g.1
+            }),
+            (Some((_, g)), None) => Some(g),
+            (None, Some((_, a))) => Some(a),
+            (None, None) => None,
+        }
+    }
+
+    fn spin_of(&self, id: u32) -> Option<Spin> {
+        self.defences.active.get(&id).and_then(|state| state.spin)
+    }
+
     pub fn can_order_defence_attack(&self, id: u32, target: u32) -> bool {
         self.defence_site(id)
             .filter(|b| b.owner == OWNER_PLAYER)
             .is_some_and(|b| {
                 self.defences.guns.get(&b.kind).is_some_and(|gun| {
                     (!gun.powered || self.grid_online(b.owner))
-                        && self.defence_target(b, gun, Some(target)).is_some()
+                        && self
+                            .defence_shot(b, gun, self.spin_of(id), Some(target))
+                            .is_some()
                 })
             })
     }
@@ -237,33 +413,74 @@ impl Sim {
                 continue;
             };
             let mut state = Battery::default();
+            let mut had = false;
+            let mut reloading = false;
             if let Some(prev) = self.defences.active.get_mut(&b.id) {
+                had = true;
                 prev.remaining = prev.remaining.saturating_sub(1);
-                if prev.remaining != 0 && prev.pending.is_none() {
-                    continue;
-                }
                 state = *prev;
+                reloading = prev.remaining != 0 && prev.pending.is_none();
                 prev.pending = None;
+            }
+            if reloading {
+                if gun.gattling {
+                    // The time spent reloading counts as firing, as it
+                    // does for a vehicle, so the timer still turns.
+                    let online = !gun.powered
+                        || *grid[usize::from(b.owner)]
+                            .get_or_insert_with(|| self.grid_online(b.owner));
+                    let firing =
+                        online && self.defence_shot(b, gun, state.spin, state.order).is_some();
+                    state.spin = self.turn_defence_spin(
+                        b.kind,
+                        state.spin.unwrap_or_default(),
+                        firing,
+                        false,
+                    );
+                    self.defences.active.insert(b.id, state);
+                }
+                continue;
             }
             if gun.powered
                 && !*grid[usize::from(b.owner)].get_or_insert_with(|| self.grid_online(b.owner))
             {
+                if gun.gattling && had {
+                    // Without power the gun does not fire, so its timer
+                    // falls at the usual rate until power returns.
+                    state.pending = None;
+                    state.spin =
+                        self.turn_defence_spin(b.kind, state.spin.unwrap_or_default(), false, false);
+                    self.defences.active.insert(b.id, state);
+                }
                 continue;
             }
             let pending = state.pending.take();
             // A burst cannot transfer its remaining shots to another target.
             let request = pending.map(Pending::target).or(state.order);
-            let mut target = self.defence_target(b, gun, request);
-            if target.is_none() && request.is_some() {
+            let mut shot = self.defence_shot(b, gun, state.spin, request);
+            if shot.is_none() && request.is_some() {
                 state.order = None;
                 if pending.is_none() {
-                    target = self.defence_target(b, gun, None);
+                    shot = self.defence_shot(b, gun, state.spin, None);
                 }
             }
-            if let Some((enemy, armor)) = target {
-                let (alternate, next) = if burst::travelling(gun.weapon) {
-                    let Some(round) = self.bursts.round((b.kind, b.id), PRIMARY, enemy, pending)
-                    else {
+            if let Some(found) = shot {
+                let (alternate, next) = if burst::travelling(found.weapon) {
+                    let Some(round) = self.bursts.round(
+                        (b.kind, b.id),
+                        found.slot.unwrap_or(PRIMARY),
+                        found.target,
+                        pending,
+                    ) else {
+                        if gun.gattling {
+                            state.spin = self.turn_defence_spin(
+                                b.kind,
+                                state.spin.unwrap_or_default(),
+                                true,
+                                pending.is_some(),
+                            );
+                            self.defences.active.insert(b.id, state);
+                        }
                         continue;
                     };
                     round
@@ -271,16 +488,27 @@ impl Sim {
                     (false, None)
                 };
                 let start = b.centre();
-                let Some((x, y)) = self.target_pos(enemy) else {
+                let Some((x, y)) = self.target_pos(found.target) else {
+                    if gun.gattling {
+                        state.spin = self.turn_defence_spin(
+                            b.kind,
+                            state.spin.unwrap_or_default(),
+                            false,
+                            false,
+                        );
+                        if had {
+                            self.defences.active.insert(b.id, state);
+                        }
+                    }
                     continue;
                 };
                 state.facing = crate::native::facing((x - start.0).raw(), (y - start.1).raw());
                 state.pending = next;
-                state.remaining = gun.weapon.rof_ticks;
+                state.remaining = found.weapon.rof_ticks;
                 self.events.push(Event::Fired {
                     shooter: b.id,
-                    target: enemy,
-                    mode: None,
+                    target: found.target,
+                    mode: found.slot,
                     secondary: false,
                     follow_up: alternate,
                     elite: false,
@@ -288,14 +516,26 @@ impl Sim {
                 shots.fire(
                     b.id,
                     start,
-                    gun.weapon,
-                    (enemy, armor),
+                    found.weapon,
+                    (found.target, found.armor),
                     None,
-                    self.blasts.key(b.kind, None, false, gun.weapon),
+                    self.blasts.key(b.kind, found.slot, false, found.weapon),
                 );
             }
-            if target.is_some() || request.is_some() {
+            if gun.gattling {
+                state.spin = self.turn_defence_spin(
+                    b.kind,
+                    state.spin.unwrap_or_default(),
+                    shot.is_some(),
+                    state.pending.is_some(),
+                );
+            }
+            if shot.is_some() || request.is_some() || state.spin.is_some() {
                 self.defences.active.insert(b.id, state);
+            } else if had && gun.gattling {
+                if let Some(prev) = self.defences.active.get_mut(&b.id) {
+                    prev.spin = state.spin;
+                }
             }
         }
     }

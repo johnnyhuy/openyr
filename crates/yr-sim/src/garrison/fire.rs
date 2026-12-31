@@ -272,6 +272,21 @@ impl Sim {
         order: Option<u32>,
         permits: impl Fn(bool) -> bool,
     ) -> Option<(u32, u8)> {
+        self.site_target_scored(b, owner, w, minimum, order, permits)
+            .map(|(_, id, armor, _)| (id, armor))
+    }
+
+    /// The same choice with its distance and whether the target flies, so a
+    /// site with a weapon for each kind can compare the two choices.
+    pub(crate) fn site_target_scored(
+        &self,
+        b: &Building,
+        owner: u8,
+        w: &WeaponSpec,
+        minimum: i64,
+        order: Option<u32>,
+        permits: impl Fn(bool) -> bool,
+    ) -> Option<(i64, u32, u8, bool)> {
         let candidate = |id, side, x: Fix, y: Fix, armor, air| {
             if !permits(air)
                 || side == owner
@@ -301,7 +316,7 @@ impl Sim {
             let distance = dx * dx + dy * dy;
             (minimum.pow(2)..=i64::from(w.range.raw()).pow(2))
                 .contains(&distance)
-                .then_some((distance, id, armor))
+                .then_some((distance, id, armor, air))
         };
         if let Some(id) = order {
             if let Ok(i) = self.buildings.binary_search_by_key(&id, |b| b.id) {
@@ -314,8 +329,7 @@ impl Sim {
                     y,
                     target.armor,
                     false,
-                )
-                .map(|(_, id, armor)| (id, armor));
+                );
             }
         }
         self.units
@@ -323,7 +337,6 @@ impl Sim {
             .filter(|u| u.hp > 0)
             .filter_map(|u| candidate(u.id, u.owner, u.x, u.y, u.armor, u.loco == Loco::Fly))
             .min()
-            .map(|(_, id, armor)| (id, armor))
     }
 
     pub(crate) fn garrison_fire_phase(&mut self, shots: &mut Shots) {

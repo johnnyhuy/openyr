@@ -34,6 +34,10 @@ impl Pending {
         self.target
     }
 
+    pub(crate) fn slot(self) -> u8 {
+        self.slot
+    }
+
     fn matches(self, target: u32, slot: u8) -> bool {
         self.target == target && self.slot == slot
     }
@@ -175,6 +179,10 @@ impl Bursts {
 
     pub(crate) fn valid_primary(&self, kind: u16, p: Pending) -> bool {
         p.slot == PRIMARY && (1..self.count(kind, PRIMARY)).contains(&p.fired)
+    }
+
+    pub(crate) fn valid_slot(&self, kind: u16, p: Pending) -> bool {
+        (1..self.count(kind, p.slot)).contains(&p.fired)
     }
 
     /// A pending round can bypass reload only on the very next firing
