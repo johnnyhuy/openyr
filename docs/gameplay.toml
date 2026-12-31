@@ -1947,10 +1947,148 @@ issue = 1808
 groups = ["combat"]
 
 [[scenario]]
-scope = "The elite damage and warhead of the missiles that V3, DRED and BSUB launch"
-state = "missing"
+scope = "Elite missile damage and area at the centre and edge for V3, DRED, VLAD and BSUB, including FIREPOWER and friendly fire. The original is unmeasured"
+state = "approximate"
 issue = 1803
 groups = ["combat"]
+target = "yr-sim --lib"
+test = "elite_missiles_at_centre_and_edge_match_hand_calculation"
+
+[[scenario]]
+scope = "A wider elite missile area reaches an allied unit outside the rookie radius"
+state = "approximate"
+issue = 1803
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "elite_area_reaches_an_ally_outside_the_rookie_radius"
+
+[[scenario]]
+scope = "A multi-cell building takes one elite missile blast at the nearest cell centre"
+state = "implemented"
+issue = 1803
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "elite_area_hits_a_multi_cell_building_once"
+
+[[scenario]]
+scope = "A missile keeps its launch rank through promotion or loss of its launcher. The original is unmeasured"
+state = "approximate"
+issue = 1803
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "rank_and_loss_after_launch_do_not_change_the_missile"
+
+[[scenario]]
+scope = "Elite missile flights save and resume on every tick without changing hashes or bytes"
+state = "implemented"
+issue = 1803
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "elite_missiles_save_and_resume_on_every_tick_of_a_flight"
+
+[[scenario]]
+scope = "Partial or hostile elite missile rule keys fall back for the missing part only"
+state = "implemented"
+issue = 1803
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "partial_or_hostile_rule_keys_fall_back_for_that_part_only"
+
+[[scenario]]
+scope = "Older matches keep ordinary missiles at elite launchers while BSUB's elite primary torpedo still fires at water"
+state = "implemented"
+issue = 1803
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "old_matches_keep_ordinary_missiles_and_bsub_elite_torpedoes"
+
+[[scenario]]
+scope = "A match measured at b510ba8d keeps every hash and save byte while firing ordinary missiles"
+state = "implemented"
+issue = 1803
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_match_from_before_elite_missiles_keeps_every_hash_and_byte"
+
+[[scenario]]
+scope = "The installed elite missile damage, warhead and area values read by hand drive V3, DRED, VLAD and BSUB hits"
+state = "implemented"
+issue = 1803
+groups = ["combat"]
+target = "yr-sim --test retail"
+test = "installed_elite_missiles_fire_their_elite_values"
+
+[[scenario]]
+scope = "Elite missiles use the elite warhead's explosion animation and impact report"
+state = "approximate"
+issue = 1803
+groups = ["combat", "audio"]
+target = "yr-app --lib"
+test = "retail_elite_missiles_use_their_own_explosion_and_report"
+
+[[scenario]]
+scope = "Elite missiles shake nearby vehicles with the elite warhead's radius and falloff. Scorch marks are not drawn"
+state = "approximate"
+issue = 1803
+groups = ["combat", "rendering"]
+target = "yr-app --lib"
+test = "retail_payloads_and_destruction_sources_use_their_own_warheads"
+
+[[scenario]]
+scope = "Restarting keeps the ordinary missile source and choice when a save predates elite missiles"
+state = "implemented"
+issue = 1803
+groups = ["combat", "save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_the_saved_elite_missiles"
+
+[[scenario]]
+scope = "An authored b510ba8d save with elite weapons keeps every byte and stays without elite missiles"
+state = "implemented"
+issue = 1803
+groups = ["save-load", "determinism"]
+target = "yr-app --lib"
+test = "a_save_from_before_elite_missiles_keeps_every_byte"
+
+[[scenario]]
+scope = "With elite weapons off and elite missiles on, only missile payloads arm the elite table and BSUB's primary stays ordinary"
+state = "implemented"
+issue = 1803
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "elite_missiles_alone_arm_the_table_and_leave_elite_weapon_names_off"
+
+[[scenario]]
+scope = "A save with an elite launch weapon and no launcher for it is refused, also with no missile in the air"
+state = "implemented"
+issue = 1803
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "an_elite_trigger_without_its_launcher_is_refused"
+
+[[scenario]]
+scope = "Launcher types that gain, lose or keep a gun as elites can all be saved and loaded"
+state = "implemented"
+issue = 1803
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "every_table_the_rules_can_make_can_be_saved"
+
+[[scenario]]
+scope = "A type that launches a missile only as an elite sets the flag that a restart reads"
+state = "implemented"
+issue = 1803
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_type_that_launches_only_as_an_elite_counts_as_armed_with_missiles"
+
+[[scenario]]
+scope = "Elite missile source ids draw the same projectile body as the ordinary missile"
+state = "implemented"
+issue = 1803
+groups = ["rendering"]
+target = "yr-render --lib"
+test = "elite_missiles_keep_the_ordinary_projectile_body"
 
 [[scenario]]
 scope = "Promotion sounds and SCATTER"

@@ -1275,6 +1275,166 @@ fn installed_elites_fire_the_weapon_their_type_names() {
     }
 }
 
+/// The elite damage and area read by hand from `[General]` and
+/// `[CombatDamage]`. FIREPOWER 1.1 raises 400 to 440, 600 to 660 and 250 to
+/// 275. The edge is one CellSpread away, at 50 percent of the centre.
+#[test]
+fn installed_elite_missiles_fire_their_elite_values() {
+    use yr_sim::{terrain::Loco, Rank, TerrainGrid};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    let kinds: Vec<_> = rules.technos().map(|t| t.id.clone()).collect();
+    let index = |id: &str| kinds.iter().position(|s| s == id).unwrap() as u16;
+    let mut base = Sim::new(3);
+    base.set_terrain(TerrainGrid::new(0, 0, 64, 64));
+    base.configure_launchers(&kinds, &rules);
+    base.configure_minimum_ranges(&kinds, &rules);
+    base.configure_bursts(&kinds, &rules);
+    base.configure_target_rules(&kinds, &rules);
+    base.configure_veterancy(&kinds, &rules);
+    base.configure_rank_bonuses(&kinds, &rules);
+    base.configure_blasts(&kinds, &rules);
+    base.configure_elite_weapons(&kinds, &rules);
+    base.configure_elite_missiles(&kinds, &rules);
+    assert!(base.arms_elite_missiles());
+    let spawn = |sim: &mut Sim, id: &str, (x, y): (Fix, Fix), owner, hp, armor| {
+        let unit = sim.next_id_peek();
+        let t = rules.techno(id).unwrap();
+        sim.step(&[
+            Command::Spawn {
+                kind: index(id),
+                x,
+                y,
+                loco: Loco::Track,
+                speed: Fix::ZERO,
+                hp,
+                armor,
+                weapon: t
+                    .primary
+                    .as_deref()
+                    .and_then(|w| WeaponSpec::trigger(&rules, w)),
+            },
+            Command::AssignOwner { id: unit, owner },
+        ]);
+        unit
+    };
+    let centre = |cell: i32| Fix::from_int(cell) + Fix::from_raw(128);
+    let promote = |sim: &mut Sim, id| {
+        for _ in 0..8 {
+            let mcv = spawn(
+                sim,
+                "AMCV",
+                (Fix::from_int(30), centre(20)),
+                yr_sim::OWNER_ENEMY,
+                1,
+                0,
+            );
+            while sim.units().iter().any(|u| u.id == mcv) {
+                sim.step(&[]);
+                assert!(sim.tick() < 5_000);
+            }
+            if sim
+                .units()
+                .iter()
+                .find(|u| u.id == id)
+                .is_some_and(|u| sim.rank(u) == Rank::Elite)
+            {
+                // V3 waits 400 ticks for SpawnRegenRate.
+                for _ in 0..500 {
+                    sim.step(&[]);
+                }
+                sim.drain_events();
+                return;
+            }
+        }
+        panic!("no elite");
+    };
+    for (kind, elite, direct, edge, offset) in [
+        ("V3", false, 200, 50, 256),
+        ("V3", true, 440, 220, 512),
+        ("DRED", false, 300, 75, 384),
+        ("DRED", true, 660, 330, 768),
+        ("VLAD", true, 660, 330, 768),
+        ("BSUB", false, 200, 50, 384),
+        ("BSUB", true, 275, 137, 768),
+    ] {
+        let mut sim = base.clone();
+        let shooter = spawn(
+            &mut sim,
+            kind,
+            (centre(20), centre(20)),
+            yr_sim::OWNER_PLAYER,
+            5_000,
+            0,
+        );
+        if elite {
+            promote(&mut sim, shooter);
+        }
+        // Spawn both targets and order the attack in one tick so auto
+        // acquisition cannot spend a paired Dreadnought missile first.
+        let target = sim.next_id_peek();
+        let ally = target + 1;
+        sim.step(&[
+            Command::Spawn {
+                kind: index("AMCV"),
+                x: centre(35),
+                y: centre(20),
+                loco: Loco::Track,
+                speed: Fix::ZERO,
+                hp: 1_000_000,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id: target,
+                owner: yr_sim::OWNER_ENEMY,
+            },
+            Command::Spawn {
+                kind: index("AMCV"),
+                x: Fix::from_raw(centre(35).raw() + offset),
+                y: centre(20),
+                loco: Loco::Track,
+                speed: Fix::ZERO,
+                hp: 1_000_000,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id: ally,
+                owner: yr_sim::OWNER_PLAYER,
+            },
+            Command::Attack {
+                id: shooter,
+                target,
+            },
+        ]);
+        assert_eq!(sim.projectiles().len(), 1, "{kind} {elite}");
+        assert_eq!(
+            sim.projectiles()[0].origin.unwrap().shooter,
+            shooter,
+            "{kind} {elite}"
+        );
+        sim.step(&[Command::Destroy { id: shooter }]);
+        for _ in 0..2_000 {
+            if sim.projectiles().is_empty() {
+                break;
+            }
+            sim.step(&[]);
+        }
+        assert!(sim.projectiles().is_empty(), "{kind} {elite}");
+        let hp = |sim: &Sim, id| sim.units().iter().find(|u| u.id == id).unwrap().hp;
+        assert_eq!(hp(&sim, target), 1_000_000 - direct, "{kind} {elite}");
+        assert_eq!(hp(&sim, ally), 1_000_000 - edge, "{kind} {elite}");
+    }
+}
+
 #[test]
 fn installed_prism_tank_uses_weapon_one_without_area_damage() {
     use yr_sim::{terrain::Loco, TerrainGrid, OWNER_ENEMY, OWNER_PLAYER};

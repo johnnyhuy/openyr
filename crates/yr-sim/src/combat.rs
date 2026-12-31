@@ -106,16 +106,21 @@ impl WeaponSpec {
     /// Resolve a rules weapon (by ID) against all armour classes.
     /// `None` when data is incomplete or outside the native weapon-field domain.
     pub fn from_rules(rules: &Rules, weapon_id: &str) -> Option<WeaponSpec> {
-        Self::resolve(rules, weapon_id, true)
+        Self::resolve(rules, weapon_id, true, false)
+    }
+
+    /// The ordinary weapon, or its elite missile payload when one is set.
+    pub fn from_rules_for(rules: &Rules, weapon_id: &str, elite: bool) -> Option<WeaponSpec> {
+        Self::resolve(rules, weapon_id, true, elite)
     }
 
     /// Keep a unit's original trigger in its setup and production records.
     /// Per-kind launch profiles replace it when selecting a target.
     pub fn trigger(rules: &Rules, weapon_id: &str) -> Option<Self> {
-        Self::resolve(rules, weapon_id, false)
+        Self::resolve(rules, weapon_id, false, false)
     }
 
-    fn resolve(rules: &Rules, weapon_id: &str, payload: bool) -> Option<Self> {
+    fn resolve(rules: &Rules, weapon_id: &str, payload: bool, elite: bool) -> Option<Self> {
         let w = rules.weapons.get(weapon_id)?;
         let missile = w.missile.as_ref().filter(|_| payload);
         if !w.defined {
@@ -126,7 +131,7 @@ impl WeaponSpec {
             return None;
         }
         let warhead = rules.warheads.get(if payload {
-            w.impact_warhead()?
+            w.impact_warhead_for(elite)?
         } else {
             w.warhead.as_deref()?
         })?;
@@ -157,15 +162,16 @@ impl WeaponSpec {
                 }
             }
         };
+        let id = w.source_id_for(payload && elite);
+        let source = rules.unique_source(id).then_some(id);
+        let damage = if payload {
+            w.damage_for(elite)?
+        } else {
+            w.damage?
+        };
         let weapon = WeaponSpec {
-            source: (rules
-                .weapons
-                .iter()
-                .filter(|entry| entry.source_id() == w.source_id())
-                .count()
-                == 1)
-                .then(|| w.source_id()),
-            damage: missile.map(|m| m.damage).or(w.damage)?,
+            source,
+            damage,
             rof_ticks: u32::try_from(w.rof.unwrap_or(0).max(0)).ok()?,
             range: cells_to_leptons(range),
             projectile_speed,
@@ -276,6 +282,36 @@ mod tests {
             );
         }
         assert_eq!(sim.units()[0].hp, 935);
+    }
+
+    #[test]
+    fn source_uniqueness_checks_ordinary_and_elite_ids_alike() {
+        let ini = yr_formats::IniFile::parse(
+            "[VehicleTypes]\n0=Tank\n1=Other\n[AircraftTypes]\n0=Missile\n\
+             [Tank]\nPrimary=A\nSecondary=W\nSpawns=Missile\n\
+             [Other]\nPrimary=W\0ELITE\n\
+             [A]\nDamage=10\nROF=10\nRange=5\nProjectile=Shot\nWarhead=WH\n\
+             [W]\nSpawner=yes\nDamage=1\nROF=10\nRange=10\nProjectile=Order\nWarhead=Special\n\
+             [W\0ELITE]\nDamage=10\nROF=10\nRange=5\nProjectile=Shot\nWarhead=WH\n\
+             [Missile]\nMissileSpawn=yes\nSpeed=10\n\
+             [Shot]\nImage=DOT\n[Order]\nInviso=yes\n\
+             [General]\nWType=Missile\nWDamage=20\nWEliteDamage=40\n\
+             [CombatDamage]\nWWarhead=WH\nWEliteWarhead=EWH\n[WH]\n[EWH]\n[Special]\n",
+        );
+        let rules = Rules::load(&ini, &yr_formats::IniFile::default());
+        let w = rules.weapons.get("W").unwrap();
+        let clash = rules.weapons.get("W\0ELITE").unwrap();
+        assert_eq!(w.elite_source_id(), clash.source_id());
+        assert_eq!(
+            WeaponSpec::from_rules(&rules, "W\0ELITE").unwrap().source,
+            None
+        );
+        assert_eq!(
+            WeaponSpec::from_rules_for(&rules, "W", true)
+                .unwrap()
+                .source,
+            None
+        );
     }
 
     #[test]

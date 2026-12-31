@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::BTreeSet;
 
 fn row(kind: u16) -> Sim {
     let mut sim = Sim::new(1);
@@ -140,6 +141,15 @@ fn retail_payloads_and_destruction_sources_use_their_own_warheads() {
         response(&sim, &sources, &[hit(key("V3Launcher"))]),
         [30, 12, 0]
     );
+    let v3 = rules.weapons.get("V3Launcher").unwrap();
+    assert_eq!(
+        response(&sim, &sources, &[hit(v3.source_id_for(true))]),
+        [42, 36, 36]
+    );
+    for name in ["DredLauncher", "CruiseLauncher"] {
+        let elite = rules.weapons.get(name).unwrap().source_id_for(true);
+        assert_eq!(response(&sim, &sources, &[hit(elite)]), [0; 3], "{name}");
+    }
     // Include bombs and collisions that share line art. Only the
     // payload determines whether a nearby vehicle responds.
     let mut users = BTreeSet::new();

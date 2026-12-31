@@ -613,6 +613,16 @@ A save from before elite weapons omits the object. Its elites keep their
 ordinary weapons, and it re-encodes byte for byte with the same state hash.
 Restart keeps it that way. Older builds can reject a save containing it.
 
+New matches that include elite missile payloads set `missiles: true` on the
+`elites` object and add their entries to its weapon and table maps (#1803).
+The flag is omitted when false and hashed when present. A save from before
+it omits the flag, keeps every byte and hash, and fires ordinary missiles
+even if it already has elite weapon entries. Restart keeps that choice.
+Saving and loading refuse an elite weapon that launches a missile without
+its entry in the elite launchers, because the elite would fire the trigger
+instead, a shot for one damage. A type may trade its missile for a gun as an
+elite, or gain one, so no other difference between the two tables is refused.
+
 ## Building occupants
 
 New skirmishes with eligible structures store a per-kind garrison table,

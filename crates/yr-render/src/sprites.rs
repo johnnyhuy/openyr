@@ -639,16 +639,8 @@ impl SpriteBank {
     }
 
     fn fired_warhead(&self, source: u64) -> Option<&yr_formats::IniSection> {
-        let mut matches = self
-            .rules
-            .weapons
-            .iter()
-            .filter(|weapon| weapon.source_id() == source);
-        let weapon = matches.next()?;
-        if matches.next().is_some() {
-            return None;
-        }
-        let warhead = weapon.impact_warhead()?;
+        let (weapon, elite) = self.rules.weapon_for_source(source)?;
+        let warhead = weapon.impact_warhead_for(elite)?;
         self.rules_ini.section(warhead)
     }
 
@@ -783,15 +775,7 @@ impl SpriteBank {
     }
 
     fn projectile_art(&self, source: u64) -> Option<&yr_formats::IniSection> {
-        let mut matches = self
-            .rules
-            .weapons
-            .iter()
-            .filter(|w| w.source_id() == source);
-        let weapon = matches.next()?;
-        if matches.next().is_some() {
-            return None;
-        }
+        let (weapon, _) = self.rules.weapon_for_source(source)?;
         crate::projectiles::projectile_art(&self.rules, &self.art_ini, weapon)
     }
 

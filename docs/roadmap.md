@@ -1171,8 +1171,10 @@ Johnny on 2026-10-31.
 - [ ] Offer more infantry, and the vehicles that need a new system (#1814).
 - [ ] Play the promotion sounds and let units that list `SCATTER` move out
       of danger (#1785).
-- [ ] Give the missiles of an elite `V3`, `DRED` and `BSUB` the elite damage
-      and warhead that `[General]` and `[CombatDamage]` give them (#1785).
+- [x] Give the missiles of an elite `V3`, `DRED` (also `VLAD`) and `BSUB` the
+      elite damage and warhead that `[General]` and `[CombatDamage]` give
+      them (#1803). Older saves keep ordinary missiles. The rank is taken
+      when the shot leaves, and the original game has not been compared.
 - [ ] Heal the 19 installed types that set `SelfHealing=yes` whatever their
       rank (#1799).
 - [x] Send a loaded harvester to the nearest refinery it can reach in new

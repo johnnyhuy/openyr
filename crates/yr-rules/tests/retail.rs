@@ -122,6 +122,69 @@ fn elite_slots_resolve_the_installed_weapon_and_projectile_chains() {
 }
 
 #[test]
+fn installed_elite_missiles_match_the_values_read_by_hand() {
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = AssetFs::open(&dir).unwrap();
+    let ini = fs.read_ini("RULESMD.INI").unwrap();
+    let rules = Rules::load(&ini, &fs.read_ini("ARTMD.INI").unwrap());
+    let dec = |text: &str| Decimal::parse(text).unwrap();
+    for (weapon, damage, elite_damage, warhead, elite_warhead) in [
+        ("V3Launcher", 200, 400, "V3WH", "V3EWH"),
+        ("DredLauncher", 300, 600, "DMISLWH", "DMISLEWH"),
+        ("CruiseLauncher", 200, 250, "CMISLWH", "CMISLEWH"),
+    ] {
+        let w = rules.weapons.get(weapon).unwrap();
+        let m = w.missile.as_ref().unwrap();
+        assert_eq!((m.damage, m.elite_damage), (damage, Some(elite_damage)));
+        assert_eq!(m.warhead, warhead);
+        assert_eq!(m.elite_warhead.as_deref(), Some(elite_warhead));
+        assert_eq!(w.damage_for(false), Some(damage));
+        assert_eq!(w.damage_for(true), Some(elite_damage));
+        assert_eq!(w.impact_warhead_for(false), Some(warhead));
+        assert_eq!(w.impact_warhead_for(true), Some(elite_warhead));
+        assert!(w.has_elite_missile());
+        assert_ne!(w.source_id_for(false), w.source_id_for(true));
+        assert!(rules.warheads.get(elite_warhead).unwrap().defined);
+    }
+    for (name, spread, edge) in [
+        ("V3WH", "1", ".25"),
+        ("V3EWH", "2", ".5"),
+        ("DMISLWH", "1.5", ".25"),
+        ("DMISLEWH", "3", ".5"),
+        ("CMISLWH", "1.5", ".25"),
+        ("CMISLEWH", "3", ".5"),
+    ] {
+        let wh = rules.warheads.get(name).unwrap();
+        assert_eq!(wh.cell_spread, Some(dec(spread)), "{name}");
+        assert_eq!(wh.percent_at_max, Some(dec(edge)), "{name}");
+        assert_eq!(
+            ini.section(name).unwrap().get_bool("Rocker"),
+            Some(wh.id == "V3WH" || wh.id == "V3EWH")
+        );
+        assert_eq!(
+            ini.section(name).unwrap().get("AnimList"),
+            Some(if wh.id.ends_with("EWH") {
+                "MININUKE"
+            } else {
+                "XGRYSML1,XGRYSML2,EXPLOSML,XGRYMED1,XGRYMED2,EXPLOMED,EXPLOLRG,TWLT070"
+            }),
+            "{name}"
+        );
+    }
+    let v3 = rules.warheads.get("V3WH").unwrap();
+    let v3e = rules.warheads.get("V3EWH").unwrap();
+    assert_eq!(v3.verse(Armor::ALL[3]), dec("90%"));
+    assert_eq!(v3e.verse(Armor::ALL[3]), dec("80%"));
+    assert_eq!(v3.verse(Armor::ALL[7]), dec("100%"));
+    assert_eq!(v3e.verse(Armor::ALL[7]), dec("75%"));
+    assert_eq!(v3.verse(Armor::ALL[0]), dec("100%"));
+    assert_eq!(v3e.verse(Armor::ALL[0]), dec("100%"));
+}
+
+#[test]
 fn prism_tank_reads_its_charge_turret_values() {
     let Some(r) = retail() else {
         eprintln!("skip: retail install not present");

@@ -154,11 +154,7 @@ struct Body {
 
 impl Body {
     fn load(fs: &AssetFs, rules: &Rules, art: &IniFile, source: u64) -> Option<Self> {
-        let mut matches = rules.weapons.iter().filter(|w| w.source_id() == source);
-        let weapon = matches.next()?;
-        if matches.next().is_some() {
-            return None;
-        }
+        let (weapon, _) = rules.weapon_for_source(source)?;
         let image = body_image(rules, weapon)?;
         if !safe_image(image) {
             return None;
@@ -671,6 +667,28 @@ mod tests {
             .get(&fs, &rules, &art, &pal, source, Some(motion(0, false)))
             .is_some());
         println!("DRAGON: 32x24x16, MEDUSA: 32 body frames on 19x19 plus empty half; all source pixels match");
+    }
+
+    #[test]
+    fn elite_missiles_keep_the_ordinary_projectile_body() {
+        let Some(dir) = install_dir() else {
+            return;
+        };
+        let fs = AssetFs::open(&dir).unwrap();
+        let ini = |name| IniFile::parse(&String::from_utf8_lossy(fs.read(name).unwrap()));
+        let art = ini("ARTMD.INI");
+        let rules = Rules::load(&ini("RULESMD.INI"), &art);
+        for (weapon, image) in [
+            ("V3Launcher", "V3ROCKET"),
+            ("DredLauncher", "DMISL"),
+            ("CruiseLauncher", "BSUBMISL"),
+        ] {
+            let w = rules.weapons.get(weapon).unwrap();
+            let coal = Body::load(&fs, &rules, &art, w.source_id_for(false)).unwrap();
+            let elite = Body::load(&fs, &rules, &art, w.source_id_for(true)).unwrap();
+            assert_eq!(elite.voxel_image, coal.voxel_image, "{weapon}");
+            assert_eq!(elite.voxel_image.as_deref(), Some(image), "{weapon}");
+        }
     }
 
     #[test]

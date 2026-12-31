@@ -886,6 +886,7 @@ pub struct SetupMode {
     veterancy: bool,
     rank_bonuses: bool,
     elite_weapons: bool,
+    elite_missiles: bool,
     charge_turrets: bool,
     gattlings: bool,
     defence_gattlings: bool,
@@ -908,6 +909,7 @@ impl From<MatchRules> for SetupMode {
             veterancy: true,
             rank_bonuses: true,
             elite_weapons: true,
+            elite_missiles: true,
             charge_turrets: true,
             gattlings: true,
             defence_gattlings: true,
@@ -985,6 +987,7 @@ pub(crate) fn load_with_setup(
         veterancy: mode.veterancy,
         rank_bonuses: mode.rank_bonuses,
         elite_weapons: mode.elite_weapons,
+        elite_missiles: mode.elite_missiles,
         charge_turrets: mode.charge_turrets,
         gattlings: mode.gattlings,
         defence_gattlings: mode.defence_gattlings,
@@ -1169,6 +1172,7 @@ pub fn setup(
             veterancy: true,
             rank_bonuses: true,
             elite_weapons: true,
+            elite_missiles: true,
             charge_turrets: true,
             gattlings: true,
             defence_gattlings: true,
@@ -1272,6 +1276,7 @@ struct MatchSetup<'a> {
     veterancy: bool,
     rank_bonuses: bool,
     elite_weapons: bool,
+    elite_missiles: bool,
     charge_turrets: bool,
     gattlings: bool,
     defence_gattlings: bool,
@@ -1306,6 +1311,7 @@ fn setup_profile(
         veterancy,
         rank_bonuses,
         elite_weapons,
+        elite_missiles,
         charge_turrets,
         gattlings,
         defence_gattlings,
@@ -1772,6 +1778,11 @@ fn setup_profile(
         // Matches that began before #1804 keep single-target hits.
         if split_shots {
             sim.configure_split_shots(&kinds, rules);
+        }
+        // Saves before #1803 can already have elite weapons and no elite
+        // missile payloads.
+        if elite_missiles {
+            sim.configure_elite_missiles(&kinds, rules);
         }
         if build_limits {
             sim.configure_build_limits(&kinds, rules);
@@ -2746,6 +2757,7 @@ impl Session {
                 veterancy: self.sim.promotes_units(),
                 rank_bonuses: self.sim.grants_rank_bonuses(),
                 elite_weapons: self.sim.arms_elites(),
+                elite_missiles: self.sim.arms_elite_missiles(),
                 charge_turrets: self.sim.arms_charge_turrets(),
                 gattlings: self.sim.spins_gattlings(),
                 defence_gattlings: self.sim.spins_defence_gattlings(),
@@ -3760,6 +3772,97 @@ pub(crate) mod save_tests {
             assert_eq!(restored.restart_mode().elite_weapons, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_elite_missiles() {
+        assert!(SetupMode::from(MatchRules::Current).elite_missiles);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[General]\nVeteranRatio=3.0\nVeteranCap=2\nMissileType=Missile\n\
+                 MissileDamage=200\nMissileEliteDamage=250\n[InfantryTypes]\n0=GI\n\
+                 [AircraftTypes]\n0=Missile\n[GI]\nCost=200\nPrimary=Gun\nElitePrimary=GunE\n\
+                 Secondary=Launch\nSpawns=Missile\n[Gun]\nDamage=8\nROF=20\nRange=4\nWarhead=AP\n\
+                 [GunE]\nDamage=20\nROF=20\nRange=4\nWarhead=AP\n[Launch]\nDamage=1\nROF=50\n\
+                 Range=20\nSpawner=yes\nWarhead=Special\nProjectile=Order\n[Order]\nInviso=yes\n\
+                 [Missile]\nMissileSpawn=yes\nSpeed=20\n[CombatDamage]\n\
+                 MissileWarhead=MissileWH\nMissileEliteWarhead=MissileEWH\n\
+                 [MissileWH]\nCellSpread=1.5\nPercentAtMax=.25\n\
+                 [MissileEWH]\nCellSpread=3\nPercentAtMax=.5\n[AP]\n[Special]\n",
+            ),
+            &Default::default(),
+        );
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        session.sim.configure_launchers(&["GI".into()], &rules);
+        session.sim.configure_veterancy(&["GI".into()], &rules);
+        let launch = rules.weapons.get("Launch").unwrap();
+        for current in [false, true] {
+            session.sim.configure_elite_weapons(&["GI".into()], &rules);
+            if current {
+                session.sim.configure_elite_missiles(&["GI".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert!(restored.sim.arms_elites());
+            assert_eq!(restored.sim.arms_elite_missiles(), current);
+            assert!(restored.restart_mode().elite_weapons);
+            assert_eq!(restored.restart_mode().elite_missiles, current);
+            let expected = if current {
+                launch.source_id_for(true)
+            } else {
+                launch.source_id()
+            };
+            assert_eq!(restored.sim.missile_source(0, true, true), Some(expected));
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn a_save_from_before_elite_missiles_keeps_every_byte() {
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[General]\nVeteranRatio=3.0\nVeteranCap=2\nMissileType=Missile\n\
+                 MissileDamage=200\nMissileEliteDamage=250\n[InfantryTypes]\n0=GI\n\
+                 [AircraftTypes]\n0=Missile\n[GI]\nCost=200\nPrimary=Gun\nElitePrimary=GunE\n\
+                 Secondary=Launch\nSpawns=Missile\n[Gun]\nDamage=8\nROF=20\nRange=4\nWarhead=AP\n\
+                 [GunE]\nDamage=20\nROF=20\nRange=4\nWarhead=AP\n[Launch]\nDamage=1\nROF=50\n\
+                 Range=20\nSpawner=yes\nWarhead=Special\nProjectile=Order\n[Order]\nInviso=yes\n\
+                 [Missile]\nMissileSpawn=yes\nSpeed=20\n[CombatDamage]\n\
+                 MissileWarhead=MissileWH\nMissileEliteWarhead=MissileEWH\n\
+                 [MissileWH]\nCellSpread=1.5\nPercentAtMax=.25\n\
+                 [MissileEWH]\nCellSpread=3\nPercentAtMax=.5\n[AP]\n[Special]\n",
+            ),
+            &Default::default(),
+        );
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        session.sim.configure_veterancy(&["GI".into()], &rules);
+        session.sim.configure_elite_weapons(&["GI".into()], &rules);
+        let saved = crate::snapshot::encode(&session).unwrap();
+        // The bytes and FNV-1a hash measured at b510ba8d for this authored
+        // save, which already contains elite weapons but no elite missiles.
+        assert_eq!(saved.len(), 6853);
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        for byte in &saved {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        assert_eq!(hash, 0x510c_f35c_49e1_b61b);
+        let mut restored = fresh("GI", 200, None);
+        crate::snapshot::restore(&mut restored, &saved).unwrap();
+        assert!(restored.sim.arms_elites());
+        assert!(!restored.sim.arms_elite_missiles());
+        assert!(restored.restart_mode().elite_weapons);
+        assert!(!restored.restart_mode().elite_missiles);
+        assert_eq!(
+            restored.sim.missile_source(0, true, true),
+            Some(rules.weapons.get("Launch").unwrap().source_id())
+        );
+        assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
     }
 
     #[test]

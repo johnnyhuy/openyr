@@ -11,8 +11,13 @@ pub(super) struct Blast {
 }
 
 impl Blast {
-    pub(super) fn load(weapon: &WeaponType, ini: &IniFile, rules: &Rules) -> Option<Self> {
-        let name = weapon.impact_warhead()?;
+    pub(super) fn load(
+        weapon: &WeaponType,
+        ini: &IniFile,
+        rules: &Rules,
+        elite: bool,
+    ) -> Option<Self> {
+        let name = weapon.impact_warhead_for(elite)?;
         if ini.section(name)?.get_bool("Rocker") != Some(true) {
             return None;
         }

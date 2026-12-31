@@ -19,7 +19,7 @@ pub struct TrailLaunch {
 
 impl TrailLaunch {
     pub(in crate::effects) fn matches(&self, muzzles: &Muzzles, weapon: u64) -> bool {
-        muzzles.source(self.kind, self.gun()) == Some(weapon)
+        muzzles.matches(self.kind, self.gun(), weapon)
     }
 
     pub(in crate::effects) fn gun(&self) -> Gun {

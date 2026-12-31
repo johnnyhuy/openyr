@@ -26,6 +26,7 @@ pub(crate) struct Gun {
 struct FiringPoints {
     weapon: String,
     source: u64,
+    elite_missile: Option<u64>,
     offsets: Option<[[i16; 3]; 2]>,
 }
 
@@ -107,6 +108,7 @@ impl Muzzles {
                 FiringPoints {
                     weapon: weapon.id.clone(),
                     source: weapon.source_id(),
+                    elite_missile: weapon.has_elite_missile().then(|| weapon.elite_source_id()),
                     offsets,
                 },
             );
@@ -166,16 +168,24 @@ impl Muzzles {
     fn missile_mount(&self, launch: yr_sim::Launch, source: u64) -> (f32, f32) {
         [false, true]
             .into_iter()
-            .filter_map(|secondary| {
+            .find_map(|secondary| {
                 let gun = Gun {
                     mode: None,
                     secondary,
                     elite: launch.elite,
                 };
-                self.point(launch.kind, launch.facing, gun, launch.second, [0; 2])
+                let points = self.mount(launch.kind, gun)?;
+                (points.source == source || points.elite_missile == Some(source)).then(|| {
+                    points.offsets.map_or((0., 0.), |offsets| {
+                        yr_render::tilted_firing_offset(
+                            launch.facing,
+                            offsets[usize::from(launch.second)],
+                            [0; 2],
+                        )
+                    })
+                })
             })
-            .find(|(weapon, _)| *weapon == source)
-            .map_or((0., 0.), |(_, p)| p)
+            .unwrap_or((0., 0.))
     }
 
     fn mount(&self, kind: u16, gun: Gun) -> Option<&FiringPoints> {
@@ -192,6 +202,11 @@ impl Muzzles {
 
     pub(super) fn source(&self, kind: u16, gun: Gun) -> Option<u64> {
         Some(self.mount(kind, gun)?.source)
+    }
+
+    pub(super) fn matches(&self, kind: u16, gun: Gun, source: u64) -> bool {
+        self.mount(kind, gun)
+            .is_some_and(|p| p.source == source || p.elite_missile == Some(source))
     }
 
     pub(super) fn window_source(&self, kind: u16, elite: bool) -> Option<u64> {
@@ -328,7 +343,7 @@ impl Path {
             ..
         } = launch;
         let mount = muzzles.mount(kind, launch.gun())?;
-        if mount.source != weapon {
+        if !muzzles.matches(kind, launch.gun(), weapon) {
             return None;
         }
         let base = mount.offsets.map_or((0., 0.), |pair| {
@@ -1153,6 +1168,51 @@ mod tests {
             }
         }
         assert!(checked >= 17, "only {checked} slots with line art");
+    }
+
+    #[test]
+    fn elite_missile_mount_and_line_trail_keep_the_elite_source() {
+        const RULES: &str = "[VehicleTypes]\n0=V3\n[V3]\nPrimary=Launch\nSpawns=Package\n\
+            [AircraftTypes]\n0=Package\n[Package]\nMissileSpawn=yes\nSpeed=15\nImage=ROCKET\n\
+            [Launch]\nSpawner=yes\nDamage=1\nROF=150\nRange=18\nProjectile=Order\nWarhead=Special\n\
+            [Order]\nInviso=yes\n[General]\nPodRocketType=Package\nPodRocketDamage=200\n\
+            PodRocketEliteDamage=400\n[CombatDamage]\nPodWarhead=WH\nPodEliteWarhead=EWH\n\
+            [WH]\nCellSpread=1\n[EWH]\nCellSpread=2\n[Special]\n";
+        const ART: &str = "[V3]\nPrimaryFireFLH=100,0,50\n[ROCKET]\nUseLineTrail=yes\n\
+             LineTrailColor=255,0,0\nLineTrailColorDecrement=10\n";
+        let ini = IniFile::parse(RULES);
+        let art = IniFile::parse(ART);
+        let rules = Rules::load(&ini, &art);
+        let mut muzzles = Muzzles::default();
+        muzzles.register(0, rules.techno("V3").unwrap(), &rules, &art);
+        let weapon = rules.weapons.get("Launch").unwrap();
+        let elite = weapon.source_id_for(true);
+        assert_ne!(elite, weapon.source_id());
+        let launch: yr_sim::Launch = serde_json::from_value(serde_json::json!({
+            "kind": 0,
+            "facing": 64,
+            "start": [0, 0],
+            "remaining": 0,
+            "elite": true,
+        }))
+        .unwrap();
+        let expected = yr_render::firing_offset(64, [100, 0, 50]);
+        assert_ne!(expected.0, 0.);
+        assert_eq!(muzzles.missile_mount(launch, elite), expected);
+        let trail = TrailLaunch {
+            kind: 0,
+            facing: 64,
+            mode: None,
+            secondary: false,
+            elite: true,
+            follow_up: false,
+            travelled: 0.,
+            height: 0,
+            tilt: [0; 2],
+        };
+        let path = Path::from_launch(trail, &muzzles, elite).expect("elite line trail start");
+        assert!((path.origin.0 - expected.0).abs() < 0.01);
+        assert!((path.origin.1 - expected.1).abs() < 0.01);
     }
 
     #[test]

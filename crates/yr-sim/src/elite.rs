@@ -30,6 +30,10 @@ pub(crate) struct Elites {
     /// can fire from. The slots without an elite name are here too.
     weapons: BTreeMap<u16, BTreeMap<u8, WeaponSpec>>,
     pub(crate) tables: Arsenal,
+    /// Elite missile payloads are included in this table. Older saves
+    /// omit the flag and keep their ordinary missiles.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) missiles: bool,
 }
 
 /// The same tables the match keeps for ordinary weapons.
@@ -128,7 +132,11 @@ pub fn elite_type(rules: &Rules, t: &TechnoType) -> Option<TechnoType> {
 
 impl Elites {
     pub(crate) fn empty(&self) -> bool {
-        self.weapons.is_empty() && self.tables.kinds().next().is_none()
+        self.weapons.is_empty() && self.tables.kinds().next().is_none() && !self.missiles
+    }
+
+    fn has_kind(&self, kind: u16) -> bool {
+        self.weapons.contains_key(&kind)
     }
 
     pub(crate) fn hash(&self, h: &mut Hasher) {
@@ -151,6 +159,9 @@ impl Elites {
         t.bursts.hash(h);
         t.target_rules.hash(h);
         t.blasts.hash(h);
+        if self.missiles {
+            h.write_u64(u64::from_be_bytes(*b"ELITEMSL"));
+        }
     }
 }
 
@@ -185,13 +196,68 @@ impl Sim {
             .collect();
         let occupant = |kind| weapons.get(&kind)?.get(&OCCUPANT).copied();
         let tables = Arsenal {
-            launchers: Launchers::load(&types, rules),
+            launchers: Launchers::load(&types, rules, false),
             minimum_ranges: MinimumRanges::load(&types, rules),
             bursts: Bursts::load(&types, rules),
             target_rules: TargetRules::load(&types, rules),
-            blasts: Blasts::load(&types, rules, &self.veterancy, occupant),
+            blasts: Blasts::load(&types, rules, &self.veterancy, occupant, false),
         };
-        self.elites = Elites { weapons, tables };
+        self.elites = Elites {
+            weapons,
+            tables,
+            missiles: false,
+        };
+    }
+
+    /// New matches only, after the weapon tables. A type whose launcher
+    /// carries elite missile values is included in the same elite table.
+    /// With elite weapons off, only those missile payloads are included.
+    /// A type that has only a secondary launcher is not supported.
+    pub fn configure_elite_missiles(&mut self, kinds: &[String], rules: &Rules) {
+        let mut named = Vec::new();
+        let mut fires_missile = Vec::new();
+        for (kind, t) in types(kinds, rules) {
+            if t.kind == TechnoKind::Building || !self.veterancy.makes_elites(kind) {
+                continue;
+            }
+            let armed = self.elites.has_kind(kind);
+            let elite = elite_type(rules, t).filter(|_| armed);
+            let elite = elite.unwrap_or_else(|| t.clone());
+            let fires = [&elite.primary, &elite.secondary]
+                .into_iter()
+                .flatten()
+                .filter_map(|id| rules.weapons.get(id))
+                .any(yr_rules::WeaponType::has_elite_missile);
+            if !armed && !fires {
+                continue;
+            }
+            if fires {
+                fires_missile.push(kind);
+            }
+            named.push((kind, elite));
+        }
+        let weapons: BTreeMap<_, _> = (named.iter())
+            .map(|(kind, t)| (*kind, self.elite_slots(*kind, t, rules)))
+            .filter(|(_, slots)| !slots.is_empty())
+            .collect();
+        let types: Vec<_> = (named.iter())
+            .filter(|(kind, _)| weapons.contains_key(kind))
+            .map(|(kind, t)| (*kind, t))
+            .collect();
+        let occupant = |kind| weapons.get(&kind)?.get(&OCCUPANT).copied();
+        let tables = Arsenal {
+            launchers: Launchers::load(&types, rules, true),
+            minimum_ranges: MinimumRanges::load(&types, rules),
+            bursts: Bursts::load(&types, rules),
+            target_rules: TargetRules::load(&types, rules),
+            blasts: Blasts::load(&types, rules, &self.veterancy, occupant, true),
+        };
+        let missiles = fires_missile.iter().any(|kind| weapons.contains_key(kind));
+        self.elites = Elites {
+            weapons,
+            tables,
+            missiles,
+        };
     }
 
     /// Each slot as the ordinary table for it resolves a weapon.
@@ -222,6 +288,10 @@ impl Sim {
         !self.elites.empty()
     }
 
+    pub fn arms_elite_missiles(&self) -> bool {
+        self.elites.missiles
+    }
+
     /// The ordinary set, or the elite one if this kind has it.
     pub(crate) fn tables(&self, kind: u16, elite: bool) -> Option<Tables<'_>> {
         if !elite {
@@ -234,14 +304,14 @@ impl Sim {
                 blasts: &self.blasts,
             });
         }
-        let t = &self.elites.tables;
-        self.elites.weapons.contains_key(&kind).then_some(Tables {
+        let table = self.elites.has_kind(kind).then_some(&self.elites.tables)?;
+        Some(Tables {
             elite,
-            launchers: &t.launchers,
-            minimum_ranges: &t.minimum_ranges,
-            bursts: &t.bursts,
-            target_rules: &t.target_rules,
-            blasts: &t.blasts,
+            launchers: &table.launchers,
+            minimum_ranges: &table.minimum_ranges,
+            bursts: &table.bursts,
+            target_rules: &table.target_rules,
+            blasts: &table.blasts,
         })
     }
 
@@ -293,6 +363,9 @@ impl Sim {
 
     pub(crate) fn validate_elites(&self) -> Result<(), SaveError> {
         let (weapons, tables) = (&self.elites.weapons, &self.elites.tables);
+        if self.elites.missiles {
+            require(!weapons.is_empty(), "elite missiles without weapons")?;
+        }
         for (&kind, slots) in weapons {
             require(
                 self.veterancy.makes_elites(kind) && !slots.is_empty(),
@@ -321,6 +394,17 @@ impl Sim {
             tables.kinds().all(|kind| weapons.contains_key(kind)),
             "elite tables without a weapon",
         )?;
+        if self.elites.missiles {
+            // Without its launcher the elite fires the trigger, a shot for one
+            // damage. Rules can change anything else about a launcher.
+            for (&kind, slots) in weapons {
+                require(
+                    !(slots.get(&PRIMARY)).is_some_and(|w| self.launchers.triggered_by(w))
+                        || tables.launchers.has_kind(kind),
+                    "elite weapon without its launcher",
+                )?;
+            }
+        }
         tables.launchers.validate()?;
         tables.minimum_ranges.validate()?;
         tables.bursts.validate()?;
@@ -328,3 +412,6 @@ impl Sim {
         tables.blasts.validate(&self.veterancy)
     }
 }
+
+#[cfg(test)]
+mod missile_tests;
