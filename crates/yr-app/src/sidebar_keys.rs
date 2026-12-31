@@ -28,9 +28,7 @@ impl App {
         self.cancel_pointer_action();
         self.sidebar_view.select(category);
         // Follow mouse tabs: dismiss placement/services, retain attack-move.
-        self.placing = None;
-        self.force_shield_targeting = false;
-        self.service_mode = ServiceMode::None;
+        self.end_sidebar_modes();
         self.view.dirty = true;
         true
     }

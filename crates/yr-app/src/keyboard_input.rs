@@ -269,9 +269,7 @@ impl App {
             {
                 self.order_feedback.clear();
                 self.cancel_pointer_action();
-                self.placing = None;
-                self.service_mode = ServiceMode::None;
-                self.force_shield_targeting = false;
+                self.end_sidebar_modes();
                 self.attack_move = true;
             }
             KeyCode::KeyK if !repeat => self.toggle_service(ServiceMode::Repair),

@@ -36,9 +36,7 @@ impl App {
         self.groups.interrupt();
         self.interrupt_type_press();
         self.cancel_pointer_action();
-        self.placing = None;
-        self.service_mode = ServiceMode::None;
-        self.attack_move = false;
+        self.end_click_modes();
         let message = if was_following {
             "Follow stopped"
         } else if let Some(id) = target {

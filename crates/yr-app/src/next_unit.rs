@@ -48,9 +48,7 @@ impl App {
         self.interrupt_type_press();
         self.groups.interrupt();
         self.cancel_pointer_action();
-        self.placing = None;
-        self.service_mode = ServiceMode::None;
-        self.attack_move = false;
+        self.end_click_modes();
         if let Some((_, cell)) = target {
             let size = self.camera_size();
             self.center_world_at(cell, (size.0.saturating_sub(SIDEBAR_W), size.1));

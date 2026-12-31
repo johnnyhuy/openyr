@@ -112,9 +112,7 @@ impl App {
         self.type_press = (!types.is_empty()).then(|| (now, types, self.selected.clone()));
         self.groups.interrupt();
         self.cancel_pointer_action();
-        self.placing = None;
-        self.service_mode = ServiceMode::None;
-        self.attack_move = false;
+        self.end_click_modes();
         self.order_feedback.type_selection(self.selected.len(), now);
         self.view.dirty = true;
         true

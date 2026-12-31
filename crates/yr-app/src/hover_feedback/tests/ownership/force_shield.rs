@@ -43,7 +43,11 @@ fn arm(app: &mut App) {
 
 /// An authored lab, plant and house on the Defences page fixture.
 fn shield_app() -> (App, u32, u32) {
-    let (mut app, _, _) = scene(SIZE);
+    let (app, _, _) = scene(SIZE);
+    shield_base(app)
+}
+
+fn shield_base(mut app: App) -> (App, u32, u32) {
     arm(&mut app);
     place(&mut app, "GAPOWR", (18, 20), 200);
     let lab = place(&mut app, "GATECH", (20, 20), -50);
@@ -319,7 +323,7 @@ fn force_shield_targeting_ends_on_lab_loss_pause_finish_and_sidebar_clicks() {
         click_shield(&mut app);
         match route {
             0 => {
-                // Radar strip at the top of the sidebar.
+                // The dark radar panel at the top of the sidebar.
                 click_at(&mut app, (f64::from(SIZE.0 - 84), 100.0));
             }
             1 => {
@@ -566,4 +570,151 @@ fn force_shield_off_map_click_keeps_targeting_and_shroud_is_allowed() {
             > 0
     );
     println!("An off map click keeps targeting and a later on map click fires.");
+}
+
+#[test]
+fn force_shield_targeting_ends_on_every_selection_and_order_key() {
+    let keys = [
+        (KeyCode::Digit1, "group"),
+        (KeyCode::KeyT, "same type"),
+        (KeyCode::KeyP, "all units"),
+        (KeyCode::KeyN, "next unit"),
+        (KeyCode::KeyF, "follow"),
+        (KeyCode::KeyS, "stop"),
+        (KeyCode::KeyD, "deploy"),
+        (KeyCode::KeyA, "attack-move"),
+    ];
+    for (code, name) in keys {
+        let (mut app, _lab, _house) = shield_app();
+        charge(&mut app);
+        click_shield(&mut app);
+        assert!(app.force_shield_targeting);
+        key(&mut app, code, ElementState::Pressed);
+        key(&mut app, code, ElementState::Released);
+        assert!(!app.force_shield_targeting, "{name} left targeting active");
+        assert_eq!(app.attack_move, code == KeyCode::KeyA, "{name}");
+        point_cell(&mut app, (22.0, 20.0), SIZE);
+        click(&mut app);
+        assert!(!fire_pending(&app), "{name}: the next click fired");
+        // The button ends whatever that key starts.
+        key(&mut app, code, ElementState::Pressed);
+        key(&mut app, code, ElementState::Released);
+        assert_eq!(app.attack_move, code == KeyCode::KeyA, "{name}");
+        app.pending.clear();
+        app.camera.follow = app.selected.first().copied();
+        click_shield(&mut app);
+        assert!(app.force_shield_targeting, "{name}");
+        assert!(!app.attack_move, "{name}: attack-move survived the button");
+        assert_eq!(app.camera.follow, None, "{name}: the view kept following");
+    }
+    println!("Every selection and order key trades places with Force Shield targeting.");
+}
+
+#[test]
+fn a_right_press_ends_force_shield_targeting_before_any_drag() {
+    let (mut app, _lab, _house) = shield_app();
+    charge(&mut app);
+    click_shield(&mut app);
+    let selected = app.selected.clone();
+    assert!(!selected.is_empty());
+    point_cell(&mut app, (22.0, 20.0), SIZE);
+    app.pointer_button(ElementState::Pressed, MouseButton::Right);
+    assert!(!app.force_shield_targeting);
+    let (x, y) = app.cursor;
+    app.pointer_moved((x + 30.0, y + 10.0));
+    app.pointer_button(ElementState::Released, MouseButton::Right);
+    assert_eq!(app.selected, selected, "only the targeting was cancelled");
+    click(&mut app);
+    assert!(!fire_pending(&app));
+    println!("A right press ends Force Shield targeting, even when the pointer then moves.");
+}
+
+#[test]
+fn force_shield_targeting_needs_a_charge_that_is_not_already_spent() {
+    let (mut app, _lab, _house) = shield_app();
+    charge(&mut app);
+    click_shield(&mut app);
+    point_cell(&mut app, (22.0, 20.0), SIZE);
+    click(&mut app);
+    assert!(fire_pending(&app));
+    // The order is waiting for the next tick, so the button still says Ready.
+    click_shield(&mut app);
+    assert!(!app.force_shield_targeting, "one charge was aimed twice");
+    app.tick_session();
+    assert!(!app.force_shield_targeting);
+
+    // A charge spent some other way ends the targeting too.
+    let (mut app, _lab, _house) = shield_app();
+    charge(&mut app);
+    click_shield(&mut app);
+    assert!(app.force_shield_targeting);
+    app.pending.push(Command::FireForceShield {
+        owner: yr_sim::OWNER_PLAYER,
+        x: 22,
+        y: 20,
+    });
+    app.tick_session();
+    assert!(!app.force_shield_targeting, "nothing is left to fire");
+    println!("Force Shield targeting needs a charge that is not already spent.");
+}
+
+#[test]
+fn losing_focus_ends_force_shield_targeting() {
+    let (mut app, _lab, _house) = shield_app();
+    charge(&mut app);
+    click_shield(&mut app);
+    app.focus_changed(false);
+    app.focus_changed(true);
+    point_cell(&mut app, (22.0, 20.0), SIZE);
+    click(&mut app);
+    assert!(!fire_pending(&app));
+    println!("Losing focus ends Force Shield targeting.");
+}
+
+#[test]
+fn a_live_radar_click_cancels_the_force_shield_and_orders_nothing() {
+    let (mut app, _, _) = scene(SIZE);
+    let mut session = session_with_rules("", "[GAPOWR]\nRadar=yes\n");
+    let own = session.sim.next_id_peek();
+    session.sim.step(&[
+        Command::Spawn {
+            kind: 0,
+            x: Fix::from_int(4),
+            y: Fix::from_int(4),
+            loco: yr_sim::terrain::Loco::Track,
+            speed: Fix::ONE,
+            hp: 100,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: own,
+            owner: yr_sim::OWNER_PLAYER,
+        },
+    ]);
+    app.session = Some(session);
+    app.selected = [own].into();
+    let (mut app, _lab, _house) = shield_base(app);
+    charge(&mut app);
+    for _ in 0..100 {
+        app.tick_session();
+    }
+    let radar = (0..190)
+        .flat_map(|y| (SIZE.0 - SIDEBAR_W..SIZE.0).map(move |x| (f64::from(x), f64::from(y))))
+        .find(|&pos| app.radar_target(pos).is_some())
+        .expect("the authored radar has a picture");
+    click_shield(&mut app);
+    let view = (app.view.cam_x, app.view.cam_y);
+    click_at(&mut app, radar);
+    assert!(app.pending.is_empty(), "{:?}", app.pending);
+    assert!(!app.force_shield_targeting);
+    assert_eq!((app.view.cam_x, app.view.cam_y), view);
+    // The same click is an ordinary radar order once targeting has ended.
+    click_at(&mut app, radar);
+    assert!(
+        matches!(app.pending.as_slice(), [Command::Move { id, .. }] if *id == own),
+        "{:?}",
+        app.pending
+    );
+    println!("A click on a live radar cancels targeting, and the next one gives an order.");
 }

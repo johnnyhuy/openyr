@@ -1667,18 +1667,21 @@ VERA20k note about stopping that tab flashing once powers move off it,
 not a measurement. The exact look of the clock and the ready state in
 the stock game is still unmeasured.
 
-Clicking a ready button starts targeting and ends repair, sell,
-placement and attack-move, and starting any of those ends targeting, as
-does a build tab. The next left click on the map sends
-`FireForceShield` with the player's own owner, never another side,
-because the simulation trusts that owner. A right click, Escape or a
-sidebar right click cancels with the charge intact. A click on the
-sidebar or radar cancels instead of firing at the cell under the panel.
-Scrolling keeps targeting. Losing the lab ends targeting on the next
-tick. A click off the map keeps the player in targeting, because the
-simulation would refuse it and keep the charge. Firing on shrouded
-ground is allowed. The original shroud refusal is unmeasured, so that
-stays an assumption. Targeting is presentation state and is not saved.
+Clicking a ready button starts targeting, stops the camera following a
+unit and ends repair, sell, placement and attack-move. Starting any of
+those ends targeting, and so do a build tab, losing focus and the keys
+that select units or give an order. The next left click on the map sends
+`FireForceShield` with the player's own owner, never another side, because
+the simulation trusts that owner. Pressing the right button cancels at
+once, even if the pointer then moves, and so does Escape. The charge stays
+intact. A click on the sidebar or radar cancels instead of firing at the
+cell under the panel. Scrolling keeps targeting. Until the shot reaches the simulation on the next tick,
+clicking the button again does nothing. Losing the lab or the charge ends
+targeting on the next tick. A click off the map keeps the player in
+targeting, because the simulation would refuse it and keep the charge.
+Firing on shrouded ground is allowed. The original shroud refusal is
+unmeasured, so that stays an assumption. Targeting is presentation state
+and is not saved.
 
 `DisableableFromShell=yes` on the superweapon is now wired to the
 Superweapons checkbox in Skirmish setup, at its existing row. Turning it
@@ -1690,8 +1693,8 @@ only when it is off, so saves from before the choice load and re-encode
 byte for byte, and a match with it off stays off across a save and a
 restart. The checkbox starts a new match only. Loading a saved game
 from the front menu keeps the save's own shield choice and cameo, with
-the box either way. The shield artwork on buildings, the clock sweep,
-cursor art and sounds are a later slice.
+the box either way. The shield artwork on buildings, the targeting cursor,
+sounds and computer player use are later slices.
 
 ## AI teams
 

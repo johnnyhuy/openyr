@@ -475,6 +475,20 @@ impl App {
         self.view.dirty = true;
     }
 
+    /// End placement, repair, sell and Force Shield targeting. Anything that
+    /// starts another action comes through here, so a mode cannot be missed.
+    fn end_sidebar_modes(&mut self) {
+        self.placing = None;
+        self.service_mode = ServiceMode::None;
+        self.force_shield_targeting = false;
+    }
+
+    /// End those and attack-move, so the next click is an ordinary one.
+    fn end_click_modes(&mut self) {
+        self.end_sidebar_modes();
+        self.attack_move = false;
+    }
+
     fn focus_changed(&mut self, focused: bool) {
         self.pointer.focused = focused;
         if !focused {
@@ -492,10 +506,7 @@ impl App {
             self.control = false;
             self.super_key = false;
             self.alt_key = false;
-            self.placing = None;
-            self.service_mode = ServiceMode::None;
-            self.force_shield_targeting = false;
-            self.attack_move = false;
+            self.end_click_modes();
         }
         self.view.dirty = true;
     }
@@ -669,8 +680,6 @@ impl App {
             return;
         }
         self.order_feedback.clear();
-        self.service_mode = ServiceMode::None;
-        self.placing = None;
         if navigate {
             self.radar_drag = true;
             self.radar_pan(cell);
@@ -691,33 +700,37 @@ impl App {
             self.pending.extend(commands);
             self.attack_move = false;
         }
+        self.end_sidebar_modes();
         self.view.dirty = true;
     }
 
     fn toggle_service(&mut self, mode: ServiceMode) {
         self.order_feedback.clear();
         self.cancel_pointer_action();
-        self.service_mode.toggle(mode);
-        self.placing = None;
-        self.force_shield_targeting = false;
-        self.attack_move = false;
+        let mut next = self.service_mode;
+        next.toggle(mode);
+        self.end_click_modes();
+        self.service_mode = next;
         self.view.dirty = true;
     }
 
-    /// Clicking the ready shield button starts targeting. A click while
-    /// it charges does nothing.
+    /// Clicking the ready shield button starts targeting. A click does
+    /// nothing while it charges or while the last shot waits for its tick.
     fn force_shield_press(&mut self) {
         let ready = self.session.as_ref().is_some_and(|session| {
-            sidebar::force_shield_visible(session)
+            session.sim.force_shield_enabled()
                 && session.sim.force_shield_ready(yr_sim::OWNER_PLAYER)
         });
-        if !ready {
+        let fired = self
+            .pending
+            .iter()
+            .any(|command| matches!(command, Command::FireForceShield { .. }));
+        if !ready || fired {
             return;
         }
         self.order_feedback.clear();
-        self.service_mode = ServiceMode::None;
-        self.placing = None;
-        self.attack_move = false;
+        self.camera.follow = None;
+        self.end_click_modes();
         self.force_shield_targeting = true;
         self.view.dirty = true;
     }
@@ -882,9 +895,7 @@ impl App {
             .and_then(|session| sidebar::session_tab_at(size.0, session, self.cursor))
         {
             self.sidebar_view.press(category);
-            self.service_mode = ServiceMode::None;
-            self.placing = None;
-            self.force_shield_targeting = false;
+            self.end_sidebar_modes();
             self.view.dirty = true;
             return;
         }
@@ -1105,8 +1116,8 @@ impl App {
             self.placing = None;
             self.order_feedback.clear();
         }
-        if self.force_shield_targeting && !sidebar::force_shield_visible(session) {
-            // The lab is gone, so targeting ends by itself.
+        if self.force_shield_targeting && !session.sim.force_shield_ready(OWNER_PLAYER) {
+            // The lab is gone or the charge is spent, so nothing is left to aim.
             self.force_shield_targeting = false;
             self.order_feedback.clear();
         }

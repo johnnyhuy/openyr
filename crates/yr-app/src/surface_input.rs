@@ -241,9 +241,11 @@ impl App {
                 self.service_mode = ServiceMode::None;
                 self.view.dirty = true;
             }
-            (MouseButton::Right, ElementState::Pressed) if self.placing.is_some() => {
+            (MouseButton::Right, ElementState::Pressed)
+                if self.placing.is_some() || self.force_shield_targeting =>
+            {
                 self.order_feedback.clear();
-                self.placing = None;
+                self.end_sidebar_modes();
                 self.view.dirty = true;
             }
             (MouseButton::Left, ElementState::Pressed) => self.left_press(at, delivered),

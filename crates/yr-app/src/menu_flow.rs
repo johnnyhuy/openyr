@@ -92,10 +92,7 @@ impl App {
         self.suppress_held_keys();
         self.shift = false;
         self.control = false;
-        self.attack_move = false;
-        self.placing = None;
-        self.force_shield_targeting = false;
-        self.service_mode = ServiceMode::None;
+        self.end_click_modes();
     }
     pub(super) fn open_menu(&mut self, page: Page) {
         self.object_hits = Default::default();

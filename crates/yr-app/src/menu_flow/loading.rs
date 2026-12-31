@@ -587,6 +587,51 @@ mod tests {
         assert!(app.session.is_none());
     }
 
+    /// What the front menu would load, taken before a worker starts on it.
+    fn front_request(gamedir: &str, kind: LoadKind, superweapons: bool) -> LoadRequest {
+        let mut app = new_app(gamedir.into(), "EB1.MMX".into(), 1);
+        app.menu.front = true;
+        app.menu.setup.config.superweapons = superweapons;
+        let (job, _sender, _progress) = LoadJob::channel(Page::Load);
+        app.load_job = Some(job);
+        app.open_menu(Page::Loading);
+        app.apply_menu_effect(Effect::CancelLoad);
+        app.start_load(kind);
+        app.load_job
+            .as_mut()
+            .unwrap()
+            .next
+            .take()
+            .expect("queued load")
+    }
+
+    fn prepared(request: LoadRequest) -> yr_app::session::Session {
+        let (progress, _receiver) = std::sync::mpsc::channel();
+        match request.prepare(&progress, &|| false).unwrap() {
+            Prepared::Match { session, .. } => *session,
+            _ => panic!("the load did not prepare a match"),
+        }
+    }
+
+    #[test]
+    fn a_new_match_takes_the_superweapons_choice() {
+        let dir = crate::menu_flow::retail_directory();
+        for on in [true, false] {
+            let request = front_request(dir.to_str().unwrap(), LoadKind::Match(None), on);
+            assert_eq!(request.setup.superweapons_enabled(), on);
+            if !dir.is_dir() {
+                eprintln!("skip: retail install not present");
+                continue;
+            }
+            let session = prepared(request);
+            assert_eq!(session.sim.force_shield_enabled(), on);
+            assert_eq!(session.match_config.superweapons, on);
+            assert_eq!(session.force_shield_cameo.is_some(), on);
+            assert_eq!(session.restart_mode().superweapons_enabled(), on);
+        }
+        println!("A new match has the Force Shield only with Superweapons on.");
+    }
+
     #[test]
     fn front_saved_loads_keep_their_own_force_shield_choice() {
         let dir = crate::menu_flow::retail_directory();
@@ -616,30 +661,12 @@ mod tests {
         yr_app::snapshot::save(&without.session, &without_path).unwrap();
 
         let load = |path: &std::path::Path, box_on: bool| {
-            let mut app = new_app(gamedir.clone(), "EB1.MMX".into(), 1);
-            app.menu.front = true;
-            app.menu.setup.config.superweapons = box_on;
-            let (job, _sender, _progress) = LoadJob::channel(Page::Load);
-            app.load_job = Some(job);
-            app.open_menu(Page::Loading);
-            app.apply_menu_effect(Effect::CancelLoad);
-            app.start_load(LoadKind::Match(Some(path.to_path_buf())));
-            let request = app
-                .load_job
-                .as_mut()
-                .unwrap()
-                .next
-                .take()
-                .expect("queued saved load");
+            let request = front_request(&gamedir, LoadKind::Match(Some(path.into())), box_on);
             assert!(
                 request.setup.superweapons_enabled(),
                 "a saved load must not take the Skirmish checkbox choice"
             );
-            let (progress, _receiver) = std::sync::mpsc::channel();
-            match request.prepare(&progress, &|| false).unwrap() {
-                Prepared::Match { session, .. } => *session,
-                _ => panic!("saved load did not prepare a match"),
-            }
+            prepared(request)
         };
         let loaded = load(&with_path, false);
         assert!(loaded.sim.force_shield_enabled());
