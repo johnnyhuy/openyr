@@ -41,6 +41,8 @@ const MOST_LOSSES: usize = 16;
 const MOST_PLANTS: usize = 16;
 /// Ticks to save up for a choice before weighing the enemy again.
 const PATIENCE: u64 = 2700;
+/// Ticks to go short of power before the plant comes ahead of new units.
+const SHORT: u64 = 7200;
 /// Defences to own before saving up for what unlocks better ones.
 const FIRST: usize = 3;
 
@@ -186,6 +188,8 @@ pub struct BasePlan {
     posts: BTreeMap<u32, Post>,
     losses: Vec<Loss>,
     wanted: Option<Wanted>,
+    /// Tick of the decision that first saw the shortage of power there is now.
+    short: Option<u64>,
     guns: Line,
     /// Extra plants and the structures that unlock something.
     support: Line,
@@ -283,6 +287,7 @@ impl BasePlan {
             posts: BTreeMap::new(),
             losses: Vec::new(),
             wanted: None,
+            short: None,
             guns: Line::default(),
             support: Line::default(),
         })
@@ -334,12 +339,23 @@ impl BasePlan {
             return false;
         };
         // Paid for at once or not at all. A plant bought on the income of a
-        // base under attack takes the place of the soldiers holding it.
+        // base under attack takes the place of the soldiers holding it, so
+        // that is left until the shortage has lasted.
         if build.cost > free_credits(sim, owner) {
             return false;
         }
         self.order_support(sim, owner, build, &spec);
         true
+    }
+
+    /// Whether new units wait until there are credits for a plant. They do
+    /// after a long shortage, but not for good, as there may be no income.
+    pub(super) fn saves_for_plant(&self, sim: &Sim, ai: &SkirmishAi) -> bool {
+        let lasted = self.short.map_or(0, |since| sim.tick - since.min(sim.tick));
+        lasted % (SHORT + PATIENCE) >= SHORT
+            && sim.tick >= self.support.next
+            && (self.plant.and_then(|kind| ai.structure(kind)))
+                .is_some_and(|(b, _)| self.can_order_plant(sim, ai, b))
     }
 
     /// Place what is finished, or give it up after a while. Returns whether
@@ -541,6 +557,8 @@ impl BasePlan {
         }));
         let extra = self.losses.len().saturating_sub(MOST_LOSSES);
         self.losses.drain(..extra);
+        let (supply, load) = sim.power_of(owner);
+        self.short = (supply < load).then(|| self.short.unwrap_or(sim.tick));
         self.posts = standing;
     }
 
@@ -705,6 +723,7 @@ impl BasePlan {
                     (self.lists(w.kind) || self.unlocks.contains(&w.kind))
                         && w.until <= tick.saturating_add(PATIENCE)
                 })
+                && self.short.is_none_or(|since| since <= tick)
                 && self.posts.len() <= MOST_POSTS
                 && (self.posts.iter()).all(|(id, p)| {
                     (1..sim.next_id).contains(id) && on_map(p.cell) && p.since <= tick
@@ -762,6 +781,7 @@ impl BasePlan {
             h.write_u64(p.crew.into());
             h.write_u64(p.since);
         }
+        h.write_u64(self.short.unwrap_or(u64::MAX));
         self.guns.hash(h);
         self.support.hash(h);
     }

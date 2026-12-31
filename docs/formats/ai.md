@@ -184,8 +184,26 @@ Units are not counted. The base can still build something else beside the
 defence later.
 
 A shortage of power is answered with a power plant before anything else, once
-it can be paid for outright. Bought on the income of a base under attack, it
-took the place of the soldiers holding that base. An extra plant also comes
+it can be paid for outright. While the army is short of units they take the
+income first. After 7,200 ticks without enough power the computer orders no
+new unit for up to 2,700 ticks, until the plant is paid for. A computer with
+no income then trains units again and saves once more 7,200 ticks later.
+
+The units come first because a poor computer runs out of credits before it
+runs out of build speed. Under attack, buying the plant sooner lost more
+bases. The table compares other rules with never holding a unit back, over
+Allied computers in the harder set below.
+
+| When the plant comes before new units | Matches | Yards gained | Yards lost | Ticks short of power |
+| --- | --- | --- | --- | --- |
+| After 9,000 ticks | 1,260 | 0 | 1 | 4 fewer |
+| After 7,200 ticks, as now | 1,260 | 2 | 5 | 35 fewer |
+| After 5,400 ticks | 1,260 | 1 | 13 | 129 fewer |
+| When the credits in hand cover it, whatever units still owe | 720 | 0 | 5 | 970 fewer |
+| At once | 150 | 2 | 8 | 1,341 fewer |
+| Before the battle lab that causes the shortage | 240 | 1 | 8 | 7,860 fewer |
+
+An extra plant also comes
 before a defence that would leave less than `PowerSurplus` spare. The first
 plant goes where it always did. Extra ones, and a radar or battle lab bought
 for a defence, go to the side away from the enemy if there is room with the
@@ -229,12 +247,23 @@ last load came in just after the 20 minutes.
 
 In a harder set the human's side also sent four tanks every two minutes. The
 same map and seed were played before and after. The Allied computer still had
-its yard after 20 minutes in 523 matches of 1,260, against 526. It gained 16
-and lost 19, which is no more than chance.
+its yard after 20 minutes in 534 matches of 1,260, against 538. It gained 20
+and lost 24, which is no more than chance.
 
 In another set 12 tanks attacked together at ten minutes. The Soviet computer
-destroyed all 12 in 118 matches of 120, against 106. The Allied computer did
-so in 52 of 217, against 50.
+destroyed all 12 in 116 matches of 120, against 103. The Allied computer did
+so in 44 of 220, against 45.
+
+One start gives almost the same match for every seed. The computer's prebuilt
+base has a miner that nobody sends to work, which was so before #1813, so it
+lives on its 10,000 starting credits. The human's side had one strong power
+plant and sent a tank every four minutes. That was tried on the six maps with
+three speeds of tank, which either fought on the way or went straight for the
+yard. The Allied computer kept its yard in 25 of the 36 against 13 before.
+It kept 16 it had lost before and lost 4 it had kept. Those 4 are matches in
+which about 2,800 credits of guns and a plant left fewer tanks to replace the
+first losses. Buying no defence without a working miner kept only 11. With the
+miner sent to work the computer kept 31 against 20.
 
 In an optimised build a search takes up to about 0.2 ms, on maps of 200x200
 and 277x277 cells. That holds for a full base among 620 units and for four

@@ -462,11 +462,11 @@ fn an_order_already_queued_is_paid_for_out_of_the_same_credits() {
     }
 }
 
-#[test]
-fn the_army_is_filled_before_a_defence_is_ordered() {
-    let mut s = based(LIST, &BASE);
+/// Have the computer train these units and keep them at home. Each gives a
+/// kind, its factory, the building that is and its cost.
+fn train(s: &mut Sim, units: &[(u16, Factory, u16, i64)]) {
     let mut ai = s.ai().unwrap().clone();
-    let soldier = |kind, factory, needs| AiBuild {
+    let trained = units.iter().map(|&(kind, factory, needs, cost)| AiBuild {
         factory,
         kind,
         product: Product::Unit(crate::UnitSpec {
@@ -477,14 +477,89 @@ fn the_army_is_filled_before_a_defence_is_ordered() {
             weapon: None,
             role: Role::Combat,
         }),
-        cost: 100,
+        cost,
         ticks: 60,
         prerequisites: vec![vec![needs]],
         unit_prerequisites: BTreeMap::new(),
-    };
-    ai.builds.push(soldier(MAN, Factory::Infantry, 4));
+    });
+    ai.builds.extend(trained);
     ai.next_attack = u64::MAX / 2;
     s.set_ai(Some(ai));
+}
+
+/// A base short of power that trains tanks and soldiers.
+fn short_of_power() -> Sim {
+    let mut s = based(LIST, &BASE);
+    s.step(&[place(5, 40, 26, E), place(5, 40, 30, E)]);
+    train(
+        &mut s,
+        &[
+            (TANK, Factory::Vehicle, 3, 700),
+            (MAN, Factory::Infantry, 4, 100),
+        ],
+    );
+    s.set_credits_of(E, 0);
+    assert_eq!(s.power_of(E), (200, 235));
+    s
+}
+
+/// One decision or more, in which it loses a unit every 300 ticks.
+fn fight(s: &mut Sim, ticks: u64) {
+    for _ in 0..ticks {
+        let fights = |u: &&crate::Unit| u.owner == E && u.role == Role::Combat;
+        let lost = (s.units.iter().find(fights)).filter(|_| s.tick() % 300 == 0);
+        let lost: Vec<_> = lost
+            .map(|u| Command::Destroy { id: u.id })
+            .into_iter()
+            .collect();
+        s.step(&lost);
+    }
+}
+
+#[test]
+fn a_poor_base_that_keeps_losing_units_still_gets_its_plant() {
+    let mut s = short_of_power();
+    let mut trained = 0;
+    while s.power_of(E).0 < s.power_of(E).1 {
+        s.set_credits_of(E, s.credits_of(E) + 500);
+        let before = s.next_id;
+        fight(&mut s, 450);
+        trained += s.next_id - before;
+        // The units come first for a while.
+        assert!(s.tick() < SHORT + 2700, "{:?}", s.production_of(E));
+    }
+    assert!(s.tick() > SHORT && trained > 4, "{} {trained}", s.tick());
+    assert_eq!(plan(&s).short, None);
+}
+
+#[test]
+fn a_base_with_no_income_does_not_save_for_a_plant_for_good() {
+    let mut s = short_of_power();
+    s.set_credits_of(E, 700);
+    run(&mut s, 31);
+    let end = plan(&s).short.unwrap() + SHORT;
+    // Nothing left to train with, then not enough for a plant.
+    let army = |s: &Sim| {
+        let fights = |u: &&crate::Unit| u.owner == E && u.role == Role::Combat;
+        s.units.iter().filter(fights).count() + s.production_of(E).len()
+    };
+    while s.tick() < end {
+        s.step(&[]);
+    }
+    assert!(s.production_of(E).iter().all(|o| o.paid < o.cost));
+    s.economies.get_mut(&E).unwrap().production.clear();
+    let before = army(&s);
+    s.set_credits_of(E, 700);
+    run(&mut s, PATIENCE - 60);
+    assert_eq!((army(&s), s.credits_of(E)), (before, 700), "saving");
+    run(&mut s, 120);
+    assert!(army(&s) > before, "given up");
+}
+
+#[test]
+fn the_army_is_filled_before_a_defence_is_ordered() {
+    let mut s = based(LIST, &BASE);
+    train(&mut s, &[(MAN, Factory::Infantry, 4, 100)]);
     let army = |s: &Sim| {
         s.units
             .iter()
@@ -948,7 +1023,8 @@ fn a_plan_carries_on_from_a_save_and_changes_the_hash() {
     }
     let ai = s.ai().unwrap().clone();
     let hash = s.state_hash();
-    let changes: [fn(&mut BasePlan); 17] = [
+    let changes: [fn(&mut BasePlan); 18] = [
+        |p| p.short = Some(1),
         |p| p.plant = None,
         |p| p.unlocks.push(5),
         |p| {
@@ -1023,6 +1099,7 @@ fn a_hostile_save_is_refused() {
         Box::new(|p| p.guns.next = u64::MAX),
         Box::new(move |p| p.guns.stuck = Some(tick + 1)),
         Box::new(|p| p.support.given_up = MOST_RESTS + 1),
+        Box::new(move |p| p.short = Some(tick + 1)),
         Box::new(|p| {
             p.wanted = Some(Wanted {
                 kind: TANK,

@@ -547,8 +547,9 @@ impl SkirmishAi {
                 }
             }
         }
+        let saves = plan.is_some_and(|plan| plan.saves_for_plant(sim, self));
         for factory in Factory::ALL {
-            if skipped(factory) {
+            if skipped(factory) || saves && !factory.uses_yard() {
                 continue;
             }
             if sim

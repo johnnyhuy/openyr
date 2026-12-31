@@ -1960,6 +1960,15 @@ target = "yr-sim --lib"
 test = "the_army_is_filled_before_a_defence_is_ordered"
 
 [[scenario]]
+scope = "A poor computer that stays short of power stops training units until it can pay for a plant. The wait is an OpenYR choice"
+state = "approximate"
+issue = 1813
+evidence = "docs/formats/ai.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_poor_base_that_keeps_losing_units_still_gets_its_plant"
+
+[[scenario]]
 scope = "A computer saves for a dear defence and weighs the enemy again after a limit. The limit is an OpenYR choice"
 state = "approximate"
 issue = 1813
