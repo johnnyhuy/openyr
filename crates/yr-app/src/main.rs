@@ -533,7 +533,11 @@ impl App {
             return Kind::Pointer;
         }
         if self.force_shield_targeting {
-            return Kind::Pointer;
+            return if self.force_shield_target_cell(self.cursor).is_some() {
+                Kind::ForceShield
+            } else {
+                Kind::NoForceShield
+            };
         }
         if self.placing.is_some() {
             return if self.placement_target().is_some_and(|(_, _, valid)| valid) {
@@ -550,6 +554,7 @@ impl App {
         use yr_app::cursor::Kind;
         if self.selected.is_empty()
             || self.individual_selection()
+            || self.force_shield_targeting
             || self.menu.visible()
             || !self.pointer.active(size, self.cursor)
             || self.left_down.is_some()
@@ -735,15 +740,16 @@ impl App {
         self.view.dirty = true;
     }
 
+    /// The cell a Force Shield click at `point` would aim at. The cursor uses
+    /// the same rule, so it never promises a click that is refused.
+    fn force_shield_target_cell(&self, point: (f64, f64)) -> Option<(u16, u16)> {
+        shield_site(self.session.as_ref()?, self.order_point(point)?.ground)
+    }
+
     /// Fire at the clicked building. A click the simulation would refuse,
     /// such as bare ground, keeps the player in targeting.
     fn force_shield_click(&mut self, point: (f64, f64)) {
-        let site = self
-            .session
-            .as_ref()
-            .zip(self.order_point(point))
-            .and_then(|(session, hit)| shield_site(session, hit.ground));
-        let Some((x, y)) = site else {
+        let Some((x, y)) = self.force_shield_target_cell(point) else {
             return;
         };
         // The simulation trusts this owner, so send only the player's own.

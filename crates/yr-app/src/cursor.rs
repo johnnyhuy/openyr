@@ -73,12 +73,14 @@ pub enum Kind {
     NoVehicleRepair,
     Sell,
     NoSell,
+    ForceShield,
+    NoForceShield,
     /// True when both requested camera axes are blocked.
     Scroll(Direction, bool),
 }
 
 impl Kind {
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 36] = [
         Self::Pointer,
         Self::Select,
         Self::Move,
@@ -97,6 +99,8 @@ impl Kind {
         Self::NoVehicleRepair,
         Self::Sell,
         Self::NoSell,
+        Self::ForceShield,
+        Self::NoForceShield,
         Self::Scroll(Direction::North, false),
         Self::Scroll(Direction::NorthEast, false),
         Self::Scroll(Direction::East, false),
@@ -133,6 +137,10 @@ impl Kind {
             Self::NoRepair => (190, 1),
             Self::Sell => (129, 10),
             Self::NoSell => (149, 1),
+            // Ares MouseCursors.txt: ForceShield (450, 10, interval 4, centre)
+            // and NoForceShield (460, 10, interval 4, centre) in MOUSE.SHA.
+            Self::ForceShield => (450, 10),
+            Self::NoForceShield => (460, 10),
             Self::Scroll(direction, blocked) => {
                 (2 + direction as usize + usize::from(blocked) * 8, 1)
             }
@@ -143,9 +151,13 @@ impl Kind {
         match self {
             // These actions advance about 15 times per second, at most once
             // per tick on slower settings. See docs/formats/cursors.md.
-            Self::Move | Self::Select | Self::Enter | Self::Deploy | Self::Evacuate => {
-                u64::from(speed.ticks_per_second().div_ceil(15))
-            }
+            Self::Move
+            | Self::Select
+            | Self::Enter
+            | Self::Deploy
+            | Self::Evacuate
+            | Self::ForceShield
+            | Self::NoForceShield => u64::from(speed.ticks_per_second().div_ceil(15)),
             _ => 2,
         }
     }

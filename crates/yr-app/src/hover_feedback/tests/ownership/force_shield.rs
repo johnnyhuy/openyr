@@ -745,6 +745,8 @@ fn a_live_radar_click_cancels_the_force_shield_and_orders_nothing() {
         .find(|&pos| app.radar_target(pos).is_some())
         .expect("the authored radar has a picture");
     click_shield(&mut app);
+    app.pointer_moved(radar);
+    assert_eq!(app.cursor_kind(SIZE), Kind::Pointer);
     let view = (app.view.cam_x, app.view.cam_y);
     click_at(&mut app, radar);
     assert!(app.pending.is_empty(), "{:?}", app.pending);
@@ -800,8 +802,12 @@ const PLANT_SHOT: Command = Command::FireForceShield {
 fn a_click_on_a_roof_aims_the_force_shield_at_that_building() {
     let mut app = aiming_at_a_roof();
     let (x, y) = app.cursor;
+    app.pointer_moved((x, y - 1.0));
+    assert_eq!(app.cursor_kind(SIZE), Kind::NoForceShield);
     click_at(&mut app, (x, y - 1.0));
     assert!(app.pending.is_empty(), "above the roof is bare ground");
+    app.pointer_moved((x, y));
+    assert_eq!(app.cursor_kind(SIZE), Kind::ForceShield);
     click_at(&mut app, (x, y));
     assert_eq!(app.pending, [PLANT_SHOT]);
     println!("A click on a roof fires the Force Shield at that building.");
@@ -849,4 +855,57 @@ fn a_force_shield_press_waits_when_only_one_frame_shows_the_roof() {
         }
     }
     println!("A Force Shield press waits for the frame the player saw.");
+}
+
+#[test]
+fn force_shield_cursor_shows_valid_over_own_building_refused_elsewhere_and_clears_on_end() {
+    let (mut app, _lab, _house) = shield_app();
+    place_for(&mut app, yr_sim::OWNER_ENEMY, "GAREFN", (24, 20), 0);
+    charge(&mut app);
+    let saved = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+    let hash = app.session.as_ref().unwrap().sim.state_hash();
+
+    click_shield(&mut app);
+    assert!(app.force_shield_targeting);
+    for (cell, expected, label) in [
+        ((22.0, 20.0), Kind::ForceShield, "own building"),
+        ((20.0, 20.0), Kind::ForceShield, "own lab"),
+        ((24.0, 20.0), Kind::NoForceShield, "enemy building"),
+        ((14.0, 14.0), Kind::NoForceShield, "bare ground"),
+        ((100.0, 100.0), Kind::NoForceShield, "off the map"),
+    ] {
+        point_cell(&mut app, cell, SIZE);
+        assert_eq!(app.cursor_kind(SIZE), expected, "{label}");
+    }
+    // Sidebar hover keeps the neutral pointer while targeting.
+    app.pointer_moved(shield_pos());
+    assert_eq!(app.cursor_kind(SIZE), Kind::Pointer);
+
+    // Ending targeting restores ordinary world cursors.
+    point_cell(&mut app, (22.0, 20.0), SIZE);
+    assert_eq!(app.cursor_kind(SIZE), Kind::ForceShield);
+    key(&mut app, KeyCode::Escape, ElementState::Pressed);
+    assert!(!app.force_shield_targeting);
+    assert_ne!(app.cursor_kind(SIZE), Kind::ForceShield);
+    assert_ne!(app.cursor_kind(SIZE), Kind::NoForceShield);
+
+    // Refused clicks keep targeting and the refused cursor; firing ends it.
+    click_shield(&mut app);
+    point_cell(&mut app, (14.0, 14.0), SIZE);
+    assert_eq!(app.cursor_kind(SIZE), Kind::NoForceShield);
+    click(&mut app);
+    assert!(app.force_shield_targeting);
+    assert_eq!(app.cursor_kind(SIZE), Kind::NoForceShield);
+    assert_eq!(app.session.as_ref().unwrap().sim.state_hash(), hash);
+    assert_eq!(
+        yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+        saved
+    );
+
+    point_cell(&mut app, (22.0, 20.0), SIZE);
+    assert_eq!(app.cursor_kind(SIZE), Kind::ForceShield);
+    click(&mut app);
+    assert!(!app.force_shield_targeting);
+    assert_ne!(app.cursor_kind(SIZE), Kind::ForceShield);
+    assert_ne!(app.cursor_kind(SIZE), Kind::NoForceShield);
 }

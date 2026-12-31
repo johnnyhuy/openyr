@@ -271,6 +271,8 @@ fn movement_and_building_cursors_use_the_observed_frames_and_centred_hotspots() 
         (Kind::Evacuate, 110, 9),
         (Kind::Deploy, 110, 9),
         (Kind::NoDeploy, 119, 1),
+        (Kind::ForceShield, 450, 10),
+        (Kind::NoForceShield, 460, 10),
     ] {
         assert_eq!(kind.hotspot(), (27, 21));
         for (speed, hold) in [
@@ -288,5 +290,16 @@ fn movement_and_building_cursors_use_the_observed_frames_and_centred_hotspots() 
                 );
             }
         }
+    }
+    // A 450-frame RA2 sheet lacks the Yuri's Revenge Force Shield rows and
+    // falls back safely without panicking.
+    let ra2 = Art {
+        frames: vec![vec![255; WIDTH * HEIGHT * 4]; 450],
+    };
+    for kind in [Kind::ForceShield, Kind::NoForceShield] {
+        assert!(!ra2.has_visible_frame((80, 60), (40.0, 30.0), kind, 0, GameSpeed::Normal));
+        let mut frame = vec![0; 80 * 60 * 4];
+        ra2.draw(&mut frame, (80, 60), (40.0, 30.0), kind, 0);
+        assert!(frame.iter().all(|&b| b == 0));
     }
 }
