@@ -344,3 +344,79 @@ fn measure_idle_miners_matrix() {
         }
     }
 }
+
+#[test]
+#[ignore = "measurement harness, run by hand in a release build"]
+fn measure_the_miner_look_on_a_large_map() {
+    use std::time::Instant;
+    use yr_sim::terrain::{Loco, Overlay};
+    // Ore in a walled corner, so every look pays the full scan and a failed
+    // search for each miner. Eight miners stand in for eight computers,
+    // whose looks are the same work one after another.
+    let mut sim = yr_sim::Sim::new(7);
+    let mut grid = yr_sim::TerrainGrid::new(0, 0, 200, 200);
+    grid.set_resource(199, 199, Overlay::Ore, 40);
+    for x in 198..=199u16 {
+        for y in 198..=199u16 {
+            if (x, y) != (199, 199) {
+                grid.set_overlay(x, y, Overlay::Wall);
+            }
+        }
+    }
+    sim.set_terrain(grid);
+    sim.set_field_timing(vec![5]);
+    sim.enable_nearest_refinery();
+    sim.set_credits_of(OWNER_ENEMY, 1000);
+    sim.step(&[yr_sim::Command::PlaceBuilding {
+        kind: 13,
+        x: 10,
+        y: 10,
+        w: 2,
+        h: 2,
+        hp: 1000,
+        armor: 0,
+        power: 0,
+        owner: OWNER_ENEMY,
+        role: Role::Refinery,
+    }]);
+    for n in 0..8u16 {
+        let id = sim.next_id_peek();
+        sim.step(&[
+            yr_sim::Command::Spawn {
+                kind: 0,
+                x: yr_sim::Fix::from_int(20 + i32::from(n) * 10),
+                y: yr_sim::Fix::from_int(20),
+                loco: Loco::Track,
+                speed: yr_sim::Fix::from_raw(128),
+                hp: 100,
+                armor: 0,
+                weapon: None,
+            },
+            yr_sim::Command::AssignOwner {
+                id,
+                owner: OWNER_ENEMY,
+            },
+            yr_sim::Command::AssignRole {
+                id,
+                role: Role::Harvester,
+            },
+        ]);
+    }
+    let mut ai = yr_sim::ai::SkirmishAi::new(OWNER_ENEMY, yr_sim::OWNER_PLAYER, Vec::new());
+    ai.set_idle_miners(true);
+    sim.set_ai(Some(ai));
+    let mut worst = 0u128;
+    let mut total = 0u128;
+    while sim.tick() < 3000 {
+        let look = sim.tick() % 150 == 0;
+        let began = Instant::now();
+        sim.step(&[]);
+        if look {
+            let took = began.elapsed().as_micros();
+            total += took;
+            worst = worst.max(took);
+        }
+    }
+    println!("MEASURE look unreachable ore, 8 miners, 200x200: total_us={total} worst_us={worst}");
+    assert!(sim.units().iter().all(|u| u.bails == 0));
+}

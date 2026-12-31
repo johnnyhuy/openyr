@@ -3686,6 +3686,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       come first. Older saves stay as they were. When it builds, where and
       how it pays are OpenYR choices that have not been compared with the
       original (`docs/formats/ai.md`).
+- [x] Send a computer's idle miners to harvest in new matches (#1826).
+      The look runs every 150 ticks and goes through the player's harvest
+      order. Older saves keep their bytes and hashes and send none.
+      Yuri's miner vehicle cannot gather as a vehicle, so it is left
+      standing and its refinery earns through slaves. The interval has
+      not been compared with the original (`docs/formats/ai.md`).
 - [ ] Give a Yuri computer the Psychic Tower and the Tank Bunker once they
       work. It builds Gattling Cannons for now (#1813).
 - [ ] Let a computer build walls in place of a gun and send units home to

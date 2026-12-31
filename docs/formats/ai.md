@@ -314,3 +314,84 @@ cargo test -p yr-rules --test retail base_defences_and_their_values
 cargo test -p yr-sim ai::defences
 cargo test -p yr-app --lib session::base_defences
 ```
+
+## Idle miners
+
+In a new match a computer sends each idle miner of its own to harvest
+(#1826). Older saves carry no flag for this and never send one. The miner
+goes through the same order a player gives with a click, so it chooses
+its ore and its dock the way it already does. No second gathering loop
+was written, and the look draws no random numbers.
+
+A miner counts as idle when it is alive, has no harvest state, no move
+target, no attack or guard order and no building to walk into, is not
+leaving a factory or a transport, is not being repaired, is not deployed
+or deploying, and is not a slave working for a structure. Taking fire
+alone does not keep it at home, because a miner has no fleeing order in
+this engine for the look to protect. The player's own miner is never
+sent. It waits for a click, as before.
+
+The look runs every 150 ticks on the controller's own decision step.
+One look scans the map once for all of that owner's idle miners and
+finds the nearest ore for each. A miner is sent only when its owner has
+a live refinery and that ore can be reached, or when it already carries
+a full load, or when it carries part of a load and no ore is left. A
+miner with no refinery stays where it is even when a replacement is on
+offer, and goes out after the replacement stands. A miner whose nearest
+ore cannot be reached stays where it is until the next look.
+
+The reach check shares the flood search that move previews use, through
+`Routes::can_harvest_at`. It used to run a full path search for every
+miner, and on a 200x200 map with eight miners and ore walled into a
+corner one look took 262 ms in an optimised build. With the shared
+search the whole tick that carries that look takes 4.4 ms at worst, and
+twenty such looks take 37 ms together. That was measured with the
+ignored `measure_the_miner_look_on_a_large_map` test in `yr-app`.
+
+A live miner still holds back the stand-in income a refinery without a
+miner would get, even while it stands idle with nothing to gather.
+Letting that income return while a miner waits is a separate choice,
+and this change does not make it.
+
+Yuri's miner vehicle cannot gather as a vehicle in OpenYR. It carries
+no harvester role in a match, and a player's harvest click on it does
+nothing today, which a session probe on EB1 confirmed. The look leaves
+it standing, and a Yuri computer earns through the slaves of its
+deployed refinery as before. Mind control is not in the engine yet, so
+nothing here handles it. A miner that changes owner by the owner
+commands the engine does have follows its new owner at the next look.
+
+None of this has been compared with the original game. The original
+sends its miners out by itself, and the 150 tick interval is an OpenYR
+choice. The runs below compare OpenYR with itself, before and after,
+over 18,000 ticks on three installed maps with both starts and seed 7.
+Four player tanks attacked the computer's yard every 3,600 ticks.
+
+| Built start | Earned before | Earned after | Buildings after | Yard kept |
+| --- | ---: | ---: | ---: | --- |
+| INVASION, Allied | 0 | 6,500 | 21 | yes, both |
+| INVASION, Soviet | 0 | 6,500 | 17 | yes, both |
+| INVASION, Yuri | 5,500 | 5,500 | 14 | yes, both |
+| EB2, Allied | 0 | 6,000 | 16 | yes, both |
+| EB2, Soviet | 0 | 6,000 | 15 | yes, both |
+| EB2, Yuri | 5,600 | 5,600 | 16 | yes, both |
+| EB5, Allied | 0 | 7,925 | 21 | yes, both |
+| EB5, Soviet | 0 | 8,850 | 18 | yes, both |
+| EB5, Yuri | 5,800 | 5,800 | 18 | yes, both |
+
+The Allied and Soviet computers spent the new income as it went,
+ending with 15 to 21 buildings against 10 to 12 before, and the same
+number of units. Every
+computer kept its yard under the raids before and after, so the raids
+show no change either way. Mobile starts were unchanged in every row,
+because a mobile miner already harvests. Yuri rows were unchanged in
+every row. The slowest single tick in a run sat between 0.2 ms and
+33 ms on both sides on this shared machine, with spikes on both sides,
+and the look itself is measured above.
+
+```sh
+cargo test -p yr-sim ai::miner_tests
+cargo test -p yr-app --lib session::idle_miners
+cargo test --release -p yr-app --lib session::idle_miners::tests::measure_the_miner_look_on_a_large_map -- --ignored
+cargo test --release -p yr-app --lib session::idle_miners::tests::measure_idle_miners_matrix -- --ignored
+```
