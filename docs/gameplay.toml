@@ -1687,6 +1687,14 @@ target = "yr-app --lib"
 test = "a_cannon_burst_round_keeps_its_launch_mode_across_a_save"
 
 [[scenario]]
+scope = "A gattling cannon whose stage weapon has no speed and does not hit at once gets no gun"
+state = "implemented"
+issue = 1808
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_gattling_cannon_with_a_weapon_a_defence_cannot_fire_gets_no_gun"
+
+[[scenario]]
 scope = "The rules in use decide which country gets each vehicle that a new match adds, after every earlier slot"
 state = "implemented"
 issue = 1814

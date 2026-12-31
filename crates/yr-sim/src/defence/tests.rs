@@ -1516,3 +1516,14 @@ fn a_pending_round_from_the_wrong_kind_of_weapon_is_refused() {
         "an air weapon cannot be pending at a ground target"
     );
 }
+
+#[test]
+fn a_gattling_cannon_with_a_weapon_a_defence_cannot_fire_gets_no_gun() {
+    // No speed and not instant: the same refusal a primary gun gets.
+    let dud = "[G1]\nProjectile=Shell\nWarhead=Dud\n[Shell]\nImage=Shell\n\
+        [Dud]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%";
+    let mut s = cannon_sim(dud);
+    assert!(!s.spins_defence_gattlings());
+    let target = cannon_target(&mut s, 14 * 256, Loco::Track);
+    assert_eq!(cannon_damage(&mut s, target, 3), [0, 0, 0]);
+}
