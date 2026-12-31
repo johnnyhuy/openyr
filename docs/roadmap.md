@@ -1127,8 +1127,23 @@ Johnny on 2026-10-31.
       weapon. Reloading counts as firing. That choice and the falling back
       have not been compared with the original.
 - [ ] Let the Gattling Cannon `YAGGUN` fire, with the same stages (#1808).
-- [ ] Offer the Gattling Tank in the Yuri vehicle list. Only a map or an
-      add-on can bring one into a match today (#1808).
+- [x] Offer the Gattling Tank to Yuri, the Tank Destroyer to Germany, the
+      Tesla Tank to Russia, the Mirage Tank to the Allied countries and each
+      side's construction vehicle in new matches (#1814, part 1). The rules
+      supply the countries, prerequisites and cost. A match keeps the list
+      it started with, through saves and restarts. See
+      [the vehicle list](formats/skirmish-setup.md#the-vehicle-list-1814).
+- [ ] Disguise a Mirage Tank as a tree while it stands still, and stop it
+      from chasing a target (`CanApproachTarget=no`). It looks like a tank
+      to everyone today. OpenYR also draws its turret model, although the
+      rules say `Turret=no` (#1814).
+- [ ] Split the bolts of an elite Tesla Tank (#1804). The Tank Destroyer,
+      the Gattling Tank and the construction vehicles have no known gap of
+      their own.
+- [ ] Let the computer build the added vehicles (#1814). It queues its
+      side's main tank and the members of its attack team.
+- [ ] Sort the sidebar as the original does (#1814). ModEnc gives the order.
+- [ ] Offer more infantry, and the vehicles that need a new system (#1814).
 - [ ] Play the promotion sounds and let units that list `SCATTER` move out
       of danger (#1785).
 - [ ] Give the missiles of an elite `V3`, `DRED` and `BSUB` the elite damage

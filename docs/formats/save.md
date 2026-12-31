@@ -52,6 +52,22 @@ Short Game, the native speed enum and optional `mobile_start` and
 yard uses the vehicle's existing target and route fields. Selection and
 pending mouse clicks stay local to the window.
 
+The optional number `roster` says which list of vehicles the match offers
+(#1814). New matches write 1. Without it the match has the list from before
+#1814, and it stays absent when the save is written again. The list sets the
+kind number of every unit and is part of the setup key, so the loader reads
+it first and rebuilds that list. It makes no extra attempt for either list.
+Versions 1 to 3 have no configuration and always mean the first list. A new
+match therefore writes version 4 or 5 even with every other setting at its
+version 3 value. A number above 1 is refused as a newer save, and an OpenYR
+from before #1814 refuses the field.
+
+Commit `891d4cb8` wrote 128 saves to check this, with every starting layout
+for Germany and about a third of the layouts for Russia and Yuri. They cover
+one and two computers, both starts, and an add-on vehicle or none. All of
+them loaded with the same key, vehicles and bytes, and had the same state
+hash 200 ticks later.
+
 New mobile skirmishes set the flag (#935). An omitted flag selects the
 prebuilt setup and remains omitted when written again. A computer waiting
 to deploy saves its vehicle kind, yard kind and building specification in

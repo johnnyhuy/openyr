@@ -687,9 +687,9 @@ and hash, and restarts with the first weapon only.
 
 The computer picks targets with the same check for air, ground and range as
 the tank itself. The installed stages of each kind share a range, so its
-choices stay the same. Neither side can build the tank yet. The vehicles a
-faction offers are a fixed list without `YTNK`, so it only appears where a
-map places it or an add-on offers it.
+choices stay the same. Yuri can build the tank in new matches (#1814). In a
+match saved before that, it only appears where a map places it or an add-on
+offers it.
 
 ## Infantry group moves (#1116)
 

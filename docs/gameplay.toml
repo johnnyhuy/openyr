@@ -1437,6 +1437,162 @@ target = "yr-app --bin openyr"
 test = "retail_gattling_tank_changes_its_report_with_the_stage"
 
 [[scenario]]
+scope = "The rules in use decide which country gets each vehicle that a new match adds, after every earlier slot"
+state = "implemented"
+issue = 1814
+groups = ["replay"]
+target = "yr-app --lib"
+test = "the_rules_decide_which_country_gets_each_added_vehicle"
+
+[[scenario]]
+scope = "The installed rules give each of the ten countries its added vehicles with the cost, name, icon and prerequisites they name"
+state = "implemented"
+issue = 1814
+evidence = "docs/formats/skirmish-setup.md"
+groups = ["replay"]
+target = "yr-app --lib"
+test = "installed_rules_offer_the_seven_vehicles_with_icons_and_reachable_prerequisites"
+
+[[scenario]]
+scope = "Each prerequisite of an added vehicle closes its slot when it is lost and opens it when it is present"
+state = "implemented"
+issue = 1814
+groups = ["replay"]
+target = "yr-app --lib"
+test = "each_missing_building_closes_the_slot_and_each_present_one_opens_it"
+
+[[scenario]]
+scope = "An add-on that lists an added vehicle offers it once, in the slot of the add-on"
+state = "implemented"
+issue = 1814
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "a_pack_that_adds_the_same_vehicle_offers_it_once_in_its_own_slot"
+
+[[scenario]]
+scope = "A save without a unit list means the first one and stays the same when it is written again"
+state = "implemented"
+issue = 1814
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "a_missing_roster_is_the_first_list_and_stays_missing"
+
+[[scenario]]
+scope = "Older matches of every starting layout load with the vehicles, setup key and bytes they had"
+state = "implemented"
+issue = 1814
+groups = ["save-load", "determinism"]
+target = "yr-app --lib"
+test = "an_older_mobile_match"
+
+[[scenario]]
+scope = "Older matches with an add-on vehicle and two computers load with the vehicles, setup key and bytes they had"
+state = "implemented"
+issue = 1814
+groups = ["save-load", "determinism"]
+target = "yr-app --lib"
+test = "an_older_mobile_with_an_addon_and_two_computers"
+
+[[scenario]]
+scope = "A save and a restart keep the vehicle list of their match"
+state = "implemented"
+issue = 1814
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "a_new_match_keeps_the_longer_list_through_saves_and_restarts"
+
+[[scenario]]
+scope = "A new skirmish after an older match has the current vehicle list"
+state = "implemented"
+issue = 1814
+groups = ["save-load"]
+target = "yr-app --bin openyr"
+test = "a_new_skirmish_has_the_current_list_after_an_older_match"
+
+[[scenario]]
+scope = "The computer has the same choices with either vehicle list"
+state = "implemented"
+issue = 1814
+groups = ["determinism"]
+target = "yr-app --lib"
+test = "the_computer_offers_the_same_builds_with_either_list"
+
+[[scenario]]
+scope = "Yuri builds a Gattling Tank that drives out, moves and fires with its own sounds and muzzle clip. Not compared with the original"
+state = "approximate"
+issue = 1814
+evidence = "docs/formats/skirmish-setup.md"
+groups = ["combat", "audio", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_gattling_tank_is_built_for_yuri_and_fires"
+
+[[scenario]]
+scope = "Germany builds a Tank Destroyer that turns its hull to fire. Not compared with the original"
+state = "approximate"
+issue = 1814
+evidence = "docs/formats/skirmish-setup.md"
+groups = ["combat", "audio", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_tank_destroyer_is_built_for_germany_and_fires"
+
+[[scenario]]
+scope = "Russia builds a Tesla Tank that fires its bolt. Not compared with the original"
+state = "approximate"
+issue = 1814
+evidence = "docs/formats/skirmish-setup.md"
+groups = ["combat", "audio", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_tesla_tank_is_built_for_russia_and_fires"
+
+[[scenario]]
+scope = "An Allied country builds a Mirage Tank that fires without a disguise. Not compared with the original"
+state = "approximate"
+issue = 1814
+evidence = "docs/formats/skirmish-setup.md"
+groups = ["combat", "audio", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_mirage_tank_is_built_for_the_allies_and_fires"
+
+[[scenario]]
+scope = "A built Allied construction vehicle makes a second yard that extends the base, shares its queue and packs up alone. Not compared with the original"
+state = "approximate"
+issue = 1814
+evidence = "docs/formats/skirmish-setup.md"
+groups = ["movement", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_allied_construction_vehicle_makes_a_second_yard"
+
+[[scenario]]
+scope = "A built Soviet construction vehicle makes a second yard. Not compared with the original"
+state = "approximate"
+issue = 1814
+evidence = "docs/formats/skirmish-setup.md"
+groups = ["movement", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_soviet_construction_vehicle_makes_a_second_yard"
+
+[[scenario]]
+scope = "A built Yuri construction vehicle makes a second yard. Not compared with the original"
+state = "approximate"
+issue = 1814
+evidence = "docs/formats/skirmish-setup.md"
+groups = ["movement", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_yuri_construction_vehicle_makes_a_second_yard"
+
+[[scenario]]
+scope = "The disguise of the Mirage Tank, and its refusal to follow a target"
+state = "missing"
+issue = 1814
+groups = ["combat", "rendering"]
+
+[[scenario]]
+scope = "The order of the vehicles in the sidebar"
+state = "missing"
+issue = 1814
+groups = ["rendering"]
+
+[[scenario]]
 scope = "The Gattling Cannon, which has the same stages and does not fire yet"
 state = "missing"
 issue = 1808
