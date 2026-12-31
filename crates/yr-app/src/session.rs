@@ -9,8 +9,12 @@
 //! counts structures and construction vehicles. Other matches include all units.
 
 mod opening;
+#[cfg(test)]
+mod roster_tests;
 
-use crate::match_config::{Country, MatchConfig, Side, COLOR_NAMES, SECOND_COMPUTER};
+use crate::match_config::{
+    Country, MatchConfig, Side, COLOR_NAMES, ROSTER_VEHICLES, SECOND_COMPUTER,
+};
 use std::collections::{HashMap, HashSet};
 use yr_assets::{AssetFs, Theater};
 use yr_formats::MapFile;
@@ -1347,6 +1351,7 @@ fn setup_profile(
     let extras = CatalogExtras {
         addon_vehicles,
         engineers: engineer_slots && field,
+        roster: config.roster,
     };
     let (buildables, mut kinds) = catalog_buildables(
         fs,
@@ -2287,10 +2292,12 @@ pub fn build_ticks(cost: i64, build_speed_units: i64) -> u32 {
 struct CatalogExtras<'a> {
     addon_vehicles: &'a HashSet<String>,
     engineers: bool,
+    roster: u8,
 }
 
 /// Sidebar slots and the session kind table they start. Add-on vehicles
-/// follow the built-in slots. Structures are every `[BuildingTypes]` entry
+/// follow the built-in slots, then engineers, then the vehicles that the
+/// match's roster adds. Structures are every `[BuildingTypes]` entry
 /// the player's side can build: `Prerequisite=` names the side's construction
 /// yard (how YR gates side ownership), `TechLevel=` within the skirmish
 /// level, open to the selected country, with a cost and a `Foundation=`.
@@ -2307,6 +2314,7 @@ fn catalog_buildables(
     CatalogExtras {
         addon_vehicles,
         engineers,
+        roster,
     }: CatalogExtras<'_>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(Vec<Buildable>, Vec<String>), &'static str> {
@@ -2345,9 +2353,9 @@ fn catalog_buildables(
             && t.construction_yard != Some(true);
         (t.id.as_str(), Factory::Building, eligible)
     });
-    let pack_vehicles = rules.vehicles.iter().map(|t| {
-        let eligible = addon_vehicles.contains(&t.id.to_ascii_uppercase())
-            && t.defined
+    let in_pack = |t: &yr_rules::TechnoType| addon_vehicles.contains(&t.id.to_ascii_uppercase());
+    let open_vehicle = |t: &yr_rules::TechnoType| {
+        t.defined
             && t.owner
                 .iter()
                 .any(|owner| owner.eq_ignore_ascii_case(country))
@@ -2360,9 +2368,22 @@ fn catalog_buildables(
             && !side
                 .vehicles()
                 .iter()
-                .any(|id| id.eq_ignore_ascii_case(&t.id));
+                .any(|id| id.eq_ignore_ascii_case(&t.id))
+    };
+    let pack_vehicles = rules.vehicles.iter().map(|t| {
+        let eligible = in_pack(t) && open_vehicle(t);
         (t.id.as_str(), Factory::Vehicle, eligible)
     });
+    // Last, so every slot of an older list keeps its number. A pack that
+    // also lists one of these has already given it a slot.
+    let added = ROSTER_VEHICLES
+        .iter()
+        .filter(|_| roster >= 1)
+        .filter_map(|id| rules.techno(id))
+        .map(|t| {
+            let eligible = !in_pack(t) && open_vehicle(t);
+            (t.id.as_str(), Factory::Vehicle, eligible)
+        });
     let specialists = rules
         .infantry
         .iter()
@@ -2380,6 +2401,7 @@ fn catalog_buildables(
         .chain(structures)
         .chain(pack_vehicles)
         .chain(specialists)
+        .chain(added)
         .enumerate()
     {
         check_batch(index)?;
@@ -3063,6 +3085,7 @@ mod starting_force_tests {
                 CatalogExtras {
                     addon_vehicles: &addons,
                     engineers: true,
+                    roster: 0,
                 },
                 cancelled,
             )
@@ -3136,6 +3159,7 @@ mod starting_force_tests {
             CatalogExtras {
                 addon_vehicles: &addon_ids,
                 engineers: true,
+                roster: 0,
             },
             &|| false,
         )
@@ -3151,6 +3175,7 @@ mod starting_force_tests {
             CatalogExtras {
                 addon_vehicles: &HashSet::new(),
                 engineers: true,
+                roster: 0,
             },
             &|| false,
         )

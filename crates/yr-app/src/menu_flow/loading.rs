@@ -3,6 +3,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc, Arc,
 };
+use yr_app::match_config::CURRENT_ROSTER;
 use yr_app::menu::{LoadStage, LoadStatus};
 use yr_app::session::{MatchRules, SetupMode};
 
@@ -128,6 +129,19 @@ impl App {
         } else {
             self.session.as_ref().map_or(42, Session::seed)
         };
+        let config = if self.menu.front {
+            let mut config = self.menu.setup.config.clone();
+            // The page can still hold the settings of a match loaded earlier.
+            // Only a restart or a save keeps an older unit list.
+            if matches!(kind, LoadKind::Match(None)) {
+                config.roster = CURRENT_ROSTER;
+            }
+            config
+        } else {
+            self.session
+                .as_ref()
+                .map_or_else(Default::default, |session| session.match_config.clone())
+        };
         let request = LoadRequest {
             kind,
             directory: self.gamedir.clone(),
@@ -137,13 +151,7 @@ impl App {
             setup,
             prepare_audio: self.window.is_some(),
             options,
-            config: if self.menu.front {
-                self.menu.setup.config.clone()
-            } else {
-                self.session
-                    .as_ref()
-                    .map_or_else(Default::default, |session| session.match_config.clone())
-            },
+            config: config.clone(),
             back: back.clone(),
             status: LoadStatus {
                 name,
@@ -151,13 +159,7 @@ impl App {
                 map_name,
                 battle,
                 reuse_front_preview,
-                config: if self.menu.front {
-                    self.menu.setup.config.clone()
-                } else {
-                    self.session
-                        .as_ref()
-                        .map_or_else(Default::default, |session| session.match_config.clone())
-                },
+                config,
             },
         };
         self.loading_preview = None;
@@ -547,6 +549,36 @@ mod tests {
         assert_eq!(queue(LoadKind::Match(None), false), 42);
         let first = queue(LoadKind::Match(None), true);
         assert_ne!(first, queue(LoadKind::Match(None), true));
+    }
+
+    #[test]
+    fn a_new_skirmish_has_the_current_list_after_an_older_match() {
+        let dir = crate::menu_flow::retail_directory();
+        if !dir.is_dir() {
+            eprintln!("skip: retail install not present");
+            return;
+        }
+        let dir = dir.to_str().unwrap();
+        let mut app = new_app(dir.into(), "EB1.MMX".into(), 1);
+        let mut older = yr_app::match_config::MatchConfig::default();
+        older.roster = 0;
+        let session =
+            yr_app::session::load_with_config(dir, "EB1.MMX", 42, Default::default(), older)
+                .unwrap();
+        // Committing a loaded match copies its settings to the setup page.
+        app.menu.setup.config = session.match_config.clone();
+        app.session = Some(session);
+        let (job, _sender, _) = LoadJob::channel(Page::SinglePlayer);
+        app.load_job = Some(job);
+        let mut queue = |front, kind| {
+            app.menu.front = front;
+            app.start_load(kind);
+            let request = app.load_job.as_mut().unwrap().next.take().unwrap();
+            assert_eq!(request.config, request.status.config);
+            request.config.roster
+        };
+        assert_eq!(queue(true, LoadKind::Match(None)), CURRENT_ROSTER);
+        assert_eq!(queue(false, LoadKind::Match(None)), 0, "restart");
     }
 
     #[test]
