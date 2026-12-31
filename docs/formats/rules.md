@@ -1525,11 +1525,45 @@ as references) and verbatim where the engine meaning is unverified
 (`Type=`, `Action=`, voice and sound names). Retail `PreDependent=ChronoSphere`
 on `[ChronoWarpSpecial]` names no registered superweapon; the value is kept
 as written. A listed or granted superweapon without a section is a warning.
-Nothing fires a superweapon yet; charging, targeting and effects remain
-simulation work. Known answers live in `crates/yr-rules/tests/retail.rs`
-(`NAMISL` grants `NukeSpecial`, `GACSPH` grants `ChronoSphereSpecial`,
-`GADUMY` grants `ChronoWarpSpecial`). Inspect with
-`mix-dump rules <gamedir> [NukeSpecial]`.
+`GATECH`, `NATECH` and `YATECH` grant `ForceShieldSpecial`, whose
+`Type=` is `ForceShield`. `[General]` holds `ForceShieldRadius=4` cells,
+`ForceShieldDuration=500` frames and `ForceShieldBlackoutDuration=1000`.
+The superweapon itself has `RechargeTime=5` and `IsPowered=true`.
+`Rules` stores those `[General]` integers when they parse. Charging and
+firing live in the simulation (`docs/formats/save.md`). Known answers
+live in `crates/yr-rules/tests/retail.rs` (`NAMISL` grants `NukeSpecial`,
+`GACSPH` grants `ChronoSphereSpecial`, `GADUMY` grants `ChronoWarpSpecial`)
+and in `installed_rules_name_the_force_shield_values`. Inspect with
+`mix-dump rules <gamedir> [ForceShieldSpecial]`.
+
+## Force Shield (#687)
+
+A living finished building whose type names a `Type=ForceShield`
+superweapon gives its owner one charge. Extra labs do not add a second
+charge. The recharge lasts `RechargeTime` minutes, converted at 900 ticks
+per minute with the same integer maths as build times. That conversion is
+an assumption. With `IsPowered=true` the charge pauses, without losing
+progress, while the owner is low on power.
+
+`FireForceShield` carries the owner and a target cell. The simulation
+refuses the order unless the charge is ready, a lab still stands and the
+cell is on the map. A refused order keeps the charge. Firing covers the
+owner's own buildings whose footprint has any cell within
+`ForceShieldRadius` Chebyshev cells of the target. Allied buildings are
+left out. Units are not covered. Cover lasts `ForceShieldDuration` ticks,
+counting the firing tick. A covered building loses no health from a
+direct hit, area damage or a death explosion. Selling, capture, repair
+and a destroy order still work. Capture leaves the remaining cover on
+the building.
+
+After firing, that owner's produced power counts as zero for
+`ForceShieldBlackoutDuration` ticks, so the existing low-power path
+slows production and takes powered defences offline. Recharge stays at
+zero through the blackout, then starts again. Losing the last lab drops
+the charge. Cover already up runs to its end.
+
+The original recharge length, radius, allied cover and shroud refusal
+have not been measured.
 
 ## AI teams
 

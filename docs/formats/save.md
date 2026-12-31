@@ -978,3 +978,14 @@ stored ID belongs to that owner and role. The state hash includes entries
 in factory order. An empty map contributes no bytes to the save or hash,
 so earlier saves keep the existing default. Selection stays local to the
 current view. Selecting a building again after loading reveals its status.
+
+## Force Shield (#687)
+
+A new match stores a `force_shield` table when a kind grants a superweapon
+whose `Type=` is `ForceShield` and the radius, duration, blackout and
+recharge values are present. The table holds those rules, each owner's
+charge and blackout, and the remaining ticks on each shielded building.
+An empty table is omitted, so a save from before this change keeps the
+same bytes and hash. Loading rejects a charge without a living lab, a
+timer past its rules length, and a shield on a missing building. Restart
+keeps the table the save already had.
