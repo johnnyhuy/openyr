@@ -206,7 +206,10 @@ impl Sim {
             .and(t.occupy_weapon.as_ref().or(t.primary.as_ref()))
             .and_then(|id| resolve_weapon(rules, id));
         let numbered = (t.weapons.iter())
-            .filter(|(&mode, _)| self.numbered_weapon(kind, mode).is_some())
+            .filter(|(&mode, _)| {
+                self.numbered_weapon(kind, mode).is_some()
+                    || (mode == 0 && self.charge_turrets.contains(kind))
+            })
             .map(|(&mode, id)| (mode, WeaponSpec::from_rules(rules, id).filter(supported)));
         [(PRIMARY, first), (SECONDARY, deployed), (OCCUPANT, window)]
             .into_iter()
@@ -300,7 +303,11 @@ impl Sim {
                     OCCUPANT => self
                         .garrison_fire_rules()
                         .is_some_and(|r| r.occupant_weapon(kind).is_some() && r.usable(w)),
-                    mode => self.numbered_weapon(kind, mode).is_some() && supported(w),
+                    mode => {
+                        (self.numbered_weapon(kind, mode).is_some()
+                            || (mode == 0 && self.charge_turrets.contains(kind)))
+                            && supported(w)
+                    }
                 };
                 require(fires, "invalid elite weapon")?;
             }
