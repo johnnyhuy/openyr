@@ -272,27 +272,15 @@ impl Sim {
         order: Option<u32>,
         permits: impl Fn(bool) -> bool,
     ) -> Option<(u32, u8)> {
-        self.site_target_zero(b, owner, w, minimum, order, permits, false)
-    }
-
-    /// A staged weapon still fires at an armour it cannot hurt yet, because
-    /// a later stage may hurt it. That is what a vehicle does.
-    pub(crate) fn site_target_zero(
-        &self,
-        b: &Building,
-        owner: u8,
-        w: &WeaponSpec,
-        minimum: i64,
-        order: Option<u32>,
-        permits: impl Fn(bool) -> bool,
-        zero: bool,
-    ) -> Option<(u32, u8)> {
-        self.site_target_scored(b, owner, w, minimum, order, permits, zero)
+        self.site_target_scored(b, owner, w, minimum, order, permits, false)
             .map(|(_, id, armor)| (id, armor))
     }
 
     /// The same choice with its distance, so a site with a weapon for each
-    /// kind can compare the two choices.
+    /// kind can compare the two choices. A staged weapon still fires at an
+    /// armour it cannot hurt yet, because a later stage may hurt it. That
+    /// is what a vehicle does, and `zero` asks for that rule.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn site_target_scored(
         &self,
         b: &Building,

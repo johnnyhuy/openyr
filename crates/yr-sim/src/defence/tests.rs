@@ -1057,7 +1057,10 @@ fn hostile_gattling_cannon_state_is_refused() {
             stage["slot"] = serde_json::json!(255);
         }
     });
-    assert!(all_slots.is_err(), "stage slots of 255 must not panic or pass");
+    assert!(
+        all_slots.is_err(),
+        "stage slots of 255 must not panic or pass"
+    );
     let no_table = load(&|json| {
         json.as_object_mut().unwrap().remove("gattlings");
     });
