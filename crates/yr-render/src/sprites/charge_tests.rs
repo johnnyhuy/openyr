@@ -188,6 +188,16 @@ fn charge_turret_steps_through_numbered_models_in_reverse_over_its_reload() {
     }
     assert_eq!(bank.charge_art.variant("tank", state(100)), Some(3));
     assert_eq!(bank.charge_art.variant("TANK", None), Some(0));
+    assert_eq!(
+        bank.charge_art.variant(
+            "TANK",
+            Some(ChargeReload {
+                left: 50,
+                reload: 0
+            })
+        ),
+        Some(0)
+    );
 
     let plain = render(&mut bank, "TANK", None, 64);
     let steps: Vec<_> = [100, 75, 50, 25]
