@@ -2886,12 +2886,12 @@ target = "yr-sim --lib"
 test = "a_refused_fire_leaves_the_match_as_it_was"
 
 [[scenario]]
-scope = "Firing covers own buildings in radius, including a footprint half inside, and skips units and allies"
+scope = "Firing covers own buildings in radius, including a footprint half inside, and skips units and other owners. No match has allied sides yet"
 state = "approximate"
 issue = 687
 groups = ["combat"]
 target = "yr-sim --lib"
-test = "firing_covers_own_buildings_in_radius_and_skips_units_allies_and_outsiders"
+test = "firing_covers_own_buildings_in_radius_and_skips_units_and_other_owners"
 
 [[scenario]]
 scope = "One cell of a building inside the radius covers all of it"
@@ -3012,3 +3012,179 @@ issue = 687
 groups = ["combat", "save-load"]
 target = "yr-app --lib"
 test = "restarting_keeps_the_saved_force_shield_profile"
+
+[[scenario]]
+scope = "The Force Shield button charges, reads Ready and fires through sidebar and map input from the first Defences entry. The exact clock and ready look is unmeasured"
+state = "approximate"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "force_shield_button_charges_ready_and_fires_through_input"
+
+[[scenario]]
+scope = "Authored and installed Force Shield cameos draw in the sidebar button"
+state = "implemented"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "force_shield_authored_and_installed_cameos_draw_in_the_button"
+
+[[scenario]]
+scope = "Right click, Escape and a sidebar right click cancel Force Shield targeting with the charge intact"
+state = "implemented"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "force_shield_targeting_cancels_by_right_click_escape_and_sidebar_right_click"
+
+[[scenario]]
+scope = "Repair, sell, build tabs and building placement trade places with Force Shield targeting"
+state = "implemented"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "force_shield_targeting_switches_with_repair_sell_placement_and_tabs"
+
+[[scenario]]
+scope = "Losing the lab, sidebar and radar clicks, pause and a finished match end Force Shield targeting without firing. Scrolling keeps it"
+state = "implemented"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "force_shield_targeting_ends_on_lab_loss_pause_finish_and_sidebar_clicks"
+
+[[scenario]]
+scope = "A Force Shield click off the map, on bare ground or on an enemy building keeps targeting, and a click on an own building fires"
+state = "approximate"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "force_shield_clicks_away_from_own_buildings_keep_targeting"
+
+[[scenario]]
+scope = "A click on the painted roof of an own building aims the Force Shield at that building"
+state = "implemented"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "a_click_on_a_roof_aims_the_force_shield_at_that_building"
+
+[[scenario]]
+scope = "A Force Shield press waits for the frame the player saw when two frames disagree about a roof"
+state = "implemented"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "a_force_shield_press_waits_when_only_one_frame_shows_the_roof"
+
+[[scenario]]
+scope = "The installed FORCICON cameo loads through the production cameo path"
+state = "implemented"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "retail_force_shield_cameo_loads_from_the_installed_rules"
+
+[[scenario]]
+scope = "The Structures, Infantry and Vehicles pages draw and hit test the same with and without a lab"
+state = "implemented"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "force_shield_leaves_the_other_three_pages_exactly_as_they_were"
+
+[[scenario]]
+scope = "The Force Shield scrolls with the Defences list, every entry is reachable and nothing sits below the bottom cap at odd or even counts"
+state = "implemented"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "force_shield_scrolls_with_the_defences_list_and_stays_above_the_cap"
+
+[[scenario]]
+scope = "A lab alone enables the Defences tab and a ready shield flashes it for the 120 frames the rules name. The rhythm is not measured"
+state = "approximate"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "a_lab_alone_enables_the_defences_tab_and_a_ready_shield_flashes_it"
+
+[[scenario]]
+scope = "Loading a saved game from the front menu keeps its own Force Shield cameo and choice, with the Skirmish box either way"
+state = "implemented"
+issue = 687
+groups = ["combat", "save-load"]
+target = "yr-app --bin openyr"
+test = "front_saved_loads_keep_their_own_force_shield_choice"
+
+[[scenario]]
+scope = "Every key that selects units or gives an order ends Force Shield targeting, and the button ends attack-move and camera following"
+state = "implemented"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "force_shield_targeting_ends_on_every_selection_and_order_key"
+
+[[scenario]]
+scope = "A right press ends Force Shield targeting before any drag and keeps the selection"
+state = "implemented"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "a_right_press_ends_force_shield_targeting_before_any_drag"
+
+[[scenario]]
+scope = "Force Shield targeting cannot start again before the shot reaches the simulation, and ends when the charge is spent"
+state = "implemented"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "force_shield_targeting_needs_a_charge_that_is_not_already_spent"
+
+[[scenario]]
+scope = "Losing focus ends Force Shield targeting"
+state = "implemented"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "losing_focus_ends_force_shield_targeting"
+
+[[scenario]]
+scope = "A click on a live radar cancels Force Shield targeting without giving an order"
+state = "implemented"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "a_live_radar_click_cancels_the_force_shield_and_orders_nothing"
+
+[[scenario]]
+scope = "A new match has the Force Shield only when Superweapons is on"
+state = "implemented"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "a_new_match_takes_the_superweapons_choice"
+
+[[scenario]]
+scope = "The Superweapons checkbox in Skirmish setup toggles the match choice"
+state = "implemented"
+issue = 687
+groups = ["combat"]
+target = "yr-app --lib"
+test = "superweapons_checkbox_toggles_the_match_choice"
+
+[[scenario]]
+scope = "The Superweapons choice defaults on and an old save without it re-encodes byte for byte"
+state = "implemented"
+issue = 687
+groups = ["combat", "save-load"]
+target = "yr-app --lib"
+test = "superweapons_default_on_and_old_saves_reencode_the_same"
+
+[[scenario]]
+scope = "Superweapons default on, old saves omit the choice and re-encode the same, and a match with it off stays off after a save and a restart"
+state = "implemented"
+issue = 687
+groups = ["combat", "save-load"]
+target = "yr-app --lib"
+test = "superweapons_off_survives_a_save_and_a_restart"

@@ -561,10 +561,10 @@ fn skirmish_game_speed_shows_keyboard_focus() {
         for _ in 0..speed_index {
             press(&mut app, KeyCode::Tab);
         }
-        assert_eq!(app.menu.setup.focus, Some(Field::McvRepacks));
+        assert_eq!(app.menu.setup.focus, Some(Field::Superweapons));
         assert!(!has_cue(&app));
         if size == (WIN_W, WIN_H) {
-            proof(&app, "speed-focus-01-mcv-repacks");
+            proof(&app, "speed-focus-01-superweapons");
         }
         press(&mut app, KeyCode::Tab);
         assert_eq!(app.menu.setup.focus, Some(Field::Speed));

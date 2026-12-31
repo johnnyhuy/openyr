@@ -135,6 +135,24 @@ impl Category {
     }
 }
 
+/// One entry in a sidebar page list. The Force Shield button is the
+/// first Defences entry, ahead of the production slots on that page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Entry {
+    Shield,
+    Slot(usize),
+}
+
+/// Entries of one page, in display order. The shield comes first on the
+/// Defences page while a lab stands. Other pages are production only.
+pub fn entries(session: &Session, category: Category) -> impl Iterator<Item = Entry> + '_ {
+    let shield =
+        (category == Category::Defences && force_shield_visible(session)).then_some(Entry::Shield);
+    shield
+        .into_iter()
+        .chain(slots(session, category).map(Entry::Slot))
+}
+
 /// Original session slots, in display order. Never reindex production ids.
 pub fn slots(session: &Session, category: Category) -> impl Iterator<Item = usize> + '_ {
     session
@@ -154,6 +172,56 @@ pub fn slot_origin(width: u32, index: usize) -> (i32, i32) {
     )
 }
 
+/// The shield button shows while the player owns a standing lab, as
+/// the first entry of the Defences page.
+pub fn force_shield_visible(session: &Session) -> bool {
+    session.sim.force_shield_enabled() && session.sim.has_force_shield_lab(yr_sim::OWNER_PLAYER)
+}
+
+/// The visible Defences entry at this position is the shield button.
+pub fn force_shield_at(
+    width: u32,
+    height: u32,
+    session: &Session,
+    view: impl Into<View>,
+    pos: (f64, f64),
+) -> bool {
+    view.into()
+        .visible_entries(session, height)
+        .any(|(i, entry)| {
+            entry == Entry::Shield && contains(slot_origin(width, i), (SLOT_W, SLOT_H), pos)
+        })
+}
+
+/// A white border marks the button while the player is targeting, at
+/// whatever position the Defences list has scrolled it to.
+pub fn draw_force_shield_target(
+    frame: &mut [u8],
+    width: u32,
+    height: u32,
+    session: &Session,
+    view: impl Into<View>,
+) {
+    let Some((i, _)) = view
+        .into()
+        .visible_entries(session, height)
+        .find(|(_, entry)| *entry == Entry::Shield)
+    else {
+        return;
+    };
+    let mut canvas = Canvas {
+        frame,
+        width,
+        height,
+        face: Typeface(session.sidebar_art.font.as_ref()),
+    };
+    let (sx, sy) = slot_origin(width, i);
+    canvas.rect((sx, sy), (SLOT_W, 1), TEXT);
+    canvas.rect((sx, sy + SLOT_H - 1), (SLOT_W, 1), TEXT);
+    canvas.rect((sx, sy), (1, SLOT_H), TEXT);
+    canvas.rect((sx + SLOT_W - 1, sy), (1, SLOT_H), TEXT);
+}
+
 pub fn tab_origin(width: u32, category: Category) -> (i32, i32) {
     let (x, y, _, _) = Layout::ALLIED.tab(width, category);
     (x, y)
@@ -171,9 +239,10 @@ pub fn tab_at(width: u32, pos: (f64, f64)) -> Option<Category> {
 }
 
 /// Mobile openings unlock tabs with the first visible order in each category.
-/// Queued orders remain reachable even after losing their factory.
+/// Queued orders remain reachable even after losing their factory. The
+/// shield button alone unlocks the Defences tab.
 pub fn tab_enabled(session: &Session, category: Category) -> bool {
-    !session.match_config.mobile_start || slots(session, category).next().is_some()
+    !session.match_config.mobile_start || entries(session, category).next().is_some()
 }
 
 pub fn session_tab_at(width: u32, session: &Session, pos: (f64, f64)) -> Option<Category> {
@@ -195,17 +264,48 @@ pub fn slot_at(
         return None;
     }
     view.into()
-        .visible_slots(session, height)
-        .find_map(|(i, slot)| {
-            let origin = slot_origin(width, i);
-            contains(origin, (SLOT_W, SLOT_H), pos).then_some(slot)
+        .visible_entries(session, height)
+        .find_map(|(i, entry)| {
+            let Entry::Slot(slot) = entry else {
+                return None;
+            };
+            contains(slot_origin(width, i), (SLOT_W, SLOT_H), pos).then_some(slot)
         })
 }
 
+/// How long a charged Force Shield has flashed its sidebar tab.
+/// This is presentation only and is not saved, so loading starts it again.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ShieldFlash {
+    /// `FlashSidebarTabFrames`. Without it the tab flashes until the shot.
+    frames: Option<i64>,
+    ticks: i64,
+}
+
+impl ShieldFlash {
+    pub fn new(frames: Option<i64>) -> Self {
+        Self { frames, ticks: 0 }
+    }
+
+    pub(crate) fn advance(&mut self, ready: bool) {
+        self.ticks = if ready { self.ticks + 1 } else { 0 };
+    }
+
+    fn on(&self) -> bool {
+        self.frames.is_none_or(|n| self.ticks.max(1) <= n)
+    }
+}
+
 pub fn ready_categories(session: &Session) -> impl Iterator<Item = Category> + '_ {
-    session
-        .ready_structures()
-        .filter_map(|slot| session.buildables.get(slot).map(|b| b.category))
+    // `FlashSidebarTabFrames` limits how long a charged shield flashes its tab.
+    let shield = (session.force_shield_flash.on()
+        && session.sim.force_shield_ready(yr_sim::OWNER_PLAYER))
+    .then_some(Category::Defences);
+    shield.into_iter().chain(
+        session
+            .ready_structures()
+            .filter_map(|slot| session.buildables.get(slot).map(|b| b.category)),
+    )
 }
 
 /// Full-power duration, rounded up to the next tenth of a second.
@@ -232,6 +332,63 @@ fn clock_phase(done: i64, total: i64, frames: usize) -> usize {
     }
     // Frame 0 is clear. Frames 1..54 progressively uncover the cameo.
     1 + (i128::from(done.max(0)) * (frames - 1) as i128 / i128::from(total)) as usize
+}
+
+/// The shield entry at one list position. The production clock covers
+/// the cameo while it charges, and the Ready label shows when charged.
+fn draw_shield_entry(
+    canvas: &mut Canvas<'_>,
+    session: &Session,
+    art: &SidebarArt,
+    (sx, sy): (i32, i32),
+) {
+    if let Some((w, h, pixels)) = &session.force_shield_cameo {
+        for y in 0..(*h).min(SLOT_H as u32) {
+            for x in 0..(*w).min(SLOT_W as u32) {
+                let at = ((y * w + x) * 4) as usize;
+                if pixels[at + 3] != 0 {
+                    canvas.pixel(
+                        sx + x as i32,
+                        sy + y as i32,
+                        [pixels[at], pixels[at + 1], pixels[at + 2], 255],
+                    );
+                }
+            }
+        }
+    } else {
+        // Authored fallback, so the button reads without installed art.
+        canvas.rect((sx, sy), (SLOT_W, SLOT_H), [36, 64, 96, 255]);
+        canvas.rect((sx, sy), (SLOT_W, 1), GOLD);
+        canvas.rect((sx, sy + SLOT_H - 1), (SLOT_W, 1), GOLD);
+        canvas.rect((sx, sy), (1, SLOT_H), GOLD);
+        canvas.rect((sx + SLOT_W - 1, sy), (1, SLOT_H), GOLD);
+        canvas.text((sx + 22, sy + 20), "FS", GOLD, 2);
+    }
+    let (charged, recharge) = session.sim.force_shield_charge(yr_sim::OWNER_PLAYER);
+    if session.sim.force_shield_ready(yr_sim::OWNER_PLAYER) {
+        let label = "Ready";
+        let w = canvas.face.width(label);
+        let x = sx + (SLOT_W - w) / 2;
+        let h = canvas.face.line_height() + 2;
+        canvas.label_background((x - 2).max(sx), sy, (w + 5).min(SLOT_W), h);
+        canvas.text((x, sy + 1), label, art.layout.text, 7);
+    } else if recharge > 0 {
+        let phase = clock_phase(i64::from(charged), i64::from(recharge), art.clock.len());
+        if let (Some(indices), Some(palette)) = (art.clock.get(phase), &art.clock_palette) {
+            for (p, &index) in indices.iter().enumerate() {
+                if index != 0 {
+                    canvas.blend(
+                        sx + p as i32 % SLOT_W,
+                        sy + p as i32 / SLOT_W,
+                        palette.rgba(index),
+                    );
+                }
+            }
+        } else {
+            let filled = i64::from(SLOT_W) * i64::from(charged) / i64::from(recharge);
+            canvas.rect((sx, sy + SLOT_H - 4), (filled as i32, 3), GOLD);
+        }
+    }
 }
 
 pub fn draw(
@@ -299,9 +456,14 @@ pub fn draw(
             }
         }
     }
-    for (i, slot) in view.visible_slots(session, height) {
-        let buildable = &session.buildables[slot];
+    for (i, entry) in view.visible_entries(session, height) {
         let (sx, sy) = slot_origin(width, i);
+        if entry == Entry::Shield {
+            draw_shield_entry(&mut canvas, session, art, (sx, sy));
+            continue;
+        }
+        let Entry::Slot(slot) = entry else { continue };
+        let buildable = &session.buildables[slot];
         if let Some((w, h, pixels)) = &buildable.cameo {
             for y in 0..(*h).min(SLOT_H as u32) {
                 for x in 0..(*w).min(SLOT_W as u32) {
@@ -389,6 +551,7 @@ pub fn draw_tooltip(
     view: impl Into<View>,
     cursor: (f64, f64),
 ) {
+    let view: View = view.into();
     let face = Typeface(session.sidebar_art.font.as_ref());
     let text_width = width.saturating_sub(12) as i32;
     let line_height = face.line_height();
@@ -399,6 +562,13 @@ pub fn draw_tooltip(
         for line in power::tooltip(session.sim.power()) {
             add_lines(&line);
         }
+    } else if force_shield_at(width, height, session, view, cursor) {
+        add_lines("Force Shield");
+        add_lines(if session.sim.force_shield_ready(yr_sim::OWNER_PLAYER) {
+            "Ready"
+        } else {
+            "Charging"
+        });
     } else if let Some(slot) = slot_at(width, height, session, view, cursor) {
         let buildable = &session.buildables[slot];
         add_lines(&buildable.name);

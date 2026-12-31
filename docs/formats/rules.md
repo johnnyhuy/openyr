@@ -1619,11 +1619,11 @@ an assumption. With `IsPowered=true` the charge pauses, without losing
 progress, while the owner is low on power.
 
 `FireForceShield` carries the owner and a target cell. The simulation
-refuses the order unless the charge is ready, a lab still stands and the
-cell is on the map. A refused order keeps the charge. Firing covers the
-owner's own buildings whose footprint has any cell within
-`ForceShieldRadius` Chebyshev cells of the target. Allied buildings are
-left out. Units are not covered. Cover lasts `ForceShieldDuration` ticks,
+refuses the order unless the charge is ready, a lab still stands and one
+of the owner's buildings covers the cell. A refused order keeps the
+charge. Firing covers the owner's own buildings whose footprint has any
+cell within `ForceShieldRadius` Chebyshev cells of the target. Units are
+not covered. Cover lasts `ForceShieldDuration` ticks,
 counting the firing tick. A covered building loses no health from a
 direct hit, area damage or a death explosion. Selling, capture, repair
 and a destroy order still work. Capture leaves the remaining cover on
@@ -1635,8 +1635,74 @@ slows production and takes powered defences offline. Recharge stays at
 zero through the blackout, then starts again. Losing the last lab drops
 the charge. Cover already up runs to its end.
 
-The original recharge length, radius, allied cover and shroud refusal
-have not been measured.
+The [game manual](https://archive.org/stream/Command_Conquer_RED_ALERT_2_YURI_S_REVENGE/Command__Conquer_RED_ALERT_2_YURI_S_REVENGE_djvu.txt)
+says the shield "can be used on any friendly structure or group of
+structures, including those of an ally". The
+[Ares notes](https://ares-developers.github.io/Ares-docs/new/superweapons/types/protect.html)
+give a building of the own team as its required target and as what it
+covers. No OpenYR match has allied sides yet, so every other owner is
+refused and left uncovered. Allied cover has to come with them. The
+original recharge length and the shape of the area have not been
+measured.
+
+The player fires it from the sidebar. While the player owns a standing
+lab the button is the first entry of the Defences list only, ahead of
+the defence production slots, and it scrolls away with the first row.
+The Structures, Infantry and Vehicles pages are unchanged. Three
+sources settle the place. The
+[VERA20k sidebar work](https://github.com/YuriPlanet/vera20k/pull/5952)
+says that in stock Yuri's Revenge support powers and superweapons share
+the right tab for defences with walls, turrets and tech defences. The
+[Phobos user interface notes](https://phobos.readthedocs.io/en/latest/User-Interface.html)
+number the tabs 0 buildings, 1 arsenal, 2 infantry and 3 vehicles.
+[ModEnc Cameo Sorting](https://modenc.renegadeprojects.com/Cameo_Sorting)
+gives a superweapon priority over a non-superweapon cameo, the faster
+recharge first among superweapons, so the shield leads its list. The
+button is modelled as an entry of that list, so drawing, hit testing,
+scroll limits and the arrows all read the same entries, and production
+slot ids never change. A lab alone enables the Defences tab even when
+nothing else can be built there. The installed rules name the cameo
+through `SidebarImage=FORCICON` on `ForceShieldSpecial`, and
+[ModEnc SideBarImage](https://modenc.renegadeprojects.com/SideBarImage)
+lists `FORCICON` for the Force Shield, so the button decodes that SHP
+through the production cameo path. Without installed art it draws a
+simple authored fallback. While charging, the production clock covers
+the cameo, with a thin progress bar when no clock sheet is present.
+When the charge completes the button shows the existing `Ready` label
+and the Defences tab flashes for `FlashSidebarTabFrames=120` ticks.
+[ModEnc FlashSidebarTabFrames](https://modenc.renegadeprojects.com/FlashSidebarTabFrames)
+gives that meaning. The comment beside the installed value says a missing
+one flashes always and 0 never does. The count is not saved, so loading a
+match with a ready shield flashes the tab again. The rhythm of the flash and the exact look of the clock and
+the ready state in the stock game are still unmeasured.
+
+Clicking a ready button starts targeting, stops the camera following a
+unit and ends repair, sell, placement and attack-move. Starting any of
+those ends targeting, and so do a build tab, losing focus and the keys
+that select units or give an order. The next left click on the map sends
+`FireForceShield` with the player's own owner, never another side, because
+the simulation trusts that owner. Pressing the right button cancels at
+once, even if the pointer then moves, and so does Escape. The charge stays
+intact. A click on the sidebar or radar cancels instead of firing at the
+cell under the panel. Scrolling keeps targeting. Until the shot reaches the simulation on the next tick,
+clicking the button again does nothing. Losing the lab or the charge ends
+targeting on the next tick. A click off the map, on bare ground or on
+somebody else's building keeps the player in targeting, because the
+simulation would refuse it and keep the charge. A click on a roof counts
+as that building. Targeting is presentation state and is not saved.
+
+`DisableableFromShell=yes` on the superweapon is now wired to the
+Superweapons checkbox in Skirmish setup, at its existing row. Turning it
+off starts a match with no Force Shield table. The choice defaults on.
+The installed `[Skirmish]` settings in `RA2MD.INI` carry
+`SuperWeaponsAllowed=yes`, and the dialog settings carry no off default,
+so on matches the original. The choice is stored in the match config
+only when it is off, so saves from before the choice load and re-encode
+byte for byte, and a match with it off stays off across a save and a
+restart. The checkbox starts a new match only. Loading a saved game
+from the front menu keeps the save's own shield choice and cameo, with
+the box either way. The shield artwork on buildings, the targeting cursor,
+sounds and computer player use are later slices.
 
 ## AI teams
 

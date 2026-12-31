@@ -177,6 +177,8 @@ struct App {
     announced: bool,
     /// Sidebar slot of the finished structure being placed.
     placing: Option<usize>,
+    /// The next world click fires the Force Shield. Never saved.
+    force_shield_targeting: bool,
     sidebar_view: sidebar::View,
     service_mode: ServiceMode,
     load_path: Option<PathBuf>,
@@ -373,6 +375,8 @@ impl App {
         }
         let immediate = if self.service_mode != ServiceMode::None {
             Some(Click::Service(self.cursor, self.service_mode))
+        } else if self.force_shield_targeting {
+            Some(Click::Shield(self.cursor))
         } else {
             self.placing.map(|slot| Click::Place(self.cursor, slot))
         };
@@ -409,6 +413,7 @@ impl App {
             Click::Release(point) => self.left_click(point),
             Click::Service(point, mode) if self.service_mode == mode => self.service_click(point),
             Click::Place(point, slot) if self.placing == Some(slot) => self.try_place(point),
+            Click::Shield(point) if self.force_shield_targeting => self.force_shield_click(point),
             _ => {}
         }
     }
@@ -458,14 +463,30 @@ impl App {
         self.order_feedback.clear();
         if self.placing.take().is_none()
             && self.service_mode == ServiceMode::None
+            && !self.force_shield_targeting
             && !self.attack_move
         {
             self.selected.clear();
             self.groups.reset_selection_order();
         }
         self.service_mode = ServiceMode::None;
+        self.force_shield_targeting = false;
         self.attack_move = false;
         self.view.dirty = true;
+    }
+
+    /// End placement, repair, sell and Force Shield targeting. Anything that
+    /// starts another action comes through here, so a mode cannot be missed.
+    fn end_sidebar_modes(&mut self) {
+        self.placing = None;
+        self.service_mode = ServiceMode::None;
+        self.force_shield_targeting = false;
+    }
+
+    /// End those and attack-move, so the next click is an ordinary one.
+    fn end_click_modes(&mut self) {
+        self.end_sidebar_modes();
+        self.attack_move = false;
     }
 
     fn focus_changed(&mut self, focused: bool) {
@@ -485,9 +506,7 @@ impl App {
             self.control = false;
             self.super_key = false;
             self.alt_key = false;
-            self.placing = None;
-            self.service_mode = ServiceMode::None;
-            self.attack_move = false;
+            self.end_click_modes();
         }
         self.view.dirty = true;
     }
@@ -511,6 +530,9 @@ impl App {
             return self.radar_order_cursor(size);
         }
         if self.world_pointer_busy() {
+            return Kind::Pointer;
+        }
+        if self.force_shield_targeting {
             return Kind::Pointer;
         }
         if self.placing.is_some() {
@@ -658,8 +680,6 @@ impl App {
             return;
         }
         self.order_feedback.clear();
-        self.service_mode = ServiceMode::None;
-        self.placing = None;
         if navigate {
             self.radar_drag = true;
             self.radar_pan(cell);
@@ -680,15 +700,59 @@ impl App {
             self.pending.extend(commands);
             self.attack_move = false;
         }
+        self.end_sidebar_modes();
         self.view.dirty = true;
     }
 
     fn toggle_service(&mut self, mode: ServiceMode) {
         self.order_feedback.clear();
         self.cancel_pointer_action();
-        self.service_mode.toggle(mode);
-        self.placing = None;
-        self.attack_move = false;
+        let mut next = self.service_mode;
+        next.toggle(mode);
+        self.end_click_modes();
+        self.service_mode = next;
+        self.view.dirty = true;
+    }
+
+    /// Clicking the ready shield button starts targeting. A click does
+    /// nothing while it charges or while the last shot waits for its tick.
+    fn force_shield_press(&mut self) {
+        let ready = self.session.as_ref().is_some_and(|session| {
+            session.sim.force_shield_enabled()
+                && session.sim.force_shield_ready(yr_sim::OWNER_PLAYER)
+        });
+        let fired = self
+            .pending
+            .iter()
+            .any(|command| matches!(command, Command::FireForceShield { .. }));
+        if !ready || fired {
+            return;
+        }
+        self.order_feedback.clear();
+        self.camera.follow = None;
+        self.end_click_modes();
+        self.force_shield_targeting = true;
+        self.view.dirty = true;
+    }
+
+    /// Fire at the clicked building. A click the simulation would refuse,
+    /// such as bare ground, keeps the player in targeting.
+    fn force_shield_click(&mut self, point: (f64, f64)) {
+        let site = self
+            .session
+            .as_ref()
+            .zip(self.order_point(point))
+            .and_then(|(session, hit)| shield_site(session, hit.ground));
+        let Some((x, y)) = site else {
+            return;
+        };
+        // The simulation trusts this owner, so send only the player's own.
+        self.pending.push(Command::FireForceShield {
+            owner: yr_sim::OWNER_PLAYER,
+            x,
+            y,
+        });
+        self.force_shield_targeting = false;
         self.view.dirty = true;
     }
 
@@ -752,6 +816,7 @@ impl App {
     /// resume held work or queue the slot.
     fn sidebar_click(&mut self, slot: usize) {
         self.service_mode = ServiceMode::None;
+        self.force_shield_targeting = false;
         let Some(session) = self.session.as_ref() else {
             self.order_feedback.clear();
             return;
@@ -771,6 +836,7 @@ impl App {
 
     fn sidebar_right_click(&mut self, slot: usize) {
         self.service_mode = ServiceMode::None;
+        self.force_shield_targeting = false;
         if self.placing == Some(slot) {
             self.placing = None;
         }
@@ -806,8 +872,10 @@ impl App {
             self.toggle_service(mode);
             return;
         }
-        if let Some(cell) = self.radar_target(self.cursor) {
-            self.radar_click(cell);
+        if self.session.as_ref().is_some_and(|s| {
+            sidebar::force_shield_at(size.0, size.1, s, self.sidebar_view, self.cursor)
+        }) {
+            self.force_shield_press();
             return;
         }
         if let Some(category) = self
@@ -816,15 +884,34 @@ impl App {
             .and_then(|session| sidebar::session_tab_at(size.0, session, self.cursor))
         {
             self.sidebar_view.press(category);
-            self.service_mode = ServiceMode::None;
-            self.placing = None;
+            self.end_sidebar_modes();
             self.view.dirty = true;
-        } else if let Some(slot) = self.sidebar_slot_at(self.cursor, size) {
+            return;
+        }
+        if let Some(slot) = self.sidebar_slot_at(self.cursor, size) {
+            // Picking a production slot switches modes, as placement does.
             self.sidebar_click(slot);
+            return;
+        }
+        if self.force_shield_targeting {
+            // A sidebar or radar click cancels targeting. It never fires
+            // the shield at whatever cell sits under the panel.
+            self.force_shield_targeting = false;
+            self.view.dirty = true;
+            return;
+        }
+        if let Some(cell) = self.radar_target(self.cursor) {
+            self.radar_click(cell);
         }
     }
 
     fn sidebar_right_press(&mut self, size: (u32, u32)) {
+        if self.force_shield_targeting {
+            self.force_shield_targeting = false;
+            self.order_feedback.clear();
+            self.view.dirty = true;
+            return;
+        }
         if self.service_mode != ServiceMode::None {
             self.order_feedback.clear();
             self.view.dirty = true;
@@ -1016,6 +1103,11 @@ impl App {
         });
         if self.placing.is_some_and(|slot| !session.slot_ready(slot)) {
             self.placing = None;
+            self.order_feedback.clear();
+        }
+        if self.force_shield_targeting && !session.sim.force_shield_ready(OWNER_PLAYER) {
+            // The lab is gone or the charge is spent, so nothing is left to aim.
+            self.force_shield_targeting = false;
             self.order_feedback.clear();
         }
         if session.outcome != Outcome::Ongoing && !self.announced {
@@ -1920,6 +2012,9 @@ impl App {
         if let Some(session) = &self.session {
             sidebar::draw(frame, fw, fh, session, self.sidebar_view, self.placing);
             sidebar::draw_controls(frame, fw, fh, session, self.service_mode);
+            if self.force_shield_targeting {
+                sidebar::draw_force_shield_target(frame, fw, fh, session, self.sidebar_view);
+            }
             if fw > SIDEBAR_W && fh > 0 {
                 let corners = [
                     map.px_to_cell(self.view.cam_x, self.view.cam_y),
@@ -1969,6 +2064,18 @@ struct PreparedBoundary {
     upper: [UpperMask; 2],
     cell: (u16, u16),
     level: u8,
+}
+
+/// The cell the player may aim the Force Shield at from this ground point.
+fn shield_site(session: &Session, ground: (f32, f32)) -> Option<(u16, u16)> {
+    let cell = (
+        u16::try_from(ground.0.floor() as i32).ok()?,
+        u16::try_from(ground.1.floor() as i32).ok()?,
+    );
+    session
+        .sim
+        .force_shield_target(yr_sim::OWNER_PLAYER, cell)
+        .then_some(cell)
 }
 
 fn knowledge_rank(knowledge: CellKnowledge, fog: bool) -> u8 {
@@ -2560,6 +2667,7 @@ fn new_app(gamedir: String, map_name: String, scale: u32) -> App {
         last_title: None,
         announced: false,
         placing: None,
+        force_shield_targeting: false,
         sidebar_view: Default::default(),
         service_mode: ServiceMode::None,
         load_path: None,

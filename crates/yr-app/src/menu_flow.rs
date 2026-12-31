@@ -65,6 +65,8 @@ impl App {
         self.control = false;
         if self.service_mode != ServiceMode::None {
             self.service_mode = ServiceMode::None;
+        } else if self.force_shield_targeting {
+            self.force_shield_targeting = false;
         } else if self.placing.take().is_some() {
         } else if self.attack_move {
             self.attack_move = false;
@@ -90,9 +92,7 @@ impl App {
         self.suppress_held_keys();
         self.shift = false;
         self.control = false;
-        self.attack_move = false;
-        self.placing = None;
-        self.service_mode = ServiceMode::None;
+        self.end_click_modes();
     }
     pub(super) fn open_menu(&mut self, page: Page) {
         self.object_hits = Default::default();

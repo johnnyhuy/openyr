@@ -3547,6 +3547,13 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       radius, and the owner loses power for the blackout. Older saves keep
       unshielded buildings. The sidebar, art and computer player use are
       still open.
+- [x] Fire the Force Shield from the sidebar (#687). While a lab stands
+      the button is the first entry of the Defences list, shows the
+      production clock while charging and `Ready` when charged, flashes
+      the Defences tab when ready, and a targeting click fires it. The
+      Superweapons choice in Skirmish setup can leave it out of a new
+      match and survives saves and restarts. Shield art on buildings, the
+      targeting cursor, sounds and computer player use are still open.
 - [x] Read retail task forces, scripts, teams and triggers from `AIMD.INI`
       (#797, #688). Allied Bombard - E1 keeps its two prism tanks, six
       verbatim script steps and the trigger row that names the team.

@@ -35,9 +35,7 @@ impl App {
         self.interrupt_type_press();
         self.groups.interrupt();
         self.cancel_pointer_action();
-        self.placing = None;
-        self.service_mode = ServiceMode::None;
-        self.attack_move = false;
+        self.end_click_modes();
         self.order_feedback.all_selection(self.selected.len(), now);
         if changed && !self.selected.is_empty() {
             self.selection_audio();

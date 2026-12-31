@@ -166,9 +166,21 @@ impl Sim {
         (charged, self.force_shield.recharge)
     }
 
+    pub fn has_force_shield_lab(&self, owner: u8) -> bool {
+        self.owns_force_shield_lab(owner)
+    }
+
     pub fn force_shield_ready(&self, owner: u8) -> bool {
         let (charged, recharge) = self.force_shield_charge(owner);
         recharge > 0 && charged >= recharge && self.owns_force_shield_lab(owner)
+    }
+
+    /// Whether `owner` may aim the shield at this cell. The game's manual
+    /// uses it on a friendly structure, and no match has allied sides yet.
+    pub fn force_shield_target(&self, owner: u8, cell: (u16, u16)) -> bool {
+        self.buildings
+            .iter()
+            .any(|b| b.owner == owner && b.hp > 0 && footprint_in_radius(b, cell, 0))
     }
 
     pub fn building_shield_ticks(&self, id: u32) -> u32 {
@@ -232,11 +244,7 @@ impl Sim {
         if !self.force_shield_ready(owner) {
             return;
         }
-        let on_map = self
-            .terrain
-            .as_ref()
-            .is_some_and(|grid| grid.cell(cell.0, cell.1).is_some());
-        if !on_map {
+        if !self.force_shield_target(owner, cell) {
             return;
         }
         let radius = i32::from(self.force_shield.radius);

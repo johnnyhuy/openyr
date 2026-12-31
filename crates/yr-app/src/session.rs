@@ -88,6 +88,9 @@ pub struct Session {
     had_enemy: bool,
     /// What the player's sidebar can queue, in slot order.
     pub buildables: Vec<Buildable>,
+    /// Force Shield cameo as RGBA (w, h, pixels) when the art resolved.
+    pub force_shield_cameo: Option<(u32, u32, Vec<u8>)>,
+    pub force_shield_flash: crate::sidebar::ShieldFlash,
     pub sidebar_art: crate::sidebar::SidebarArt,
     pub(crate) credit_counter: crate::sidebar::credits::Counter,
     pub radar: crate::sidebar::radar::Radar,
@@ -902,6 +905,15 @@ impl From<MatchRules> for SetupMode {
 }
 
 impl SetupMode {
+    pub fn with_superweapons(mut self, enabled: bool) -> Self {
+        self.force_shield = enabled;
+        self
+    }
+
+    pub fn superweapons_enabled(&self) -> bool {
+        self.force_shield
+    }
+
     pub(crate) fn saved(hash: u64) -> Self {
         Self {
             saved_setup: Some(hash),
@@ -1741,6 +1753,11 @@ fn setup_profile(
     let general = merged_rules.section("General");
     let mut radar = crate::sidebar::radar::Radar::load(fs, map, rules, owner_colors, cancelled)?;
     radar.reset(&sim, &kinds);
+    let force_shield_cameo = if force_shield {
+        load_force_shield_cameo(fs, rules, &kinds, cancelled)?
+    } else {
+        None
+    };
     Ok(Session {
         credit_counter: crate::sidebar::credits::Counter::initial(&sim, config.mobile_start),
         animations: Default::default(),
@@ -1817,6 +1834,10 @@ fn setup_profile(
         outcome: Outcome::Ongoing,
         had_enemy,
         buildables,
+        force_shield_cameo,
+        force_shield_flash: crate::sidebar::ShieldFlash::new(
+            force_shield_type(rules, &kinds).and_then(|sw| sw.flash_sidebar_tab_frames),
+        ),
         deployments,
         stances,
         sidebar_art: crate::sidebar::SidebarArt::load_for_side_with_cancel(
@@ -2403,6 +2424,42 @@ fn catalog_buildables(
     Ok((out, kinds))
 }
 
+/// The Force Shield superweapon that a building of this match grants.
+fn force_shield_type<'a>(
+    rules: &'a Rules,
+    kinds: &[String],
+) -> Option<&'a yr_rules::SuperWeaponType> {
+    kinds
+        .iter()
+        .filter_map(|name| rules.techno(name))
+        .filter_map(|t| t.super_weapon.as_deref())
+        .filter_map(|id| rules.superweapons.get(id))
+        .find(|sw| sw.kind.as_deref() == Some("ForceShield"))
+}
+
+/// The Force Shield cameo named by the superweapon's `SidebarImage=`,
+/// decoded through the same cameo path as the production slots.
+fn load_force_shield_cameo(
+    fs: &AssetFs,
+    rules: &Rules,
+    kinds: &[String],
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Option<(u32, u32, Vec<u8>)>, String> {
+    let image = force_shield_type(rules, kinds).and_then(|sw| sw.sidebar_image.clone());
+    let Some(image) = image else { return Ok(None) };
+    let palette = ["CAMEO.PAL", "CAMEOMD.PAL"]
+        .iter()
+        .find_map(|name| fs.read(name).and_then(yr_formats::Palette::parse));
+    let (Some(palette), Some(data)) = (palette, fs.read(&format!("{image}.SHP"))) else {
+        return Ok(None);
+    };
+    match decode_cameo(data, &palette, cancelled) {
+        Ok(image) => Ok(Some(image)),
+        Err(yr_formats::ShpError::Cancelled) => Err("Loading cancelled".into()),
+        Err(_) => Ok(None),
+    }
+}
+
 /// First frame of a cameo SHP clipped to the sidebar slot (index 0 clear).
 fn decode_cameo(
     data: &[u8],
@@ -2621,7 +2678,9 @@ impl Session {
         } else {
             MatchRules::UnscaledTurns
         };
-        rules.into()
+        let mut mode: SetupMode = rules.into();
+        mode.force_shield = self.sim.force_shield_enabled();
+        mode
     }
 
     fn can_build(&self, slot: usize) -> bool {
@@ -2860,6 +2919,8 @@ impl Session {
         self.sim
             .step_with_player_sight(commands, self.sight().policy);
         self.credit_counter.advance(displayed, self.sim.credits());
+        self.force_shield_flash
+            .advance(self.sim.force_shield_ready(PLAYER));
         self.construction.update(&self.sim, first_event);
         self.powered_loops.update(&self.sim);
         let sight = crate::visibility::Sight::new(&self.sim, self.explored_terrain_fog);
@@ -3327,6 +3388,8 @@ pub(crate) mod save_tests {
             outcome: Outcome::Ongoing,
             had_enemy: false,
             buildables,
+            force_shield_cameo: None,
+            force_shield_flash: Default::default(),
             deployments: Vec::new(),
             stances: HashMap::new(),
             sidebar_art: Default::default(),
@@ -3517,6 +3580,30 @@ pub(crate) mod save_tests {
             assert_eq!(restored.restart_mode().force_shield, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
+    }
+
+    #[test]
+    fn superweapons_off_survives_a_save_and_a_restart() {
+        assert!(SetupMode::from(MatchRules::Current).force_shield);
+        assert!(
+            !SetupMode::from(MatchRules::Current)
+                .with_superweapons(false)
+                .force_shield
+        );
+        // A match started with the shield off has no table, so its save
+        // and its restart mode both stay off.
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        let saved = crate::snapshot::encode(&session).unwrap();
+        let mut restored = fresh("GI", 200, None);
+        crate::snapshot::restore(&mut restored, &saved).unwrap();
+        assert!(!restored.sim.force_shield_enabled());
+        assert!(!restored.restart_mode().force_shield);
+        assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        // An old save made before the choice existed encodes the same
+        // after a restore, because its config defaults the choice on and
+        // omits it again.
+        assert!(restored.match_config.superweapons);
     }
 
     #[test]

@@ -23,7 +23,9 @@ impl Press {
             Click::Release(_) => None,
             // With no report at all, keep the draw that was current
             // at button down. A newer redraw cannot redirect this order.
-            Click::Service(..) | Click::Place(..) => self.candidates.len().checked_sub(1),
+            Click::Service(..) | Click::Place(..) | Click::Shield(..) => {
+                self.candidates.len().checked_sub(1)
+            }
         })
     }
 
@@ -97,15 +99,19 @@ impl Frame {
         let session = app.session.as_ref()?;
         let ground_at = |point| app.map_to_cell(App::map_point(self.camera, point));
         let cell = |(x, y): (f32, f32)| (x.floor() as i32, y.floor() as i32);
+        let building_at = |point| {
+            self.body_at(point)
+                .and_then(|id| app.foundation_point(id))
+                .or_else(|| ground_at(point))
+        };
         let ground = match click {
             Click::Service(point, mode) => {
-                let ground = self
-                    .body_at(point)
-                    .and_then(|id| app.foundation_point(id))
-                    .or_else(|| ground_at(point))?;
                 return mode
-                    .target(session, cell(ground))
+                    .target(session, cell(building_at(point)?))
                     .map(GroundTarget::Building);
+            }
+            Click::Shield(point) => {
+                return crate::shield_site(session, building_at(point)?).map(GroundTarget::Site);
             }
             Click::Place(point, slot) => {
                 return session
