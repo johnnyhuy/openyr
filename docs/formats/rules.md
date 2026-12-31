@@ -356,9 +356,9 @@ only installed building that sets it to yes.
 In a new match a unit collects the `Cost` of everything it destroys that
 is not its owner's. It becomes a veteran once that is more than three times
 its own `Cost`, and elite at more than six times. Seven Conscripts promote
-a GI and 13 make it elite. A Grizzly needs 22 and 43. A rank only shows a
-marker for now. The bonuses in `VeteranCombat` and its neighbours, the
-listed abilities, elite weapons and promotion sounds have no effect yet.
+a GI and 13 make it elite. A Grizzly needs 22 and 43. A rank shows a
+marker and gives the bonuses described below. Elite weapons and promotion
+sounds have no effect yet.
 
 The credit goes to whoever fired the hit that emptied the victim's health.
 A blast pays for each victim. A launcher earns the kills of its missiles,
@@ -399,6 +399,79 @@ enemies. Its distance from the body is an OpenYR choice.
 A match stores one total per unit, and the rank follows from the resolved
 rules saved beside it. A save without those rules counts no kills and
 keeps its state hash and bytes, including after a restart.
+
+### Rank bonuses
+
+`VeteranAbilities` applies from veteran and `EliteAbilities` is added at
+elite. The installed comment calls the second list cumulative with the
+first. An ability in both applies once, as ModEnc says of
+[each factor](https://modenc.renegadeprojects.com/VeteranCombat). A type
+without a list gains nothing, because the comments give both lists a
+default of none.
+
+| Ability | Installed value | Effect in new matches |
+| --- | --- | --- |
+| `FIREPOWER` | `VeteranCombat=1.1` | multiplies the damage of every weapon |
+| `STRONGER` | `VeteranArmor=1.5` | divides the damage of every hit |
+| `FASTER` | `VeteranSpeed=1.2` | multiplies the top speed |
+| `ROF` | `VeteranROF=0.6` | multiplies the ticks between shots |
+| `SELF_HEAL` | `RepairRate=.016` | restores one hit point every 15 ticks |
+
+A Grizzly lists `STRONGER,FIREPOWER,SIGHT,FASTER` and then
+`SELF_HEAL,STRONGER,FIREPOWER,ROF`. Its shot does 65, 71 and 71 to heavy
+armour as a rookie, veteran and elite. A Rhino's 90 takes 90, 60 and 60 from
+it. It waits 60, 60 and 36 ticks between shots.
+
+`SIGHT` does nothing. `VeteranSight=0.0` is commented as a multiplier, and
+[ModEnc](https://modenc.renegadeprojects.com/VeteranSight) gives 0.0 the
+special meaning of no impact. `SCATTER` is the only other installed keyword
+and is not implemented. `CLOAK`, `TIBERIUM_PROOF`, `VEIN_PROOF`, `EXPLODES`,
+`RADAR_INVISIBLE`, `SENSORS`, `FEARLESS`, `C4`, `TIBERIUM_HEAL`,
+`GUARD_AREA` and `CRUSHER` appear in the comments and in no type. These and
+unknown words are ignored.
+
+Every bonus drops its fraction in one integer function. A value that was not
+zero never becomes zero. The bonus multiplies the weapon's own damage first.
+The warhead's percentage, any falloff and the victim's `STRONGER` follow in
+that order, and each drops its own fraction. A speed is multiplied before
+it is converted to leptons per tick.
+
+A shot keeps the damage it was fired with. A promotion or the loss of the
+shooter while it is in the air changes nothing, for the target or for
+anyone in the area around it. Each round of a burst uses the rank at the
+moment it leaves. A vehicle with a gunner uses its own rank, and a soldier
+at a window or in a firing position uses theirs. The repair arm counts as a
+weapon. Driving over infantry and exploding on death do not, though
+`STRONGER` still divides the damage an explosion does.
+
+Several details are assumptions that have not been checked in the original
+game.
+
+- ModEnc says `SELF_HEAL` has the effect of
+  [`SelfHealing=yes`](https://modenc.renegadeprojects.com/SelfHealing),
+  one hit point each time `RepairRate` minutes pass, up to full health in
+  Yuri's Revenge. The installed comment on `SelfHealing` stops at half
+  strength instead. `SelfHealUnitAmount=5` every 75 frames and
+  `SelfHealInfantryAmount=20` every 50 are commented as belonging to the
+  tech buildings, and `RepairStep=8` to structures and repair bays.
+- `RepairRate` is 14.4 ticks and rounds up to 15, as it does for repairing
+  a structure. All elite units heal on the same tick. A unit inside a
+  building or transport does not heal.
+- A hit of one point still does one to a `STRONGER` unit. ModEnc says
+  decimals are dropped, which would give none. `MinDamage=1` supports one
+  but is commented as obsolete.
+- A soldier in a building gains bonuses at once when promoted there. ModEnc
+  says promotion waits until they leave. Following that needs the rank they
+  entered with, which cannot be worked out from the running total and would
+  be another saved field.
+- `ROF` shortens the weapon's delay but not the `SpawnRegenRate` of a
+  missile. The missile takes longer to replace on every installed launcher,
+  so `ROF` has no visible effect on them.
+- A structure gains nothing. No installed structure lists an ability, and
+  the deployed Slave Miner is the only one that can be promoted.
+
+A match stores the resolved factors and lists with its ranks. A save from
+before them keeps its markers and changes no numbers.
 
 ## Infantry group moves (#1116)
 

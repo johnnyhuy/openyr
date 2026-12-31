@@ -547,6 +547,29 @@ Restart keeps the table the match was saved with. Older saves omit it,
 count no kills and re-encode byte for byte with the same state hash. Older
 builds can reject a save containing the table.
 
+New matches add a `bonuses` object to the table. It holds the four rank
+factors, the healing interval in ticks and, for each kind that lists an
+ability, one bit mask for a veteran and one for an elite. Bits 1, 2, 4, 8
+and 16 are `FIREPOWER`, `STRONGER`, `FASTER`, `ROF` and `SELF_HEAL`. It has
+its own state hash tag. Loading requires each factor to be above zero and
+no higher than 1000, every kind to be one that can be promoted, and the
+elite mask to be non-zero, known and to include the veteran one.
+
+Nothing else is stored for a bonus. Checks on a firing unit allow for it.
+
+- A pending burst or missile requires the cooldown to match the weapon's
+  own interval or the one its present rank gives. A unit promoted between
+  two rounds is still waiting out the first.
+- An area profile with 128 added to its slot has the damage of a rank with
+  `FIREPOWER`. The slot saved with a round in the air names the profile it
+  was fired with. Such a profile needs the plain one beside it.
+- A missile in the air must have the launcher's own damage or the damage
+  with `FIREPOWER`, and the area profile that goes with it.
+
+A save from before the bonuses omits the object. Its units keep their
+markers, no number changes, and it re-encodes byte for byte with the same
+state hash. Restart keeps it that way.
+
 ## Building occupants
 
 New skirmishes with eligible structures store a per-kind garrison table,

@@ -1108,8 +1108,12 @@ Johnny on 2026-10-31.
       with a marker on the unit (#1785). Older saves never promote. The
       thresholds come from the installed rules and have not been compared
       with the original.
-- [ ] Apply the rank bonuses, listed abilities, elite weapons and promotion
-      sounds (#1785).
+- [x] Give veteran and elite units the damage, armour, speed, firing and
+      healing bonuses their types list in new matches (#1785). Saves from
+      before this keep the marker only. Rounding and the healing rate have
+      not been compared with the original.
+- [ ] Switch elite units to their elite weapons, play the promotion sounds
+      and let units that list `SCATTER` move out of danger (#1785).
 - [x] Send a loaded harvester to the nearest refinery it can reach in new
       matches (#1789). Older saves keep the refinery built first. Nearest
       first has not been compared with the original.

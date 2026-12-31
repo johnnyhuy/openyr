@@ -919,7 +919,159 @@ target = "yr-app --bin openyr"
 test = "an_enemy_rank_shows_only_while_the_unit_is_in_sight"
 
 [[scenario]]
-scope = "Rank bonuses, listed abilities, elite weapons and promotion sounds"
+scope = "FIREPOWER multiplies a shot's damage once, before the warhead, and drops the fraction. That follows ModEnc and is unmeasured"
+state = "approximate"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "firepower_multiplies_the_damage_of_a_shot_once"
+
+[[scenario]]
+scope = "STRONGER divides a hit once, after the warhead and falloff, and a hit of one still does one. The original is unmeasured"
+state = "approximate"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "stronger_divides_the_damage_of_a_hit_once"
+
+[[scenario]]
+scope = "FASTER multiplies the top speed of vehicles and infantry. The original is unmeasured"
+state = "approximate"
+issue = 1785
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "faster_multiplies_the_top_speed"
+
+[[scenario]]
+scope = "FASTER applies under every saved vehicle timing"
+state = "implemented"
+issue = 1785
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "every_kind_of_vehicle_timing_speeds_up_too"
+
+[[scenario]]
+scope = "ROF multiplies the firing interval for the ranks that list it. The original is unmeasured"
+state = "approximate"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "rof_multiplies_the_interval_for_the_ranks_that_list_it"
+
+[[scenario]]
+scope = "SELF_HEAL restores one point every RepairRate minutes, up to full health. That follows ModEnc and is unmeasured"
+state = "approximate"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "an_elite_heals_one_point_every_repair_step"
+
+[[scenario]]
+scope = "A type without lists, and SIGHT, SCATTER or an unknown word, gains nothing"
+state = "implemented"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_type_without_lists_gains_nothing_and_unknown_words_are_ignored"
+
+[[scenario]]
+scope = "A shell or missile keeps the damage it was fired with, at the target and around it, after a promotion or the loss of the shooter"
+state = "implemented"
+issue = 1785
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_round_in_the_air_keeps_the_damage_it_was_fired_with"
+
+[[scenario]]
+scope = "Each round of a burst uses the rank at the moment it leaves"
+state = "implemented"
+issue = 1785
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "every_round_of_a_burst_has_the_rank_it_left_with"
+
+[[scenario]]
+scope = "A unit promoted between two rounds saves, reloads and finishes the salvo"
+state = "implemented"
+issue = 1785
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "an_earlier_salvo_can_promote_the_unit_between_two_rounds"
+
+[[scenario]]
+scope = "A pair of missiles keeps its gap and reloads across a promotion"
+state = "implemented"
+issue = 1785
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_pair_of_missiles_keeps_its_gap_and_reloads_across_a_promotion"
+
+[[scenario]]
+scope = "A soldier at a window fires with their own rank and does not heal indoors. A promotion there applies at once, where ModEnc says on leaving"
+state = "approximate"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_soldier_at_a_window_uses_their_own_rank"
+
+[[scenario]]
+scope = "A gunner vehicle fires and repairs with its own rank, not its passenger's"
+state = "implemented"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_gunner_vehicle_uses_its_own_rank_and_not_the_passengers"
+
+[[scenario]]
+scope = "A soldier in a firing position uses their rank with the second weapon"
+state = "implemented"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_deployed_soldier_uses_the_rank_with_the_deployed_weapon"
+
+[[scenario]]
+scope = "Crushing and explosions on death get no bonus. The original is unmeasured"
+state = "approximate"
+issue = 1785
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "crushing_and_explosions_on_death_get_no_bonus"
+
+[[scenario]]
+scope = "Ranked units firing, bursting, launching, healing, deployed, carried and at windows resume from the save of every tick"
+state = "implemented"
+issue = 1785
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_ranked_match_saves_and_resumes_on_every_tick"
+
+[[scenario]]
+scope = "Saves from before ranks and from before their bonuses keep their numbers and bytes"
+state = "implemented"
+issue = 1785
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "earlier_saves_keep_their_numbers_and_bytes"
+
+[[scenario]]
+scope = "Saves from before ranks and from before their bonuses keep the state hash measured on the earlier build"
+state = "implemented"
+issue = 1785
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "earlier_matches_keep_the_hash_they_had"
+
+[[scenario]]
+scope = "Restarting a restored match keeps ranks as a marker if that is how it was saved"
+state = "implemented"
+issue = 1785
+groups = ["combat", "save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_the_saved_rank_bonuses"
+
+[[scenario]]
+scope = "Elite weapons, promotion sounds and SCATTER"
 state = "missing"
 issue = 1785
 groups = ["combat", "audio"]
