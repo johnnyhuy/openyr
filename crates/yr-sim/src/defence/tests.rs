@@ -211,6 +211,18 @@ fn instant_guns_check_power_and_manual_range_and_reject_special_effects() {
         ("[Shot]\nFlakScatter=yes", true, false),
         ("[Hit]\nMindControl=yes", true, false),
         ("[Hit]\nBullets=no", true, false),
+        ("[Hit]\nBullets=no\n[Round]\nIsLaser=yes", true, true),
+        ("[Hit]\nMindControl=yes\n[Round]\nIsLaser=yes", true, false),
+        ("[Shot]\nFlakScatter=yes\n[Round]\nIsLaser=yes", true, false),
+        ("[Round]\nIsLaser=yes\nWarhead=Missing", true, false),
+        ("[Round]\nIsLaser=yes\n[Battery]\nTechLevel=0", true, true),
+        ("[Round]\nIsLaser=yes\n[Battery]\nTechLevel=-1", true, false),
+        (
+            "[Round]\nIsLaser=yes\n[Battery]\nTechLevel=-1\nOwner=Russians",
+            true,
+            true,
+        ),
+        ("[Battery]\nTechLevel=-1", true, true),
     ] {
         let data = IniFile::parse(&format!(
             "[BuildingTypes]\n0=Battery\n1=Plant\n[Battery]\nPrimary=Round\nPowered=yes\n\
@@ -256,6 +268,7 @@ fn beam_sim(owner: u8, flag: &str, kinds: &[&str]) -> Sim {
     s.configure_minimum_ranges(&kinds, &rules);
     s.configure_bursts(&kinds, &rules);
     s.configure_defences(&kinds, &rules);
+    s.configure_blasts(&kinds, &rules);
     s.configure_engineers(&kinds, &rules);
     s.step(&[site(0, 8, owner, -50), site(1, 2, owner, 100)]);
     s.drain_events();
@@ -285,13 +298,15 @@ fn hp(s: &Sim, id: u32) -> i64 {
 }
 
 #[test]
-fn beam_guns_hit_ground_at_the_installed_damage_and_reload_without_a_projectile() {
+fn beam_guns_hit_one_ground_target_and_reload_without_a_projectile() {
     for flag in ["IsLaser=yes", "IsElectricBolt=yes"] {
         let mut s = beam_sim(
             OWNER_PLAYER,
-            &format!("[Beam]\n{flag}"),
+            &format!("[Beam]\n{flag}\n[Electric]\nCellSpread=1\nPercentAtMax=1"),
             &["Battery", "Plant", "Worker", "Target"],
         );
+        // The gun never aims at a friend, so only a splash could hurt this one.
+        let neighbour = beam_target(&mut s, 14 * 256 + 64, Loco::Track, OWNER_PLAYER);
         let target = beam_target(&mut s, 14 * 256, Loco::Track, OWNER_ENEMY);
         assert_eq!(shots(&mut s), [(target, false)], "{flag}");
         assert_eq!(hp(&s, target), 950, "{flag}");
@@ -301,13 +316,7 @@ fn beam_guns_hit_ground_at_the_installed_damage_and_reload_without_a_projectile(
             assert_eq!(!shots(&mut s).is_empty(), step == 7, "{flag} step {step}");
         }
         assert_eq!(hp(&s, target), 900);
-        let neighbour = beam_target(&mut s, 14 * 256 + 128, Loco::Track, OWNER_ENEMY);
-        s.step(&[]);
-        assert_eq!(
-            hp(&s, neighbour),
-            1000,
-            "beam warheads in this fixture have no spread: {flag}"
-        );
+        assert_eq!(hp(&s, neighbour), 1000, "a beam has no splash: {flag}");
     }
 }
 

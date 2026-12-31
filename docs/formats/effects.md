@@ -1091,10 +1091,11 @@ tower abilities are outside this path.
 
 Twelve of the 15 building primaries specify `Inviso=yes` in the installed
 projectile section. Three have a warhead with `Bullets=yes`. One has
-`FlakScatter=yes`, `AA=yes` and `AG=no` on its projectile. Two more carry
-`IsLaser=yes` or `IsElectricBolt=yes` on the weapon. OpenYR enables those
-six guns for new matches. A zero speed alone does not qualify.
-Mind control effects stay separate.
+`FlakScatter=yes`, `AA=yes` and `AG=no` on its projectile. Seven carry
+`IsLaser=yes` or `IsElectricBolt=yes` on the weapon, and five of those are
+civilian monuments. The last is mind control, which stays separate. OpenYR
+enables the first four guns and the two beams that are not on monuments,
+for new matches. A zero speed alone does not qualify.
 
 | Site | Primary | Target | Reload ticks | Needs power | Report |
 | --- | --- | --- | --- | --- | --- |
@@ -1115,7 +1116,8 @@ against armour class none, so the installed test sees 240 on an
 unarmoured tank. Neither projectile allows air targets, so neither site
 fires at aircraft. The `Electric` and `PrismWarhead` warheads declare no
 `CellSpread` in the installed rules, so a beam hit has no area damage
-and no friendly spread in this slice. The electrocution death clip for
+and no friendly spread. A mod that adds `CellSpread` to a beam warhead
+gets no splash yet, the same as for other bullets that hit at once. The electrocution death clip for
 `InfDeath=5` already follows the lethal weapon, so a fatal `CoilBolt`
 hit uses it through the existing route.
 
@@ -1127,12 +1129,11 @@ Both are later parts of #1806.
 The Paris Tower (`CAPARS01`, `EiffelBolt`), the Mayan pyramids
 (`MAYAN` and `CAMEX01`, `MayanPrism`) and the Easter Island statues
 (`CAEAST01` and `CAEAST02`, `PrismShot`) also name beam weapons. They
-stay silent in this slice in every ownership state. A neutral monument
-never fired in OpenYR before this change and does not fire now. A
-captured monument or one a map gives to a player also stays silent,
-because each of these types carries a negative tech level and beam guns
-are only configured for types at tech level zero or above. That is the
-smaller change. What the original game does with a neutral, captured or
+stay silent whoever owns them. Guns belong to a building type, and a type
+gets no beam gun when it has a negative tech level and names no `Owner`.
+All five of these do. A Tesla Coil that a map bans with a negative tech
+level still names its owners, so it keeps firing when the map places one.
+That is the smaller change. What the original game does with a neutral, captured or
 player given monument has not been measured, so enabling 1,000 and
 2,000 damage monument guns on a guess would have risked a much larger
 behaviour change than the two player defences this slice set out to fix.

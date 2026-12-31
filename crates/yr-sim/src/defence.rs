@@ -96,11 +96,13 @@ impl Sim {
                 continue;
             };
             let fire = instant_fire(rules, primary);
-            // Civilian monuments keep their silence in this slice. Their
-            // beam weapons stay off until the original game shows how a
-            // neutral, captured or player given monument behaves.
-            let civilian_beam =
-                fire == Some(InstantFire::Beam) && t.tech_level.is_some_and(|level| level < 0);
+            // Nobody has measured what a monument with a beam weapon does in
+            // the original game, so those stay silent. No side may own them
+            // or build them. A map can still ban a coil with the tech level
+            // alone, and coils it places keep firing.
+            let civilian_beam = fire == Some(InstantFire::Beam)
+                && t.owner.is_empty()
+                && t.tech_level.is_some_and(|level| level < 0);
             if primary.missile.is_some()
                 || !valid_gun(weapon)
                 || civilian_beam
