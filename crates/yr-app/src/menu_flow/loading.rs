@@ -560,8 +560,10 @@ mod tests {
         }
         let dir = dir.to_str().unwrap();
         let mut app = new_app(dir.into(), "EB1.MMX".into(), 1);
-        let mut older = yr_app::match_config::MatchConfig::default();
-        older.roster = 0;
+        let older = yr_app::match_config::MatchConfig {
+            roster: 0,
+            ..Default::default()
+        };
         let session =
             yr_app::session::load_with_config(dir, "EB1.MMX", 42, Default::default(), older)
                 .unwrap();
@@ -570,10 +572,14 @@ mod tests {
         app.session = Some(session);
         let (job, _sender, _) = LoadJob::channel(Page::SinglePlayer);
         app.load_job = Some(job);
+        // A request waits in the queue while a cancelled one finishes.
+        app.menu.front = true;
+        app.open_menu(Page::Loading);
+        app.apply_menu_effect(Effect::CancelLoad);
         let mut queue = |front, kind| {
             app.menu.front = front;
             app.start_load(kind);
-            let request = app.load_job.as_mut().unwrap().next.take().unwrap();
+            let request = app.load_job.as_ref().unwrap().next.as_ref().unwrap();
             assert_eq!(request.config, request.status.config);
             request.config.roster
         };

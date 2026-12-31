@@ -1,8 +1,7 @@
 use super::*;
 
 /// The installed stages end at 200 and 400 with a reload of 16 on the ground.
-/// In the air the reload drops to 8 and then 4. No faction list offers the
-/// tank yet, so the match has to get the type from its map.
+/// In the air the reload drops to 8 and then 4.
 #[test]
 fn retail_gattling_tank_changes_its_report_with_the_stage() {
     use yr_sim::{Event, WeaponSpec};
@@ -11,19 +10,8 @@ fn retail_gattling_tank_changes_its_report_with_the_stage() {
     };
     let root = dir.to_str().unwrap();
     let fs = AssetFs::open(&dir).unwrap();
-    let plain = "XMP29U2.MAP";
-    let s = mobile_opening::match_on_map(root, plain, Country::Yuri, 10);
-    assert!(!s.kinds.iter().any(|k| k == "YTNK") && !s.sim.spins_gattlings());
-    let (x, y) = clear_boarding_area(&s);
-    let scratch = crate::menu_flow::Scratch::new();
-    let map = scratch.0.join("TANK.MAP");
-    let mut text = String::from_utf8_lossy(fs.read(plain).unwrap()).into_owned();
-    text.push_str(&format!(
-        "\n[Units]\n9999=Neutral,YTNK,256,{x},{},64\n",
-        y + 2
-    ));
-    std::fs::write(&map, text).unwrap();
-    let map = map.to_str().unwrap();
+    let map = "XMP29U2.MAP";
+    let (x, y) = clear_boarding_area(&mobile_opening::match_on_map(root, map, Country::Yuri, 10));
     let ini = fs.read_ini("RULESMD.INI").unwrap();
     let rules = yr_rules::Rules::load(&ini, &fs.read_ini("ARTMD.INI").unwrap());
     let start = || {

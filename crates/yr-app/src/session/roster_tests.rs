@@ -396,35 +396,35 @@ mod older_saves_keep_their_list {
     use super::check_older_saves;
 
     #[test]
-    fn mobile() {
+    fn an_older_mobile_match() {
         check_older_saves(false, 1, true);
     }
     #[test]
-    fn prebuilt() {
+    fn an_older_prebuilt_match() {
         check_older_saves(false, 1, false);
     }
     #[test]
-    fn mobile_with_two_computers() {
+    fn an_older_mobile_with_two_computers() {
         check_older_saves(false, 2, true);
     }
     #[test]
-    fn prebuilt_with_two_computers() {
+    fn an_older_prebuilt_with_two_computers() {
         check_older_saves(false, 2, false);
     }
     #[test]
-    fn mobile_with_an_addon() {
+    fn an_older_mobile_with_an_addon() {
         check_older_saves(true, 1, true);
     }
     #[test]
-    fn prebuilt_with_an_addon() {
+    fn an_older_prebuilt_with_an_addon() {
         check_older_saves(true, 1, false);
     }
     #[test]
-    fn mobile_with_an_addon_and_two_computers() {
+    fn an_older_mobile_with_an_addon_and_two_computers() {
         check_older_saves(true, 2, true);
     }
     #[test]
-    fn prebuilt_with_an_addon_and_two_computers() {
+    fn an_older_prebuilt_with_an_addon_and_two_computers() {
         check_older_saves(true, 2, false);
     }
 }
