@@ -596,6 +596,139 @@ fn retail_travelling_defences_fire_from_real_buildings() {
     }
 }
 
+/// The installed guns turn at their own rates. The Grand Cannon is the
+/// slowest and can miss the first pass of the fastest vehicle.
+#[test]
+fn the_installed_defences_turn_before_they_fire() {
+    use yr_sim::{terrain::Loco, Role, TerrainGrid, OWNER_ENEMY, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    let kinds: Vec<_> = rules.technos().map(|t| t.id.clone()).collect();
+    let index = |id: &str| kinds.iter().position(|s| s == id).unwrap() as u16;
+    let mut base = Sim::new(42);
+    base.set_terrain(TerrainGrid::new(0, 0, 64, 64));
+    base.configure_target_rules(&kinds, &rules);
+    base.configure_minimum_ranges(&kinds, &rules);
+    base.configure_bursts(&kinds, &rules);
+    base.configure_defences(&kinds, &rules);
+    base.configure_gattlings(&kinds, &rules);
+    base.configure_defence_gattlings(&kinds, &rules);
+    base.configure_defence_turns(&kinds, &rules);
+    // The clock of a new match, which also drives the vehicle.
+    let rate = |id: &String| rules.techno(id).and_then(|t| u8::try_from(t.rot?).ok());
+    base.set_field_timing(kinds.iter().map(|id| rate(id).unwrap_or(0)).collect());
+    // A gun at (31, 31) and one enemy, which drives to `to` at `speed`.
+    let begin = |name: &str, loco, from: (i32, i32), to: (i32, i32), speed| {
+        let mut sim = base.clone();
+        let site = |kind, x, power| Command::PlaceBuilding {
+            kind,
+            x,
+            y: 30,
+            w: 2,
+            h: 2,
+            hp: 500,
+            armor: 0,
+            power,
+            owner: OWNER_PLAYER,
+            role: Role::Combat,
+        };
+        let power = rules.techno(name).unwrap().power.unwrap_or(0);
+        sim.step(&[site(index(name), 30, power), site(index("GAPOWR"), 4, 200)]);
+        let id = sim.next_id_peek();
+        let commands = [
+            Command::Spawn {
+                kind: index("FV"),
+                x: Fix::from_int(from.0),
+                y: Fix::from_int(from.1),
+                loco,
+                speed: Fix::from_raw(speed),
+                hp: 1_000_000,
+                armor: 4,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id,
+                owner: OWNER_ENEMY,
+            },
+            Command::Move {
+                id,
+                x: Fix::from_int(to.0),
+                y: Fix::from_int(to.1),
+            },
+        ];
+        (sim, commands)
+    };
+    let fired = |sim: &mut Sim| {
+        (sim.drain_events().iter())
+            .filter(|e| matches!(e, yr_sim::Event::Fired { shooter: 1, .. }))
+            .count()
+    };
+    // A quarter turn is 64. The gun may fire from 4 away, so it needs 60.
+    // ROT 10 is 8 a tick, ROT 8 is 6 and ROT 1 is 1. The bust CAEAST02 has
+    // ROT 3, but OpenYR keeps monuments with beam weapons silent.
+    for (name, loco, first) in [
+        ("NALASR", Loco::Track, Some(8)),
+        ("GAPILL", Loco::Track, Some(8)),
+        ("YAGGUN", Loco::Track, Some(8)),
+        ("NAFLAK", Loco::Fly, Some(10)),
+        ("NASAM", Loco::Fly, Some(10)),
+        ("CAEAST02", Loco::Track, None),
+        ("GTGCAN", Loco::Track, Some(60)),
+        ("CAOUTP", Loco::Track, Some(1)),
+        ("YAREFN", Loco::Track, Some(1)),
+        ("TESLA", Loco::Track, Some(1)),
+        ("ATESLA", Loco::Track, Some(1)),
+    ] {
+        let at = (35, 31);
+        let (mut sim, commands) = begin(name, loco, at, at, 0);
+        let mut commands = &commands[..2];
+        let shot = (1..=80).find(|_| {
+            sim.step(commands);
+            commands = &[];
+            fired(&mut sim) > 0
+        });
+        assert_eq!(shot, first, "{name}");
+    }
+    // Speed 7 is stored as 179 and Speed 10, the FV's own and the fastest, as
+    // 256. They cover 29 and 41 leptons a tick on open ground. The vehicle
+    // passes `gap` cells south of the cannon from east to west, and
+    // then drives back. The cannon has never fired and points north, away
+    // from the whole first pass. It then waits where that pass left the range.
+    for (speed, gap, shots) in [
+        (179, 4, [2, 3]),
+        (179, 12, [1, 2]),
+        (256, 4, [1, 2]),
+        (256, 12, [0, 1]),
+    ] {
+        let y = 31 + gap;
+        let (mut sim, commands) = begin("GTGCAN", Loco::Track, (50, y), (12, y), speed);
+        let back = Command::Move {
+            id: 3,
+            x: Fix::from_int(50),
+            y: Fix::from_int(y),
+        };
+        let mut pass = |orders: &[Command]| {
+            sim.step(orders);
+            let mut count = fired(&mut sim);
+            while sim.units()[0].target.is_some() {
+                sim.step(&[]);
+                count += fired(&mut sim);
+            }
+            count
+        };
+        let counts = [pass(&commands), pass(&[back])];
+        println!("GTGCAN speed {speed} gap {gap} shots {counts:?}");
+        assert_eq!(counts, shots, "speed {speed} gap {gap}");
+    }
+}
+
 #[test]
 fn retail_instant_defences_distinguish_conventional_fire_from_special_abilities() {
     use yr_sim::{terrain::Loco, Role, TerrainGrid, OWNER_ENEMY, OWNER_PLAYER};
