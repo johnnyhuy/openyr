@@ -1434,11 +1434,11 @@ fn retail_tank_crushes_a_soldier_and_plays_infantry_squish() {
     }
     use yr_sim::{terrain::Loco, Fix};
     let gamedir = install.to_str().unwrap();
-    // TANY is one of the types that refuse to be crushed.
-    for (victim, expected) in [("E1", true), ("TANY", false)] {
+    // The same soldier on the tank's own side still holds the tile.
+    for (owner, expected) in [(yr_sim::OWNER_ENEMY, true), (OWNER_PLAYER, false)] {
         let mut session = crate::session::load(gamedir, "EB1.MMX", 42).unwrap();
         session.sim.set_ai(None);
-        let victim = session.kinds.iter().position(|k| k == victim).unwrap() as u16;
+        let victim = session.kinds.iter().position(|k| k == "E1").unwrap() as u16;
         let tank = session.kinds.iter().position(|k| k == "MTNK").unwrap() as u16;
         let centre = |c: u16| Fix::from_int(i32::from(c)) + Fix::from_raw(128);
         // Five open tiles in a row, away from everything already placed.
@@ -1462,7 +1462,7 @@ fn retail_tank_crushes_a_soldier_and_plays_infantry_squish() {
         let mut place = Vec::new();
         for (i, (kind, dx, loco, owner)) in [
             (tank, 0, Loco::Track, OWNER_PLAYER),
-            (victim, 2, Loco::Foot, yr_sim::OWNER_ENEMY),
+            (victim, 2, Loco::Foot, owner),
         ]
         .into_iter()
         .enumerate()
