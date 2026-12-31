@@ -210,8 +210,9 @@ impl Sim {
         if air {
             return;
         }
+        let shield = &self.force_shield;
         for b in &mut self.buildings {
-            if b.id != target && b.hp > 0 {
+            if b.id != target && b.hp > 0 && !shield.blocks(b.id) {
                 let damage = profile.damage_at(centre, nearest_cell(b, centre), b.armor);
                 Self::hit_building(&mut self.events, b, damage, origin);
             }

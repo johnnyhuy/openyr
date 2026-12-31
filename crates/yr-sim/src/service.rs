@@ -129,6 +129,7 @@ impl Sim {
 
     pub(crate) fn release_structure(&mut self, building: &crate::Building) {
         self.defences.forget(building.id);
+        self.forget_force_shield(building.id);
         self.forget_factory(building.owner, building.role, building.id);
         self.forget_refinery(building.id);
         self.cancel_engineers_at(building.id);

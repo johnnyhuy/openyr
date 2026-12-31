@@ -1,0 +1,556 @@
+use super::*;
+use crate::{terrain::Loco, Command, Role, OWNER_ENEMY, OWNER_PLAYER};
+use yr_formats::IniFile;
+use yr_rules::Decimal;
+
+const LAB: u16 = 0;
+const HOUSE: u16 = 1;
+const PLANT: u16 = 2;
+const BARREL: u16 = 3;
+const KINDS: [&str; 4] = ["Lab", "House", "Plant", "Barrel"];
+
+const RULES: &str = "[BuildingTypes]
+0=Lab
+1=House
+2=Plant
+3=Barrel
+[Lab]
+SuperWeapon=Shield
+[House]
+Capturable=yes
+Strength=200
+[Plant]
+Power=100
+[Barrel]
+Explodes=yes
+DeathWeapon=Burst
+Strength=5
+[Shield]
+Type=ForceShield
+RechargeTime=1
+IsPowered=true
+[Burst]
+Damage=80
+Warhead=Boom
+[Boom]
+CellSpread=2
+PercentAtMax=.5
+Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%
+[General]
+ForceShieldRadius=2
+ForceShieldDuration=3
+ForceShieldBlackoutDuration=4
+";
+
+fn rules() -> Rules {
+    Rules::load(&IniFile::parse(RULES), &IniFile::default())
+}
+
+fn setup(armed: bool) -> Sim {
+    let mut sim = Sim::new(7);
+    sim.set_terrain(crate::TerrainGrid::new(0, 0, 20, 12));
+    if armed {
+        sim.configure_force_shield(&KINDS.map(String::from), &rules());
+        sim.configure_explosions(&KINDS.map(String::from), &rules());
+        sim.configure_blasts(&KINDS.map(String::from), &rules());
+        assert!(sim.force_shield_enabled());
+    }
+    sim
+}
+
+fn place(kind: u16, cell: (u16, u16), size: (u16, u16), hp: i64, power: i64, owner: u8) -> Command {
+    Command::PlaceBuilding {
+        kind,
+        x: cell.0,
+        y: cell.1,
+        w: size.0,
+        h: size.1,
+        hp,
+        armor: 0,
+        power,
+        owner,
+        role: Role::Combat,
+    }
+}
+
+fn lab(x: u16, y: u16, owner: u8) -> Command {
+    place(LAB, (x, y), (1, 1), 400, -50, owner)
+}
+
+fn house(x: u16, y: u16, owner: u8) -> Command {
+    place(HOUSE, (x, y), (1, 1), 200, 0, owner)
+}
+
+fn plant(owner: u8) -> Command {
+    place(PLANT, (1, 1), (1, 1), 200, 200, owner)
+}
+
+fn fire(owner: u8, x: u16, y: u16) -> Command {
+    Command::FireForceShield { owner, x, y }
+}
+
+fn hp(sim: &Sim, id: u32) -> Option<i64> {
+    sim.buildings().iter().find(|b| b.id == id).map(|b| b.hp)
+}
+
+fn charge_ready(sim: &mut Sim, owner: u8) {
+    for _ in 0..900 {
+        if sim.force_shield_ready(owner) {
+            return;
+        }
+        sim.step(&[]);
+    }
+    panic!("force shield did not charge");
+}
+
+fn ready_base() -> (Sim, u32, u32) {
+    let mut sim = setup(true);
+    sim.step(&[
+        plant(OWNER_PLAYER),
+        lab(4, 4, OWNER_PLAYER),
+        house(6, 4, OWNER_PLAYER),
+    ]);
+    let lab_id = sim.buildings()[1].id;
+    let house_id = sim.buildings()[2].id;
+    charge_ready(&mut sim, OWNER_PLAYER);
+    (sim, lab_id, house_id)
+}
+
+#[test]
+fn a_lab_charges_one_shield_and_a_second_lab_does_not_add_another() {
+    let mut sim = setup(true);
+    sim.step(&[
+        plant(OWNER_PLAYER),
+        lab(4, 4, OWNER_PLAYER),
+        lab(5, 4, OWNER_PLAYER),
+    ]);
+    assert_eq!(sim.force_shield_charge(OWNER_PLAYER), (1, 900));
+    charge_ready(&mut sim, OWNER_PLAYER);
+    assert!(sim.force_shield_ready(OWNER_PLAYER));
+    sim.step(&[fire(OWNER_PLAYER, 4, 4)]);
+    assert!(!sim.force_shield_ready(OWNER_PLAYER));
+    assert_eq!(sim.force_shield_charge(OWNER_PLAYER).0, 0);
+}
+
+#[test]
+fn low_power_pauses_the_charge_without_losing_progress() {
+    let mut sim = setup(true);
+    sim.step(&[plant(OWNER_PLAYER), lab(4, 4, OWNER_PLAYER)]);
+    sim.step(&[]);
+    sim.step(&[]);
+    let paused = sim.force_shield_charge(OWNER_PLAYER).0;
+    assert!(paused > 0);
+    sim.step(&[place(HOUSE, (8, 8), (1, 1), 200, -400, OWNER_PLAYER)]);
+    let held = sim.force_shield_charge(OWNER_PLAYER).0;
+    sim.step(&[]);
+    sim.step(&[]);
+    assert_eq!(sim.force_shield_charge(OWNER_PLAYER).0, held);
+    sim.step(&[Command::Sell {
+        id: sim.buildings().last().unwrap().id,
+        cost: 100,
+        percent: Decimal::ONE,
+    }]);
+    sim.step(&[]);
+    assert!(sim.force_shield_charge(OWNER_PLAYER).0 > held);
+}
+
+#[test]
+fn a_refused_fire_keeps_the_charge() {
+    let (mut sim, lab_id, _) = ready_base();
+    let before = sim.save_bytes().unwrap();
+    sim.step(&[fire(OWNER_PLAYER, 40, 4)]);
+    assert!(sim.force_shield_ready(OWNER_PLAYER));
+    sim.step(&[fire(OWNER_ENEMY, 4, 4)]);
+    assert!(sim.force_shield_ready(OWNER_PLAYER));
+    sim.step(&[Command::Destroy { id: lab_id }]);
+    sim.step(&[fire(OWNER_PLAYER, 4, 4)]);
+    assert!(!sim.force_shield_ready(OWNER_PLAYER));
+    assert_eq!(sim.force_shield_charge(OWNER_PLAYER).0, 0);
+    let _ = before;
+}
+
+#[test]
+fn firing_covers_own_buildings_in_radius_and_skips_units_allies_and_outsiders() {
+    let mut sim = setup(true);
+    sim.step(&[
+        plant(OWNER_PLAYER),
+        lab(4, 4, OWNER_PLAYER),
+        house(6, 4, OWNER_PLAYER),
+        place(HOUSE, (8, 4), (2, 2), 200, 0, OWNER_PLAYER),
+        house(12, 4, OWNER_PLAYER),
+        house(6, 6, OWNER_ENEMY),
+        plant(OWNER_ENEMY),
+        lab(15, 8, OWNER_ENEMY),
+    ]);
+    let own = sim.buildings()[2].id;
+    let half = sim.buildings()[3].id;
+    let far = sim.buildings()[4].id;
+    let ally = sim.buildings()[5].id;
+    charge_ready(&mut sim, OWNER_PLAYER);
+    sim.step(&[Command::Spawn {
+        kind: 0,
+        x: crate::Fix::from_int(6),
+        y: crate::Fix::from_int(4),
+        loco: Loco::Foot,
+        speed: crate::Fix::ONE,
+        hp: 100,
+        armor: 0,
+        weapon: None,
+    }]);
+    let unit = sim.units()[0].id;
+    sim.step(&[Command::AssignOwner {
+        id: unit,
+        owner: OWNER_PLAYER,
+    }]);
+    sim.step(&[fire(OWNER_PLAYER, 6, 4)]);
+    assert!(sim.building_shield_ticks(own) > 0);
+    assert!(sim.building_shield_ticks(half) > 0);
+    assert_eq!(sim.building_shield_ticks(far), 0);
+    assert_eq!(sim.building_shield_ticks(ally), 0);
+    sim.apply_impact(own, 40, None, None);
+    sim.apply_impact(half, 40, None, None);
+    sim.apply_impact(far, 40, None, None);
+    sim.apply_impact(ally, 40, None, None);
+    sim.apply_impact(unit, 40, None, None);
+    assert_eq!(hp(&sim, own), Some(200));
+    assert_eq!(hp(&sim, half), Some(200));
+    assert_eq!(hp(&sim, far), Some(160));
+    assert_eq!(hp(&sim, ally), Some(160));
+    assert_eq!(sim.units()[0].hp, 60);
+}
+
+#[test]
+fn hits_on_the_first_and_last_shielded_tick_fail_and_the_next_tick_lands() {
+    let (mut sim, _, house_id) = ready_base();
+    sim.step(&[fire(OWNER_PLAYER, 6, 4)]);
+    sim.apply_impact(house_id, 25, None, None);
+    assert_eq!(hp(&sim, house_id), Some(200));
+    sim.step(&[]);
+    sim.apply_impact(house_id, 25, None, None);
+    assert_eq!(hp(&sim, house_id), Some(200));
+    sim.step(&[]);
+    sim.apply_impact(house_id, 25, None, None);
+    assert_eq!(hp(&sim, house_id), Some(200));
+    sim.step(&[]);
+    sim.apply_impact(house_id, 25, None, None);
+    assert_eq!(hp(&sim, house_id), Some(175));
+}
+
+#[test]
+fn area_damage_and_death_explosions_leave_a_shielded_building_alone() {
+    let mut sim = setup(true);
+    sim.step(&[
+        plant(OWNER_PLAYER),
+        lab(4, 4, OWNER_PLAYER),
+        house(6, 4, OWNER_PLAYER),
+        place(BARREL, (7, 4), (1, 1), 5, 0, OWNER_ENEMY),
+    ]);
+    let house_id = sim.buildings()[2].id;
+    let barrel = sim.buildings()[3].id;
+    charge_ready(&mut sim, OWNER_PLAYER);
+    sim.step(&[fire(OWNER_PLAYER, 6, 4)]);
+    sim.step(&[Command::Destroy { id: barrel }]);
+    sim.step(&[]);
+    assert_eq!(hp(&sim, house_id), Some(200));
+}
+
+#[test]
+fn sell_capture_repair_and_destroy_still_work_on_a_shielded_building() {
+    let (mut sim, _, house_id) = ready_base();
+    sim.step(&[fire(OWNER_PLAYER, 6, 4)]);
+    sim.buildings
+        .iter_mut()
+        .find(|b| b.id == house_id)
+        .unwrap()
+        .hp = 80;
+    sim.set_credits(1000);
+    sim.step(&[Command::Repair {
+        id: house_id,
+        spec: Some(crate::RepairSpec {
+            step: 8,
+            interval: 1,
+            cost: 1,
+            percent: Decimal::parse("15%").unwrap(),
+        }),
+    }]);
+    assert!(hp(&sim, house_id).unwrap() > 80);
+    sim.step(&[fire(OWNER_PLAYER, 6, 4)]);
+    assert!(
+        sim.force_shield_ready(OWNER_PLAYER) || sim.force_shield_blackout_ticks(OWNER_PLAYER) > 0
+    );
+    let (mut sim, _, house_id) = ready_base();
+    sim.step(&[fire(OWNER_PLAYER, 6, 4)]);
+    sim.step(&[Command::Sell {
+        id: house_id,
+        cost: 100,
+        percent: Decimal::ONE,
+    }]);
+    assert!(hp(&sim, house_id).is_none());
+    let (mut sim, _, house_id) = ready_base();
+    sim.step(&[fire(OWNER_PLAYER, 6, 4)]);
+    sim.step(&[Command::Destroy { id: house_id }]);
+    assert!(hp(&sim, house_id).is_none());
+}
+
+#[test]
+fn capture_keeps_the_remaining_shield_ticks() {
+    let mut sim = setup(true);
+    sim.configure_engineers(
+        &["Lab".into(), "House".into(), "Plant".into(), "Worker".into()],
+        &Rules::load(
+            &IniFile::parse(&format!(
+                "{RULES}[InfantryTypes]\n0=Worker\n[Worker]\nEngineer=yes\n[House]\nCapturable=yes\n"
+            )),
+            &IniFile::default(),
+        ),
+    );
+    sim.step(&[
+        plant(OWNER_PLAYER),
+        lab(4, 4, OWNER_PLAYER),
+        house(6, 4, OWNER_ENEMY),
+        lab(10, 8, OWNER_ENEMY),
+        plant(OWNER_ENEMY),
+    ]);
+    let house_id = sim.buildings()[2].id;
+    charge_ready(&mut sim, OWNER_ENEMY);
+    sim.step(&[fire(OWNER_ENEMY, 6, 4)]);
+    let left = sim.building_shield_ticks(house_id);
+    assert!(left > 0);
+    sim.buildings
+        .iter_mut()
+        .find(|b| b.id == house_id)
+        .unwrap()
+        .owner = OWNER_PLAYER;
+    assert_eq!(sim.building_shield_ticks(house_id), left);
+    sim.apply_impact(house_id, 30, None, None);
+    assert_eq!(hp(&sim, house_id), Some(200));
+}
+
+#[test]
+fn blackout_zeros_power_then_recharge_starts_from_zero() {
+    let (mut sim, _, _) = ready_base();
+    assert!(!sim.low_power());
+    sim.step(&[fire(OWNER_PLAYER, 6, 4)]);
+    assert!(sim.force_shield_blackout_ticks(OWNER_PLAYER) > 0);
+    assert_eq!(sim.power().0, 0);
+    assert!(sim.low_power());
+    assert_eq!(sim.force_shield_charge(OWNER_PLAYER).0, 0);
+    while sim.force_shield_blackout_ticks(OWNER_PLAYER) > 0 {
+        sim.step(&[]);
+        if sim.force_shield_blackout_ticks(OWNER_PLAYER) > 0 {
+            assert_eq!(sim.force_shield_charge(OWNER_PLAYER).0, 0);
+        }
+    }
+    assert_eq!(sim.power().0, 200);
+    assert_eq!(sim.force_shield_charge(OWNER_PLAYER).0, 1);
+}
+
+#[test]
+fn firing_is_allowed_while_the_owner_is_already_low_on_power() {
+    let (mut sim, _, house_id) = ready_base();
+    sim.step(&[place(HOUSE, (8, 8), (1, 1), 200, -400, OWNER_PLAYER)]);
+    assert!(sim.low_power());
+    assert!(sim.force_shield_ready(OWNER_PLAYER));
+    sim.step(&[fire(OWNER_PLAYER, 6, 4)]);
+    sim.apply_impact(house_id, 20, None, None);
+    assert_eq!(hp(&sim, house_id), Some(200));
+}
+
+#[test]
+fn two_owners_charge_and_fire_their_own_labs() {
+    let mut sim = setup(true);
+    sim.step(&[
+        plant(OWNER_PLAYER),
+        lab(4, 4, OWNER_PLAYER),
+        house(6, 4, OWNER_PLAYER),
+        plant(OWNER_ENEMY),
+        lab(14, 8, OWNER_ENEMY),
+        house(15, 8, OWNER_ENEMY),
+    ]);
+    let own = sim.buildings()[2].id;
+    let other = sim.buildings()[5].id;
+    charge_ready(&mut sim, OWNER_PLAYER);
+    charge_ready(&mut sim, OWNER_ENEMY);
+    sim.step(&[fire(OWNER_PLAYER, 6, 4)]);
+    sim.apply_impact(own, 20, None, None);
+    sim.apply_impact(other, 20, None, None);
+    assert_eq!(hp(&sim, own), Some(200));
+    assert_eq!(hp(&sim, other), Some(180));
+    assert!(sim.force_shield_ready(OWNER_ENEMY));
+    sim.step(&[fire(OWNER_ENEMY, 15, 8)]);
+    sim.apply_impact(other, 20, None, None);
+    assert_eq!(hp(&sim, other), Some(180));
+}
+
+#[test]
+fn losing_the_last_lab_drops_the_charge_and_leaves_cover_running() {
+    let (mut sim, lab_id, house_id) = ready_base();
+    sim.step(&[fire(OWNER_PLAYER, 6, 4)]);
+    sim.step(&[Command::Destroy { id: lab_id }]);
+    assert_eq!(sim.force_shield_charge(OWNER_PLAYER).0, 0);
+    sim.apply_impact(house_id, 20, None, None);
+    assert_eq!(hp(&sim, house_id), Some(200));
+}
+
+#[test]
+fn an_older_save_keeps_unshielded_buildings_and_the_same_bytes() {
+    let mut old = setup(false);
+    old.step(&[lab(4, 4, OWNER_PLAYER), house(6, 4, OWNER_PLAYER)]);
+    let house_id = old.buildings()[1].id;
+    let bytes = old.save_bytes().unwrap();
+    assert!(!String::from_utf8_lossy(&bytes).contains("force_shield"));
+    let mut loaded = Sim::from_save_bytes(&bytes).unwrap();
+    assert!(!loaded.force_shield_enabled());
+    assert_eq!(loaded.save_bytes().unwrap(), bytes);
+    assert_eq!(loaded.state_hash(), old.state_hash());
+    old.apply_impact(house_id, 20, None, None);
+    loaded.apply_impact(house_id, 20, None, None);
+    assert_eq!(hp(&old, house_id), Some(180));
+    assert_eq!(loaded.save_bytes().unwrap(), old.save_bytes().unwrap());
+}
+
+#[test]
+fn saving_and_reloading_every_tick_of_charge_fire_blackout_and_lab_loss() {
+    let mut sim = setup(true);
+    sim.step(&[
+        plant(OWNER_PLAYER),
+        lab(4, 4, OWNER_PLAYER),
+        house(6, 4, OWNER_PLAYER),
+    ]);
+    let lab_id = sim.buildings()[1].id;
+    let mut fired = false;
+    let mut lost = false;
+    for tick in 0..920 {
+        if sim.force_shield_ready(OWNER_PLAYER) && !fired {
+            sim.step(&[fire(OWNER_PLAYER, 6, 4)]);
+            fired = true;
+        } else if fired && !lost && sim.force_shield_blackout_ticks(OWNER_PLAYER) == 0 {
+            sim.step(&[Command::Destroy { id: lab_id }]);
+            lost = true;
+        } else {
+            sim.step(&[]);
+        }
+        let bytes = sim.save_bytes().unwrap();
+        let loaded = Sim::from_save_bytes(&bytes).unwrap();
+        assert_eq!(loaded.state_hash(), sim.state_hash(), "tick {tick}");
+        assert_eq!(loaded.save_bytes().unwrap(), bytes, "tick {tick}");
+        if lost && tick > 910 {
+            break;
+        }
+    }
+    assert!(fired && lost);
+}
+
+#[test]
+fn a_match_without_a_lab_does_no_force_shield_work() {
+    let mut sim = setup(true);
+    sim.step(&[plant(OWNER_PLAYER), house(6, 4, OWNER_PLAYER)]);
+    assert!(sim.force_shield_enabled());
+    assert_eq!(sim.force_shield_charge(OWNER_PLAYER), (0, 900));
+    sim.step(&[fire(OWNER_PLAYER, 6, 4)]);
+    assert!(!sim.force_shield_ready(OWNER_PLAYER));
+}
+
+#[test]
+fn the_table_rejects_impossible_saves() {
+    let (mut sim, _, house_id) = ready_base();
+    sim.step(&[fire(OWNER_PLAYER, 6, 4)]);
+    sim.save_bytes().unwrap();
+    let mut bad = sim.clone();
+    bad.force_shield.duration = 0;
+    assert!(bad.save_bytes().is_err());
+    let mut missing = sim.clone();
+    missing.force_shield.shielded.insert(9999, 1);
+    assert!(missing.save_bytes().is_err());
+    let mut long = sim.clone();
+    long.force_shield.shielded.insert(house_id, 99);
+    assert!(long.save_bytes().is_err());
+}
+
+#[test]
+fn force_shield_proof_table() {
+    let mut sim = setup(true);
+    sim.step(&[
+        plant(OWNER_PLAYER),
+        lab(4, 4, OWNER_PLAYER),
+        house(6, 4, OWNER_PLAYER),
+        house(12, 4, OWNER_PLAYER),
+    ]);
+    let covered = sim.buildings()[2].id;
+    let open = sim.buildings()[3].id;
+    charge_ready(&mut sim, OWNER_PLAYER);
+    println!("tick covered_hp open_hp produced drained ready shield blackout");
+    let row = |sim: &Sim, label: &str| {
+        let (produced, drained) = sim.power();
+        println!(
+            "{label} {} {} {produced} {drained} {} {} {}",
+            hp(sim, covered).unwrap(),
+            hp(sim, open).unwrap(),
+            sim.force_shield_ready(OWNER_PLAYER),
+            sim.building_shield_ticks(covered),
+            sim.force_shield_blackout_ticks(OWNER_PLAYER)
+        );
+    };
+    row(&sim, "ready");
+    sim.step(&[fire(OWNER_PLAYER, 6, 4)]);
+    sim.apply_impact(covered, 30, None, None);
+    sim.apply_impact(open, 30, None, None);
+    row(&sim, "fire");
+    sim.step(&[]);
+    sim.apply_impact(covered, 30, None, None);
+    sim.apply_impact(open, 30, None, None);
+    row(&sim, "during");
+    sim.step(&[]);
+    sim.step(&[]);
+    sim.apply_impact(covered, 30, None, None);
+    sim.apply_impact(open, 30, None, None);
+    row(&sim, "after");
+    while sim.force_shield_blackout_ticks(OWNER_PLAYER) > 0 {
+        sim.step(&[]);
+    }
+    row(&sim, "powered");
+    assert_eq!(hp(&sim, covered), Some(170));
+    assert_eq!(hp(&sim, open), Some(110));
+    assert_eq!(sim.power(), (200, 50));
+}
+
+#[test]
+fn installed_rules_name_the_force_shield_values() {
+    let dir = std::env::var_os("OPENYR_GAMEDIR")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var("HOME").ok().map(|home| {
+                std::path::PathBuf::from(home).join("Games/RA2YR/prefix/drive_c/Westwood/RA2")
+            })
+        });
+    let Some(dir) = dir.filter(|d| d.is_dir()) else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).expect("install opens");
+    let ini = |n: &str| IniFile::parse(&String::from_utf8_lossy(fs.read(n).expect(n)));
+    let rules = Rules::load(&ini("RULESMD.INI"), &ini("ARTMD.INI"));
+    let shield = rules.superweapons.get("ForceShieldSpecial").unwrap();
+    assert_eq!(shield.kind.as_deref(), Some("ForceShield"));
+    assert_eq!(shield.recharge_time, Some(Decimal::from_int(5)));
+    assert_eq!(shield.is_powered, Some(true));
+    assert_eq!(
+        rules.techno("GATECH").unwrap().super_weapon.as_deref(),
+        Some("ForceShieldSpecial")
+    );
+    assert_eq!(
+        rules.techno("NATECH").unwrap().super_weapon.as_deref(),
+        Some("ForceShieldSpecial")
+    );
+    assert_eq!(
+        rules.techno("YATECH").unwrap().super_weapon.as_deref(),
+        Some("ForceShieldSpecial")
+    );
+    assert_eq!(rules.globals.force_shield_radius, Some(4));
+    assert_eq!(rules.globals.force_shield_duration, Some(500));
+    assert_eq!(rules.globals.force_shield_blackout_duration, Some(1000));
+    let mut sim = Sim::new(1);
+    sim.configure_force_shield(&["GATECH".into(), "NATECH".into(), "YATECH".into()], &rules);
+    assert!(sim.force_shield_enabled());
+    assert_eq!(sim.force_shield_charge(OWNER_PLAYER).1, 4500);
+}
