@@ -432,7 +432,7 @@ fn a_gattling_plays_the_report_of_the_stage_that_fired() {
         [A1]\nDamage=1\nROF=1\nRange=5\nProjectile=High\nWarhead=AP\nReport=High1\n\
         [A2]\nDamage=1\nROF=1\nRange=5\nProjectile=High\nWarhead=AP\nReport=High2\n\
         [A3]\nDamage=1\nROF=1\nRange=5\nProjectile=High\nWarhead=AP\nReport=High3\n\
-        [Low]\nInviso=yes\n[High]\nInviso=yes\nAA=yes\nAG=no\n[AP]\n";
+        [Low]\nInviso=yes\n[High]\nInviso=yes\nAA=yes\nAG=no\n[AP]\nBullets=yes\n";
     let rules = yr_rules::Rules::load(&IniFile::parse(RULES), &IniFile::default());
     for (loco, names) in [
         (Loco::Track, ["Low1", "Low2", "Low3"]),
@@ -515,7 +515,7 @@ fn a_gattling_cannon_plays_the_report_of_the_stage_that_fired() {
         [A1]\nDamage=1\nROF=1\nRange=9\nProjectile=High\nWarhead=AP\nReport=High1\n\
         [A2]\nDamage=1\nROF=1\nRange=9\nProjectile=High\nWarhead=AP\nReport=High2\n\
         [A3]\nDamage=1\nROF=1\nRange=9\nProjectile=High\nWarhead=AP\nReport=High3\n\
-        [Low]\nInviso=yes\n[High]\nInviso=yes\nAA=yes\nAG=no\n[AP]\n";
+        [Low]\nInviso=yes\n[High]\nInviso=yes\nAA=yes\nAG=no\n[AP]\nBullets=yes\n";
     let rules = yr_rules::Rules::load(&IniFile::parse(RULES), &IniFile::default());
     for (loco, names) in [
         (Loco::Track, ["Low1", "Low2", "Low3"]),

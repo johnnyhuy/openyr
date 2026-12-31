@@ -3655,6 +3655,66 @@ pub(crate) mod save_tests {
     }
 
     #[test]
+    fn restarting_an_older_match_does_not_add_the_cannon_stages() {
+        let directory = crate::retail_directory();
+        if !directory.is_dir() {
+            eprintln!("skip: retail install not present");
+            return;
+        }
+        let root = directory.to_str().unwrap();
+        let mut config = MatchConfig::default();
+        config.players[0].country = Country::Yuri;
+        let older_mode = SetupMode {
+            defence_gattlings: false,
+            ..MatchRules::Current.into()
+        };
+        let older = load_with_map_and_rules(
+            root,
+            "XMP29U2.MAP",
+            7,
+            StartOptions::default(),
+            config.clone(),
+            older_mode,
+            &|| false,
+        )
+        .unwrap()
+        .session;
+        assert!(older.kinds.iter().any(|kind| kind == "YAGGUN"));
+        assert!(older.kinds.iter().any(|kind| kind == "YTNK"));
+        assert!(!older.sim.spins_defence_gattlings());
+        // The stage table of the older match holds the tank and no cannon.
+        // That is the state the starting commit wrote, so a restart must
+        // reproduce it byte for byte.
+        let bytes = older.sim.save_bytes().unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&bytes[12..]).unwrap();
+        let stages = json["gattlings"].as_object().unwrap();
+        let key = |name: &str| {
+            older.kinds.iter().position(|k| k == name).unwrap().to_string()
+        };
+        assert!(stages.contains_key(&key("YTNK")), "{stages:?}");
+        assert!(!stages.contains_key(&key("YAGGUN")), "{stages:?}");
+        let path = std::env::temp_dir()
+            .join(format!("openyr-cannon-older-{}.oyrsave", std::process::id()));
+        crate::snapshot::save(&older, &path).unwrap();
+        let loaded = crate::snapshot::load(root, "XMP29U2.MAP", &path).unwrap();
+        let mode = loaded.restart_mode();
+        assert!(!mode.defence_gattlings);
+        let restarted = load_with_map_and_rules(
+            root,
+            "XMP29U2.MAP",
+            7,
+            StartOptions::default(),
+            config,
+            mode,
+            &|| false,
+        )
+        .unwrap()
+        .session;
+        assert_eq!(restarted.sim.state_hash(), older.sim.state_hash());
+        assert_eq!(restarted.sim.save_bytes().unwrap(), bytes);
+    }
+
+    #[test]
     fn restarting_keeps_the_saved_elite_weapons() {
         assert!(SetupMode::from(MatchRules::Current).elite_weapons);
         let rules = Rules::load(
