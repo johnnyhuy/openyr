@@ -14,6 +14,9 @@ use yr_rules::Decimal;
 mod defences;
 pub use defences::BasePlan;
 
+/// Units a computer keeps before its factories rest.
+const MOST_ARMY: usize = 12;
+
 /// One rules-resolved choice. Every prerequisite group needs one owned kind.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -350,7 +353,7 @@ impl SkirmishAi {
             if let Some(plan) = &mut plan {
                 plan.before(sim, self, is_rival);
             }
-            self.build(sim, plan.is_some());
+            self.build(sim, plan.as_deref());
             if let Some(plan) = &mut plan {
                 plan.after(sim, self, is_rival);
             }
@@ -487,9 +490,20 @@ impl SkirmishAi {
         }
     }
 
-    /// A computer with a plan leaves its whole defence queue to that.
-    fn build(&self, sim: &mut Sim, planned: bool) {
-        let skipped = |factory| planned && factory == Factory::Defence;
+    /// Combat units in the field and every unit on order.
+    fn army(&self, sim: &Sim) -> usize {
+        let field = (sim.units.iter())
+            .filter(|u| u.owner == self.owner && u.role == Role::Combat)
+            .count();
+        let queued = (sim.production_of(self.owner).iter())
+            .filter(|o| matches!(o.product, Product::Unit(_)))
+            .count();
+        field + queued
+    }
+
+    /// A computer with a plan leaves its defences to that.
+    fn build(&self, sim: &mut Sim, plan: Option<&BasePlan>) {
+        let skipped = |factory| plan.is_some() && factory == Factory::Defence;
         // A blocked site on one page must not prevent placement from the other.
         for factory in [Factory::Building, Factory::Defence] {
             if skipped(factory) {
@@ -535,11 +549,6 @@ impl SkirmishAi {
                 }
             }
         }
-        let army = sim
-            .units
-            .iter()
-            .filter(|u| u.owner == self.owner && u.role == Role::Combat)
-            .count();
         for factory in Factory::ALL {
             if skipped(factory) {
                 continue;
@@ -571,20 +580,13 @@ impl SkirmishAi {
                 }
                 continue;
             }
-            if !factory.uses_yard()
-                && army
-                    + sim
-                        .production_of(self.owner)
-                        .iter()
-                        .filter(|o| matches!(o.product, Product::Unit(_)))
-                        .count()
-                    >= 12
-            {
+            if !factory.uses_yard() && self.army(sim) >= MOST_ARMY {
                 continue;
             }
             let choice = self.builds.iter().find(|b| {
                 b.factory == factory
                     && self.allowed(sim, b)
+                    && !plan.is_some_and(|plan| plan.takes(b))
                     && (!factory.uses_yard()
                         || !sim
                             .buildings
@@ -1764,7 +1766,7 @@ mod tests {
         sim.set_ai(None);
         let id = sim.buildings.iter().find(|b| b.kind == 10).unwrap().id;
         sim.step(&[Command::Destroy { id }]);
-        ai.build(&mut sim, false);
+        ai.build(&mut sim, None);
         for _ in 0..2 {
             sim.step(&[]);
         }
@@ -1772,7 +1774,7 @@ mod tests {
             .production_of(E)
             .iter()
             .any(|o| o.factory == Factory::Defence && o.done()));
-        ai.build(&mut sim, false);
+        ai.build(&mut sim, None);
         assert!(sim.buildings.iter().any(|b| b.owner == E && b.kind == 29));
         assert!(sim
             .production_of(E)

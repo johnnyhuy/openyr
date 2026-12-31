@@ -409,6 +409,97 @@ fn a_poor_computer_leaves_its_last_credits_to_the_army() {
 }
 
 #[test]
+fn an_order_already_queued_is_paid_for_out_of_the_same_credits() {
+    // Both would fit in the credits on their own.
+    for (credits, orders) in [(RESERVE + 1299, 1), (RESERVE + 1300, 2)] {
+        let mut s = based(LIST, &BASE);
+        let plant = build(PLANT);
+        order(&mut s, E, &plant);
+        s.set_credits_of(E, credits);
+        run(&mut s, 31);
+        let owed: i64 = s.production_of(E).iter().map(|o| o.cost - o.paid).sum();
+        assert_eq!(s.production_of(E).len(), orders, "{credits}");
+        assert!(s.credits_of(E) - owed >= RESERVE - 1);
+    }
+}
+
+#[test]
+fn the_army_is_filled_before_a_defence_is_ordered() {
+    let mut s = based(LIST, &BASE);
+    let mut ai = s.ai().unwrap().clone();
+    let soldier = |kind, factory, needs| AiBuild {
+        factory,
+        kind,
+        product: Product::Unit(crate::UnitSpec {
+            loco: Loco::Foot,
+            speed: Fix::ZERO,
+            hp: 50,
+            armor: 0,
+            weapon: None,
+            role: Role::Combat,
+        }),
+        cost: 100,
+        ticks: 60,
+        prerequisites: vec![vec![needs]],
+        unit_prerequisites: BTreeMap::new(),
+    };
+    ai.builds.push(soldier(MAN, Factory::Infantry, 4));
+    ai.next_attack = u64::MAX / 2;
+    s.set_ai(Some(ai));
+    let army = |s: &Sim| {
+        s.units
+            .iter()
+            .filter(|u| u.owner == E && u.kind == MAN)
+            .count()
+    };
+    while s
+        .production_of(E)
+        .iter()
+        .all(|o| o.factory != Factory::Defence)
+    {
+        s.step(&[]);
+        assert!(s.tick() < 3000);
+    }
+    assert!(army(&s) + 1 >= MOST_ARMY, "{}", army(&s));
+    run(&mut s, 3000);
+    let standing = posts(&s, E).len();
+    assert!(standing > 0);
+    // Losing it puts the next defence off again.
+    let lost: Vec<_> = (s.units.iter())
+        .filter(|u| u.owner == E && u.kind == MAN)
+        .map(|u| Command::Destroy { id: u.id })
+        .collect();
+    s.step(&lost);
+    while army(&s) + 2 < MOST_ARMY {
+        s.step(&[]);
+        assert!(posts(&s, E).len() <= standing + 1);
+    }
+}
+
+#[test]
+fn a_radar_bought_for_a_defence_waits_for_spare_money_and_power() {
+    let few: Vec<_> = BASE.iter().copied().filter(|b| b.0 != 5).collect();
+    let with_dome = |credits| {
+        let mut s = based(LIST, &few);
+        let mut ai = s.ai().unwrap().clone();
+        let plan = *ai.base_plan.take().unwrap();
+        ai.set_base_plan(Some(plan.unlock_with([5])));
+        s.set_ai(Some(ai));
+        s.set_credits_of(E, credits);
+        for _ in 0..3000 {
+            s.step(&[]);
+            let dome = |k: u16| k == 5;
+            if s.buildings.iter().any(|b| b.owner == E && dome(b.kind)) {
+                return true;
+            }
+        }
+        false
+    };
+    assert!(with_dome(50_000));
+    assert!(!with_dome(RESERVE + 999));
+}
+
+#[test]
 fn defences_are_spread_out_and_leave_room_to_drive_round_them() {
     let extra = LIST.replace("12,6,2", "9,9,9");
     let mut s = based(&extra, &BASE);
@@ -542,7 +633,12 @@ fn a_bunker_waits_for_soldiers_before_the_next_one() {
             Command::AssignOwner { id, owner: E },
         ]);
     }
-    let bunker = s.buildings.iter().find(|b| b.kind == BUNKER).unwrap().clone();
+    let bunker = s
+        .buildings
+        .iter()
+        .find(|b| b.kind == BUNKER)
+        .unwrap()
+        .clone();
     let host = bunker.id;
     for i in 0..s.units.len() {
         if s.units[i].owner == E && s.units[i].kind == MAN {
@@ -597,7 +693,9 @@ fn a_plan_carries_on_from_a_save_and_changes_the_hash() {
     }
     let ai = s.ai().unwrap().clone();
     let hash = s.state_hash();
-    let changes: [fn(&mut BasePlan); 9] = [
+    let changes: [fn(&mut BasePlan); 11] = [
+        |p| p.plant = None,
+        |p| p.unlocks.push(5),
         |p| p.choices[0].values[0] += 1,
         |p| p.choices[0].crewed = true,
         |p| p.count += 1,

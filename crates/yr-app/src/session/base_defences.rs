@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use yr_rules::Rules;
 use yr_sim::{
     ai::{BasePlan, SkirmishAi},
-    Sim,
+    Factory, Sim,
 };
 
 /// A match has no difficulty yet, so a computer plays at the middle one.
@@ -34,6 +34,7 @@ pub(super) fn arm(
             Side::Soviet => &lists.soviet,
             Side::Yuri => &lists.third,
         };
+        let before: Vec<_> = controller.offered().collect();
         let useful = |id: &&String| {
             (kinds.iter().position(|kind| kind.eq_ignore_ascii_case(id)))
                 .and_then(|kind| u16::try_from(kind).ok())
@@ -50,8 +51,12 @@ pub(super) fn arm(
         for id in side.buildings.iter().filter(useful) {
             supply.offer(id, 0);
         }
+        let added: Vec<_> = (controller.offered())
+            .filter(|offer| offer.0 == Factory::Building && !before.contains(offer))
+            .map(|(_, kind)| kind)
+            .collect();
         let plan = BasePlan::load(sim, controller, kinds, rules, side, NORMAL);
-        controller.set_base_plan(plan);
+        controller.set_base_plan(plan.map(|plan| plan.unlock_with(added)));
     }
     install_computers(sim, controllers)
 }

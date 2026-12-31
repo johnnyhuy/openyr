@@ -2,7 +2,7 @@
 //! come from the rules. They do not say when to start, where to build or what
 //! to do about money and power, so those are OpenYR choices. They are the
 //! constants here and in `sites.rs`, and `docs/formats/ai.md` explains them.
-use super::{AiBuild, SkirmishAi};
+use super::{AiBuild, SkirmishAi, MOST_ARMY};
 use crate::{
     combat::types,
     garrison::GarrisonType,
@@ -19,7 +19,7 @@ use sites::Facing;
 
 /// Defences for each other building in the base, up to the count.
 const PER_BUILDING: usize = 3;
-/// Credits left over for the economy and the army after paying for one.
+/// Credits left for the economy and the army after paying for everything.
 const RESERVE: i64 = 2000;
 /// Ticks from placing one defence to ordering the next.
 const PAUSE: u64 = 300;
@@ -84,6 +84,8 @@ pub struct BasePlan {
     surplus: i64,
     /// The plant that keeps the rest running.
     plant: Option<u16>,
+    /// Structures wanted only for what they unlock here, such as a radar.
+    unlocks: Vec<u16>,
     /// What each kind of unit adds to a force.
     worth: BTreeMap<u16, Worth>,
     /// Defences that stood at the last decision.
@@ -181,11 +183,23 @@ impl BasePlan {
             fudge: d.force_fudge.get(level).unwrap_or(0).clamp(0, 100) as u8,
             surplus: d.power_surplus.unwrap_or(0).clamp(0, MOST_SURPLUS),
             plant,
+            unlocks: Vec::new(),
             worth: worths(kinds, rules),
             posts: BTreeMap::new(),
             losses: Vec::new(),
             next: 0,
         })
+    }
+
+    /// Buy these when there is money to spare, not with the first factories.
+    pub fn unlock_with(mut self, kinds: impl IntoIterator<Item = u16>) -> Self {
+        self.unlocks = kinds.into_iter().take(MOST_CHOICES).collect();
+        self
+    }
+
+    /// Whether the ordinary build orders leave this to the plan.
+    pub(super) fn takes(&self, b: &AiBuild) -> bool {
+        b.factory == Factory::Defence || self.unlocks.contains(&b.kind)
     }
 
     /// Kinds this computer chooses from, in the order of its list.
@@ -239,6 +253,7 @@ impl BasePlan {
         if sim.tick < self.next
             || !owns(sim, owner, Role::ConstructionYard)
             || !economy_stands(sim, ai)
+            || army_wanted(sim, ai)
         {
             return;
         }
@@ -250,17 +265,26 @@ impl BasePlan {
             .count();
         let most = usize::from(self.count).min(others.saturating_mul(PER_BUILDING));
         let room = self.posts.len() + usize::from(pending.is_some()) < most;
+        let mut next = sim.tick;
+        // One order at each decision keeps the sums below simple.
         if let Some(plant) = self.spare_plant(sim, ai, pending.unwrap_or(0), room) {
-            if self
-                .site(sim, owner, &plant, Facing::Away, &rival)
-                .is_some()
-            {
+            let site = self.site(sim, owner, &plant, Facing::Away, &rival);
+            if site.is_some() {
                 self.order_plant(sim, ai);
-            } else {
-                self.next = sim.tick + RETRY;
+                return;
             }
+            // Some defences run without one.
+            next += RETRY;
+            self.next = next;
         }
-        if !room || pending.is_some() || sim.tick < self.next {
+        if !room {
+            return;
+        }
+        if let Some(build) = self.unlocks.iter().find_map(|&k| self.unlock(sim, ai, k)) {
+            order(sim, owner, build);
+            return;
+        }
+        if pending.is_some() {
             return;
         }
         self.next = sim.tick + RETRY;
@@ -271,13 +295,27 @@ impl BasePlan {
             return;
         };
         // Look before paying. The spot is chosen again once it is built.
-        if self
-            .site(sim, owner, &spec, Facing::Enemy, &rival)
-            .is_some()
-        {
+        let site = self.site(sim, owner, &spec, Facing::Enemy, &rival);
+        if site.is_some() {
             order(sim, owner, build);
-            self.next = sim.tick;
+            self.next = next;
         }
+    }
+
+    /// The build of a missing structure on that list, once it can be spared.
+    fn unlock<'a>(&self, sim: &Sim, ai: &'a SkirmishAi, kind: u16) -> Option<&'a AiBuild> {
+        let (build, _) = ai.structure(kind)?;
+        let missing = !(sim.buildings.iter()).any(|b| b.owner == ai.owner && b.kind == kind);
+        let free = !Factory::Building.yard_queue_full(sim.production_of(ai.owner));
+        (missing && free && ai.allowed(sim, build) && self.affords(sim, ai, build)).then_some(build)
+    }
+
+    /// Whether the power and the money for this build can both be spared.
+    fn affords(&self, sim: &Sim, ai: &SkirmishAi, build: &AiBuild) -> bool {
+        let (supply, load) = sim.power_of(ai.owner);
+        let drain = drain(build.product);
+        (drain == 0 || supply - load - drain >= self.surplus)
+            && build.cost <= spare_credits(sim, ai.owner)
     }
 
     fn lists(&self, kind: u16) -> bool {
@@ -323,7 +361,7 @@ impl BasePlan {
         let (supply, load) = sim.power_of(ai.owner);
         (supply - load < self.surplus + pending + hungriest
             && self.can_order_plant(sim, ai, build)
-            && sim.credits_of(ai.owner) >= build.cost.saturating_add(RESERVE))
+            && build.cost <= spare_credits(sim, ai.owner))
         .then_some(spec)
     }
 
@@ -346,17 +384,11 @@ impl BasePlan {
 
     /// Weigh the enemy, then draw from what can be built and powered now.
     fn pick(&self, sim: &mut Sim, ai: &SkirmishAi, rival: &impl Fn(u8) -> bool) -> Option<u16> {
-        let (supply, load) = sim.power_of(ai.owner);
-        let credits = sim.credits_of(ai.owner);
         let crew = self.finds_crew(sim, ai.owner);
         let options: Vec<_> = (self.choices.iter())
             .filter(|c| {
                 ai.structure(c.kind).is_some_and(|(b, _)| {
-                    let drain = drain(b.product);
-                    ai.allowed(sim, b)
-                        && b.cost.saturating_add(RESERVE) <= credits
-                        && (drain == 0 || supply - load - drain >= self.surplus)
-                        && (!c.crewed || crew)
+                    ai.allowed(sim, b) && self.affords(sim, ai, b) && (!c.crewed || crew)
                 })
             })
             .collect();
@@ -424,6 +456,7 @@ impl BasePlan {
         require(
             (1..=MOST_CHOICES).contains(&self.choices.len())
                 && kinds.len() == self.choices.len()
+                && self.unlocks.len() <= MOST_CHOICES
                 && (self.choices.iter().flat_map(|c| c.values)).all(|n| i64::from(n) <= MOST_VALUE)
                 && (1..=MOST_DEFENCES).contains(&i64::from(self.count))
                 && self.fudge <= 100
@@ -459,6 +492,10 @@ impl BasePlan {
         h.write_u64(self.fudge.into());
         h.write_i64(self.surplus);
         h.write_u64(self.plant.map_or(u64::MAX, u64::from));
+        h.write_u64(self.unlocks.len() as u64);
+        for &kind in &self.unlocks {
+            h.write_u64(kind.into());
+        }
         h.write_u64(self.worth.len() as u64);
         for (&kind, w) in &self.worth {
             h.write_u64(kind.into());
@@ -488,6 +525,14 @@ fn owns(sim: &Sim, owner: u8, role: Role) -> bool {
         .any(|b| b.owner == owner && b.role == role)
 }
 
+/// Credits left after the reserve and what is already on order.
+fn spare_credits(sim: &Sim, owner: u8) -> i64 {
+    let owed = (sim.production_of(owner).iter())
+        .map(|o| o.cost.saturating_sub(o.paid))
+        .fold(RESERVE, i64::saturating_add);
+    sim.credits_of(owner).saturating_sub(owed)
+}
+
 fn drain(product: Product) -> i64 {
     match product {
         Product::Building(spec) => spec.power.saturating_neg().clamp(0, MOST_SURPLUS),
@@ -497,6 +542,14 @@ fn drain(product: Product) -> i64 {
 
 fn order(sim: &mut Sim, owner: u8, b: &AiBuild) {
     sim.queue_produce(owner, b.factory, b.kind, b.product, b.cost, b.ticks);
+}
+
+/// The army is short of its usual size and there is a factory to fill it.
+fn army_wanted(sim: &Sim, ai: &SkirmishAi) -> bool {
+    ai.army(sim) < MOST_ARMY
+        && ai.builds.iter().any(|b| {
+            !b.factory.uses_yard() && owns(sim, ai.owner, b.factory.role()) && ai.allowed(sim, b)
+        })
 }
 
 /// The refinery and both factories that this controller can build are up. A
