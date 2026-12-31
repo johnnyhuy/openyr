@@ -1196,6 +1196,16 @@ Johnny on 2026-10-31.
       The original game's monument behaviour has not been measured.
 - [ ] Prism Towers help each other through `PrismSupport` (#1806, part 2).
 - [ ] Tesla Troopers charge a Tesla Coil (#1806, part 3).
+- [x] Fire the Prism Tank's `Weapon1` and `EliteWeapon1` through
+      `IsChargeTurret` (#1807, part 1). Check idle targets, orders,
+      attack-move, a team, elite promotion, minimum range, area, saves on
+      every tick, reports, muzzle point and hit effect. `CometWH` has no
+      spread, so there is no area or friendly fire. The original firing
+      wait, split shrapnel (#1804) and beam drawing (#1805) have not been
+      measured or implemented.
+- [ ] Step a Prism Tank through its four turret models after each shot
+      (#1807, part 2).
+- [ ] Draw Tesla and Prism beams, including the Prism Tank shot (#1805).
 - [x] Apply travelling projectile blast damage once per nearby ground unit
       or building, including spawned payloads and occupied firing slots (#1441).
 - [ ] Measure the distance curve, rounding and building footprint rules (#19).

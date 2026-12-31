@@ -1311,7 +1311,7 @@ target = "yr-sim --lib"
 test = "elite_weapon_table"
 
 [[scenario]]
-scope = "The installed elites, the flak track in the air and the three garrison weapons match the rules read by hand"
+scope = "The installed elites, the Prism Tank charge turret, the flak track in the air and the three garrison weapons match the rules read by hand"
 state = "implemented"
 issue = 1785
 groups = ["combat"]
@@ -3649,3 +3649,135 @@ issue = 1805
 groups = ["rendering", "save-load", "determinism"]
 target = "yr-app --bin openyr"
 test = "beam_drawing_preserves_state_hash_and_save_and_loaded_match_starts_without_beams"
+
+[[scenario]]
+scope = "A Prism Tank fires Comet for 100 every 100 ticks at the inclusive tenth cell. The original game's firing wait and beam drawing are unmeasured"
+state = "approximate"
+issue = 1807
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "comet_damage_reload_and_the_tenth_cell_follow_the_weapon"
+
+[[scenario]]
+scope = "A Prism Tank fires Weapon1 while idle, on an attack order and on attack-move"
+state = "approximate"
+issue = 1807
+groups = ["combat", "movement"]
+target = "yr-sim --lib"
+test = "an_idle_tank_and_an_order_both_fire_weapon_one"
+
+[[scenario]]
+scope = "An Allied Bombard style team member fires its charge turret weapon"
+state = "approximate"
+issue = 1807
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_team_member_attacks_with_weapon_one"
+
+[[scenario]]
+scope = "An elite Prism Tank fires SuperComet and a promotion earned by a shot changes the next shot only. Rank bonuses apply on top"
+state = "approximate"
+issue = 1807
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "an_elite_fires_supercomet_and_a_promotion_changes_the_next_shot"
+
+[[scenario]]
+scope = "CometWH without spread does no area or friendly fire, while a travelling charge shot keeps its numbered slot area profile"
+state = "approximate"
+issue = 1807
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "comet_without_spread_hits_only_the_target_and_a_travelling_variant_spreads"
+
+[[scenario]]
+scope = "A charge turret's inner limit follows its Weapon1 slot, inclusive at the minimum. The original game's inner limit timing is unmeasured"
+state = "approximate"
+issue = 1807
+groups = ["combat", "movement"]
+target = "yr-sim --lib"
+test = "minimum_range_and_range_tables_follow_the_first_numbered_slot"
+
+[[scenario]]
+scope = "A charge turret match saves and restores with the same hash and bytes on every tick around reloads"
+state = "implemented"
+issue = 1807
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "every_tick_save_restores_the_same_hash_while_shots_reload"
+
+[[scenario]]
+scope = "An older save without a charge turret table keeps unarmed Prism Tanks and identical bytes and hash"
+state = "implemented"
+issue = 1807
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "an_older_save_keeps_its_unarmed_vehicle_bytes_and_hash"
+
+[[scenario]]
+scope = "A changed charge turret table changes the hash and damaged or hostile table values are refused"
+state = "implemented"
+issue = 1807
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_changed_charge_table_changes_the_hash_and_a_damaged_one_is_refused"
+
+[[scenario]]
+scope = "Installed Prism Tank events name the numbered slot and CometWH deals no area or friendly damage"
+state = "implemented"
+issue = 1807
+groups = ["combat"]
+target = "yr-sim --test retail"
+test = "installed_prism_tank_uses_weapon_one_without_area_damage"
+
+[[scenario]]
+scope = "New matches give a charge turret vehicle Weapon1 while an older match setup keeps it unarmed"
+state = "implemented"
+issue = 1807
+groups = ["combat", "save-load"]
+target = "yr-app --lib"
+test = "charge_turret_catalog_weapons_follow_the_match_flag"
+
+[[scenario]]
+scope = "Restarting a restored match keeps whether it armed charge turrets"
+state = "implemented"
+issue = 1807
+groups = ["combat", "save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_the_saved_charge_turrets"
+
+[[scenario]]
+scope = "A charge turret shot uses Weapon1FLH rather than PrimaryFireFLH for both ranks"
+state = "implemented"
+issue = 1807
+groups = ["combat", "rendering"]
+target = "yr-app --lib"
+test = "a_charge_turret_muzzle_uses_the_weapon_one_point"
+
+[[scenario]]
+scope = "A charge turret shot plays the report of Weapon1 or EliteWeapon1"
+state = "implemented"
+issue = 1807
+groups = ["combat", "audio"]
+target = "yr-app --lib"
+test = "a_charge_turret_shot_plays_the_report_of_its_numbered_weapon"
+
+[[scenario]]
+scope = "A Prism Tank shot uses CometWH impact art. Drawing the beam itself is missing"
+state = "implemented"
+issue = 1807
+groups = ["combat", "rendering"]
+target = "yr-app --lib"
+test = "retail_prism_tank_shot_uses_comet_warhead_impact_art"
+
+[[scenario]]
+scope = "Drawing Tesla Coil, Prism Tower and Prism Tank beams"
+state = "missing"
+issue = 1805
+groups = ["rendering", "combat"]
+
+[[scenario]]
+scope = "The four Prism Tank turret models stepping over the reload after each shot"
+state = "missing"
+issue = 1807
+groups = ["rendering", "combat"]
