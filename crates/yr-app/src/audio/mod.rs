@@ -32,6 +32,7 @@ struct Entity {
     owner: u8,
     is_building: bool,
     first_occupant_owner: Option<u8>,
+    shield_ticks: u32,
     in_sight: bool,
     motion: Option<Motion>,
 }
@@ -163,6 +164,8 @@ pub struct AudioScene {
     credits: i64,
     radar_enabled: bool,
     low_power: bool,
+    force_shield_ready: bool,
+    last_force_shield_tick: Option<u64>,
     production_shortfall: bool,
     outcome: Outcome,
     error: Option<String>,
@@ -262,6 +265,7 @@ impl AudioScene {
         scene.credits = session.displayed_credits();
         scene.radar_enabled = session.radar.enabled();
         scene.low_power = session.sim.low_power();
+        scene.force_shield_ready = session.sim.force_shield_ready(OWNER_PLAYER);
         scene.remember(session, true, &[], &|_| 0.0);
         scene
     }
@@ -405,6 +409,8 @@ impl AudioScene {
             credits: 0,
             radar_enabled: false,
             low_power: false,
+            force_shield_ready: false,
+            last_force_shield_tick: None,
             production_shortfall: false,
             outcome: Outcome::Ongoing,
             error: None,
@@ -445,6 +451,7 @@ impl AudioScene {
                         owner: u.owner,
                         is_building: false,
                         first_occupant_owner: None,
+                        shield_ticks: 0,
                         in_sight: visible,
                         motion: Some(Motion {
                             position: (u.x, u.y),
@@ -503,12 +510,16 @@ impl AudioScene {
                 }
             }
         }
+        let fs_audio = (!initial && sim.force_shield_enabled())
+            .then(|| yr_rules::force_shield_audio(&self.bank.rules, &session.kinds));
+        let mut fade_pan = None;
         for b in sim.buildings() {
             let Some(kind) = session.kinds.get(usize::from(b.kind)) else {
                 continue;
             };
             // A shared bunker stays neutral even when a local unit enters it.
             let first_owner = sim.occupants(b.id).first().map(|u| u.owner);
+            let shield_ticks = sim.building_shield_ticks(b.id);
             let in_sight = session.sight().building(b);
             let previous = self.entities.insert(
                 b.id,
@@ -518,6 +529,7 @@ impl AudioScene {
                     owner: b.owner,
                     is_building: true,
                     first_occupant_owner: first_owner,
+                    shield_ticks,
                     in_sight,
                     motion: None,
                 },
@@ -526,6 +538,26 @@ impl AudioScene {
             // scout revealing an occupied site cannot replay its entry cue.
             if initial {
                 continue;
+            }
+            if b.owner == OWNER_PLAYER && fade_pan.is_none() {
+                if let Some(fade_time) = fs_audio.as_ref().and_then(|a| a.fade_time) {
+                    let before = previous.as_ref().map_or(0, |e| e.shield_ticks);
+                    // Ares Force Shield page: SpecialSound plays
+                    // ForceShieldPlayFadeSoundTime frames before cover ends.
+                    if before > fade_time && shield_ticks == fade_time {
+                        let visible_cell = (0..b.size.1).any(|dy| {
+                            (0..b.size.0).any(|dx| {
+                                session.sight().cell(
+                                    i32::from(b.cell.0) + i32::from(dx),
+                                    i32::from(b.cell.1) + i32::from(dy),
+                                )
+                            })
+                        });
+                        if visible_cell {
+                            fade_pan = Some(pan(b.id));
+                        }
+                    }
+                }
             }
             match (previous.and_then(|e| e.first_occupant_owner), first_owner) {
                 // Only the side opening the site hears entry. A later local
@@ -545,6 +577,12 @@ impl AudioScene {
                 }
                 _ => {}
             }
+        }
+        if let (Some(balance), Some(name)) = (
+            fade_pan,
+            fs_audio.as_ref().and_then(|a| a.fade_sound.as_deref()),
+        ) {
+            self.spatial_effect(sim.tick(), name, balance);
         }
     }
 
@@ -1000,6 +1038,45 @@ impl AudioScene {
             self.event(tick, "EVA_LowPower", Bus::Eva, 60);
         }
         self.low_power = low_power;
+        if self.last_force_shield_tick != Some(tick) {
+            let mut saw_shot = false;
+            let mut start_sound = None;
+            for shot in &session.force_shield_shots {
+                if shot.tick != tick {
+                    continue;
+                }
+                saw_shot = true;
+                if shot.owner != OWNER_PLAYER {
+                    continue;
+                }
+                if start_sound.is_none() {
+                    start_sound = Some(
+                        yr_rules::force_shield_audio(&self.bank.rules, &session.kinds).start_sound,
+                    );
+                }
+                if session
+                    .sight()
+                    .cell(i32::from(shot.cell.0), i32::from(shot.cell.1))
+                {
+                    if let Some(name) = start_sound.as_ref().and_then(Option::as_deref) {
+                        let cx = yr_sim::Fix::from_int(i32::from(shot.cell.0))
+                            + yr_sim::Fix::from_raw(128);
+                        let cy = yr_sim::Fix::from_int(i32::from(shot.cell.1))
+                            + yr_sim::Fix::from_raw(128);
+                        self.spatial_effect(tick, name, impact_pan(0, cx, cy));
+                    }
+                }
+                self.event(tick, "EVA_ForceShieldActivated", Bus::Eva, 0);
+            }
+            if saw_shot {
+                self.last_force_shield_tick = Some(tick);
+            }
+        }
+        let force_shield_ready = session.sim.force_shield_ready(OWNER_PLAYER);
+        if force_shield_ready && !self.force_shield_ready {
+            self.event(tick, "EVA_ForceShieldReady", Bus::Eva, 0);
+        }
+        self.force_shield_ready = force_shield_ready;
         let production_shortfall = events.contains(&Event::ProductionShortfall);
         if production_shortfall && !self.production_shortfall {
             self.event(tick, "EVA_InsufficientFunds", Bus::Eva, 60);
