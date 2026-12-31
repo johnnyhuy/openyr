@@ -667,7 +667,11 @@ fn a_miner_far_off_the_map_does_not_stretch_the_search() {
     let mut s = based(LIST, &BASE);
     let miner = |u: &crate::Unit| u.role == Role::Harvester;
     let i = s.units.iter().position(miner).unwrap();
-    let lanes = |s: &Sim| sites::kept_clear(s, s.terrain().unwrap(), E).len();
+    let lanes = |s: &Sim| {
+        let mut n = 0;
+        sites::kept_clear(s, s.terrain().unwrap(), E, |_| n += 1);
+        n
+    };
     let before = lanes(&s);
     s.units[i].cargo = 100;
     for harvest in [

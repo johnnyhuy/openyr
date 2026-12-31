@@ -233,9 +233,9 @@ In another set 12 tanks attacked together at ten minutes. The Soviet computer
 destroyed all 12 in 118 matches of 120, against 106. The Allied computer did
 so in 52 of 217, against 50.
 
-In an optimised build the slowest decision took up to 0.3 ms longer, with a
-full base and about 620 units on a large map.
-
+In an optimised build a search takes up to about 0.2 ms, on maps of 200x200
+and 277x277 cells. That holds for a full base among 620 units and for four
+refineries with four miners at the far side of the map. 
 ### Left for later
 
 - Walls in place of a gun (`AIPickWallDefensePercent`).

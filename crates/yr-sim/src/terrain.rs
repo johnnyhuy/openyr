@@ -281,7 +281,12 @@ impl TerrainGrid {
     /// Nearest resource cell to `from` (octile distance; ties broken by
     /// scan order y-then-x, so the choice is deterministic).
     pub fn nearest_resource(&self, from: (u16, u16)) -> Option<(u16, u16, Overlay)> {
-        let mut best: Option<(i64, u16, u16, Overlay)> = None;
+        self.nearest_resources(&[from]).pop().flatten()
+    }
+
+    /// The same for each of these cells, from one look over the map.
+    pub fn nearest_resources(&self, from: &[(u16, u16)]) -> Vec<Option<(u16, u16, Overlay)>> {
+        let mut best: Vec<Option<(i64, u16, u16, Overlay)>> = vec![None; from.len()];
         for ly in 0..self.height {
             for lx in 0..self.width {
                 let (x, y) = self.cell_at_local(lx, ly);
@@ -289,17 +294,21 @@ impl TerrainGrid {
                 if c.resource == 0 || !matches!(c.overlay, Overlay::Ore | Overlay::Gem) {
                     continue;
                 }
-                let (dx, dy) = (
-                    (i64::from(x) - i64::from(from.0)).abs(),
-                    (i64::from(y) - i64::from(from.1)).abs(),
-                );
-                let dist = 10 * (dx + dy) - 6 * dx.min(dy);
-                if best.is_none_or(|(b, _, _, _)| dist < b) {
-                    best = Some((dist, x, y, c.overlay));
+                for (from, best) in from.iter().zip(&mut best) {
+                    let (dx, dy) = (
+                        (i64::from(x) - i64::from(from.0)).abs(),
+                        (i64::from(y) - i64::from(from.1)).abs(),
+                    );
+                    let dist = 10 * (dx + dy) - 6 * dx.min(dy);
+                    if best.is_none_or(|(b, _, _, _)| dist < b) {
+                        *best = Some((dist, x, y, c.overlay));
+                    }
                 }
             }
         }
-        best.map(|(_, x, y, k)| (x, y, k))
+        (best.into_iter())
+            .map(|best| best.map(|(_, x, y, k)| (x, y, k)))
+            .collect()
     }
 
     /// Mark a building footprint (or clear it with `false`).

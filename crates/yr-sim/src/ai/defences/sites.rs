@@ -2,7 +2,6 @@
 //! may stand from the base. The rest of this file is an OpenYR choice.
 use super::BasePlan;
 use crate::{terrain::Loco, BuildingSpec, Harvest, Role, Sim, TerrainGrid, Unit};
-use std::collections::BTreeSet;
 
 /// Cells apart at which defences no longer get in each other's way.
 const SPREAD: u16 = 6;
@@ -41,8 +40,51 @@ impl Area {
         Self(self.0 - n, self.1 - n, self.2 + n, self.3 + n)
     }
 
-    fn meets(self, other: Self) -> bool {
-        self.0 < other.2 && other.0 < self.2 && self.1 < other.3 && other.1 < self.3
+    fn clipped(self, to: Self) -> Self {
+        let (x, y) = (self.0.clamp(to.0, to.2), self.1.clamp(to.1, to.3));
+        Self(x, y, self.2.clamp(x, to.2), self.3.clamp(y, to.3))
+    }
+}
+
+/// Marked cells in the part of the map that a search covers. Marks outside it
+/// are dropped, so a lane right across the map costs little.
+struct Marks {
+    around: Area,
+    marked: Vec<bool>,
+}
+
+impl Marks {
+    /// Room for a footprint of this size at any cell between these.
+    fn over(cells: impl Iterator<Item = (u16, u16)>, size: (u16, u16)) -> Self {
+        let around = cells
+            .map(|cell| Area::of(cell, size))
+            .reduce(|a, b| Area(a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
+            .unwrap_or(Area(0, 0, 0, 0));
+        let cells = (around.2 - around.0) as usize * (around.3 - around.1) as usize;
+        Self {
+            around,
+            marked: vec![false; cells],
+        }
+    }
+
+    /// The part of each row of this area that is stored.
+    fn rows(&self, area: Area) -> impl Iterator<Item = std::ops::Range<usize>> {
+        let (all, a) = (self.around, area.clipped(self.around));
+        (a.1..a.3).map(move |y| {
+            let row = (y - all.1) as usize * (all.2 - all.0) as usize;
+            row + (a.0 - all.0) as usize..row + (a.2 - all.0) as usize
+        })
+    }
+
+    fn mark(&mut self, area: Area) {
+        for row in self.rows(area) {
+            self.marked[row].fill(true);
+        }
+    }
+
+    fn meets(&self, area: Area) -> bool {
+        self.rows(area)
+            .any(|row| self.marked[row].iter().any(|&m| m))
     }
 }
 
@@ -59,15 +101,15 @@ impl BasePlan {
         let grid = sim.terrain.as_ref()?;
         let size = (spec.w.max(1), spec.h.max(1));
         let (middle, ahead) = outlook(sim, owner, rival)?;
-        let kept = kept_clear(sim, grid, owner);
-        let mut sites: Vec<_> = self
-            .candidates(sim, owner, spec)
+        let candidates = self.candidates(sim, owner, spec);
+        let mut clear = Marks::over(candidates.iter().copied(), size);
+        kept_clear(sim, grid, owner, |area| clear.mark(area));
+        let mut sites: Vec<_> = candidates
             .into_iter()
             .filter(|&site| {
                 let near = |&(x, y): &(u16, u16)| x.abs_diff(site.0).max(y.abs_diff(site.1));
-                let area = Area::of(site, size);
                 self.losses.iter().all(|l| near(&l.cell) > DEAD)
-                    && !kept.iter().any(|k| area.meets(*k))
+                    && !clear.meets(Area::of(site, size))
             })
             .map(|site| {
                 let forward = (i64::from(site.0) - middle.0) * ahead.0
@@ -97,26 +139,34 @@ impl BasePlan {
     }
 
     /// Cells within reach of the base, before any of them is checked.
-    pub(super) fn candidates(
-        &self,
-        sim: &Sim,
-        owner: u8,
-        spec: &BuildingSpec,
-    ) -> BTreeSet<(u16, u16)> {
+    pub(super) fn candidates(&self, sim: &Sim, owner: u8, spec: &BuildingSpec) -> Vec<(u16, u16)> {
         let reach = u16::from(spec.adjacent.min(MOST_REACH));
-        let mut out = BTreeSet::new();
-        let bases = (sim.buildings.iter())
+        let from = |at: u16, size: u16| at.saturating_sub(reach.saturating_add(size.max(1)));
+        let to = |at: u16, size: u16| at.saturating_add(size).saturating_add(reach);
+        let within: Vec<_> = (sim.buildings.iter())
             .filter(|b| b.owner == owner && b.base_normal && b.hp > 0)
-            .take(MOST_BASES);
-        for b in bases {
-            let from = |at: u16, size: u16| at.saturating_sub(reach.saturating_add(size.max(1)));
-            let to = |at: u16, size: u16| at.saturating_add(size).saturating_add(reach);
-            for y in from(b.cell.1, spec.h)..=to(b.cell.1, b.size.1) {
-                for x in from(b.cell.0, spec.w)..=to(b.cell.0, b.size.0) {
+            .take(MOST_BASES)
+            .map(|b| {
+                let (x, y) = (from(b.cell.0, spec.w), from(b.cell.1, spec.h));
+                (x..=to(b.cell.0, b.size.0), y..=to(b.cell.1, b.size.1))
+            })
+            .collect();
+        let corners =
+            (within.iter()).flat_map(|(x, y)| [(*x.start(), *y.start()), (*x.end(), *y.end())]);
+        let mut seen = Marks::over(corners, (1, 1));
+        let mut out = Vec::new();
+        for (xs, ys) in within {
+            for y in ys {
+                for x in xs.clone() {
+                    let cell = Area::of((x, y), (1, 1));
+                    if seen.meets(cell) {
+                        continue;
+                    }
                     if out.len() == MOST_SITES {
                         return out;
                     }
-                    out.insert((x, y));
+                    seen.mark(cell);
+                    out.push((x, y));
                 }
             }
         }
@@ -152,9 +202,8 @@ fn outlook(sim: &Sim, owner: u8, rival: impl Fn(u8) -> bool) -> Option<((i64, i6
 /// The lanes from the factory doors, the ground harvesters use beside a
 /// refinery and the straight lines from it to the nearest ore and to the ore
 /// that miners are working.
-pub(super) fn kept_clear(sim: &Sim, grid: &TerrainGrid, owner: u8) -> Vec<Area> {
-    let mut out = Vec::new();
-    let mut refineries = 0;
+pub(super) fn kept_clear(sim: &Sim, grid: &TerrainGrid, owner: u8, mut keep: impl FnMut(Area)) {
+    let mut refineries = Vec::new();
     // A miner often works a patch that is not the nearest one.
     let working: Vec<_> = (sim.units.iter())
         .filter(|u| u.owner == owner && u.role == Role::Harvester)
@@ -170,24 +219,26 @@ pub(super) fn kept_clear(sim: &Sim, grid: &TerrainGrid, owner: u8) -> Vec<Area> 
         let a = Area::of(b.cell, b.size);
         match b.role {
             // Vehicles leave by the right hand side and soldiers by the bottom.
-            Role::WarFactory => out.push(Area(a.2, a.1 - 1, a.2 + LANE, a.3 + 1)),
-            Role::Barracks => out.push(Area(a.0 - 1, a.3, a.2 + 1, a.3 + LANE)),
+            Role::WarFactory => keep(Area(a.2, a.1 - 1, a.2 + LANE, a.3 + 1)),
+            Role::Barracks => keep(Area(a.0 - 1, a.3, a.2 + 1, a.3 + LANE)),
             Role::Refinery => {
-                out.push(a.grown(DOCK));
-                refineries += 1;
-                if refineries > MOST_REFINERIES {
-                    continue;
-                }
-                let from = (b.cell.0 + b.size.0 / 2, b.cell.1 + b.size.1 / 2);
-                let nearest = grid.nearest_resource(from).map(|(x, y, _)| (x, y));
-                for to in nearest.into_iter().chain(working.iter().copied()) {
-                    out.extend(line(from, to).map(|c| Area::of(c, (1, 1)).grown(1)));
+                keep(a.grown(DOCK));
+                if refineries.len() < MOST_REFINERIES {
+                    refineries.push((b.cell.0 + b.size.0 / 2, b.cell.1 + b.size.1 / 2));
                 }
             }
             _ => {}
         }
     }
-    out
+    let nearest = grid.nearest_resources(&refineries);
+    for (from, nearest) in refineries.into_iter().zip(nearest) {
+        let nearest = nearest.map(|(x, y, _)| (x, y));
+        for to in nearest.into_iter().chain(working.iter().copied()) {
+            for at in line(from, to) {
+                keep(Area::of(at, (1, 1)).grown(1));
+            }
+        }
+    }
 }
 
 fn cell_of(u: &Unit) -> Option<(u16, u16)> {
@@ -230,4 +281,33 @@ pub(super) fn open_all_round(grid: &TerrainGrid, (x, y): (u16, u16), (w, h): (u1
             && grid.passable(Loco::Track, x, y)
             && grid.height_allows_step(Loco::Track, x, y, nx, ny)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn marks_say_the_same_as_comparing_every_area() {
+        let overlap = |a: Area, b: Area| a.0 < b.2 && b.0 < a.2 && a.1 < b.3 && b.1 < a.3;
+        // Every small area in and around the covered part, one at a time.
+        let covered = [(5, 6), (8, 9)];
+        for size in [(1, 1), (3, 2)] {
+            for (x, y) in (-1..16).flat_map(|y| (-1..16).map(move |x| (x, y))) {
+                for (w, h) in [(0, 0), (1, 1), (3, 3), (20, 1)] {
+                    let area = Area(x, y, x + w, y + h);
+                    let mut marks = Marks::over(covered.into_iter(), size);
+                    marks.mark(area);
+                    for at in (6..=9).flat_map(|y| (5..=8).map(move |x| (x, y))) {
+                        let site = Area::of(at, size);
+                        let hit = w > 0 && overlap(area, site);
+                        assert_eq!(marks.meets(site), hit, "{x},{y} {w}x{h} at {at:?}");
+                    }
+                }
+            }
+        }
+        let mut none = Marks::over(std::iter::empty(), (1, 1));
+        none.mark(Area(0, 0, 9, 9));
+        assert!(!none.meets(Area(0, 0, 9, 9)));
+    }
 }
