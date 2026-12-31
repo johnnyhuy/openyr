@@ -639,13 +639,13 @@ test = "a_van_drives_through_a_squad_and_leaves_nothing_to_select"
 [[scenario]]
 scope = "OmniCrusher against vehicles, crushable walls and computer players choosing to crush"
 state = "missing"
-issue = 1783
+issue = 1792
 groups = ["movement", "combat"]
 
 [[scenario]]
 scope = "Infantry scattering out of the way of a vehicle"
 state = "missing"
-issue = 1783
+issue = 1792
 groups = ["movement"]
 
 [[scenario]]

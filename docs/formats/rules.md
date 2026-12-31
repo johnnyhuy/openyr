@@ -278,13 +278,14 @@ animation in the installed art is named for a crushed soldier.
 `CrushWarhead` selects ordinary infantry death 2, but its comments describe
 a warhead for absolute damage throughout the code. OpenYR leaves no body.
 
-These parts are not modelled.
+These parts are not modelled. They are tracked in #1792.
 
 - `OmniCrusher` and `OmniCrushResistant` between vehicles, with `TankCrush`.
 - Crushable walls and fences.
 - Computer players choosing to crush (`AutoCrush` and `Crush=1.8`). Their
   vehicles only crush infantry on a route they already follow.
-- Infantry moving out of the way.
+- Infantry moving out of the way. `PlayerScatter=no` suggests that a
+  player's own units stay put.
 
 ## Infantry group moves (#1116)
 
