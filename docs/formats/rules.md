@@ -314,12 +314,15 @@ damage by `DeathWeaponDamageModifier` (default 1). Retail
 profile does not go through the firing-weapon loader. Selling, capture,
 undeploy, packing, boarding, garrison entry and map removal do not
 explode. A crushed terrorist still dies through the ordinary removal, so
-it explodes at the end of that tick. That is an assumption.
+it explodes at the end of that tick. That is an assumption. A passenger or
+occupant that dies because its transport or building left it nowhere to
+stand does not explode.
 
 Explosions resolve once per tick after combat, in object-id order. A
 victim killed by an explosion waits until the next tick, so a chain can
-be saved in the middle and each object still explodes once. The original
-chain timing is unmeasured.
+be saved in the middle and each object still explodes once. Its burst is
+drawn when it dies, one tick before its damage lands. The original chain
+timing is unmeasured.
 
 `apply_blast` already damages every nearby live object, including allies.
 Retail barrel and oil warheads omit `AffectsAllies`. Only `PsiPulse` and

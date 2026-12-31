@@ -819,8 +819,8 @@ fn retail_mobile_flak_bursts_only_hit_nearby_aircraft() {
 }
 
 #[test]
-fn retail_barrel_death_weapon_loads_without_a_range() {
-    use yr_sim::{Role, TerrainGrid, OWNER_ENEMY, OWNER_NEUTRAL};
+fn a_shot_at_an_installed_barrel_hurts_everyone_the_rules_say_it_does() {
+    use yr_sim::{Role, TerrainGrid, OWNER_NEUTRAL, OWNER_PLAYER};
     let Some(dir) = retail_directory() else {
         eprintln!("skip: retail install not present");
         return;
@@ -849,27 +849,47 @@ fn retail_barrel_death_weapon_loads_without_a_range() {
         owner: OWNER_NEUTRAL,
         role: Role::Combat,
     }]);
-    let id = sim.next_id_peek();
-    sim.step(&[
-        yr_sim::Command::Spawn {
-            kind: gi,
-            x: yr_sim::Fix::from_int(6) + yr_sim::Fix::from_raw(128),
-            y: yr_sim::Fix::from_int(5) + yr_sim::Fix::from_raw(128),
-            loco: yr_sim::terrain::Loco::Foot,
-            speed: yr_sim::Fix::ONE,
-            hp: 400,
-            armor: 0,
-            weapon: None,
-        },
-        yr_sim::Command::AssignOwner {
-            id,
-            owner: OWNER_ENEMY,
-        },
-    ]);
-    let barrel_id = sim.buildings()[0].id;
-    sim.step(&[yr_sim::Command::Destroy { id: barrel_id }]);
-    let hp = sim.units()[0].hp;
-    assert!(hp < 400, "retail barrel explosion dealt no damage");
-    sim.step(&[]);
-    assert!(sim.buildings().is_empty());
+    let target = sim.buildings()[0].id;
+    let gun = yr_sim::WeaponSpec::from_rules(&rules, "M60").unwrap();
+    // Both soldiers are on one side so that neither shoots the other.
+    let mut soldier = |x: i32, weapon| {
+        let id = sim.next_id_peek();
+        sim.step(&[
+            yr_sim::Command::Spawn {
+                kind: gi,
+                x: yr_sim::Fix::from_int(x) + yr_sim::Fix::from_raw(128),
+                y: yr_sim::Fix::from_int(5) + yr_sim::Fix::from_raw(128),
+                loco: yr_sim::terrain::Loco::Foot,
+                speed: yr_sim::Fix::ONE,
+                hp: 400,
+                armor: 0,
+                weapon,
+            },
+            yr_sim::Command::AssignOwner {
+                id,
+                owner: OWNER_PLAYER,
+            },
+        ]);
+        id
+    };
+    let near = soldier(6, None);
+    let shooter = soldier(2, Some(gun));
+    let safe = soldier(10, None);
+    sim.step(&[yr_sim::Command::Attack {
+        id: shooter,
+        target,
+    }]);
+    for _ in 0..60 {
+        if sim.buildings().is_empty() {
+            break;
+        }
+        sim.step(&[]);
+    }
+    assert!(sim.buildings().is_empty(), "the barrel survived");
+    let hp = |id| sim.units().iter().find(|u| u.id == id).unwrap().hp;
+    // `BarrelExplosion` does 200 at 150 percent against no armour, falling to
+    // half at four tiles, so 300 * 7 / 8 at one tile and 300 * 5 / 8 at three.
+    assert_eq!(hp(near), 400 - 262);
+    assert_eq!(hp(shooter), 400 - 187);
+    assert_eq!(hp(safe), 400);
 }

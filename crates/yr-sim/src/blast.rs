@@ -78,7 +78,11 @@ impl Profile {
                 .unwrap_or_default()
                 .units()
                 .clamp(0, SCALE),
-            damage: std::array::from_fn(|i| wh.verse(Armor::ALL[i]).mul_int(scaled)),
+            // Saves reject anything outside this range.
+            damage: std::array::from_fn(|i| {
+                let damage = wh.verse(Armor::ALL[i]).mul_int(scaled);
+                damage.clamp(-MAX_PROJECTILE_DAMAGE, MAX_PROJECTILE_DAMAGE)
+            }),
         })
     }
 

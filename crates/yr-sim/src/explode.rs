@@ -4,11 +4,11 @@
 use crate::{
     blast::Profile,
     hash::Hasher,
-    save::{require, SaveError},
+    save::{point, require, SaveError},
     Fix, Sim,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use yr_rules::{Decimal, Rules};
 
 /// Resolved kinds are stored with the match. An empty table is omitted, and
@@ -95,14 +95,19 @@ impl Sim {
             t.profiles.values().all(Profile::valid),
             "invalid death explosion profile",
         )?;
-        let mut seen = Vec::new();
+        let mut seen = BTreeSet::new();
         for q in &t.queued {
+            // The object has already left the match.
             require(
-                t.profiles.contains_key(&q.kind) && q.id > 0 && q.id < self.next_id,
+                t.profiles.contains_key(&q.kind)
+                    && q.id > 0
+                    && q.id < self.next_id
+                    && self.units.iter().all(|u| u.id != q.id)
+                    && self.buildings.iter().all(|b| b.id != q.id),
                 "invalid queued death explosion",
             )?;
-            require(!seen.contains(&q.id), "duplicate queued death explosion")?;
-            seen.push(q.id);
+            point((q.x, q.y))?;
+            require(seen.insert(q.id), "duplicate queued death explosion")?;
         }
         Ok(())
     }

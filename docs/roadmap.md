@@ -1112,7 +1112,7 @@ Johnny on 2026-10-31.
       silent deaths. A chain steps one tick per link. What the original
       does without a death weapon is unmeasured.
 - [ ] Fire a primary or default death weapon when `Explodes=yes` names
-      none, and settle `DeathWeapon` without `Explodes` (#1788).
+      none, and settle `DeathWeapon` without `Explodes` (#1795).
 - [x] Preserve the length of a diagonal step across tile centres (#1594).
       Check the five-tile reversal at three refresh rates and compare
       the moving hull and click target with equal steps on each axis.

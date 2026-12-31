@@ -474,13 +474,40 @@ fn undeploying_or_packing_a_yard_does_not_explode() {
 #[test]
 fn the_table_rejects_impossible_saves() {
     let mut sim = setup(true);
-    sim.step(&[barrel(5, 5), barrel(6, 5)]);
+    sim.step(&[barrel(5, 5), barrel(6, 5), house(12, 8, OWNER_ENEMY)]);
     sim.step(&[Command::Destroy {
         id: sim.buildings()[0].id,
     }]);
-    let hash = sim.state_hash();
-    let mut bad = sim.clone();
-    bad.explosions.queued[0].kind = 99;
-    assert_ne!(bad.state_hash(), hash);
-    assert!(bad.save_bytes().is_err());
+    let (hash, living) = (sim.state_hash(), sim.buildings()[0].id);
+    let edits: [fn(&mut Queued, u32); 5] = [
+        |q, _| q.kind = 99,
+        |q, _| q.id = 0,
+        |q, _| q.id = 9999,
+        |q, _| q.x = Fix::from_raw(i32::MAX),
+        |q, living| q.id = living,
+    ];
+    sim.save_bytes().unwrap();
+    for edit in edits {
+        let mut bad = sim.clone();
+        edit(&mut bad.explosions.queued[0], living);
+        assert_ne!(bad.state_hash(), hash);
+        assert!(bad.save_bytes().is_err());
+    }
+    let mut twice = sim.clone();
+    twice.explosions.queued.push(sim.explosions.queued[0]);
+    assert!(twice.save_bytes().is_err());
+}
+
+#[test]
+fn an_enormous_death_weapon_still_leaves_a_match_that_can_be_saved() {
+    let huge = RULES.replace("Damage=80", &format!("Damage={}", i32::MAX));
+    for modifier in ["1", "100000"] {
+        let text = huge.replace(".5\nStrength", &format!("{modifier}\nStrength"));
+        let rules = Rules::load(&IniFile::parse(&text), &IniFile::default());
+        let mut sim = Sim::new(7);
+        sim.set_terrain(crate::TerrainGrid::new(0, 0, 20, 12));
+        sim.configure_explosions(&KINDS.map(String::from), &rules);
+        assert!(sim.explodes_on_death());
+        sim.save_bytes().unwrap();
+    }
 }

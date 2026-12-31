@@ -722,12 +722,12 @@ state = "approximate"
 issue = 1788
 groups = ["combat", "rendering"]
 target = "yr-app --bin openyr"
-test = "a_row_of_barrels_beside_a_rifle_shows_the_chain"
+test = "a_row_of_barrels_goes_off_and_takes_the_soldiers_between_them"
 
 [[scenario]]
 scope = "Explodes without a DeathWeapon, and DeathWeapon without Explodes"
 state = "missing"
-issue = 1788
+issue = 1795
 groups = ["combat"]
 
 [[scenario]]
