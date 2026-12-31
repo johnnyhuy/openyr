@@ -1946,6 +1946,14 @@ impl App {
                 if let Some(light) = map.lighting.as_deref() {
                     light.apply(&mut col);
                 }
+                if m.building.is_some_and(|a| a.shielded) {
+                    if let Some([r, g, b]) = self.session.as_ref().and_then(|s| s.force_shield_tint)
+                    {
+                        col[0] = col[0].saturating_add(r);
+                        col[1] = col[1].saturating_add(g);
+                        col[2] = col[2].saturating_add(b);
+                    }
+                }
                 draw_diamond(frame, (fw, fh), (m.wx, m.wy), m.half_w, col, Some(ids));
             }
             // Paint the arch over the moving hull. Reclaim exactly the

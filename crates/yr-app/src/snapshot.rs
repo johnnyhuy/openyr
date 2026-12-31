@@ -541,6 +541,7 @@ fn restore_with_cancel(
         cancelled,
     )?;
     session.sim = sim;
+    session.force_shield_shots.clear();
     session.credit_counter = credit_counter;
     session.animations = animations;
     session.sound_history = h.sounds;

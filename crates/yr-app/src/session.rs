@@ -64,6 +64,15 @@ struct CivilianSite {
     size: (u16, u16),
 }
 
+/// Transient observation of a Force Shield shot accepted on the latest tick.
+/// Presentation only, never saved or hashed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ForceShieldShot {
+    pub owner: u8,
+    pub cell: (u16, u16),
+    pub tick: u64,
+}
+
 pub struct Session {
     /// Reconstructed presentation identity, excluded from saves/setup hashes.
     map_unit_houses: std::collections::BTreeMap<u32, (u16, String)>,
@@ -91,6 +100,10 @@ pub struct Session {
     /// Force Shield cameo as RGBA (w, h, pixels) when the art resolved.
     pub force_shield_cameo: Option<(u32, u32, Vec<u8>)>,
     pub force_shield_flash: crate::sidebar::ShieldFlash,
+    /// Additive building tint from `[AudioVisual] ForceShieldColor` and `[ColorAdd]`.
+    pub force_shield_tint: Option<[u8; 3]>,
+    /// Force Shield shots accepted on the latest tick. Presentation only.
+    pub force_shield_shots: Vec<ForceShieldShot>,
     pub sidebar_art: crate::sidebar::SidebarArt,
     pub(crate) credit_counter: crate::sidebar::credits::Counter,
     pub radar: crate::sidebar::radar::Radar,
@@ -1848,6 +1861,11 @@ fn setup_profile(
         force_shield_flash: crate::sidebar::ShieldFlash::new(
             force_shield_type(rules, &kinds).and_then(|sw| sw.flash_sidebar_tab_frames),
         ),
+        force_shield_tint: rules
+            .force_shield_color_add()
+            .map(yr_render::color_add_rgb)
+            .filter(|&rgb| rgb != [0, 0, 0]),
+        force_shield_shots: Vec::new(),
         deployments,
         stances,
         sidebar_art: crate::sidebar::SidebarArt::load_for_side_with_cancel(
@@ -2927,8 +2945,39 @@ impl Session {
             .remember(&self.sim, &self.building_ui, self.explored_terrain_fog);
         let first_event = self.sim.events().len();
         let displayed = self.displayed_credits();
+        self.force_shield_shots.clear();
+        let mut shield_candidates: Vec<(u8, (u16, u16), bool)> = Vec::new();
+        for command in commands {
+            if let Command::FireForceShield { owner, x, y } = *command {
+                if self.sim.force_shield_blackout_ticks(owner) == 0 {
+                    let valid = self.sim.force_shield_target(owner, (x, y));
+                    shield_candidates.push((owner, (x, y), valid));
+                }
+            }
+        }
         self.sim
             .step_with_player_sight(commands, self.sight().policy);
+        if !shield_candidates.is_empty() {
+            let tick = self.sim.tick();
+            let mut recorded = Vec::new();
+            for &(owner, cell, valid) in &shield_candidates {
+                if !recorded.contains(&owner)
+                    && self.sim.force_shield_blackout_ticks(owner) > 0
+                    && valid
+                {
+                    recorded.push(owner);
+                    self.force_shield_shots
+                        .push(ForceShieldShot { owner, cell, tick });
+                }
+            }
+            for &(owner, cell, _) in &shield_candidates {
+                if !recorded.contains(&owner) && self.sim.force_shield_blackout_ticks(owner) > 0 {
+                    recorded.push(owner);
+                    self.force_shield_shots
+                        .push(ForceShieldShot { owner, cell, tick });
+                }
+            }
+        }
         self.credit_counter.advance(displayed, self.sim.credits());
         self.force_shield_flash
             .advance(self.sim.force_shield_ready(PLAYER));
@@ -3401,6 +3450,8 @@ pub(crate) mod save_tests {
             buildables,
             force_shield_cameo: None,
             force_shield_flash: Default::default(),
+            force_shield_tint: None,
+            force_shield_shots: Vec::new(),
             deployments: Vec::new(),
             stances: HashMap::new(),
             sidebar_art: Default::default(),
