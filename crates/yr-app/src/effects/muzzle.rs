@@ -34,6 +34,8 @@ pub(crate) struct Muzzles {
     ordinary: BTreeMap<(u16, Slot), FiringPoints>,
     /// Only the kinds whose elites carry something else.
     elite: BTreeMap<(u16, Slot), FiringPoints>,
+    ordinary_windows: BTreeMap<u16, u64>,
+    elite_window_sources: BTreeMap<u16, u64>,
     elite_windows: BTreeMap<u16, String>,
 }
 
@@ -54,6 +56,14 @@ fn coordinates(value: &str) -> Option<[i16; 3]> {
 impl Muzzles {
     pub(crate) fn register(&mut self, kind: u16, t: &TechnoType, rules: &Rules, art: &IniFile) {
         Self::add(&mut self.ordinary, kind, t, rules, art);
+        if let Some(weapon) = t
+            .occupy_weapon
+            .as_deref()
+            .or(t.primary.as_deref())
+            .and_then(|id| rules.weapons.get(id))
+        {
+            self.ordinary_windows.insert(kind, weapon.source_id());
+        }
         // The same choice of slots as the simulation. Installed art lists
         // elite firing points for three types, each equal to the usual one.
         let Some(t) = yr_sim::elite_type(rules, t) else {
@@ -61,6 +71,9 @@ impl Muzzles {
         };
         Self::add(&mut self.elite, kind, &t, rules, art);
         if let Some(window) = t.occupy_weapon.or(t.primary) {
+            if let Some(weapon) = rules.weapons.get(&window) {
+                self.elite_window_sources.insert(kind, weapon.source_id());
+            }
             self.elite_windows.insert(kind, window);
         }
     }
@@ -161,6 +174,14 @@ impl Muzzles {
 
     pub(super) fn source(&self, kind: u16, gun: Gun) -> Option<u64> {
         Some(self.mount(kind, gun)?.source)
+    }
+
+    pub(super) fn window_source(&self, kind: u16, elite: bool) -> Option<u64> {
+        self.elite_window_sources
+            .get(&kind)
+            .filter(|_| elite)
+            .or_else(|| self.ordinary_windows.get(&kind))
+            .copied()
     }
 
     /// The weapon of an elite shot. An ordinary one is named by its type.

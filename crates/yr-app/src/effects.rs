@@ -12,6 +12,7 @@ use yr_render::sprites::SpriteBank;
 use yr_sim::{Event, Fix};
 
 const MAX_EFFECTS: usize = 256;
+pub const MAX_BEAMS: usize = 256;
 const MAX_TRAILS: usize = 512;
 const MAX_SMOKE: usize = 128;
 
@@ -85,6 +86,7 @@ struct Entity {
     y: Fix,
     facing: u8,
     owner: u8,
+    garrison_owner: Option<u8>,
     foundation: Option<Foundation>,
 }
 
@@ -238,11 +240,81 @@ fn window_flash(
     bank.occupant_effect(building, infantry, slot)
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct Beam {
+    pub shooter: u32,
+    pub owner: u8,
+    pub from: (Fix, Fix),
+    /// Building foundation cell when fired from a garrison window with an art offset.
+    pub window_cell: Option<(u16, u16)>,
+    pub from_offset: (f32, f32),
+    pub to: (Fix, Fix),
+    pub from_foundation: Option<Foundation>,
+    pub to_foundation: Option<Foundation>,
+    pub born: u64,
+    pub style: yr_render::BeamStyle,
+}
+
+impl Beam {
+    /// Ground footprint used by painter order. Uses the segment midpoint,
+    /// promoted to a shooter or target foundation when the midpoint falls
+    /// inside that structure so beams leave or hit its face instead of hiding
+    /// behind its own roof.
+    pub fn footprint(&self) -> yr_render::depth::Footprint {
+        let mid = |a: Fix, b: Fix| ((i64::from(a.raw()) + i64::from(b.raw())) / 2) as f32 / 256.0;
+        let (mx, my) = (mid(self.from.0, self.to.0), mid(self.from.1, self.to.1));
+        let contains = |f: Foundation| {
+            let (fx, fy) = (f32::from(f.cell.0), f32::from(f.cell.1));
+            let (fw, fh) = (f32::from(f.size.0), f32::from(f.size.1));
+            mx >= fx && mx <= fx + fw && my >= fy && my <= fy + fh
+        };
+        if let Some(f) = [self.to_foundation, self.from_foundation]
+            .into_iter()
+            .flatten()
+            .find(|&f| contains(f))
+        {
+            return yr_render::depth::Footprint {
+                x: f32::from(f.cell.0),
+                y: f32::from(f.cell.1),
+                w: f32::from(f.size.0),
+                h: f32::from(f.size.1),
+            };
+        }
+        yr_render::depth::Footprint {
+            x: mx,
+            y: my,
+            w: 0.0,
+            h: 0.0,
+        }
+    }
+}
+
+fn segment_has_sight(
+    sight: crate::visibility::Sight<'_>,
+    from: (Fix, Fix),
+    to: (Fix, Fix),
+) -> bool {
+    let (fx, fy) = (from.0.raw() as f64 / 256.0, from.1.raw() as f64 / 256.0);
+    let (tx, ty) = (to.0.raw() as f64 / 256.0, to.1.raw() as f64 / 256.0);
+    let span = (tx - fx).abs().max((ty - fy).abs());
+    let steps = ((span * 2.0).ceil() as usize).clamp(1, 512);
+    for i in 0..=steps {
+        let t = i as f64 / steps as f64;
+        let wx = fx + (tx - fx) * t;
+        let wy = fy + (ty - fy) * t;
+        if sight.cell(wx.floor() as i32, wy.floor() as i32) {
+            return true;
+        }
+    }
+    false
+}
+
 #[derive(Default)]
 pub struct EffectScene {
     entities: BTreeMap<u32, Entity>,
     last_force_shield_tick: Option<u64>,
     pub active: Vec<Effect>,
+    pub beams: Vec<Beam>,
     pub deaths: Vec<InfantryDeath>,
 }
 
@@ -252,7 +324,18 @@ impl EffectScene {
             .sim
             .units()
             .iter()
-            .map(|u| (u.id, u.kind, u.x, u.y, u.weapon_facing(), u.owner, None))
+            .map(|u| {
+                (
+                    u.id,
+                    u.kind,
+                    u.x,
+                    u.y,
+                    u.weapon_facing(),
+                    u.owner,
+                    None,
+                    None,
+                )
+            })
             .chain(session.sim.buildings().iter().map(|b| {
                 let (x, y) = b.centre();
                 (
@@ -262,41 +345,62 @@ impl EffectScene {
                     y,
                     session.sim.defence_facing(b.id).unwrap_or(0),
                     b.owner,
+                    crate::animation::garrison_owner(&session.sim, b),
                     Some(Foundation {
                         cell: b.cell,
                         size: b.size,
                     }),
                 )
             }))
-            .filter_map(|(id, kind, x, y, facing, owner, foundation)| {
-                Some((
-                    id,
-                    Entity {
-                        kind_id: kind,
-                        kind: session.kinds.get(usize::from(kind))?.clone(),
-                        x,
-                        y,
-                        facing,
-                        owner,
-                        foundation,
-                    },
-                ))
-            })
+            .filter_map(
+                |(id, kind, x, y, facing, owner, garrison_owner, foundation)| {
+                    Some((
+                        id,
+                        Entity {
+                            kind_id: kind,
+                            kind: session.kinds.get(usize::from(kind))?.clone(),
+                            x,
+                            y,
+                            facing,
+                            owner,
+                            garrison_owner,
+                            foundation,
+                        },
+                    ))
+                },
+            )
             .collect();
     }
 
     pub fn update(&mut self, session: &Session, events: &[Event], bank: &mut SpriteBank) {
+        self.update_with_bank(session, events, Some(bank));
+    }
+
+    pub fn update_with_bank(
+        &mut self,
+        session: &Session,
+        events: &[Event],
+        mut bank: Option<&mut SpriteBank>,
+    ) {
         let tick = session.sim.tick();
-        self.active
-            .retain(|e| tick < e.born || bank.effect_alive(&e.name, tick - e.born));
-        self.deaths.retain(|d| {
-            tick >= d.born && bank.infantry_death_alive(&d.kind, d.sequence, tick - d.born)
-        });
+        self.beams
+            .retain(|b| tick >= b.born && b.style.alive(tick - b.born));
+        if let Some(bank) = bank.as_deref_mut() {
+            self.active
+                .retain(|e| tick < e.born || bank.effect_alive(&e.name, tick - e.born));
+            self.deaths.retain(|d| {
+                tick >= d.born && bank.infantry_death_alive(&d.kind, d.sequence, tick - d.born)
+            });
+        }
         // Current poses win for survivors; previous poses preserve entities
         // which fire and die in the same tick. Refresh the table afterwards.
         let mut entities = self.entities.clone();
         self.remember(session);
         entities.extend(self.entities.iter().map(|(&id, e)| (id, e.clone())));
+        self.record_beams(session, &entities, events, bank.as_deref());
+        let Some(bank) = bank else {
+            return;
+        };
         let mut fatal_hits = BTreeMap::new();
         for event in events {
             if let Event::GarrisonFired {
@@ -385,6 +489,7 @@ impl EffectScene {
                             y,
                             facing,
                             owner,
+                            garrison_owner: None,
                             foundation: None,
                         },
                         origin,
@@ -607,6 +712,158 @@ impl EffectScene {
                 },
             );
         }
+    }
+
+    fn record_beams(
+        &mut self,
+        session: &Session,
+        entities: &BTreeMap<u32, Entity>,
+        events: &[Event],
+        bank: Option<&SpriteBank>,
+    ) {
+        let tick = session.sim.tick();
+        let sight = session.sight();
+        let mut impact_by_weapon: BTreeMap<(u32, u64, u32), (Fix, Fix)> = BTreeMap::new();
+        let mut impact_by_pair: BTreeMap<(u32, u32), (Fix, Fix)> = BTreeMap::new();
+        for event in events {
+            if let Event::Impact {
+                target,
+                x,
+                y,
+                origin: Some(origin),
+                flight_from: None,
+            } = *event
+            {
+                if let Some(weapon) = origin.weapon {
+                    impact_by_weapon.insert((origin.shooter, weapon, target), (x, y));
+                }
+                impact_by_pair.insert((origin.shooter, target), (x, y));
+            }
+        }
+        let target_point = |shooter: u32, source: u64, target: u32| {
+            impact_by_weapon
+                .get(&(shooter, source, target))
+                .copied()
+                .or_else(|| impact_by_pair.get(&(shooter, target)).copied())
+                .or_else(|| entities.get(&target).map(|e| (e.x, e.y)))
+        };
+        for event in events {
+            match *event {
+                Event::Fired {
+                    shooter,
+                    target,
+                    mode,
+                    secondary,
+                    follow_up,
+                    elite,
+                } => {
+                    let Some(entity) = entities.get(&shooter) else {
+                        continue;
+                    };
+                    let gun = Gun {
+                        mode,
+                        secondary,
+                        elite,
+                    };
+                    let Some(source) = session
+                        .particle_sources
+                        .muzzles
+                        .source(entity.kind_id, gun)
+                    else {
+                        continue;
+                    };
+                    let Some(style) = session.particle_sources.beam(source) else {
+                        continue;
+                    };
+                    let Some(to) = target_point(shooter, source, target) else {
+                        continue;
+                    };
+                    let from = (entity.x, entity.y);
+                    if !segment_has_sight(sight, from, to) {
+                        continue;
+                    }
+                    let from_offset = session
+                        .particle_sources
+                        .muzzles
+                        .point(
+                            entity.kind_id,
+                            entity.facing,
+                            gun,
+                            follow_up,
+                            session.particles.vehicle_tilt(shooter, tick, 0.),
+                        )
+                        .map_or((0., 0.), |(_, p)| p);
+                    self.push_beam(Beam {
+                        shooter,
+                        owner: entity.owner,
+                        from,
+                        window_cell: None,
+                        from_offset,
+                        to,
+                        from_foundation: entity.foundation,
+                        to_foundation: entities.get(&target).and_then(|e| e.foundation),
+                        born: tick,
+                        style,
+                    });
+                }
+                Event::GarrisonFired {
+                    building,
+                    shooter,
+                    kind,
+                    slot,
+                    target,
+                    elite,
+                } => {
+                    let Some(host) = entities.get(&building) else {
+                        continue;
+                    };
+                    let Some(source) = session
+                        .particle_sources
+                        .muzzles
+                        .window_source(kind, elite)
+                    else {
+                        continue;
+                    };
+                    let Some(style) = session.particle_sources.beam(source) else {
+                        continue;
+                    };
+                    let Some(to) = target_point(shooter, source, target) else {
+                        continue;
+                    };
+                    let from = (host.x, host.y);
+                    if !segment_has_sight(sight, from, to) {
+                        continue;
+                    }
+                    let (window_cell, from_offset) = match (
+                        host.foundation,
+                        bank.and_then(|b| b.occupant_offset(&host.kind, slot)),
+                    ) {
+                        (Some(f), Some((ox, oy))) => (Some(f.cell), (f32::from(ox), f32::from(oy))),
+                        _ => (None, (0., 0.)),
+                    };
+                    self.push_beam(Beam {
+                        shooter,
+                        owner: host.garrison_owner.unwrap_or(host.owner),
+                        from,
+                        window_cell,
+                        from_offset,
+                        to,
+                        from_foundation: host.foundation,
+                        to_foundation: entities.get(&target).and_then(|e| e.foundation),
+                        born: tick,
+                        style,
+                    });
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn push_beam(&mut self, beam: Beam) {
+        if self.beams.len() == MAX_BEAMS {
+            self.beams.remove(0);
+        }
+        self.beams.push(beam);
     }
 
     fn push(&mut self, bank: &mut SpriteBank, effect: Effect) {

@@ -80,9 +80,13 @@ pub(crate) struct Sources {
     direct: f64,
     smoke: BTreeMap<u16, SmokeProfile>,
     pub(super) trails: BTreeMap<u64, LineTrail>,
+    beams: BTreeMap<u64, yr_render::BeamStyle>,
 }
 
 impl Sources {
+    pub(crate) fn beam(&self, source: u64) -> Option<yr_render::BeamStyle> {
+        self.beams.get(&source).copied()
+    }
     pub(crate) fn launch_sound(&self, source: u64) -> Option<&str> {
         self.launch_sounds.get(&source).map(String::as_str)
     }
@@ -164,6 +168,9 @@ impl Sources {
                 }
             }
         }
+        let palette = fs
+            .read("PALETTE.PAL")
+            .and_then(yr_formats::Palette::parse);
         let mut seen = BTreeSet::new();
         for (i, w) in rules.weapons.iter().enumerate() {
             if i.is_multiple_of(64) && cancelled() {
@@ -176,6 +183,7 @@ impl Sources {
                 out.reports.remove(&source);
                 out.flights.remove(&source);
                 out.launch_sounds.remove(&source);
+                out.beams.remove(&source);
                 continue;
             }
             if let Some(flight) = &w.missile {
@@ -208,6 +216,9 @@ impl Sources {
             if let Some(style) = LineTrail::for_weapon(rules, art, w) {
                 out.raised_lines |= w.missile.is_some();
                 out.trails.insert(source, style);
+            }
+            if let Some(style) = yr_render::BeamStyle::for_weapon(rules, ini, w, palette.as_ref()) {
+                out.beams.insert(source, style);
             }
         }
         out.destruction
