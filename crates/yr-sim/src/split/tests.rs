@@ -984,10 +984,9 @@ fn decode_hex(text: &str) -> Vec<u8> {
 
 // --- Review fixes (#1804): each test below failed before its fix. ---
 
-fn spawn_typed(
-    sim: &mut Sim,
-    units: &[(i32, i32, u8, Option<crate::WeaponSpec>, Loco, u16)],
-) -> (Vec<u32>, Vec<Event>) {
+type TypedUnit = (i32, i32, u8, Option<crate::WeaponSpec>, Loco, u16);
+
+fn spawn_typed(sim: &mut Sim, units: &[TypedUnit]) -> (Vec<u32>, Vec<Event>) {
     let mut commands = Vec::new();
     let mut ids = Vec::new();
     for (id, &(x, y, owner, weapon, loco, kind)) in (sim.next_id_peek()..).zip(units) {

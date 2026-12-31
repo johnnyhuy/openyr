@@ -329,8 +329,7 @@ struct TargetInfo {
 impl Shots {
     fn fire(
         &mut self,
-        shooter: u32,
-        house: u8,
+        (shooter, house): (u32, u8),
         (x, y): (Fix, Fix),
         w: WeaponSpec,
         (target, armor): (u32, u8),
@@ -2208,8 +2207,7 @@ impl Sim {
                 }
             } else {
                 shots.fire(
-                    u.id,
-                    u.owner,
+                    (u.id, u.owner),
                     (u.x, u.y),
                     w,
                     (enemy_id, earmor),

@@ -1569,7 +1569,7 @@ fn split_targets_explode_with_the_split_weapons_art() {
         bank.impact_effect(tesla.source.unwrap(), 30).as_deref(),
         Some("TSTIMPCT")
     );
-    let mut session = crate::session::save_tests::fresh("SREF", 1200, None);
+    let session = crate::session::save_tests::fresh("SREF", 1200, None);
     let mut scene = EffectScene::default();
     scene.remember(&session);
     let origin = yr_sim::ShotOrigin {
