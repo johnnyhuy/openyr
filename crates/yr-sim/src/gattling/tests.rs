@@ -307,6 +307,19 @@ fn a_burst_finishes_with_the_weapon_that_began_it() {
     );
 }
 
+/// Each step saves and loads, so a round still to come is checked on load
+/// against the weapon for the air.
+#[test]
+fn a_burst_at_an_aircraft_survives_a_save_between_its_rounds() {
+    let mut sim = range(
+        "[Van]\nWeapon2=Flak\nWeapon4=Flak\nWeapon6=Flak\n
+[Flak]\nDamage=1\nROF=8\nBurst=3\nRange=8\nSpeed=100\nProjectile=Dart\nWarhead=Hit\n
+[Dart]\nImage=Dart\nAA=yes\nAG=no\n",
+    );
+    damage(&mut sim, AIR, 40);
+    assert!(sim.ground_unit(VAN).unwrap().shots > 3);
+}
+
 #[test]
 fn a_stage_that_cannot_hit_the_target_uses_the_one_before_it() {
     let ground = |patch: &str| damage(&mut range(patch), GROUND, 30);

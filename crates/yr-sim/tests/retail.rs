@@ -1483,5 +1483,36 @@ fn the_installed_gattling_tank_steps_through_its_stages() {
             assert!(own.iter().all(|s| s.2 == damage), "{own:?}");
             assert!(own.windows(2).all(|p| p[1].0 - p[0].0 == reload), "{own:?}");
         }
+        if loco != Loco::Fly {
+            continue;
+        }
+        // Fill the timer and stop on a shot. The last stage reloads in four
+        // ticks, so the next shot leaves on the tick the order returns and
+        // names the stage the tank fell back to at 50 a tick.
+        let slot = |sim: &mut Sim, commands: &[Command]| {
+            sim.step(commands);
+            sim.drain_events().iter().find_map(|e| match *e {
+                Event::Fired { mode, .. } => mode,
+                _ => None,
+            })
+        };
+        for _ in 440..620 {
+            slot(&mut sim, &[]);
+        }
+        while slot(&mut sim, &[]).is_none() {}
+        let falls: &[_] = if elite {
+            &[(3, 1), (4, 0)]
+        } else {
+            &[(3, 2), (4, 1), (7, 1), (8, 0)]
+        };
+        for &(idle, stage) in falls {
+            let mut sim = sim.clone();
+            assert_eq!(slot(&mut sim, &[Command::Stop { id: tank }]), None);
+            for _ in 1..idle {
+                assert_eq!(slot(&mut sim, &[]), None);
+            }
+            let fired = slot(&mut sim, &[Command::Attack { id: tank, target }]);
+            assert_eq!(fired, Some(2 * stage + 1), "{elite} {idle}");
+        }
     }
 }
