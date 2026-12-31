@@ -287,6 +287,63 @@ These parts are not modelled. They are tracked in #1792.
 - Infantry moving out of the way. `PlayerScatter=no` suggests that a
   player's own units stay put.
 
+## Death explosions (#1788)
+
+The installed rules set `Explodes=yes` on the terrorist, demolition truck,
+nuclear reactor, oil derrick, YAPPPT, three barrel types and the three
+construction yards. The terrorist, truck, reactor, derrick, YAPPPT and
+barrels also name a `DeathWeapon`. Ivan, the Apocalypse and the yards set
+`Explodes=yes` without one. FV, DISK, BPLN and SPYP name a death weapon
+without `Explodes`. `[CombatDamage]` sets `DeathWeapon=DefaultDeathWeapon`,
+whose section has `Warhead=DeathWH` and no `Damage`.
+
+[ModEnc Explodes](https://modenc.renegadeprojects.com/Explodes) says that
+when a unit with `Explodes=yes` is destroyed, it fires its death weapon,
+or its current primary if none is named, or the combat-damage default.
+[ModEnc DeathWeapon](https://modenc.renegadeprojects.com/DeathWeapon) says
+the flag applies when `Explodes=yes` or the current primary has
+`Suicide=yes`. OpenYR applies a named death weapon only when `Explodes=yes`.
+The primary-weapon and default-weapon cases stay open. Suicide attacks
+are out of scope.
+
+In a new match a unit or building with both flags deals that weapon's
+damage at the point of death when hit points reach zero. The damage uses
+the same warhead falloff as a travelling round, after scaling the weapon
+damage by `DeathWeaponDamageModifier` (default 1). Retail
+`BarrelExplosion` has no `Range` and an invisible projectile, so the
+profile does not go through the firing-weapon loader. Selling, capture,
+undeploy, packing, boarding, garrison entry and map removal do not
+explode. A crushed terrorist still dies through the ordinary removal, so
+it explodes at the end of that tick. That is an assumption. A passenger or
+occupant that dies because its transport or building left it nowhere to
+stand does not explode.
+
+Explosions resolve once per tick after combat, in object-id order. A
+victim killed by an explosion waits until the next tick, so a chain can
+be saved in the middle and each object still explodes once. Its burst is
+drawn when it dies, one tick before its damage lands. The original chain
+timing is unmeasured.
+
+`apply_blast` already damages every nearby live object, including allies.
+Retail barrel and oil warheads omit `AffectsAllies`. Only `PsiPulse` and
+`SuperPsiPulse` set it to no. [ModEnc AffectsAllies](https://modenc.renegadeprojects.com/AffectsAllies)
+defaults the flag to yes.
+
+A barrel today plays `Explosion=BRRLEXP2` on death. It has no `DieSound`.
+`BarrelExplosion` names `Anim=RING1` and no `Report`. OpenYR keeps the
+type explosion and does not play the weapon animation a second time.
+
+A new match stores the resolved types. A save without that table keeps
+silent deaths, its state hash and its bytes, including after a restart.
+A chain still in the queue is saved with the table.
+
+These parts are not modelled.
+
+- `Explodes=yes` without a `DeathWeapon`.
+- `DeathWeapon` without `Explodes`.
+- Radiation from `RadLevel`.
+- Suicide attacks.
+
 ## Infantry group moves (#1116)
 
 In a private offline skirmish on level ground at speed 3, I selected

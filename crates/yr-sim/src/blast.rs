@@ -9,7 +9,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use yr_rules::{Decimal, Rules};
+use yr_rules::{Armor, Decimal, Rules};
 
 const MAX_RADIUS: i64 = 256 * LEPTONS_PER_CELL as i64;
 const SCALE: i64 = Decimal::ONE.units();
@@ -23,7 +23,7 @@ pub(crate) struct Blasts(BTreeMap<u16, BTreeMap<u8, Profile>>);
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Profile {
+pub(crate) struct Profile {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     airburst: bool,
     radius: i64,
@@ -56,8 +56,58 @@ impl Profile {
         })
     }
 
+    /// Death weapons often omit Range and fire an invisible ground burst.
+    /// Damage still uses the same falloff as a travelling round.
+    pub(crate) fn load_death(rules: &Rules, name: &str, modifier: Decimal) -> Option<Self> {
+        let weapon = rules.weapons.get(name)?;
+        let wh = rules.warheads.get(weapon.impact_warhead()?)?;
+        let radius = wh.cell_spread?.to_leptons();
+        if !(1..=MAX_RADIUS).contains(&radius) {
+            return None;
+        }
+        let damage = weapon.damage.filter(|&v| v > 0)?;
+        let scaled = modifier.mul_int(damage);
+        if scaled <= 0 {
+            return None;
+        }
+        Some(Self {
+            airburst: false,
+            radius,
+            edge: wh
+                .percent_at_max
+                .unwrap_or_default()
+                .units()
+                .clamp(0, SCALE),
+            // Saves reject anything outside this range.
+            damage: std::array::from_fn(|i| {
+                let damage = wh.verse(Armor::ALL[i]).mul_int(scaled);
+                damage.clamp(-MAX_PROJECTILE_DAMAGE, MAX_PROJECTILE_DAMAGE)
+            }),
+        })
+    }
+
+    pub(crate) fn valid(&self) -> bool {
+        (1..=MAX_RADIUS).contains(&self.radius)
+            && (0..=SCALE).contains(&self.edge)
+            && self
+                .damage
+                .iter()
+                .all(|n| (-MAX_PROJECTILE_DAMAGE..=MAX_PROJECTILE_DAMAGE).contains(n))
+    }
+
+    pub(crate) fn hash_into(&self, h: &mut Hasher) {
+        if self.airburst {
+            h.write_u64(u64::from_be_bytes(*b"AIRBURST"));
+        }
+        h.write_i64(self.radius);
+        h.write_i64(self.edge);
+        for n in self.damage {
+            h.write_i64(n);
+        }
+    }
+
     /// Test the exact circle before rounding distance to whole leptons.
-    fn damage_at(&self, centre: (Fix, Fix), pos: (Fix, Fix), armor: u8) -> i64 {
+    pub(crate) fn damage_at(&self, centre: (Fix, Fix), pos: (Fix, Fix), armor: u8) -> i64 {
         let Some(&damage) = self.damage.get(usize::from(armor)) else {
             return 0;
         };
@@ -135,6 +185,16 @@ impl Sim {
         let Some(&profile) = self.blasts.get(key) else {
             return;
         };
+        self.apply_profile(profile, target, centre, origin);
+    }
+
+    pub(crate) fn apply_profile(
+        &mut self,
+        profile: Profile,
+        target: u32,
+        centre: (Fix, Fix),
+        origin: Option<ShotOrigin>,
+    ) {
         let air = self
             .ground_unit(target)
             .is_some_and(|u| u.loco == Loco::Fly);

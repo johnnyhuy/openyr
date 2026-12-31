@@ -410,6 +410,7 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
         }
     }
     sim.crushing.hash(&mut h);
+    sim.explosions.hash(&mut h);
     h.finish()
 }
 
