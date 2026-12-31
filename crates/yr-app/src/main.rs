@@ -738,23 +738,14 @@ impl App {
     /// Fire at the clicked building. A click the simulation would refuse,
     /// such as bare ground, keeps the player in targeting.
     fn force_shield_click(&mut self, point: (f64, f64)) {
-        let Some(cell) = self.order_point(point).map(|hit| hit.ground) else {
+        let site = self
+            .session
+            .as_ref()
+            .zip(self.order_point(point))
+            .and_then(|(session, hit)| shield_site(session, hit.ground));
+        let Some((x, y)) = site else {
             return;
         };
-        let (Ok(x), Ok(y)) = (
-            u16::try_from(cell.0.floor() as i32),
-            u16::try_from(cell.1.floor() as i32),
-        ) else {
-            return;
-        };
-        let accepted = self.session.as_ref().is_some_and(|session| {
-            session
-                .sim
-                .force_shield_target(yr_sim::OWNER_PLAYER, (x, y))
-        });
-        if !accepted {
-            return;
-        }
         // The simulation trusts this owner, so send only the player's own.
         self.pending.push(Command::FireForceShield {
             owner: yr_sim::OWNER_PLAYER,
@@ -2073,6 +2064,18 @@ struct PreparedBoundary {
     upper: [UpperMask; 2],
     cell: (u16, u16),
     level: u8,
+}
+
+/// The cell the player may aim the Force Shield at from this ground point.
+fn shield_site(session: &Session, ground: (f32, f32)) -> Option<(u16, u16)> {
+    let cell = (
+        u16::try_from(ground.0.floor() as i32).ok()?,
+        u16::try_from(ground.1.floor() as i32).ok()?,
+    );
+    session
+        .sim
+        .force_shield_target(yr_sim::OWNER_PLAYER, cell)
+        .then_some(cell)
 }
 
 fn knowledge_rank(knowledge: CellKnowledge, fog: bool) -> u8 {

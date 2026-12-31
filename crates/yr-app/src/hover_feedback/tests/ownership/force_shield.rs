@@ -759,3 +759,94 @@ fn a_live_radar_click_cancels_the_force_shield_and_orders_nothing() {
     );
     println!("A click on a live radar cancels targeting, and the next one gives an order.");
 }
+
+/// A charged shield in targeting, with the pointer on the top edge of the
+/// painted power plant. The ground under that pixel is another cell.
+fn aiming_at_a_roof() -> App {
+    let (mut app, _lab, _house) = shield_app();
+    app.map.as_mut().unwrap().rgba = [34, 52, 44, 255].repeat(1600 * 1200);
+    app.sprites = Some(std::cell::RefCell::new(garrison::house_bank()));
+    charge(&mut app);
+    click_shield(&mut app);
+    point_cell(&mut app, (18.0, 20.0), SIZE);
+    draw(&mut app);
+    let (x, y) = app.cursor;
+    let top = (0..60)
+        .map(|up| (x, y - f64::from(up)))
+        .take_while(|&at| app.building_point(at).is_some())
+        .last()
+        .expect("the plant is painted under the pointer");
+    app.pointer_moved(top);
+    let ground = app.window_to_cell(top).unwrap();
+    assert_ne!((ground.0.floor(), ground.1.floor()), (18.0, 20.0));
+    app
+}
+
+fn draw(app: &mut App) -> crate::object_hits::Submission {
+    let mut frame = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+    app.compose(&mut frame, SIZE.0, SIZE.1);
+    app.object_hits
+        .get_mut()
+        .submission(app.session.as_ref().unwrap())
+}
+
+const PLANT_SHOT: Command = Command::FireForceShield {
+    owner: yr_sim::OWNER_PLAYER,
+    x: 18,
+    y: 20,
+};
+
+#[test]
+fn a_click_on_a_roof_aims_the_force_shield_at_that_building() {
+    let mut app = aiming_at_a_roof();
+    let (x, y) = app.cursor;
+    click_at(&mut app, (x, y - 1.0));
+    assert!(app.pending.is_empty(), "above the roof is bare ground");
+    click_at(&mut app, (x, y));
+    assert_eq!(app.pending, [PLANT_SHOT]);
+    println!("A click on a roof fires the Force Shield at that building.");
+}
+
+#[test]
+fn a_force_shield_press_waits_when_only_one_frame_shows_the_roof() {
+    for roof_first in [true, false] {
+        let mut app = aiming_at_a_roof();
+        let ground = app.window_to_cell(app.cursor).unwrap();
+        let shown = draw(&mut app);
+        // One pixel of scrolling takes the roof off the pointer. The ground
+        // under it stays in the same cell.
+        app.view.cam_y -= 1.0;
+        let gone = draw(&mut app);
+        assert!(app.building_point(app.cursor).is_none());
+        let moved = app.window_to_cell(app.cursor).unwrap();
+        assert_eq!(
+            (ground.0.floor(), ground.1.floor()),
+            (moved.0.floor(), moved.1.floor())
+        );
+        gone.presented(1.04);
+        let time = crate::object_hits::pending_drawables::test_drawable(1, shown);
+        app.button_at_display_time(
+            app.last_tick,
+            ElementState::Pressed,
+            MouseButton::Left,
+            1.05,
+            Some((1.02, app.cursor)),
+        );
+        assert!(
+            app.pending.is_empty(),
+            "the frames disagree about the target"
+        );
+        if roof_first {
+            time.set(Some(1.0));
+            app.check_click_before_event(&WindowEvent::Occluded(false));
+            assert_eq!(app.pending, [PLANT_SHOT]);
+            assert!(!app.force_shield_targeting);
+        } else {
+            // The roof was never confirmed, so the next tick uses bare ground.
+            app.tick_session();
+            assert!(app.pending.is_empty());
+            assert!(app.force_shield_targeting);
+        }
+    }
+    println!("A Force Shield press waits for the frame the player saw.");
+}

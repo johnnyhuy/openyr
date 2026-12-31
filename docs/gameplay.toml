@@ -3062,6 +3062,22 @@ target = "yr-app --bin openyr"
 test = "force_shield_clicks_away_from_own_buildings_keep_targeting"
 
 [[scenario]]
+scope = "A click on the painted roof of an own building aims the Force Shield at that building"
+state = "implemented"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "a_click_on_a_roof_aims_the_force_shield_at_that_building"
+
+[[scenario]]
+scope = "A Force Shield press waits for the frame the player saw when two frames disagree about a roof"
+state = "implemented"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "a_force_shield_press_waits_when_only_one_frame_shows_the_roof"
+
+[[scenario]]
 scope = "The installed FORCICON cameo loads through the production cameo path"
 state = "implemented"
 issue = 687
