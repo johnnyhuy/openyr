@@ -294,6 +294,7 @@ fn rubble_requires_a_configured_map_site_and_decodable_fourth_body() {
             color,
             crate::buildings::CANVAS_OFFSET,
             None,
+            None,
         )
         .unwrap();
     assert!(bank.map_rubble("CIV", (2, 4)).is_none());
@@ -414,6 +415,7 @@ fn damaged_building_overlays_fall_back_only_when_the_selected_frame_cannot_decod
                     damaged,
                     red_health: damaged,
                     powered: true,
+                    shielded: false,
                 },
             )
             .unwrap(),
@@ -1484,4 +1486,67 @@ fn retail_empty_rack_uses_separate_models_for_opted_in_missile_launchers() {
             assert_eq!(b.voxels.len(), 1);
         }
     }
+}
+
+#[test]
+fn building_force_shield_tint_adds_color_add_to_bodies_only() {
+    let mut b = bank();
+    let rules_ini = IniFile::parse(
+        "[BuildingTypes]\n0=BASE\n[BASE]\nStrength=100\n\
+         [AudioVisual]\nForceShieldColor=1\n\
+         [ColorAdd]\nNone=0,0,0\nHighBlue=0,0,24\n",
+    );
+    b.rules = Rules::load(&rules_ini, &b.art_ini);
+    b.rules_ini = rules_ini;
+    let plain = BuildingAnimation::default();
+    let shielded = BuildingAnimation {
+        shielded: true,
+        ..plain
+    };
+    let (plain_bib, plain_layers): (Vec<u8>, Vec<Vec<u8>>) = {
+        let s = b.get_building("BASE", [40, 80, 20], plain).unwrap();
+        (
+            s.bib.unwrap().rgba.clone(),
+            s.layers.iter().map(|l| l.rgba.clone()).collect(),
+        )
+    };
+    let (shield_bib, shield_layers): (Vec<u8>, Vec<Vec<u8>>) = {
+        let s = b.get_building("BASE", [40, 80, 20], shielded).unwrap();
+        (
+            s.bib.unwrap().rgba.clone(),
+            s.layers.iter().map(|l| l.rgba.clone()).collect(),
+        )
+    };
+    assert_eq!(shield_bib, plain_bib, "ground bib stays untinted");
+    let add = crate::color_add_rgb([0, 0, 24]);
+    assert_eq!(add, [0, 0, 197]);
+    assert_eq!(shield_layers.len(), plain_layers.len());
+    for (before, after) in plain_layers.iter().zip(&shield_layers) {
+        assert_eq!(
+            &after[..4],
+            &[0, 0, 0, SHADOW_ALPHA],
+            "shadow pixel stays dark"
+        );
+        for pixel in 1..4 {
+            let i = pixel * 4;
+            assert_eq!(after[i], before[i].saturating_add(add[0]));
+            assert_eq!(after[i + 1], before[i + 1].saturating_add(add[1]));
+            assert_eq!(after[i + 2], before[i + 2].saturating_add(add[2]));
+            assert_eq!(after[i + 3], before[i + 3]);
+        }
+    }
+    // Missing or out-of-range [ColorAdd] leaves the building untouched.
+    let bad_ini = IniFile::parse(
+        "[BuildingTypes]\n0=BASE\n[BASE]\nStrength=100\n[AudioVisual]\nForceShieldColor=9\n",
+    );
+    b.rules = Rules::load(&bad_ini, &b.art_ini);
+    b.rules_ini = bad_ini;
+    let fallback: Vec<Vec<u8>> = b
+        .get_building("BASE", [40, 80, 20], shielded)
+        .unwrap()
+        .layers
+        .iter()
+        .map(|l| l.rgba.clone())
+        .collect();
+    assert_eq!(fallback, plain_layers);
 }

@@ -58,6 +58,7 @@ pub use combat::WeaponSpec;
 pub use engineer::{EngineerAction, EngineerRules, SiteBenefit};
 pub use exploration::{CellKnowledge, PlayerSight};
 pub use fix::Fix;
+pub use force_shield::ShieldShot;
 pub use garrison::{GarrisonFireRules, GarrisonType};
 pub use movement::INFANTRY_OFFSETS;
 pub use production::{BuildOrder, BuildingSpec, Factory, Product, SlaveSpec, UnitSpec};

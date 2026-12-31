@@ -637,6 +637,15 @@ pub struct Globals {
     pub force_shield_duration: Option<i64>,
     /// `[General] ForceShieldBlackoutDuration` in frames.
     pub force_shield_blackout_duration: Option<i64>,
+    /// `[General] ForceShieldInvokeAnim` animation name.
+    pub force_shield_invoke_anim: Option<String>,
+    /// `[General] ForceShieldPlayFadeSoundTime` in frames before cover ends.
+    pub force_shield_play_fade_sound_time: Option<i64>,
+    /// `[AudioVisual] ForceShieldColor`, zero-based index into `[ColorAdd]`.
+    pub force_shield_color: Option<i64>,
+    /// `[ColorAdd]` RGB565 entries in first-seen key order. Invalid entries
+    /// stay `None` so later indices keep their slot.
+    pub color_add: Vec<Option<[u8; 3]>>,
     /// Generic `Prerequisite=` tokens and the buildings that satisfy them,
     /// from `PrerequisitePower=` etc. (`POWER`, `FACTORY`, `BARRACKS`,
     /// `RADAR`, `TECH`, `PROC`; `PROC` also takes `PrerequisiteProcAlternate`).
@@ -859,6 +868,50 @@ impl Rules {
         TechnoKind::ALL
             .into_iter()
             .flat_map(move |k| self.registry(k).iter())
+    }
+
+    /// Resolved `[AudioVisual] ForceShieldColor` entry from `[ColorAdd]` as
+    /// validated RGB565 channels `(0..=31, 0..=63, 0..=31)`.
+    pub fn force_shield_color_add(&self) -> Option<[u8; 3]> {
+        let index = usize::try_from(self.globals.force_shield_color?).ok()?;
+        self.globals.color_add.get(index).copied().flatten()
+    }
+}
+
+/// Sound event names and fade threshold for the match's Force Shield.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ForceShieldAudio {
+    pub start_sound: Option<String>,
+    pub fade_sound: Option<String>,
+    pub fade_time: Option<u32>,
+}
+
+/// Resolve Force Shield sound settings from merged rules without hard-coding
+/// the superweapon section name or sound event names.
+pub fn force_shield_audio(rules: &IniFile, kinds: &[String]) -> ForceShieldAudio {
+    let is_force_shield = |sec: &IniSection| {
+        sec.get("Type")
+            .is_some_and(|t| t.trim().eq_ignore_ascii_case("ForceShield"))
+    };
+    let section = kinds
+        .iter()
+        .filter_map(|kind| reference(rules.section(kind), "SuperWeapon"))
+        .filter_map(|id| rules.section(&id))
+        .find(|sec| is_force_shield(sec))
+        .or_else(|| {
+            let mut issues = Vec::new();
+            type_list(rules, "SuperWeaponTypes", &mut issues)
+                .into_iter()
+                .filter_map(|id| rules.section(&id))
+                .find(|sec| is_force_shield(sec))
+        });
+    let fade_time = int(rules.section("General"), "ForceShieldPlayFadeSoundTime")
+        .and_then(|v| u32::try_from(v).ok())
+        .filter(|&t| t > 0);
+    ForceShieldAudio {
+        start_sound: reference(section, "StartSound"),
+        fade_sound: reference(section, "SpecialSound"),
+        fade_time,
     }
 }
 
@@ -1380,6 +1433,10 @@ fn load_globals(rules: &IniFile) -> Globals {
         force_shield_radius: int(g, "ForceShieldRadius"),
         force_shield_duration: int(g, "ForceShieldDuration"),
         force_shield_blackout_duration: int(g, "ForceShieldBlackoutDuration"),
+        force_shield_invoke_anim: reference(g, "ForceShieldInvokeAnim"),
+        force_shield_play_fade_sound_time: int(g, "ForceShieldPlayFadeSoundTime"),
+        force_shield_color: int(rules.section("AudioVisual"), "ForceShieldColor"),
+        color_add: load_color_add(rules),
         prerequisite_proc_alternates: list(g, "PrerequisiteProcAlternate"),
         prerequisite_groups: PREREQUISITE_GROUPS
             .iter()
@@ -1389,6 +1446,33 @@ fn load_globals(rules: &IniFile) -> Globals {
             })
             .collect(),
     }
+}
+
+fn parse_color_add_rgb565(text: &str) -> Option<[u8; 3]> {
+    let mut parts = text.split(',');
+    let r: u8 = parts.next()?.trim().parse().ok()?;
+    let g: u8 = parts.next()?.trim().parse().ok()?;
+    let b: u8 = parts.next()?.trim().parse().ok()?;
+    (parts.next().is_none() && r <= 31 && g <= 63 && b <= 31).then_some([r, g, b])
+}
+
+fn load_color_add(rules: &IniFile) -> Vec<Option<[u8; 3]>> {
+    let Some(sec) = rules.section("ColorAdd") else {
+        return Vec::new();
+    };
+    let mut keys: HashMap<String, usize> = HashMap::new();
+    let mut values: Vec<Option<[u8; 3]>> = Vec::new();
+    for (k, v) in &sec.entries {
+        let key = k.to_ascii_uppercase();
+        let parsed = parse_color_add_rgb565(v);
+        if let Some(&index) = keys.get(&key) {
+            values[index] = parsed;
+        } else if values.len() < 256 {
+            keys.insert(key, values.len());
+            values.push(parsed);
+        }
+    }
+    values
 }
 
 /// `[General]` keys behind each generic prerequisite token.
@@ -1880,5 +1964,81 @@ VShift=10
         ));
         let map = Rules::load(&base, &IniFile::parse(""));
         assert_eq!(map.globals.ai_trigger_success_weight_delta, Some(5));
+    }
+
+    #[test]
+    fn force_shield_presentation_rules_resolve_color_add_and_reject_hostile_values() {
+        let mut base = IniFile::parse(
+            "[BuildingTypes]\n0=LAB\n[LAB]\nSuperWeapon=ShieldSw\n\
+             [ShieldSw]\nType=ForceShield\nStartSound=ShieldStart\nSpecialSound=ShieldFade\n\
+             [General]\nForceShieldInvokeAnim=MYANIM\nForceShieldPlayFadeSoundTime=75\n\
+             [AudioVisual]\nForceShieldColor=2\n\
+             [ColorAdd]\nNone=0,0,0\nBad=99,0,0\nBlue=0,0,24\n",
+        );
+        let rules = Rules::load(&base, &IniFile::default());
+        assert_eq!(
+            rules.globals.force_shield_invoke_anim.as_deref(),
+            Some("MYANIM")
+        );
+        assert_eq!(rules.globals.force_shield_play_fade_sound_time, Some(75));
+        assert_eq!(rules.globals.force_shield_color, Some(2));
+        assert_eq!(
+            rules.globals.color_add,
+            [Some([0, 0, 0]), None, Some([0, 0, 24])]
+        );
+        assert_eq!(rules.force_shield_color_add(), Some([0, 0, 24]));
+        assert_eq!(
+            force_shield_audio(&base, &["LAB".into()]),
+            ForceShieldAudio {
+                start_sound: Some("ShieldStart".into()),
+                fade_sound: Some("ShieldFade".into()),
+                fade_time: Some(75),
+            }
+        );
+
+        // Map override updates the existing [ColorAdd] slot without shifting indices.
+        base.merge_from(&IniFile::parse("[ColorAdd]\nBlue=1,2,30\n"));
+        let overridden = Rules::load(&base, &IniFile::default());
+        assert_eq!(overridden.force_shield_color_add(), Some([1, 2, 30]));
+
+        // Hostile indices and out-of-range RGB565 channels yield None.
+        for bad_index in ["-1", "3", "999999999999", "oops"] {
+            let mut ini = base.clone();
+            ini.merge_from(&IniFile::parse(&format!(
+                "[AudioVisual]\nForceShieldColor={bad_index}\n"
+            )));
+            assert_eq!(
+                Rules::load(&ini, &IniFile::default()).force_shield_color_add(),
+                None,
+                "{bad_index}"
+            );
+        }
+        for bad_rgb in [
+            "32,0,0", "0,64,0", "0,0,32", "-1,0,0", "0,0", "0,0,0,0", "x,y,z",
+        ] {
+            let ini = IniFile::parse(&format!(
+                "[AudioVisual]\nForceShieldColor=0\n[ColorAdd]\nFirst={bad_rgb}\n"
+            ));
+            assert_eq!(
+                Rules::load(&ini, &IniFile::default()).force_shield_color_add(),
+                None,
+                "{bad_rgb}"
+            );
+        }
+        // Invalid fade time and empty/none anim or sound names stay absent.
+        let empty = IniFile::parse(
+            "[General]\nForceShieldInvokeAnim=none\nForceShieldPlayFadeSoundTime=0\n\
+             [SuperWeaponTypes]\n0=Sw\n[Sw]\nType=ForceShield\nStartSound=none\nSpecialSound=\n",
+        );
+        let parsed = Rules::load(&empty, &IniFile::default());
+        assert_eq!(parsed.globals.force_shield_invoke_anim, None);
+        assert_eq!(
+            force_shield_audio(&empty, &[]),
+            ForceShieldAudio {
+                start_sound: None,
+                fade_sound: None,
+                fade_time: None,
+            }
+        );
     }
 }

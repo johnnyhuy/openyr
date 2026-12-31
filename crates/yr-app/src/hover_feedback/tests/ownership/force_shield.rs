@@ -745,6 +745,8 @@ fn a_live_radar_click_cancels_the_force_shield_and_orders_nothing() {
         .find(|&pos| app.radar_target(pos).is_some())
         .expect("the authored radar has a picture");
     click_shield(&mut app);
+    app.pointer_moved(radar);
+    assert_eq!(app.cursor_kind(SIZE), Kind::Pointer);
     let view = (app.view.cam_x, app.view.cam_y);
     click_at(&mut app, radar);
     assert!(app.pending.is_empty(), "{:?}", app.pending);
@@ -800,8 +802,12 @@ const PLANT_SHOT: Command = Command::FireForceShield {
 fn a_click_on_a_roof_aims_the_force_shield_at_that_building() {
     let mut app = aiming_at_a_roof();
     let (x, y) = app.cursor;
+    app.pointer_moved((x, y - 1.0));
+    assert_eq!(app.cursor_kind(SIZE), Kind::NoForceShield);
     click_at(&mut app, (x, y - 1.0));
     assert!(app.pending.is_empty(), "above the roof is bare ground");
+    app.pointer_moved((x, y));
+    assert_eq!(app.cursor_kind(SIZE), Kind::ForceShield);
     click_at(&mut app, (x, y));
     assert_eq!(app.pending, [PLANT_SHOT]);
     println!("A click on a roof fires the Force Shield at that building.");
@@ -849,4 +855,704 @@ fn a_force_shield_press_waits_when_only_one_frame_shows_the_roof() {
         }
     }
     println!("A Force Shield press waits for the frame the player saw.");
+}
+
+#[test]
+fn force_shield_cursor_shows_valid_over_own_building_refused_elsewhere_and_clears_on_end() {
+    let (mut app, _lab, _house) = shield_app();
+    place_for(&mut app, yr_sim::OWNER_ENEMY, "GAREFN", (24, 20), 0);
+    charge(&mut app);
+    let saved = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+    let hash = app.session.as_ref().unwrap().sim.state_hash();
+
+    click_shield(&mut app);
+    assert!(app.force_shield_targeting);
+    for (cell, expected, label) in [
+        ((22.0, 20.0), Kind::ForceShield, "own building"),
+        ((20.0, 20.0), Kind::ForceShield, "own lab"),
+        ((24.0, 20.0), Kind::NoForceShield, "enemy building"),
+        ((14.0, 14.0), Kind::NoForceShield, "bare ground"),
+        ((100.0, 100.0), Kind::NoForceShield, "off the map"),
+    ] {
+        point_cell(&mut app, cell, SIZE);
+        assert_eq!(app.cursor_kind(SIZE), expected, "{label}");
+    }
+    // Sidebar hover keeps the neutral pointer while targeting.
+    app.pointer_moved(shield_pos());
+    assert_eq!(app.cursor_kind(SIZE), Kind::Pointer);
+
+    // Ending targeting restores ordinary world cursors.
+    point_cell(&mut app, (22.0, 20.0), SIZE);
+    assert_eq!(app.cursor_kind(SIZE), Kind::ForceShield);
+    key(&mut app, KeyCode::Escape, ElementState::Pressed);
+    assert!(!app.force_shield_targeting);
+    assert_ne!(app.cursor_kind(SIZE), Kind::ForceShield);
+    assert_ne!(app.cursor_kind(SIZE), Kind::NoForceShield);
+
+    // Refused clicks keep targeting and the refused cursor; firing ends it.
+    click_shield(&mut app);
+    point_cell(&mut app, (14.0, 14.0), SIZE);
+    assert_eq!(app.cursor_kind(SIZE), Kind::NoForceShield);
+    click(&mut app);
+    assert!(app.force_shield_targeting);
+    assert_eq!(app.cursor_kind(SIZE), Kind::NoForceShield);
+    assert_eq!(app.session.as_ref().unwrap().sim.state_hash(), hash);
+    assert_eq!(
+        yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+        saved
+    );
+
+    point_cell(&mut app, (22.0, 20.0), SIZE);
+    assert_eq!(app.cursor_kind(SIZE), Kind::ForceShield);
+    click(&mut app);
+    assert!(!app.force_shield_targeting);
+    assert_ne!(app.cursor_kind(SIZE), Kind::ForceShield);
+    assert_ne!(app.cursor_kind(SIZE), Kind::NoForceShield);
+}
+
+fn authored_shp(w: u16, h: u16, frames: &[Vec<u8>]) -> Vec<u8> {
+    let count = frames.len() as u16;
+    let mut out = Vec::new();
+    for v in [0u16, w, h, count] {
+        out.extend(v.to_le_bytes());
+    }
+    let mut offset = 8u32 + u32::from(count) * 24;
+    for pixels in frames {
+        assert_eq!(pixels.len(), usize::from(w) * usize::from(h));
+        for v in [0u16, 0, w, h] {
+            out.extend(v.to_le_bytes());
+        }
+        out.extend(1u32.to_le_bytes());
+        out.extend([0u8; 8]);
+        out.extend(offset.to_le_bytes());
+        offset += pixels.len() as u32;
+    }
+    for pixels in frames {
+        out.extend(pixels);
+    }
+    assert!(yr_formats::ShpFile::parse(&out).is_ok());
+    out
+}
+
+fn authored_palette(entries: &[(u8, [u8; 3])]) -> Vec<u8> {
+    let mut pal = vec![0u8; 768];
+    for &(index, rgb6) in entries {
+        let at = usize::from(index) * 3;
+        pal[at..at + 3].copy_from_slice(&rgb6);
+    }
+    pal
+}
+
+fn authored_mouse_sha() -> Vec<u8> {
+    let (w, h, count) = (55u16, 43u16, 517u16);
+    let mut out = Vec::new();
+    for v in [0u16, w, h, count] {
+        out.extend(v.to_le_bytes());
+    }
+    let mut offset = 8u32 + u32::from(count) * 24;
+    let mut payloads = Vec::new();
+    for i in 0..count {
+        let (rx, ry, rw, rh, pixels): (u16, u16, u16, u16, Vec<u8>) = if i == 0 {
+            (0, 0, 4, 4, vec![1; 16])
+        } else if (450..460).contains(&i) {
+            // Centred authored Force Shield crosshair around (27, 21).
+            let mut buf = vec![0u8; 15 * 15];
+            for d in 0..15 {
+                buf[7 * 15 + d] = 2;
+                buf[d * 15 + 7] = 2;
+            }
+            (20, 14, 15, 15, buf)
+        } else if (460..470).contains(&i) {
+            // Centred authored refused X around (27, 21).
+            let mut buf = vec![0u8; 15 * 15];
+            for d in 0..15 {
+                buf[d * 15 + d] = 3;
+                buf[d * 15 + (14 - d)] = 3;
+            }
+            (20, 14, 15, 15, buf)
+        } else {
+            (0, 0, 1, 1, vec![1])
+        };
+        for v in [rx, ry, rw, rh] {
+            out.extend(v.to_le_bytes());
+        }
+        out.extend(1u32.to_le_bytes());
+        out.extend([0u8; 8]);
+        out.extend(offset.to_le_bytes());
+        offset += pixels.len() as u32;
+        payloads.push(pixels);
+    }
+    for pixels in payloads {
+        out.extend(pixels);
+    }
+    assert!(yr_formats::ShpFile::parse(&out).is_ok());
+    out
+}
+
+fn shield_ticks(app: &App, id: u32) -> u32 {
+    app.session.as_ref().unwrap().sim.building_shield_ticks(id)
+}
+
+fn kind_of(app: &App, name: &str) -> u16 {
+    app.session
+        .as_ref()
+        .unwrap()
+        .kinds
+        .iter()
+        .position(|k| k == name)
+        .unwrap() as u16
+}
+
+fn charge_owner(app: &mut App, owner: u8) {
+    for _ in 0..40 {
+        if app.session.as_ref().unwrap().sim.force_shield_ready(owner) {
+            return;
+        }
+        app.tick_session();
+    }
+    panic!("owner {owner} force shield did not charge");
+}
+
+fn authored_look_app(duration: u32, include_anim: bool, color_index: Option<i64>) -> (App, u32) {
+    let mut rules_text = format!(
+        "[MultiplayerDialogSettings]\nUnitCount=0\n\
+         [General]\nBuildSpeed=0.001\nForceShieldRadius=4\nForceShieldDuration={duration}\n\
+         ForceShieldBlackoutDuration=100\nForceShieldPlayFadeSoundTime=10\n{}\
+         [AudioVisual]\n{}\
+         [ColorAdd]\nNone=0,0,0\nStrongRed=31,0,0\nStrongGreen=0,63,0\nStrongBlue=0,0,31\n\
+         HighRed=24,0,0\nHighGreen=0,56,0\nHighBlue=0,0,24\n\
+         [Colors]\nGold=43,239,255\nRed=0,255,255\n[Sides]\nGDI=Americans\nNod=Russians\n\
+         [Americans]\nColor=Gold\n[Russians]\nColor=Red\n\
+         [BuildingTypes]\n0=GACNST\n1=GAPOWR\n2=GAREFN\n3=GAWEAP\n4=GAPILE\n5=GATECH\n\
+         [VehicleTypes]\n0=AMCV\n1=CMIN\n2=MTNK\n[InfantryTypes]\n0=E1\n1=ENGINEER\n\
+         [AircraftTypes]\n0=ORCA\n[SuperWeaponTypes]\n0=ForceShieldSpecial\n\
+         [ForceShieldSpecial]\nType=ForceShield\nRechargeTime=.01\nIsPowered=true\n\
+         SidebarImage=FORCICON\nFlashSidebarTabFrames=120\n\
+         StartSound=ForceShieldStarting\nSpecialSound=ForceShieldFading\n",
+        if include_anim {
+            "ForceShieldInvokeAnim=FORCSHLD\n"
+        } else {
+            ""
+        },
+        color_index.map_or(String::new(), |i| format!("ForceShieldColor={i}\n")),
+    );
+    let mut art_text = String::from("[FORCSHLD]\nRate=450\nTranslucent=yes\nTranslucency=25\n");
+    for (id, extra) in [
+        (
+            "GACNST",
+            "Factory=BuildingType\nConstructionYard=yes\nUndeploysInto=AMCV\n",
+        ),
+        ("GAPOWR", "Power=200\nPrerequisite=GACNST\n"),
+        ("GAREFN", "Prerequisite=GACNST\nCapturable=yes\n"),
+        ("GAWEAP", "Prerequisite=GACNST\n"),
+        ("GAPILE", "Prerequisite=GACNST\n"),
+        (
+            "GATECH",
+            "Power=-50\nPrerequisite=GACNST\nSuperWeapon=ForceShieldSpecial\n",
+        ),
+    ] {
+        rules_text.push_str(&format!(
+            "[{id}]\nOwner=Americans\nStrength=400\nCost=100\nTechLevel=1\n{extra}"
+        ));
+        art_text.push_str(&format!("[{id}]\nFoundation=1x1\n"));
+    }
+    for (id, extra) in [
+        ("AMCV", "DeploysInto=GACNST\n"),
+        ("CMIN", "Harvester=yes\n"),
+        ("MTNK", ""),
+        ("E1", ""),
+        ("ENGINEER", "Engineer=yes\n"),
+        ("ORCA", ""),
+    ] {
+        rules_text.push_str(&format!(
+            "[{id}]\nOwner=Americans,Russians\nStrength=100\nCost=100\nSpeed=4\nTechLevel=1\n{extra}"
+        ));
+    }
+    let pal = authored_palette(&[(1, [20, 22, 10]), (2, [40, 10, 10]), (3, [10, 40, 10])]);
+    let bldg = |idx| authored_shp(44, 44, &[vec![idx; 44 * 44], vec![0; 44 * 44]]);
+    let unit = |w: u16| {
+        let n = usize::from(w) * usize::from(w);
+        authored_shp(w, w, &[vec![3; n], vec![0; n]])
+    };
+    let mut files = vec![
+        ("RULESMD.INI".into(), rules_text.as_bytes().to_vec()),
+        ("ARTMD.INI".into(), art_text.as_bytes().to_vec()),
+        ("ISOTEM.PAL".into(), pal.clone()),
+        ("UNITTEM.PAL".into(), pal),
+        ("ANIM.PAL".into(), authored_palette(&[(1, [0, 63, 63])])),
+        (
+            "MOUSEPAL.PAL".into(),
+            authored_palette(&[(1, [63, 63, 63]), (2, [0, 63, 63]), (3, [63, 0, 0])]),
+        ),
+        ("MOUSE.SHA".into(), authored_mouse_sha()),
+        (
+            "TEMPERATMD.INI".into(),
+            b"[TileSet0000]\nFileName=Clear\nTilesInSet=1\n".to_vec(),
+        ),
+    ];
+    for id in ["GACNST", "GAPOWR", "GAREFN", "GAPILE", "GATECH"] {
+        files.push((format!("{id}.SHP"), bldg(1)));
+    }
+    files.push(("GAWEAP.SHP".into(), bldg(2)));
+    files.push(("AMCV.SHP".into(), unit(16)));
+    for id in ["CMIN", "MTNK", "E1", "ENGINEER", "ORCA"] {
+        files.push((format!("{id}.SHP"), unit(8)));
+    }
+    if include_anim {
+        let mut dome = vec![0u8; 28 * 28];
+        for y in 4..24 {
+            for x in 4..24 {
+                dome[y * 28 + x] = 1;
+            }
+        }
+        files.push(("FORCSHLD.SHP".into(), authored_shp(28, 28, &vec![dome; 4])));
+    }
+    let mut tmp = [1u32, 1, 8, 4, 20]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect::<Vec<_>>();
+    tmp.extend([0; 52]);
+    tmp[61] = 13;
+    tmp.extend([1; 16]);
+    files.push(("CLEAR01.TEM".into(), tmp));
+    let mut fs = AssetFs::from_files(files.clone());
+    let rules = yr_rules::Rules::load(&IniFile::parse(&rules_text), &IniFile::parse(&art_text));
+    let mut map = MapFile::parse(
+        "[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n[IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n",
+    )
+    .unwrap();
+    map.tiles = (0..32)
+        .flat_map(|y| {
+            (0..32).map(move |x| yr_formats::map::IsoTile {
+                x,
+                y,
+                tile: Some(0),
+                subtile: 0,
+                level: 0,
+            })
+        })
+        .collect();
+    let mut session = yr_app::session::setup(&mut fs, &map, &rules, &[], 42).unwrap();
+    session.sim.set_ai(None);
+    let bank = yr_render::sprites::SpriteBank::from_parsed_map_with_cancel(
+        AssetFs::from_files(files),
+        &map,
+        &|| false,
+    )
+    .unwrap();
+    let mut app = new_app(String::new(), String::new(), 1);
+    app.frame_size = SIZE;
+    app.pointer.inside = true;
+    app.pointer.focused = true;
+    app.map = Some(yr_render::RenderedMap {
+        width: 1600,
+        height: 1200,
+        rgba: [30, 40, 30, 255]
+            .into_iter()
+            .cycle()
+            .take(1600 * 1200 * 4)
+            .collect(),
+        terrain_coverage: None,
+        lighting: None,
+        summary: "Authored Force Shield look canvas".into(),
+        origin_x: -600,
+        origin_y: -200,
+        scale: 1,
+    });
+    app.sprites = Some(std::cell::RefCell::new(bank));
+    app.session = Some(session);
+    place(&mut app, "GAPOWR", (18, 20), 200);
+    place(&mut app, "GATECH", (20, 20), -50);
+    let house = place(&mut app, "GAREFN", (22, 20), 0);
+    (app, house)
+}
+
+fn pixel_at_cell(app: &App, cell: (f32, f32), offset: (i32, i32)) -> [u8; 4] {
+    let mut frame = vec![0u8; (SIZE.0 * SIZE.1 * 4) as usize];
+    app.compose(&mut frame, SIZE.0, SIZE.1);
+    let map = app.map.as_ref().unwrap();
+    let (mx, my) = map.cell_to_px(cell.0, cell.1);
+    let (sx, sy) = app.camera.screen_point(&app.view, (mx, my));
+    let x = sx.round() as i32 + offset.0;
+    let y = sy.round() as i32 + offset.1;
+    let at = ((y as u32 * SIZE.0 + x as u32) * 4) as usize;
+    frame[at..at + 4].try_into().unwrap()
+}
+
+#[test]
+fn force_shield_invoke_animation_plays_once_at_target_order_and_expiry() {
+    let (mut app, house) = authored_look_app(20, true, Some(6));
+    // Place a foreground structure directly south-east of the target to check painter order.
+    place(&mut app, "GAWEAP", (23, 20), 0);
+    charge(&mut app);
+    app.sidebar_view.select(sidebar::Category::Defences);
+    app.center_world_at((21.5, 20.5), (SIZE.0 - SIDEBAR_W, SIZE.1));
+
+    let untinted_house = pixel_at_cell(&app, (22.5, 20.5), (0, 0));
+    let untinted_fg = pixel_at_cell(&app, (23.5, 20.5), (0, 0));
+    assert_ne!(untinted_house, [30, 40, 30, 255]);
+    assert_ne!(untinted_fg, untinted_house);
+
+    click_shield(&mut app);
+    point_cell(&mut app, (22.5, 20.5), SIZE);
+    assert_eq!(app.cursor_kind(SIZE), Kind::ForceShield);
+    capture(&app, "force-shield-before-fire");
+
+    click(&mut app);
+    app.tick_session();
+    let born = app.session.as_ref().unwrap().sim.tick();
+    assert_eq!(app.effects.active.len(), 1, "one animation per shot");
+    let anim = &app.effects.active[0];
+    assert_eq!(anim.name, "FORCSHLD");
+    assert_eq!(
+        (anim.x, anim.y),
+        (
+            Fix::from_int(22) + Fix::from_raw(128),
+            Fix::from_int(20) + Fix::from_raw(128)
+        )
+    );
+    assert_eq!(anim.offset, (0.0, 0.0));
+    assert_eq!(
+        anim.foundation,
+        Some(yr_app::effects::Foundation {
+            cell: (22, 20),
+            size: (1, 1),
+        })
+    );
+    // Calling update twice on the same tick does not spawn a second clip.
+    {
+        let session = app.session.as_ref().unwrap();
+        let mut bank = app.sprites.as_ref().unwrap().borrow_mut();
+        app.effects.update(session, &[], &mut bank);
+    }
+    assert_eq!(app.effects.active.len(), 1);
+
+    // On the firing tick, the invoke animation blends at 25% translucency
+    // (alpha 191) over the tinted target building.
+    let at_centre = pixel_at_cell(&app, (22.5, 20.5), (0, 0));
+    let tinted_house = [
+        untinted_house[0],
+        untinted_house[1],
+        untinted_house[2].saturating_add(197),
+        255,
+    ];
+    let blended = [
+        ((u32::from(tinted_house[0]) * (255 - 191)) / 255) as u8,
+        ((255 * 191 + u32::from(tinted_house[1]) * (255 - 191)) / 255) as u8,
+        ((255 * 191 + u32::from(tinted_house[2]) * (255 - 191)) / 255) as u8,
+        255,
+    ];
+    assert_eq!(
+        at_centre, blended,
+        "invoke animation blends above the tinted target"
+    );
+    // A point above the dome (dome covers dy -10..+10, building -37..+7)
+    // shows the tinted target building itself.
+    assert_eq!(
+        pixel_at_cell(&app, (22.5, 20.5), (0, -25)),
+        tinted_house,
+        "the dome leaves the upper target pixels tinted without blending"
+    );
+    // At (+9, -5) both the target's dome and the foreground GAWEAP at (23, 20)
+    // overlap: painter order puts GAWEAP in front of the target's animation.
+    let fg_overlap = pixel_at_cell(&app, (22.5, 20.5), (9, -5));
+    assert_eq!(
+        fg_overlap,
+        [
+            untinted_fg[0],
+            untinted_fg[1],
+            untinted_fg[2].saturating_add(197),
+            255
+        ],
+        "foreground building paints in front of the rear target's invoke animation"
+    );
+    capture(&app, "force-shield-while-shielded");
+
+    // 4 frames at Rate=450 (2 ticks/frame) last ages 0..8 and expire at age 8.
+    for _ in 0..7 {
+        app.tick_session();
+        assert_eq!(app.effects.active.len(), 1);
+    }
+    assert_eq!(app.session.as_ref().unwrap().sim.tick(), born + 7);
+    app.tick_session();
+    assert!(app.effects.active.is_empty(), "invoke animation expired");
+    // Building remains tinted until cover ends, then returns to untinted.
+    assert!(shield_ticks(&app, house) > 0);
+    while shield_ticks(&app, house) > 0 {
+        app.tick_session();
+    }
+    assert_eq!(pixel_at_cell(&app, (22.5, 20.5), (0, 0)), untinted_house);
+    capture(&app, "force-shield-after-end");
+}
+
+#[test]
+fn force_shield_tint_covers_exact_ticks_load_capture_and_undeploy() {
+    let (mut app, house) = authored_look_app(15, true, Some(6));
+    let yard_kind = kind_of(&app, "GACNST");
+    let yard = {
+        let s = app.session.as_mut().unwrap();
+        let id = s.sim.next_id_peek();
+        s.sim.step(&[Command::PlaceBuilding {
+            kind: yard_kind,
+            x: 19,
+            y: 20,
+            w: 1,
+            h: 1,
+            hp: 400,
+            armor: 0,
+            power: 0,
+            owner: yr_sim::OWNER_PLAYER,
+            role: yr_sim::Role::ConstructionYard,
+        }]);
+        id
+    };
+    charge(&mut app);
+    app.center_world_at((21.0, 20.0), (SIZE.0 - SIDEBAR_W, SIZE.1));
+
+    let untinted = pixel_at_cell(&app, (22.5, 20.5), (0, 0));
+    let expected_tinted = [
+        untinted[0],
+        untinted[1],
+        untinted[2].saturating_add(197),
+        255,
+    ];
+    assert_ne!(untinted, expected_tinted);
+
+    app.pending.push(Command::FireForceShield {
+        owner: yr_sim::OWNER_PLAYER,
+        x: 20,
+        y: 20,
+    });
+    app.tick_session();
+    assert_eq!(shield_ticks(&app, house), 15);
+    assert_eq!(pixel_at_cell(&app, (22.5, 20.5), (0, 0)), expected_tinted);
+
+    let saved = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+    let (mut loaded, _) = authored_look_app(15, true, Some(6));
+    loaded.center_world_at((21.0, 20.0), (SIZE.0 - SIDEBAR_W, SIZE.1));
+    yr_app::snapshot::restore(loaded.session.as_mut().unwrap(), &saved).unwrap();
+    assert_eq!(
+        pixel_at_cell(&loaded, (22.5, 20.5), (0, 0)),
+        expected_tinted
+    );
+
+    // Capture a shielded enemy building: tint stays until cover expires.
+    place_for(&mut loaded, yr_sim::OWNER_ENEMY, "GATECH", (10, 10), 200);
+    let enemy_house = place_for(&mut loaded, yr_sim::OWNER_ENEMY, "GAREFN", (12, 10), 0);
+    charge_owner(&mut loaded, yr_sim::OWNER_ENEMY);
+    loaded.pending.push(Command::FireForceShield {
+        owner: yr_sim::OWNER_ENEMY,
+        x: 10,
+        y: 10,
+    });
+    loaded.tick_session();
+    assert!(shield_ticks(&loaded, enemy_house) > 0);
+    let eng_kind = kind_of(&loaded, "ENGINEER");
+    let eng_id = loaded.session.as_ref().unwrap().sim.next_id_peek();
+    loaded.pending.extend([
+        Command::Spawn {
+            kind: eng_kind,
+            x: Fix::from_int(12) + Fix::from_raw(128),
+            y: Fix::from_int(11) + Fix::from_raw(128),
+            loco: yr_sim::terrain::Loco::Foot,
+            speed: Fix::from_int(2),
+            hp: 100,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: eng_id,
+            owner: yr_sim::OWNER_PLAYER,
+        },
+        Command::Engineer {
+            id: eng_id,
+            building: enemy_house,
+            action: yr_sim::EngineerAction::Capture,
+        },
+    ]);
+    loaded.center_world_at((12.5, 10.5), (SIZE.0 - SIDEBAR_W, SIZE.1));
+    let captured = |app: &App| {
+        app.session
+            .as_ref()
+            .unwrap()
+            .sim
+            .buildings()
+            .iter()
+            .any(|b| b.id == enemy_house && b.owner == yr_sim::OWNER_PLAYER)
+    };
+    for _ in 0..8 {
+        loaded.tick_session();
+        if captured(&loaded) {
+            break;
+        }
+    }
+    assert!(captured(&loaded));
+    assert!(shield_ticks(&loaded, enemy_house) > 0);
+    assert_eq!(
+        pixel_at_cell(&loaded, (12.5, 10.5), (0, 0)),
+        expected_tinted
+    );
+    while shield_ticks(&loaded, enemy_house) > 0 {
+        loaded.tick_session();
+    }
+    assert_eq!(pixel_at_cell(&loaded, (12.5, 10.5), (0, 0)), untinted);
+
+    // Undeploy the shielded yard into an AMCV while cover is active.
+    let mcv_kind = {
+        let s = app.session.as_mut().unwrap();
+        if !s.kinds.iter().any(|k| k == "AMCV") {
+            s.kinds.push("AMCV".into());
+        }
+        kind_of(&app, "AMCV")
+    };
+    assert_eq!(pixel_at_cell(&app, (19.5, 20.5), (0, 0)), expected_tinted);
+    app.pending.push(Command::Undeploy {
+        id: yard,
+        building_kind: yard_kind,
+        vehicle_kind: mcv_kind,
+        vehicle: yr_sim::UnitSpec {
+            loco: yr_sim::terrain::Loco::Track,
+            speed: Fix::ONE,
+            hp: 400,
+            armor: 0,
+            weapon: None,
+            role: yr_sim::Role::Combat,
+        },
+        packing_ticks: 0,
+        destination: None,
+    });
+    app.tick_session();
+    let mcv = app
+        .session
+        .as_ref()
+        .unwrap()
+        .sim
+        .units()
+        .iter()
+        .find(|u| u.kind == mcv_kind)
+        .expect("yard packed into AMCV");
+    assert!(shield_ticks(&app, house) > 1);
+    assert_eq!(
+        pixel_at_cell(
+            &app,
+            (mcv.x.raw() as f32 / 256.0, mcv.y.raw() as f32 / 256.0),
+            (0, 0),
+        ),
+        [40, 162, 40, 255]
+    );
+
+    while shield_ticks(&app, house) > 1 {
+        app.tick_session();
+    }
+    assert_eq!(shield_ticks(&app, house), 1);
+    assert_eq!(pixel_at_cell(&app, (22.5, 20.5), (0, 0)), expected_tinted);
+    app.tick_session();
+    assert_eq!(shield_ticks(&app, house), 0);
+    assert_eq!(pixel_at_cell(&app, (22.5, 20.5), (0, 0)), untinted);
+}
+
+#[test]
+fn force_shield_visuals_respect_sight_and_missing_art_or_color_add() {
+    let (mut app, _) = authored_look_app(30, true, Some(6));
+    place_for(&mut app, yr_sim::OWNER_ENEMY, "GATECH", (10, 10), 200);
+    let enemy_house = place_for(&mut app, yr_sim::OWNER_ENEMY, "GAREFN", (12, 10), 0);
+    let scout_kind = kind_of(&app, "MTNK");
+    {
+        let s = app.session.as_mut().unwrap();
+        let mut sight = vec![0u8; s.kinds.len()];
+        sight[usize::from(scout_kind)] = 4;
+        s.sim.enable_exploration(sight);
+    }
+    app.center_world_at((12.0, 10.0), (SIZE.0 - SIDEBAR_W, SIZE.1));
+    charge_owner(&mut app, yr_sim::OWNER_ENEMY);
+    let hidden_bg = pixel_at_cell(&app, (12.5, 10.5), (0, 0));
+    app.pending.push(Command::FireForceShield {
+        owner: yr_sim::OWNER_ENEMY,
+        x: 12,
+        y: 10,
+    });
+    app.tick_session();
+    assert!(shield_ticks(&app, enemy_house) > 0);
+    assert!(app.effects.active.is_empty());
+    assert_eq!(pixel_at_cell(&app, (12.5, 10.5), (0, 0)), hidden_bg);
+
+    let scout_id = app.session.as_ref().unwrap().sim.next_id_peek();
+    app.pending.extend([
+        Command::Spawn {
+            kind: scout_kind,
+            x: Fix::from_int(14),
+            y: Fix::from_int(10),
+            loco: yr_sim::terrain::Loco::Track,
+            speed: Fix::ZERO,
+            hp: 100,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: scout_id,
+            owner: yr_sim::OWNER_PLAYER,
+        },
+    ]);
+    app.tick_session();
+    assert_eq!(
+        pixel_at_cell(&app, (12.5, 10.5), (0, 0)),
+        [81, 89, 40u8.saturating_add(197), 255]
+    );
+
+    let (mut broken, broken_house) = authored_look_app(20, false, Some(99));
+    charge(&mut broken);
+    broken.center_world_at((22.0, 20.0), (SIZE.0 - SIDEBAR_W, SIZE.1));
+    let before = pixel_at_cell(&broken, (22.5, 20.5), (0, 0));
+    broken.pending.push(Command::FireForceShield {
+        owner: yr_sim::OWNER_PLAYER,
+        x: 22,
+        y: 20,
+    });
+    broken.tick_session();
+    assert!(shield_ticks(&broken, broken_house) > 0);
+    assert!(broken.effects.active.is_empty());
+    assert_eq!(pixel_at_cell(&broken, (22.5, 20.5), (0, 0)), before);
+}
+
+#[test]
+fn force_shield_presentation_preserves_simulation_hashes_and_saves() {
+    let (mut presented, _) = authored_look_app(20, true, Some(6));
+    let (mut bare, _) = authored_look_app(20, true, Some(6));
+    bare.sprites = None;
+    bare.map = None;
+
+    let mut frame = vec![0u8; (SIZE.0 * SIZE.1 * 4) as usize];
+    for tick in 0..40 {
+        if tick == 10 {
+            // Aim over own, enemy and bare ground on the presented app only.
+            presented.force_shield_targeting = true;
+            for cell in [(22.5, 20.5), (14.5, 14.5), (20.5, 20.5)] {
+                point_cell(&mut presented, cell, SIZE);
+                let _ = presented.cursor_kind(SIZE);
+            }
+            presented.force_shield_targeting = false;
+            let fire = Command::FireForceShield {
+                owner: yr_sim::OWNER_PLAYER,
+                x: 22,
+                y: 20,
+            };
+            presented.pending.push(fire);
+            bare.pending.push(fire);
+        }
+        presented.tick_session();
+        bare.tick_session();
+        presented.compose(&mut frame, SIZE.0, SIZE.1);
+        let ps = presented.session.as_ref().unwrap();
+        let bs = bare.session.as_ref().unwrap();
+        assert_eq!(
+            ps.sim.state_hash(),
+            bs.sim.state_hash(),
+            "state hash diverged on tick {tick}"
+        );
+        assert_eq!(
+            yr_app::snapshot::encode(ps).unwrap(),
+            yr_app::snapshot::encode(bs).unwrap(),
+            "save bytes diverged on tick {tick}"
+        );
+    }
 }

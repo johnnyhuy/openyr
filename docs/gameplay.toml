@@ -3462,3 +3462,75 @@ issue = 687
 groups = ["combat", "save-load"]
 target = "yr-app --lib"
 test = "superweapons_off_survives_a_save_and_a_restart"
+
+[[scenario]]
+scope = "Force Shield additive tint applies [ColorAdd] to building body layers while leaving shadows, ground bibs and invalid-index buildings untouched. Original blending is unmeasured"
+state = "implemented"
+issue = 687
+groups = ["rendering"]
+target = "yr-render --lib"
+test = "building_force_shield_tint_adds_color_add_to_bodies_only"
+
+[[scenario]]
+scope = "Force Shield aiming shows the Force Shield cursor over own buildings, the refused cursor elsewhere on the map, the neutral pointer over the sidebar and radar, and clears when targeting ends. Original cadence is unmeasured"
+state = "implemented"
+issue = 687
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "force_shield_cursor_shows_valid_over_own_building_refused_elsewhere_and_clears_on_end"
+
+[[scenario]]
+scope = "Each step reports the Force Shield shots it accepted, for one step, outside saves and hashes"
+state = "implemented"
+issue = 687
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "each_step_reports_the_shots_it_accepted"
+
+[[scenario]]
+scope = "Force Shield invoke animation plays once at the target cell, in front of the target building, and expires after its clip. The original height and blending are unmeasured"
+state = "implemented"
+issue = 687
+groups = ["animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "force_shield_invoke_animation_plays_once_at_target_order_and_expiry"
+
+[[scenario]]
+scope = "Force Shield building tint covers the exact first and last covered ticks, survives save/load and engineer capture, and does not tint a vehicle unpacked from a shielded building"
+state = "implemented"
+issue = 687
+groups = ["rendering", "save-load"]
+target = "yr-app --bin openyr"
+test = "force_shield_tint_covers_exact_ticks_load_capture_and_undeploy"
+
+[[scenario]]
+scope = "Force Shield invoke animation and building tint obey sight and stay playable when artwork or [ColorAdd] is missing"
+state = "implemented"
+issue = 687
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "force_shield_visuals_respect_sight_and_missing_art_or_color_add"
+
+[[scenario]]
+scope = "Force Shield presentation preserves simulation state hashes and save bytes on every tick"
+state = "implemented"
+issue = 687
+groups = ["determinism", "save-load"]
+target = "yr-app --bin openyr"
+test = "force_shield_presentation_preserves_simulation_hashes_and_saves"
+
+[[scenario]]
+scope = "Force Shield start sound, fade sound at 75 frames left and side-specific EVA lines play once at exact ticks for the player, never replay ready on load and handle missing files. Keeping other owners silent is an assumption"
+state = "implemented"
+issue = 687
+groups = ["audio", "save-load"]
+target = "yr-app --lib"
+test = "force_shield_cues_play_once_at_exact_ticks_respect_sight_reload_owner_and_missing_files"
+
+[[scenario]]
+scope = "Installed game data matches every Force Shield presentation row: FORCSHLD art, [ColorAdd] index 6, start and fade sounds, all three EVA sides and MOUSE.SHA cursor frames 450..470"
+state = "implemented"
+issue = 687
+groups = ["rendering", "audio"]
+target = "yr-app --lib"
+test = "retail_force_shield_presentation_matches_every_installed_table_entry"

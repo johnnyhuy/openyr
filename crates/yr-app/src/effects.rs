@@ -241,6 +241,7 @@ fn window_flash(
 #[derive(Default)]
 pub struct EffectScene {
     entities: BTreeMap<u32, Entity>,
+    last_force_shield_tick: Option<u64>,
     pub active: Vec<Effect>,
     pub deaths: Vec<InfantryDeath>,
 }
@@ -502,6 +503,56 @@ impl EffectScene {
                         y: entity.y,
                         born: tick,
                         foundation: entity.foundation,
+                    },
+                );
+            }
+        }
+        if self.last_force_shield_tick.replace(tick) != Some(tick) {
+            for shot in session.sim.force_shield_shots() {
+                if !session
+                    .sight()
+                    .cell(i32::from(shot.cell.0), i32::from(shot.cell.1))
+                {
+                    continue;
+                }
+                let Some(name) = bank.force_shield_invoke_anim().map(str::to_owned) else {
+                    continue;
+                };
+                let covers = |cell: (u16, u16), size: (u16, u16)| {
+                    shot.cell.0 >= cell.0
+                        && shot.cell.0 < cell.0.saturating_add(size.0)
+                        && shot.cell.1 >= cell.1
+                        && shot.cell.1 < cell.1.saturating_add(size.1)
+                };
+                let foundation = session
+                    .sim
+                    .buildings()
+                    .iter()
+                    .find(|b| b.owner == shot.owner && b.hp > 0 && covers(b.cell, b.size))
+                    .map(|b| Foundation {
+                        cell: b.cell,
+                        size: b.size,
+                    })
+                    .or_else(|| {
+                        entities.values().find_map(|e| {
+                            let f = e.foundation?;
+                            (e.owner == shot.owner && covers(f.cell, f.size)).then_some(f)
+                        })
+                    });
+                let cx = Fix::from_int(i32::from(shot.cell.0)) + Fix::from_raw(128);
+                let cy = Fix::from_int(i32::from(shot.cell.1)) + Fix::from_raw(128);
+                self.push(
+                    bank,
+                    Effect {
+                        shooter: None,
+                        impact_target: None,
+                        offset: (0.0, 0.0),
+                        window: None,
+                        name,
+                        x: cx,
+                        y: cy,
+                        born: tick,
+                        foundation,
                     },
                 );
             }

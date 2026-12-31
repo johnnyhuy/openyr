@@ -33,6 +33,17 @@ pub(crate) struct ForceShield {
     owners: BTreeMap<u8, OwnerState>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     shielded: BTreeMap<u32, u32>,
+    /// What the latest step fired, for drawing and sound. Never saved or
+    /// hashed.
+    #[serde(skip)]
+    fired: Vec<ShieldShot>,
+}
+
+/// A Force Shield the simulation accepted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShieldShot {
+    pub owner: u8,
+    pub cell: (u16, u16),
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
@@ -262,10 +273,17 @@ impl Sim {
         let state = self.force_shield.owners.entry(owner).or_default();
         state.charged = 0;
         state.blackout = blackout;
+        self.force_shield.fired.push(ShieldShot { owner, cell });
+    }
+
+    /// The shots the latest step accepted, in order. Empty after a load.
+    pub fn force_shield_shots(&self) -> &[ShieldShot] {
+        &self.force_shield.fired
     }
 
     /// Count down cover and blackout at the start of the tick, before combat.
     pub(crate) fn force_shield_begin(&mut self) {
+        self.force_shield.fired.clear();
         if self.force_shield.empty() {
             return;
         }

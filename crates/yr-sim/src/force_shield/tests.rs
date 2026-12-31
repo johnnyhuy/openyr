@@ -473,6 +473,65 @@ fn firing_is_allowed_while_the_owner_is_already_low_on_power() {
 }
 
 #[test]
+fn each_step_reports_the_shots_it_accepted() {
+    let shot = |owner, x, y| ShieldShot {
+        owner,
+        cell: (x, y),
+    };
+    let after = |sim: &Sim, orders: &[Command]| {
+        let mut next = sim.clone();
+        next.step(orders);
+        next.force_shield_shots().to_vec()
+    };
+    let (sim, _, house_id) = ready_base();
+    let sell = Command::Sell {
+        id: house_id,
+        cost: 100,
+        percent: Decimal::ONE,
+    };
+    let own = |x, y| fire(OWNER_PLAYER, x, y);
+    let cases: [(&str, Vec<Command>, Vec<ShieldShot>); 8] = [
+        ("none", vec![], vec![]),
+        ("bare ground", vec![own(8, 4)], vec![]),
+        ("one", vec![own(6, 4)], vec![shot(0, 6, 4)]),
+        (
+            "ground first",
+            vec![own(8, 4), own(4, 4)],
+            vec![shot(0, 4, 4)],
+        ),
+        ("twice", vec![own(6, 4), own(4, 4)], vec![shot(0, 6, 4)]),
+        (
+            "target sold first",
+            vec![sell, own(6, 4), own(4, 4)],
+            vec![shot(0, 4, 4)],
+        ),
+        (
+            "target sold after",
+            vec![own(6, 4), sell],
+            vec![shot(0, 6, 4)],
+        ),
+        (
+            "target built first",
+            vec![house(8, 4, OWNER_PLAYER), own(8, 4)],
+            vec![shot(0, 8, 4)],
+        ),
+    ];
+    for (name, orders, expected) in cases {
+        assert_eq!(after(&sim, &orders), expected, "{name}");
+    }
+
+    // The report lasts one step and stays out of saves and hashes.
+    let mut fired = sim.clone();
+    fired.step(&[own(6, 4)]);
+    let loaded = Sim::from_save_bytes(&fired.save_bytes().unwrap()).unwrap();
+    assert!(loaded.force_shield_shots().is_empty());
+    assert_eq!(loaded.state_hash(), fired.state_hash());
+    // Nothing more can be fired during the blackout.
+    assert!(after(&fired, &[own(4, 4)]).is_empty());
+    assert!(after(&fired, &[]).is_empty());
+}
+
+#[test]
 fn two_owners_charge_and_fire_their_own_labs() {
     let mut sim = setup(true);
     sim.step(&[
@@ -487,6 +546,10 @@ fn two_owners_charge_and_fire_their_own_labs() {
     let other = sim.buildings()[5].id;
     charge_ready(&mut sim, OWNER_PLAYER);
     charge_ready(&mut sim, OWNER_ENEMY);
+    let mut both = sim.clone();
+    both.step(&[fire(OWNER_ENEMY, 15, 8), fire(OWNER_PLAYER, 6, 4)]);
+    let owners: Vec<_> = both.force_shield_shots().iter().map(|s| s.owner).collect();
+    assert_eq!(owners, [OWNER_ENEMY, OWNER_PLAYER]);
     sim.step(&[fire(OWNER_PLAYER, 6, 4)]);
     sim.apply_impact(own, 20, None, None);
     sim.apply_impact(other, 20, None, None);

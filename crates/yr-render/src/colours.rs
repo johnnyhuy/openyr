@@ -44,6 +44,16 @@ pub fn named_color(rules: &IniFile, name: &str) -> [u8; 3] {
         .map_or([170; 3], rgb)
 }
 
+/// Expand a validated `[ColorAdd]` RGB565 triplet `(0..=31, 0..=63, 0..=31)`
+/// into 8-bit additive RGB channels.
+pub fn color_add_rgb([r, g, b]: [u8; 3]) -> [u8; 3] {
+    [
+        ((u16::from(r.min(31)) * 255 + 15) / 31) as u8,
+        ((u16::from(g.min(63)) * 255 + 31) / 63) as u8,
+        ((u16::from(b.min(31)) * 255 + 15) / 31) as u8,
+    ]
+}
+
 // Value and saturation as basis points of the team's HSV components.
 // The same curve fits several teams at different levels of map light.
 // See docs/formats/shp.md for the measurement and residual errors.

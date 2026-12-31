@@ -25,7 +25,7 @@ pub use lighting::MapLighting;
 mod colours;
 pub mod png;
 mod projectiles;
-pub use colours::named_color;
+pub use colours::{color_add_rgb, named_color};
 pub use projectiles::{LineTrail, ProjectileTrailer};
 #[cfg(test)]
 mod map_facing_tests;

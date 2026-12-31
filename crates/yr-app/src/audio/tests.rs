@@ -658,6 +658,7 @@ fn only_buildings_inherit_the_configured_death_sound() {
             owner: OWNER_PLAYER,
             is_building,
             first_occupant_owner: None,
+            shield_ticks: 0,
             in_sight: true,
             motion: None,
         }
@@ -1529,5 +1530,429 @@ fn retail_tank_crushes_a_soldier_and_plays_infantry_squish() {
         );
         let dies = |l: &&str| l.contains("Die");
         assert_eq!(log.lines().filter(dies).count(), 0);
+    }
+}
+
+#[test]
+fn force_shield_cues_play_once_at_exact_ticks_respect_sight_reload_owner_and_missing_files() {
+    use yr_formats::audio::{encode_wav, Pcm};
+    use yr_sim::OWNER_ENEMY;
+
+    let dir = CaptureDir::new();
+    let root = dir.0.to_str().unwrap();
+    let rules_text = "\
+[BuildingTypes]\n0=GATECH\n1=GAPOWR\n2=GAREFN\n\
+[GATECH]\nSuperWeapon=MyShield\n\
+[MyShield]\nType=ForceShield\nRechargeTime=.01\nIsPowered=true\n\
+StartSound=ShieldOn\nSpecialSound=ShieldOff\n\
+[General]\nForceShieldRadius=4\nForceShieldDuration=90\n\
+ForceShieldBlackoutDuration=120\nForceShieldPlayFadeSoundTime=75\n";
+    let sound_text = "[ShieldOn]\nSounds=son\nVolume=90\n[ShieldOff]\nSounds=soff\nVolume=90\n";
+    let eva_text = "\
+[EVA_ForceShieldReady]\nAllied=ra\nRussian=rs\nYuri=ry\n\
+[EVA_ForceShieldActivated]\nAllied=aa\nRussian=as\nYuri=ay\n";
+    std::fs::write(dir.0.join("RULESMD.INI"), rules_text).unwrap();
+    std::fs::write(dir.0.join("SOUNDMD.INI"), sound_text).unwrap();
+    std::fs::write(dir.0.join("EVAMD.INI"), eva_text).unwrap();
+    for (i, stem) in ["son", "soff", "ra", "rs", "ry", "aa", "as", "ay"]
+        .into_iter()
+        .enumerate()
+    {
+        let wav = encode_wav(&Pcm {
+            sample_rate: 22_050,
+            channels: 1,
+            samples: vec![(i as i16 + 1) * 500; 16],
+        })
+        .unwrap();
+        std::fs::write(dir.0.join(format!("{stem}.WAV")), wav).unwrap();
+    }
+    let rules = yr_rules::Rules::load(
+        &yr_formats::IniFile::parse(rules_text),
+        &yr_formats::IniFile::default(),
+    );
+    let make_session = |country: Country, owner: u8| {
+        let mut s = crate::session::save_tests::fresh("GI", 200, None);
+        s.match_config.players[0].country = country;
+        s.kinds = vec!["GATECH".into(), "GAPOWR".into(), "GAREFN".into()];
+        s.sim.set_terrain(yr_sim::TerrainGrid::new(0, 0, 32, 32));
+        s.sim.configure_force_shield(&s.kinds, &rules);
+        s.sim.step(&[
+            Command::PlaceBuilding {
+                kind: 0,
+                x: 10,
+                y: 10,
+                w: 1,
+                h: 1,
+                hp: 400,
+                armor: 0,
+                power: -50,
+                owner,
+                role: yr_sim::Role::Combat,
+            },
+            Command::PlaceBuilding {
+                kind: 1,
+                x: 12,
+                y: 10,
+                w: 1,
+                h: 1,
+                hp: 400,
+                armor: 0,
+                power: 200,
+                owner,
+                role: yr_sim::Role::Combat,
+            },
+            Command::PlaceBuilding {
+                kind: 2,
+                x: 13,
+                y: 10,
+                w: 1,
+                h: 1,
+                hp: 400,
+                armor: 0,
+                power: 0,
+                owner,
+                role: yr_sim::Role::Combat,
+            },
+        ]);
+        s.sim.drain_events();
+        s
+    };
+
+    // Player full lifecycle: ready once, no replay on reload, start + activated
+    // on fire tick, fade once at 75 frames left (even with 3 covered buildings).
+    let mut s = make_session(Country::America, OWNER_PLAYER);
+    let out = dir.0.join("player");
+    std::fs::create_dir(&out).unwrap();
+    let mut scene = AudioScene::capture(root, "", &s, out.to_str().unwrap()).unwrap();
+    let mut ready_tick = None;
+    for _ in 0..20 {
+        s.step(&[]);
+        let events = s.sim.drain_events();
+        scene.update(&s, &events);
+        if s.sim.force_shield_ready(OWNER_PLAYER) && ready_tick.is_none() {
+            ready_tick = Some(s.sim.tick());
+        }
+    }
+    let ready_tick = ready_tick.expect("shield charged");
+
+    // Reloading while already ready must not replay EVA_ForceShieldReady.
+    let reload_ready = dir.0.join("reload-ready");
+    std::fs::create_dir(&reload_ready).unwrap();
+    let mut reloaded_scene =
+        AudioScene::capture(root, "", &s, reload_ready.to_str().unwrap()).unwrap();
+    let mut s_ready = make_session(Country::America, OWNER_PLAYER);
+    let saved_ready = snapshot::encode(&s).unwrap();
+    snapshot::restore(&mut s_ready, &saved_ready).unwrap();
+    for _ in 0..5 {
+        s_ready.step(&[]);
+        let ev = s_ready.sim.drain_events();
+        reloaded_scene.update(&s_ready, &ev);
+    }
+    reloaded_scene.finish().unwrap();
+    let reload_log = std::fs::read_to_string(reload_ready.join("audio-cues.tsv")).unwrap();
+    assert!(
+        !reload_log.contains("EVA_ForceShieldReady"),
+        "loaded ready match replayed ready line: {reload_log}"
+    );
+
+    // Fire and advance past the 75-frame fade point (duration 90 -> fire + 15).
+    s.step(&[Command::FireForceShield {
+        owner: OWNER_PLAYER,
+        x: 12,
+        y: 10,
+    }]);
+    let fire_tick = s.sim.tick();
+    let events = s.sim.drain_events();
+    scene.update(&s, &events);
+    let mut saved_before_fade = None;
+    let mut saved_at_fade = None;
+    for step in 1..=25 {
+        s.step(&[]);
+        let events = s.sim.drain_events();
+        scene.update(&s, &events);
+        if step == 10 {
+            saved_before_fade = Some(snapshot::encode(&s).unwrap());
+        }
+        if step == 15 {
+            saved_at_fade = Some(snapshot::encode(&s).unwrap());
+        }
+    }
+    scene.finish().unwrap();
+    let lines: Vec<String> = std::fs::read_to_string(out.join("audio-cues.tsv"))
+        .unwrap()
+        .lines()
+        .skip(1)
+        .filter(|l| l.contains("Shield") || l.contains("ForceShield"))
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            format!("{ready_tick}\tEva\tEVA_ForceShieldReady\tra"),
+            format!("{fire_tick}\tEffect\tShieldOn\tson"),
+            format!("{fire_tick}\tEva\tEVA_ForceShieldActivated\taa"),
+            format!("{}\tEffect\tShieldOff\tsoff", fire_tick + 15),
+        ],
+        "expected each player cue once at its exact tick"
+    );
+
+    // Reloading before the fade tick plays fade once at 75 left; reloading at 75 does not.
+    for (name, bytes, expect_fade) in [
+        ("before-fade", saved_before_fade.unwrap(), true),
+        ("at-fade", saved_at_fade.unwrap(), false),
+    ] {
+        let mut copy = make_session(Country::America, OWNER_PLAYER);
+        snapshot::restore(&mut copy, &bytes).unwrap();
+        let sub = dir.0.join(name);
+        std::fs::create_dir(&sub).unwrap();
+        let mut sub_scene = AudioScene::capture(root, "", &copy, sub.to_str().unwrap()).unwrap();
+        for _ in 0..10 {
+            copy.step(&[]);
+            let ev = copy.sim.drain_events();
+            sub_scene.update(&copy, &ev);
+        }
+        sub_scene.finish().unwrap();
+        let log = std::fs::read_to_string(sub.join("audio-cues.tsv")).unwrap();
+        let count = log.lines().filter(|l| l.contains("ShieldOff")).count();
+        assert_eq!(count, usize::from(expect_fade), "{name}: {log}");
+    }
+
+    // Another owner's shield is completely silent and never speaks.
+    let mut enemy = make_session(Country::America, OWNER_ENEMY);
+    let enemy_out = dir.0.join("enemy");
+    std::fs::create_dir(&enemy_out).unwrap();
+    let mut enemy_scene =
+        AudioScene::capture(root, "", &enemy, enemy_out.to_str().unwrap()).unwrap();
+    for _ in 0..20 {
+        enemy.step(&[]);
+        let ev = enemy.sim.drain_events();
+        enemy_scene.update(&enemy, &ev);
+    }
+    assert!(enemy.sim.force_shield_ready(OWNER_ENEMY));
+    enemy.step(&[Command::FireForceShield {
+        owner: OWNER_ENEMY,
+        x: 12,
+        y: 10,
+    }]);
+    let ev = enemy.sim.drain_events();
+    enemy_scene.update(&enemy, &ev);
+    for _ in 0..25 {
+        enemy.step(&[]);
+        let ev = enemy.sim.drain_events();
+        enemy_scene.update(&enemy, &ev);
+    }
+    enemy_scene.finish().unwrap();
+    let enemy_log = std::fs::read_to_string(enemy_out.join("audio-cues.tsv")).unwrap();
+    assert_eq!(
+        enemy_log.lines().count(),
+        1,
+        "another owner's shield must be silent: {enemy_log}"
+    );
+
+    // Sight: an enemy shield hidden under shroud stays silent too.
+    let mut dark = make_session(Country::America, OWNER_ENEMY);
+    dark.sim.enable_exploration(vec![0; dark.kinds.len()]);
+    let dark_out = dir.0.join("dark");
+    std::fs::create_dir(&dark_out).unwrap();
+    let mut dark_scene = AudioScene::capture(root, "", &dark, dark_out.to_str().unwrap()).unwrap();
+    for _ in 0..15 {
+        dark.step(&[]);
+        let ev = dark.sim.drain_events();
+        dark_scene.update(&dark, &ev);
+    }
+    dark.step(&[Command::FireForceShield {
+        owner: OWNER_ENEMY,
+        x: 12,
+        y: 10,
+    }]);
+    let ev = dark.sim.drain_events();
+    dark_scene.update(&dark, &ev);
+    for _ in 0..25 {
+        dark.step(&[]);
+        let ev = dark.sim.drain_events();
+        dark_scene.update(&dark, &ev);
+    }
+    dark_scene.finish().unwrap();
+    let dark_log = std::fs::read_to_string(dark_out.join("audio-cues.tsv")).unwrap();
+    assert_eq!(
+        dark_log.lines().count(),
+        1,
+        "unseen enemy shield must stay silent: {dark_log}"
+    );
+
+    // Positioned start and fade sounds follow the spatial pan callback.
+    let mut panned = make_session(Country::America, OWNER_PLAYER);
+    let pan_out = dir.0.join("panned");
+    std::fs::create_dir(&pan_out).unwrap();
+    let mut pan_scene = AudioScene::capture(root, "", &panned, pan_out.to_str().unwrap()).unwrap();
+    for _ in 0..15 {
+        panned.step(&[]);
+        let ev = panned.sim.drain_events();
+        pan_scene.update_spatial(&panned, &ev, |_, _| 0.75, |_, _, _| 0.75);
+    }
+    panned.step(&[Command::FireForceShield {
+        owner: OWNER_PLAYER,
+        x: 12,
+        y: 10,
+    }]);
+    let ev = panned.sim.drain_events();
+    pan_scene.update_spatial(&panned, &ev, |_, _| 0.75, |_, _, _| 0.75);
+    for _ in 0..20 {
+        panned.step(&[]);
+        let ev = panned.sim.drain_events();
+        pan_scene.update_spatial(&panned, &ev, |_, _| 0.75, |_, _, _| 0.75);
+    }
+    pan_scene.finish().unwrap();
+    let wav =
+        yr_formats::audio::decode_wav(&std::fs::read(pan_out.join("audio.wav")).unwrap()).unwrap();
+    let (left_energy, right_energy) = wav
+        .samples
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .fold((0i64, 0i64), |(l, r), f| {
+            (l + i64::from(f[0]).abs(), r + i64::from(f[1]).abs())
+        });
+    assert!(
+        right_energy > left_energy,
+        "positive pan shifts Force Shield start and fade energy to the right channel"
+    );
+
+    // All three sides resolve their own EVA samples, and missing files stay silent.
+    for (side, ready_s, act_s) in [
+        (Side::Allied, "ra", "aa"),
+        (Side::Soviet, "rs", "as"),
+        (Side::Yuri, "ry", "ay"),
+    ] {
+        let mut bank = SoundBank::new(AssetFs::open(&dir.0).unwrap(), "", side);
+        assert_eq!(
+            bank.cue("EVA_ForceShieldReady", Bus::Eva).unwrap().sample,
+            ready_s
+        );
+        assert_eq!(
+            bank.cue("EVA_ForceShieldActivated", Bus::Eva)
+                .unwrap()
+                .sample,
+            act_s
+        );
+    }
+    let missing = CaptureDir::new();
+    std::fs::write(missing.0.join("RULESMD.INI"), rules_text).unwrap();
+    let mut missing_s = make_session(Country::America, OWNER_PLAYER);
+    let mut missing_scene = AudioScene::capture(
+        missing.0.to_str().unwrap(),
+        "",
+        &missing_s,
+        missing.0.to_str().unwrap(),
+    )
+    .unwrap();
+    for _ in 0..15 {
+        missing_s.step(&[]);
+        let ev = missing_s.sim.drain_events();
+        missing_scene.update(&missing_s, &ev);
+    }
+    missing_s.step(&[Command::FireForceShield {
+        owner: OWNER_PLAYER,
+        x: 12,
+        y: 10,
+    }]);
+    let ev = missing_s.sim.drain_events();
+    missing_scene.update(&missing_s, &ev);
+    for _ in 0..25 {
+        missing_s.step(&[]);
+        let ev = missing_s.sim.drain_events();
+        missing_scene.update(&missing_s, &ev);
+    }
+    missing_scene.finish().unwrap();
+    let missing_log = std::fs::read_to_string(missing.0.join("audio-cues.tsv")).unwrap();
+    assert_eq!(missing_log.lines().count(), 1);
+}
+
+#[test]
+fn retail_force_shield_presentation_matches_every_installed_table_entry() {
+    let install = super::retail_directory();
+    if !install.is_dir() {
+        eprintln!("skip: retail install not present");
+        return;
+    }
+    let fs = AssetFs::open(&install).unwrap();
+    let rules_ini = fs.read_ini("RULESMD.INI").unwrap();
+    let art_ini = fs.read_ini("ARTMD.INI").unwrap();
+    let rules = yr_rules::Rules::load(&rules_ini, &art_ini);
+
+    // Invoke animation and its artwork.
+    assert_eq!(
+        rules.globals.force_shield_invoke_anim.as_deref(),
+        Some("FORCSHLD")
+    );
+    let anim_sec = art_ini
+        .section("FORCSHLD")
+        .expect("[FORCSHLD] in ARTMD.INI");
+    assert_eq!(anim_sec.get("Rate"), Some("450"));
+    assert_eq!(anim_sec.get_bool("Translucent"), Some(true));
+    assert_eq!(anim_sec.get("Translucency"), Some("25"));
+    let mut sprites =
+        yr_render::sprites::SpriteBank::open(install.to_str().unwrap(), "EB1.MMX").unwrap();
+    assert_eq!(sprites.force_shield_invoke_anim(), Some("FORCSHLD"));
+    assert!(sprites.effect_alive("FORCSHLD", 0));
+    assert!(sprites.effect_alive("FORCSHLD", 43));
+    assert!(!sprites.effect_alive("FORCSHLD", 44));
+    let frame0 = sprites.get_effect("FORCSHLD", 0).unwrap();
+    assert_eq!((frame0.w, frame0.h), (140, 136));
+    assert!(frame0.rgba.as_chunks::<4>().0.iter().any(|p| p[3] == 191));
+
+    // Building tint: ForceShieldColor=6 into [ColorAdd].
+    assert_eq!(rules.globals.force_shield_color, Some(6));
+    assert_eq!(rules.force_shield_color_add(), Some([0, 0, 24]));
+    assert_eq!(yr_render::color_add_rgb([0, 0, 24]), [0, 0, 197]);
+
+    // Start and fade sounds and fade lead time.
+    let audio_rules = yr_rules::force_shield_audio(&rules_ini, &["GATECH".into()]);
+    assert_eq!(
+        audio_rules.start_sound.as_deref(),
+        Some("ForceShieldStarting")
+    );
+    assert_eq!(audio_rules.fade_sound.as_deref(), Some("ForceShieldFading"));
+    assert_eq!(audio_rules.fade_time, Some(75));
+    let mut bank = SoundBank::new(AssetFs::open(&install).unwrap(), "", Side::Allied);
+    let start = bank.cue("ForceShieldStarting", Bus::Effect).unwrap();
+    assert_eq!(start.sample, "sforceon");
+    assert!(!start.playback.pcm.samples.is_empty());
+    let fade = bank.cue("ForceShieldFading", Bus::Effect).unwrap();
+    assert_eq!(fade.sample, "sforceof");
+    assert!(!fade.playback.pcm.samples.is_empty());
+
+    // Announcer lines across all three sides.
+    for (side, ready_sample, act_sample) in [
+        (Side::Allied, "ceva132", "ceva133"),
+        (Side::Soviet, "csof132", "csof133"),
+        (Side::Yuri, "cyur132", "cyur133"),
+    ] {
+        let mut side_bank = SoundBank::new(AssetFs::open(&install).unwrap(), "", side);
+        let ready = side_bank.cue("EVA_ForceShieldReady", Bus::Eva).unwrap();
+        assert_eq!(ready.sample, ready_sample);
+        assert!(!ready.playback.pcm.samples.is_empty());
+        let activated = side_bank.cue("EVA_ForceShieldActivated", Bus::Eva).unwrap();
+        assert_eq!(activated.sample, act_sample);
+        assert!(!activated.playback.pcm.samples.is_empty());
+    }
+
+    // Aiming and refused cursors in MOUSE.SHA.
+    let cursors = crate::cursor::Art::load(&fs);
+    for (kind, first) in [
+        (crate::cursor::Kind::ForceShield, 450),
+        (crate::cursor::Kind::NoForceShield, 460),
+    ] {
+        assert_eq!(kind.frames(), (first, 10));
+        assert_eq!(kind.hotspot(), (27, 21));
+        for tick in 0..10 {
+            assert!(cursors.has_visible_frame(
+                (140, 110),
+                (70.0, 55.0),
+                kind,
+                tick,
+                GameSpeed::Normal
+            ));
+        }
     }
 }

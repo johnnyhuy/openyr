@@ -1763,8 +1763,21 @@ only when it is off, so saves from before the choice load and re-encode
 byte for byte, and a match with it off stays off across a save and a
 restart. The checkbox starts a new match only. Loading a saved game
 from the front menu keeps the save's own shield choice and cameo, with
-the box either way. The shield artwork on buildings, the targeting cursor,
-sounds and computer player use are later slices.
+the box either way.
+
+The presentation values are also read through `yr-rules`:
+`[General] ForceShieldInvokeAnim=FORCSHLD`,
+`[General] ForceShieldPlayFadeSoundTime=75`,
+`[AudioVisual] ForceShieldColor=6` indexing into `[ColorAdd]`, and
+`StartSound=ForceShieldStarting` and `SpecialSound=ForceShieldFading` on
+the `Type=ForceShield` superweapon. `[ColorAdd]` stores RGB565 additive
+entries (`0..=31`, `0..=63`, `0..=31`) in first-seen key order, bounded
+to 256 unique entries; index 6 is `HighBlue=0,0,24`. Invalid entries
+stay `None` in their slot so later indices do not shift, and out-of-range
+indices disable the tint. See `docs/formats/cursors.md`,
+`docs/formats/effects.md` and `docs/formats/audio.md` for the cursor,
+animation, building tint and sound policies. Computer player use remains
+separate work.
 
 ## AI teams
 

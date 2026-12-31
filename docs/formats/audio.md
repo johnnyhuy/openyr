@@ -966,3 +966,31 @@ The authored tests use distinct constant levels at 1, 2 and 4 kHz to
 check the mixed frames. A separate test routes a move through the installed
 sound bank, mutes speech before stopping, and checks the output returns
 to silence. Spatial attenuation and exact audible comparisons remain open.
+
+## Force Shield sounds and announcer (#687)
+
+Installed `RULESMD.INI` assigns `StartSound=ForceShieldStarting` and
+`SpecialSound=ForceShieldFading` on `[ForceShieldSpecial]`, and
+`ForceShieldPlayFadeSoundTime=75` in `[General]`. `SOUNDMD.INI` maps those
+events to `sforceon` and `sforceof` at 90 percent volume. `EVAMD.INI` maps
+`EVA_ForceShieldReady` to `ceva132`, `csof132` and `cyur132`, and
+`EVA_ForceShieldActivated` to `ceva133`, `csof133` and `cyur133` for the
+Allied, Russian and Yuri voices.
+
+OpenYR resolves these names from merged rules without hard-coding the
+superweapon or sound event names. Only the player's own Force Shield makes a
+sound. That another owner's shield stays silent is an assumption.
+`EVA_ForceShieldReady` queues once when the player's shield finishes charging
+and does not replay when loading a match whose shield is already ready.
+Firing queues `EVA_ForceShieldActivated` once and plays `StartSound` once
+panned at the target cell when that cell is in sight. Following the
+[Ares Force Shield page](https://ares-developers.github.io/Ares-docs/new/superweapons/types/protect.html),
+`SpecialSound` plays once when `ForceShieldPlayFadeSoundTime` frames of cover
+remain on a visible player building (even when multiple buildings are covered),
+and resumes accurately after loading a save from earlier in the cover window
+without replaying if loaded at the fade tick itself. Missing rules or missing
+samples stay silent.
+
+Exact original-game timing, spatial attenuation, and whether another owner's
+visible Force Shield plays positioned sound effects in stock Yuri's Revenge
+have not been measured against the original game.
