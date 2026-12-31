@@ -983,6 +983,29 @@ fn hostile_stuck_build_saves_are_refused() {
     sim.save_bytes().unwrap();
 }
 
+/// A computer stops deciding when no enemy is left, so a finished structure
+/// can wait for longer than it otherwise would. The match must still save.
+#[test]
+fn a_wait_that_outlives_the_last_enemy_can_be_saved() {
+    let mut sim = issue_1821_sim(true);
+    let waits = |sim: &Sim| {
+        let lines = &sim.ai().unwrap().stuck_builds.as_ref().unwrap().lines;
+        lines.get(&BIG).and_then(|line| line.stuck)
+    };
+    while waits(&sim).is_none() {
+        run(&mut sim, 1);
+    }
+    let since = waits(&sim).unwrap();
+    let last = sim.buildings.iter().find(|b| b.owner == P).unwrap().id;
+    sim.step(&[Command::Destroy { id: last }]);
+    run(&mut sim, 2 * GIVE_UP);
+    assert_eq!(waits(&sim), Some(since));
+    let saved = sim.save_bytes().unwrap();
+    let mut loaded = Sim::from_save_bytes(&saved).unwrap();
+    assert_eq!(loaded.state_hash(), sim.state_hash());
+    loaded.step(&[]);
+}
+
 /// The search as it was before it skipped cells it had already tested.
 fn ring_search(sim: &Sim, candidate: &BuildingSpec) -> Option<(u16, u16)> {
     let bases: Vec<_> = sim
