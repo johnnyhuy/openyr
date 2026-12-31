@@ -516,6 +516,16 @@ The cell contributes to the state hash only when present. Saves without a
 queued deposit omit the field. Older readers can reject a save containing
 the new field.
 
+New matches set `nearest_refinery` inside `vehicle_turn_rates` with its
+own state hash tag and carry it through Restart (#1789). While a loaded
+ordinary harvester is returning or unloading in such a match, it stores
+the chosen building ID in `refinery` and omits it once unset. Loading
+checks that the flag is enabled, the unit is a loaded non-slave harvester
+returning or unloading, the target is a live refinery of the same owner,
+and an unloading harvester stands beside that refinery's footprint. Older
+saves omit both fields, keep the first-built refinery choice and re-encode
+byte for byte.
+
 ## Building occupants
 
 New skirmishes with eligible structures store a per-kind garrison table,

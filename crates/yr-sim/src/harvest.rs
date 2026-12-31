@@ -2,13 +2,16 @@
 use crate::{garrison, Harvest, PlayerSight, Role, Sim, Unit, OWNER_PLAYER};
 
 #[cfg(test)]
+mod refinery_tests;
+#[cfg(test)]
 mod tests;
 
 impl Unit {
     pub(super) fn cancel_harvest(&mut self) {
-        if self.harvest != Harvest::Idle {
+        if self.harvest != Harvest::Idle || self.refinery.is_some() {
             self.harvest = Harvest::Idle;
             self.resume_ore = None;
+            self.refinery = None;
             garrison::stop_entry(self);
         }
     }

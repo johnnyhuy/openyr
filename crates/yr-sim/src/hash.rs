@@ -193,6 +193,10 @@ pub(crate) fn unit(h: &mut Hasher, u: &crate::Unit) {
         h.write_u64(u64::from(x));
         h.write_u64(u64::from(y));
     }
+    if let Some(refinery) = u.refinery {
+        h.write_u64(u64::from_be_bytes(*b"REFINERY"));
+        h.write_u64(u64::from(refinery));
+    }
     h.write_u64(u64::from(u.blocked));
     if u.enslaver.is_some() || u.capacity != 0 || u.gather_ticks != 0 {
         h.write_u64(0x534C4156);
@@ -394,6 +398,9 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     }
     if sim.uses_measured_steering() {
         h.write_u64(u64::from_be_bytes(*b"STEER005"));
+    }
+    if sim.uses_nearest_refinery() {
+        h.write_u64(u64::from_be_bytes(*b"REFNEAR1"));
     }
     if let Some(kinds) = sim.turret_kinds() {
         h.write_u64(u64::from_be_bytes(*b"TURRETS1"));

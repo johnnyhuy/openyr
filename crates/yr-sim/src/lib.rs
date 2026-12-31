@@ -596,6 +596,9 @@ pub struct Unit {
     /// A deposit chosen while the current load is on its way to a refinery.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     resume_ore: Option<(u16, u16)>,
+    /// Chosen refinery for the current delivery in nearest-refinery matches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    refinery: Option<u32>,
     /// Consecutive ticks spent waiting on a cell another unit holds.
     blocked: u16,
     /// Structure this slave returns ore to. Ordinary units omit it.
@@ -672,6 +675,11 @@ impl Unit {
     /// Structure this slave hauls ore back to.
     pub fn master(&self) -> Option<u32> {
         self.enslaver
+    }
+
+    /// Refinery chosen for the current delivery, if any.
+    pub fn chosen_refinery(&self) -> Option<u32> {
+        self.refinery
     }
 }
 
@@ -963,6 +971,7 @@ impl Sim {
                         bails: 0,
                         harvest: Harvest::Idle,
                         resume_ore: None,
+                        refinery: None,
                         blocked: 0,
                         enslaver: None,
                         capacity: 0,
@@ -1067,6 +1076,7 @@ impl Sim {
                             self.lose_transport(id);
                         }
                     }
+                    self.forget_refinery(id);
                 }
                 Command::Destroy { id } => {
                     if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
@@ -1084,6 +1094,9 @@ impl Sim {
                             u.stance = None;
                             self.lose_transport(id);
                         }
+                    }
+                    if role != Role::Refinery {
+                        self.forget_refinery(id);
                     }
                 }
                 Command::Harvest { id } => self.order_harvest(id, None, sight),
@@ -1188,6 +1201,7 @@ impl Sim {
                 Command::Remove { id } => {
                     self.cancel_entry(id);
                     self.lose_transport(id);
+                    self.forget_refinery(id);
                     self.units.retain(|u| u.id != id);
                 }
                 Command::Produce { .. }
@@ -1500,7 +1514,8 @@ impl Sim {
                             // An exhausted deposit must not leave a route to empty ground.
                             garrison::stop_entry(&mut self.units[i]);
                             if self.units[i].bails > 0 {
-                                if let Some(rc) = self.dock_cell(i) {
+                                self.units[i].refinery = None;
+                                if let Some(rc) = self.choose_dock(i) {
                                     self.units[i].harvest = Harvest::ToRefinery(rc.0, rc.1);
                                 } else {
                                     self.units[i].harvest = Harvest::Idle;
@@ -1522,7 +1537,8 @@ impl Sim {
                             _ => BAIL_ORE,
                         };
                         if self.units[i].bails >= self.carry_limit(i) {
-                            if let Some(rc) = self.dock_cell(i) {
+                            self.units[i].refinery = None;
+                            if let Some(rc) = self.choose_dock(i) {
                                 self.units[i].harvest = Harvest::ToRefinery(rc.0, rc.1);
                             } else {
                                 self.units[i].harvest = Harvest::Idle;
@@ -1535,14 +1551,20 @@ impl Sim {
                     }
                 }
                 Harvest::ToRefinery(rx, ry) => {
-                    let Some(rcell) = self.dock_cell(i) else {
+                    let prev_refinery = self.units[i].refinery;
+                    let Some(rcell) = self.choose_dock(i) else {
+                        self.units[i].refinery = None;
                         self.units[i].target = None;
                         self.units[i].path.clear();
                         continue;
                     };
-                    if rcell != (rx, ry) {
+                    let switched = self.units[i].refinery != prev_refinery;
+                    if rcell != (rx, ry) || switched {
                         self.units[i].harvest = Harvest::ToRefinery(rcell.0, rcell.1);
                         self.units[i].path.clear();
+                        if switched {
+                            self.units[i].blocked = 0;
+                        }
                     }
                     if self.at_dock(i, cell) {
                         self.units[i].harvest = Harvest::Unloading(UNLOAD_TICKS);
@@ -1561,6 +1583,7 @@ impl Sim {
                     // Losing the refinery or moving away retains the cargo.
                     // Resume the approach and restart unloading at a live host.
                     if !self.at_dock(i, cell) {
+                        self.units[i].refinery = None;
                         self.units[i].harvest = Harvest::ToRefinery(u16::MAX, u16::MAX);
                         continue;
                     }
@@ -1573,6 +1596,7 @@ impl Sim {
                         economy.credits += value;
                         self.units[i].cargo = 0;
                         self.units[i].bails = 0;
+                        self.units[i].refinery = None;
                         self.events.push(Event::Unloaded {
                             id: self.units[i].id,
                             value,
@@ -1713,6 +1737,91 @@ impl Sim {
         }
     }
 
+    fn building_cell(origin: (u16, u16), size: (u16, u16)) -> (u16, u16) {
+        let cx = Fix::from_int(i32::from(origin.0)) + Fix::from_raw(i32::from(size.0) * 128);
+        let cy = Fix::from_int(i32::from(origin.1)) + Fix::from_raw(i32::from(size.1) * 128);
+        (
+            cx.to_int_floor().max(0) as u16,
+            cy.to_int_floor().max(0) as u16,
+        )
+    }
+
+    pub(crate) fn live_refinery(&self, owner: u8, id: u32) -> Option<((u16, u16), (u16, u16))> {
+        if let Some(b) = self
+            .buildings
+            .iter()
+            .find(|b| b.id == id && b.owner == owner && b.role == Role::Refinery && b.hp > 0)
+        {
+            return Some((b.cell, b.size));
+        }
+        self.units
+            .iter()
+            .find(|u| u.id == id && u.owner == owner && u.role == Role::Refinery && u.hp > 0)
+            .map(|u| {
+                (
+                    (
+                        u.x.to_int_floor().max(0) as u16,
+                        u.y.to_int_floor().max(0) as u16,
+                    ),
+                    (1, 1),
+                )
+            })
+    }
+
+    /// Nearest live owned refinery to this unit; ties go to the lower id.
+    fn nearest_refinery(&self, index: usize) -> Option<(u32, (u16, u16))> {
+        let unit = &self.units[index];
+        if let Some(b) = self
+            .buildings
+            .iter()
+            .filter(|b| b.owner == unit.owner && b.role == Role::Refinery && b.hp > 0)
+            .min_by_key(|b| {
+                let (bx, by) = b.centre();
+                (dist2(bx - unit.x, by - unit.y), b.id)
+            })
+        {
+            return Some((b.id, Self::building_cell(b.cell, b.size)));
+        }
+        self.units
+            .iter()
+            .filter(|u| u.owner == unit.owner && u.role == Role::Refinery && u.hp > 0)
+            .min_by_key(|u| (dist2(u.x - unit.x, u.y - unit.y), u.id))
+            .map(|u| {
+                (
+                    u.id,
+                    (
+                        u.x.to_int_floor().max(0) as u16,
+                        u.y.to_int_floor().max(0) as u16,
+                    ),
+                )
+            })
+    }
+
+    /// Keep a live owned choice, or pick the nearest refinery when needed.
+    fn choose_dock(&mut self, index: usize) -> Option<(u16, u16)> {
+        if self.units[index].enslaver.is_some() || !self.uses_nearest_refinery() {
+            return self.dock_cell(index);
+        }
+        let owner = self.units[index].owner;
+        if let Some(id) = self.units[index].refinery {
+            if let Some((origin, size)) = self.live_refinery(owner, id) {
+                return Some(Self::building_cell(origin, size));
+            }
+            self.units[index].refinery = None;
+        }
+        let (id, cell) = self.nearest_refinery(index)?;
+        self.units[index].refinery = Some(id);
+        Some(cell)
+    }
+
+    pub(crate) fn forget_refinery(&mut self, id: u32) {
+        for unit in &mut self.units {
+            if unit.refinery == Some(id) {
+                unit.refinery = None;
+            }
+        }
+    }
+
     /// Where this gatherer unloads. Slaves use their own structure.
     fn dock_cell(&self, index: usize) -> Option<(u16, u16)> {
         let unit = &self.units[index];
@@ -1769,6 +1878,15 @@ impl Sim {
                 return false;
             };
             return beside_footprint(building.cell, building.size, cell);
+        }
+        if self.uses_nearest_refinery() {
+            let Some(id) = unit.refinery else {
+                return false;
+            };
+            let Some((origin, size)) = self.live_refinery(unit.owner, id) else {
+                return false;
+            };
+            return beside_footprint(origin, size, cell);
         }
         self.beside_refinery(unit.owner, cell)
     }
@@ -1834,8 +1952,12 @@ impl Sim {
             let cell = (u.x.to_int_floor() as u16, u.y.to_int_floor() as u16);
             let docked = if u.enslaver == Some(id) {
                 beside_footprint(host.cell, host.size, cell)
+            } else if u.enslaver.is_some() {
+                false
+            } else if self.uses_nearest_refinery() {
+                u.refinery == Some(id) && beside_footprint(host.cell, host.size, cell)
             } else {
-                u.enslaver.is_none() && first.id == id && self.beside_refinery(u.owner, cell)
+                first.id == id && self.beside_refinery(u.owner, cell)
             };
             docked.then_some(UNLOAD_TICKS.saturating_sub(left))
         })
@@ -2236,6 +2358,7 @@ impl Sim {
         }
         self.units.retain(|u| u.hp > 0);
         for (id, origin, facing) in dead {
+            self.forget_refinery(id);
             self.garrisons.orders.remove(&id);
             self.engineers.orders.remove(&id);
             self.transports.orders.remove(&id);
@@ -2422,6 +2545,7 @@ impl Sim {
             cargo: 0,
             bails: 0,
             resume_ore: None,
+            refinery: None,
             harvest: if s.role == Role::Harvester {
                 Harvest::ToOre(u16::MAX, u16::MAX)
             } else {

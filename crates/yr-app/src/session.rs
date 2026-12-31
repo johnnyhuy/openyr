@@ -874,6 +874,7 @@ pub struct SetupMode {
     saved_setup: Option<u64>,
     measured_steering: bool,
     crushing: bool,
+    nearest_refinery: bool,
     walk_out: bool,
     roll_out: bool,
 }
@@ -885,6 +886,7 @@ impl From<MatchRules> for SetupMode {
             saved_setup: None,
             measured_steering: true,
             crushing: true,
+            nearest_refinery: true,
             walk_out: true,
             roll_out: true,
         }
@@ -942,6 +944,7 @@ pub(crate) fn load_with_setup(
         match_rules: mode.rules,
         measured_steering: mode.measured_steering,
         crushing: mode.crushing,
+        nearest_refinery: mode.nearest_refinery,
         walk_out: mode.walk_out,
         roll_out: mode.roll_out,
         legacy_auto_starts: false,
@@ -1115,6 +1118,7 @@ pub fn setup(
             match_rules: MatchRules::Current,
             measured_steering: true,
             crushing: true,
+            nearest_refinery: true,
             walk_out: true,
             roll_out: true,
             legacy_auto_starts: false,
@@ -1207,6 +1211,7 @@ struct MatchSetup<'a> {
     match_rules: MatchRules,
     measured_steering: bool,
     crushing: bool,
+    nearest_refinery: bool,
     walk_out: bool,
     roll_out: bool,
     legacy_auto_starts: bool,
@@ -1230,6 +1235,7 @@ fn setup_profile(
         match_rules,
         measured_steering,
         crushing,
+        nearest_refinery,
         walk_out,
         roll_out,
         legacy_auto_starts,
@@ -1629,6 +1635,9 @@ fn setup_profile(
             if match_rules == MatchRules::Current {
                 if measured_steering {
                     sim.enable_measured_steering();
+                }
+                if nearest_refinery {
+                    sim.enable_nearest_refinery();
                 }
                 sim.enable_yard_turns(openings.iter().map(|opening| opening.vehicle_id));
                 sim.configure_turrets(&kinds, rules);
@@ -2556,6 +2565,7 @@ impl Session {
             return SetupMode {
                 measured_steering: self.sim.uses_measured_steering(),
                 crushing: self.sim.crushes_infantry(),
+                nearest_refinery: self.sim.uses_nearest_refinery(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
                 roll_out: self
                     .sim
@@ -3337,6 +3347,24 @@ pub(crate) mod save_tests {
             assert_eq!(restored.sim.crushes_infantry(), current);
             assert_eq!(restored.restart_mode().crushing, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_nearest_refinery_rule() {
+        assert!(SetupMode::from(MatchRules::Current).nearest_refinery);
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session.sim.enable_nearest_refinery();
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.uses_nearest_refinery(), current);
+            assert_eq!(restored.restart_mode().nearest_refinery, current);
         }
     }
 
