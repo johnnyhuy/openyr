@@ -619,3 +619,34 @@ fn veterancy_settings_match_the_installed_types() {
     assert_eq!(flags("GAWALL"), (Some(true), None));
     assert_eq!(flags("E2"), (None, None));
 }
+
+#[test]
+fn retail_beam_rules_and_global_colors_match_installed_weapons() {
+    let Some(r) = retail() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    assert_eq!(r.globals.rad_color, Some([0, 255, 0]));
+    assert_eq!(r.globals.chrono_beam_color, Some([128, 200, 255]));
+    assert_eq!(r.warheads.get("ChronoBeam").unwrap().temporal, Some(true));
+    assert_eq!(r.warheads.get("RadBeamWarhead").unwrap().temporal, None);
+    let prism = r.weapons.get("PrismShot").unwrap();
+    assert_eq!(prism.is_laser, Some(true));
+    assert_eq!(prism.laser_duration, Some(15));
+    assert_eq!(prism.is_house_color, Some(true));
+    assert_eq!(prism.laser_outer_spread, Some([0, 0, 0]));
+    let cow = r.weapons.get("CowShot").unwrap();
+    assert_eq!(cow.is_laser, Some(true));
+    assert_eq!(cow.laser_duration, Some(15));
+    assert_eq!(cow.laser_inner_color, Some([216, 0, 184]));
+    assert_eq!(cow.laser_outer_color, Some([80, 0, 88]));
+    assert_eq!(cow.laser_outer_spread, Some([0, 0, 0]));
+    let assault = r.weapons.get("AssaultBolt").unwrap();
+    assert_eq!(assault.is_electric_bolt, Some(true));
+    assert_eq!(assault.is_alternate_color, Some(true));
+    let deso = r.weapons.get("RadBeamWeapon").unwrap();
+    assert_eq!(deso.is_rad_beam, Some(true));
+    for w in r.weapons.iter().filter(|w| w.is_laser == Some(true)) {
+        assert_eq!(w.laser_duration, Some(15), "{}", w.id);
+    }
+}
