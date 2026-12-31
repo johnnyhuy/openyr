@@ -98,6 +98,12 @@ pub struct TechnoType {
     pub units_gain_self_heal: Option<i64>,
     pub repairable: Option<bool>,
     pub click_repairable: Option<bool>,
+    /// `Crusher=`: drives over crushable infantry.
+    pub crusher: Option<bool>,
+    /// `Crushable=`: infantry are crushable unless they say no.
+    pub crushable: Option<bool>,
+    /// `DeployedCrushable=`: overrides `Crushable=` in a firing position.
+    pub deployed_crushable: Option<bool>,
     pub unsellable: Option<bool>,
     /// `Factory=`: what a building produces (`UnitType`, `InfantryType`,
     /// `BuildingType`, `AircraftType`).
@@ -1032,6 +1038,9 @@ fn load_techno(
         units_gain_self_heal: int(sec, "UnitsGainSelfHeal"),
         repairable: sec.and_then(|x| x.get_bool("Repairable")),
         click_repairable: sec.and_then(|x| x.get_bool("ClickRepairable")),
+        crusher: sec.and_then(|x| x.get_bool("Crusher")),
+        crushable: sec.and_then(|x| x.get_bool("Crushable")),
+        deployed_crushable: sec.and_then(|x| x.get_bool("DeployedCrushable")),
         unsellable: sec.and_then(|x| x.get_bool("Unsellable")),
         factory: string(sec, "Factory"),
         harvester: sec.and_then(|x| x.get_bool("Harvester")),

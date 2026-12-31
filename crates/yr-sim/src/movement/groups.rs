@@ -125,6 +125,16 @@ fn reachable_stops(
 
 impl Routes<'_> {
     fn occupied_places(&self, owner: u8, members: &BTreeSet<u32>) -> BTreeMap<Cell, [bool; 3]> {
+        self.places_held_against(None, owner, members)
+    }
+
+    /// Leave out the infantry that this vehicle would drive over.
+    fn places_held_against(
+        &self,
+        vehicle: Option<&Unit>,
+        owner: u8,
+        members: &BTreeSet<u32>,
+    ) -> BTreeMap<Cell, [bool; 3]> {
         let mut used = BTreeMap::<Cell, [bool; 3]>::new();
         let mut reserve = |p, place: Option<usize>| {
             let taken = used.entry(p).or_default();
@@ -138,6 +148,7 @@ impl Routes<'_> {
             if u.loco == Loco::Fly
                 || !self.knows(u)
                 || (members.contains(&u.id) && !u.walking_out())
+                || vehicle.is_some_and(|v| self.sim.drives_over(v, u))
             {
                 continue;
             }
@@ -347,6 +358,7 @@ impl Sim {
             let mut used = routes.occupied_places(OWNER_PLAYER, ids);
             let foot = stops(grid, goal, Loco::Foot);
             let mut tracks = None;
+            let mut crushers = None;
             // Reserve whole vehicle tiles first. Other groups on this
             // tick retain their own clicks and any stops already assigned.
             members.sort_by_key(|u| u.loco == Loco::Foot);
@@ -365,6 +377,14 @@ impl Sim {
                 };
                 let x = i32::from(cx) + dx;
                 let y = i32::from(cy) + dy;
+                // Every crusher here has one owner, so they share this map.
+                let held = if self.can_crush(u) {
+                    crushers.get_or_insert_with(|| {
+                        routes.places_held_against(Some(u), OWNER_PLAYER, ids)
+                    })
+                } else {
+                    &used
+                };
                 let best = cells
                     .iter()
                     .copied()
@@ -372,9 +392,9 @@ impl Sim {
                         if (p != goal && orders.contains_key(&p)) || reserved.contains(&p) {
                             return false;
                         }
-                        let taken = used.get(&p).copied().unwrap_or_default();
+                        let taken = held.get(&p).copied().unwrap_or_default();
                         if vehicle {
-                            !taken.contains(&true)
+                            !assigned.contains(&p) && !taken.contains(&true)
                         } else {
                             taken.contains(&false)
                         }

@@ -231,6 +231,62 @@ from ticks 34 to 61 now agree. The display test starts one tick later.
 This tests continuity within OpenYR.
 The exact timing of this manoeuvre in the original remains unmeasured.
 
+## Driving over infantry (#1783)
+
+The installed rules set `Crusher=yes` on 29 vehicle types. Seventeen of
+the 65 infantry types set `Crushable=no`, including the Tesla Trooper,
+Desolator, Chrono Legionnaire and Tanya. Five set it to yes and 43 have
+no entry, among them the Conscript. GGI alone sets `DeployedCrushable`,
+to no. `CrushSound` is `InfantrySquish` on 56 infantry types.
+
+A comment in the rules file gives the default of `Crushable` as no.
+OpenYR treats infantry without an entry as crushable, because that is how
+players describe the game. A [unit guide](https://planetcnc.gamespy.com/View5307.html?game=5&id=44&view=Strategies.Detail)
+recommends Grizzlies for squashing Conscripts, as with most infantry. The
+[manual text](https://cnc.fandom.com/wiki/Tesla_trooper_(Red_Alert_2)) lists
+immunity to enemy tanks as a strength of the Tesla Trooper. Seventeen
+explicit refusals would also be redundant if the default were no. This has
+not been checked in the original game.
+
+In a new match a crusher on the ground drives through crushable enemy
+infantry without waiting or planning a way around them. Everyone in the
+tile that the hull centre enters dies on that tick. No weapon fires. The
+victim leaves through the same removal as other deaths, which clears
+selection and any attack on it. It cannot act later in the tick. A second
+vehicle arriving on that tick finds the tile already taken.
+
+Own and neutral units, uncrushable infantry and vehicles hold their tile
+as before, and one of them protects an enemy sharing it. A GGI holds it
+once deployment has finished, not while setting up or packing. A soldier
+taking the first step out of a barracks or transport also holds the
+reserved tile. Neutral vehicles crush nobody. Aircraft and flying
+infantry are unaffected.
+
+Tiles already decide which units block each other, so they also decide
+contact. The original contact distance is unmeasured. Infantry in the
+corner of a tile can die before the hull visibly reaches them. Protection
+during deployment and while leaving a host are assumptions as well.
+
+A new match stores the resolved types. A save without that table keeps
+the earlier waiting and detours, its state hash and its bytes, including
+after a restart.
+
+`CrushSound` plays from the point of contact and replaces `DieSound`. An
+empty value is silent, and a type without the key keeps its ordinary death
+sound. Whether the original plays both is unmeasured. No sequence or
+animation in the installed art is named for a crushed soldier.
+`CrushWarhead` selects ordinary infantry death 2, but its comments describe
+a warhead for absolute damage throughout the code. OpenYR leaves no body.
+
+These parts are not modelled. They are tracked in #1792.
+
+- `OmniCrusher` and `OmniCrushResistant` between vehicles, with `TankCrush`.
+- Crushable walls and fences.
+- Computer players choosing to crush (`AutoCrush` and `Crush=1.8`). Their
+  vehicles only crush infantry on a route they already follow.
+- Infantry moving out of the way. `PlayerScatter=no` suggests that a
+  player's own units stay put.
+
 ## Infantry group moves (#1116)
 
 In a private offline skirmish on level ground at speed 3, I selected

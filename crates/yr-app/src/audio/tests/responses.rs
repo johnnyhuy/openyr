@@ -360,3 +360,106 @@ fn steering_through_a_redirect_keeps_one_trip_until_stop() {
         }
     }
 }
+
+#[test]
+fn a_crushed_soldier_plays_its_own_cue_from_the_contact_point() {
+    use yr_sim::Fix;
+    let rules = "[InfantryTypes]\n0=Rifle\n1=Plain\n2=Quiet\n\
+        [VehicleTypes]\n0=Tank\n[Tank]\nCrusher=yes\n\
+        [Rifle]\nCrushSound=Squish\nDieSound=Groan\n\
+        [Plain]\nDieSound=Groan\n\
+        [Quiet]\nCrushSound=\nDieSound=Groan\n";
+    let kinds = ["Tank", "Rifle", "Plain", "Quiet"].map(String::from);
+    let table = yr_rules::Rules::load(&yr_formats::IniFile::parse(rules), &Default::default());
+    // Only the contact cue has a position on the stage.
+    for (kind, seen, cue, pan) in [
+        (1, true, Some("Squish\tsquish"), -0.5),
+        (2, true, Some("Groan\tgroan"), 0.0),
+        (3, true, None, 0.0),
+        (1, false, None, 0.0),
+    ] {
+        let fs = AssetFs::from_files(vec![
+            ("RULESMD.INI".into(), rules.as_bytes().to_vec()),
+            (
+                "SOUNDMD.INI".into(),
+                b"[Squish]\nSounds=squish\n[Groan]\nSounds=groan".to_vec(),
+            ),
+            ("squish.wav".into(), constant(8000)),
+            ("groan.wav".into(), constant(8000)),
+        ]);
+        let mut session = drive_session("Tank");
+        session.kinds = kinds.to_vec();
+        session.sim.set_field_timing(vec![5, 0, 0, 0]);
+        session.sim.configure_crushing(&session.kinds, &table);
+        session
+            .sim
+            .set_terrain(yr_sim::TerrainGrid::new(0, 0, 8, 4));
+        session.sim.step(&[
+            Command::Spawn {
+                kind,
+                x: Fix::from_int(2),
+                y: Fix::ZERO,
+                loco: yr_sim::terrain::Loco::Foot,
+                speed: Fix::ZERO,
+                hp: 100,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id: 2,
+                owner: yr_sim::OWNER_ENEMY,
+            },
+        ]);
+        session.sim.drain_events();
+        let dir = CaptureDir::new();
+        let mut scene = AudioScene::for_match(
+            SoundBank::new(fs, "", Side::Allied),
+            &session,
+            Output::Capture(Recorder::new(&dir.0).unwrap()),
+        );
+        let mut contact = None;
+        for step in 0..120 {
+            let drive = [Command::Move {
+                id: 1,
+                x: Fix::from_int(6),
+                y: Fix::ZERO,
+            }];
+            session.sim.step(if step == 0 { &drive } else { &[] });
+            let events = session.sim.drain_events();
+            if events.iter().any(|e| matches!(e, Event::Crushed { .. })) {
+                contact = Some(session.sim.tick());
+                scene.entities.get_mut(&2).unwrap().in_sight = seen;
+            }
+            scene.update_spatial(
+                &session,
+                &events,
+                |_, _| 0.0,
+                |id, x, y| {
+                    // The victim is gone, so only the event places the cue.
+                    assert_eq!((id, x, y), (2, Fix::from_int(2), Fix::ZERO));
+                    -0.5
+                },
+            );
+        }
+        let contact = contact.unwrap();
+        scene.finish().unwrap();
+        let log = std::fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+        let effects: Vec<_> = log.lines().filter(|l| l.contains("\tEffect\t")).collect();
+        let expected: Vec<_> = cue
+            .map(|cue| format!("{contact}\tEffect\t{cue}"))
+            .into_iter()
+            .collect();
+        assert_eq!(effects, expected, "kind {kind}, seen {seen}");
+        let wav = decode_wav(&std::fs::read(dir.0.join("audio.wav")).unwrap()).unwrap();
+        let peak = |side: usize| {
+            wav.samples[side..]
+                .iter()
+                .step_by(2)
+                .max()
+                .copied()
+                .unwrap()
+        };
+        assert_eq!(peak(0) > peak(1), pan < 0.0, "kind {kind}");
+        assert_eq!(peak(0) > 0, cue.is_some(), "kind {kind}");
+    }
+}

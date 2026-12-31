@@ -541,6 +541,114 @@ target = "yr-app --bin openyr"
 test = "restart_keeps_the_saved_match_simulation_rules"
 
 [[scenario]]
+scope = "A crusher keeps the pace of an open road through one or several enemies, a full tile and a diagonal"
+state = "implemented"
+issue = 1783
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "a_crusher_keeps_its_pace_through_enemy_infantry"
+
+[[scenario]]
+scope = "Contact falls on the tick the hull centre enters the tile. The original contact distance is unmeasured"
+state = "approximate"
+issue = 1783
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "contact_is_the_tick_the_hull_centre_enters_the_tile"
+
+[[scenario]]
+scope = "Own, neutral and uncrushable units, vehicles and a shared tile block a crusher exactly as without the table"
+state = "implemented"
+issue = 1783
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "other_units_still_hold_the_tile"
+
+[[scenario]]
+scope = "A deployed GGI holds its tile until it packs. Protection while setting up or packing is unmeasured"
+state = "approximate"
+issue = 1783
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "a_completed_firing_position_blocks_until_it_packs"
+
+[[scenario]]
+scope = "Infantry on the first step out of a host and flying units are not crushed"
+state = "implemented"
+issue = 1783
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "infantry_leaving_a_host_and_aircraft_are_not_crushed"
+
+[[scenario]]
+scope = "Two vehicles making contact on one tick cause a single death in unit order"
+state = "implemented"
+issue = 1783
+groups = ["movement", "combat", "determinism"]
+target = "yr-sim --lib"
+test = "two_vehicles_reaching_one_victim_leave_a_single_death"
+
+[[scenario]]
+scope = "A walking or firing victim cannot act after contact"
+state = "implemented"
+issue = 1783
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "a_moving_or_firing_victim_stops_acting_on_contact"
+
+[[scenario]]
+scope = "A save on any tick before, during or after contact reaches the same state and bytes"
+state = "implemented"
+issue = 1783
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "reloading_at_any_tick_reaches_the_same_state"
+
+[[scenario]]
+scope = "A save without the crushing table keeps waiting on infantry and encodes the same bytes"
+state = "implemented"
+issue = 1783
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "an_older_save_keeps_waiting_and_encodes_the_same_bytes"
+
+[[scenario]]
+scope = "Restarting a restored match keeps the crushing profile it was saved with"
+state = "implemented"
+issue = 1783
+groups = ["movement", "save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_the_saved_crushing_profile"
+
+[[scenario]]
+scope = "CrushSound replaces DieSound and pans from the contact point. Whether the original plays both is unmeasured"
+state = "approximate"
+issue = 1783
+groups = ["audio", "combat"]
+target = "yr-app --lib"
+test = "a_crushed_soldier_plays_its_own_cue_from_the_contact_point"
+
+[[scenario]]
+scope = "A crushed squad leaves no drawn, clickable or selected unit. No installed art is named for a crushed body"
+state = "approximate"
+issue = 1783
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_van_drives_through_a_squad_and_leaves_nothing_to_select"
+
+[[scenario]]
+scope = "OmniCrusher against vehicles, crushable walls and computer players choosing to crush"
+state = "missing"
+issue = 1792
+groups = ["movement", "combat"]
+
+[[scenario]]
+scope = "Infantry scattering out of the way of a vehicle"
+state = "missing"
+issue = 1792
+groups = ["movement"]
+
+[[scenario]]
 scope = "A displayed half turn agrees with eight slower steering steps"
 state = "implemented"
 issue = 1561

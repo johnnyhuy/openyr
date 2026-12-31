@@ -873,6 +873,7 @@ pub struct SetupMode {
     rules: MatchRules,
     saved_setup: Option<u64>,
     measured_steering: bool,
+    crushing: bool,
     walk_out: bool,
     roll_out: bool,
 }
@@ -883,6 +884,7 @@ impl From<MatchRules> for SetupMode {
             rules,
             saved_setup: None,
             measured_steering: true,
+            crushing: true,
             walk_out: true,
             roll_out: true,
         }
@@ -939,6 +941,7 @@ pub(crate) fn load_with_setup(
         seed,
         match_rules: mode.rules,
         measured_steering: mode.measured_steering,
+        crushing: mode.crushing,
         walk_out: mode.walk_out,
         roll_out: mode.roll_out,
         legacy_auto_starts: false,
@@ -1111,6 +1114,7 @@ pub fn setup(
             seed,
             match_rules: MatchRules::Current,
             measured_steering: true,
+            crushing: true,
             walk_out: true,
             roll_out: true,
             legacy_auto_starts: false,
@@ -1202,6 +1206,7 @@ struct MatchSetup<'a> {
     seed: u64,
     match_rules: MatchRules,
     measured_steering: bool,
+    crushing: bool,
     walk_out: bool,
     roll_out: bool,
     legacy_auto_starts: bool,
@@ -1224,6 +1229,7 @@ fn setup_profile(
         seed,
         match_rules,
         measured_steering,
+        crushing,
         walk_out,
         roll_out,
         legacy_auto_starts,
@@ -1607,6 +1613,9 @@ fn setup_profile(
         sim.configure_bursts(&kinds, rules);
         sim.configure_target_rules(&kinds, rules);
         sim.configure_defences(&kinds, rules);
+        if crushing {
+            sim.configure_crushing(&kinds, rules);
+        }
     }
     if use_turn_rates {
         let rates = kinds
@@ -2546,6 +2555,7 @@ impl Session {
         } else if self.sim.uses_yard_turns() {
             return SetupMode {
                 measured_steering: self.sim.uses_measured_steering(),
+                crushing: self.sim.crushes_infantry(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
                 roll_out: self
                     .sim
@@ -3300,6 +3310,33 @@ pub(crate) mod save_tests {
             crate::snapshot::restore(&mut restored, &saved).unwrap();
             assert_eq!(restored.sim.uses_measured_steering(), current);
             assert_eq!(restored.restart_mode().measured_steering, current);
+        }
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_crushing_profile() {
+        assert!(SetupMode::from(MatchRules::Current).crushing);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[InfantryTypes]\n0=GI\n[VehicleTypes]\n0=MTNK\n[GI]\nCost=200\n[MTNK]\nCrusher=yes\n",
+            ),
+            &Default::default(),
+        );
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session
+                    .sim
+                    .configure_crushing(&["GI".into(), "MTNK".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.crushes_infantry(), current);
+            assert_eq!(restored.restart_mode().crushing, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }
 
