@@ -98,6 +98,7 @@ impl Sim {
             unit.drive_turn = None;
             unit.drive_leg = None;
             unit.turret_aim = None;
+            unit.refinery = None;
             if let Some(weapon) = &mut unit.weapon {
                 weapon.source = None;
             }
@@ -471,6 +472,29 @@ impl Sim {
                             .as_ref()
                             .is_some_and(|g| g.cell(x, y).is_some()),
                     "invalid deposit after delivery",
+                )?;
+            }
+            if let Some(refinery) = u.refinery {
+                require(
+                    self.uses_nearest_refinery()
+                        && u.role == crate::Role::Harvester
+                        && u.enslaver.is_none()
+                        && u.bails > 0
+                        && matches!(
+                            u.harvest,
+                            crate::Harvest::ToRefinery(..) | crate::Harvest::Unloading(_)
+                        )
+                        && self
+                            .live_refinery(u.owner, refinery)
+                            .is_some_and(|(origin, size)| {
+                                !matches!(u.harvest, crate::Harvest::Unloading(_))
+                                    || crate::beside_footprint(
+                                        origin,
+                                        size,
+                                        crate::garrison::cell(u),
+                                    )
+                            }),
+                    "invalid chosen refinery",
                 )?;
             }
             require(u.gather_ticks <= 10_000, "gather interval out of range")?;

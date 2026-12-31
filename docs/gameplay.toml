@@ -2328,3 +2328,91 @@ issue = 1710
 groups = ["rendering"]
 target = "yr-app --lib"
 test = "front_saved_version_keeps_the_full_number_with_wide_glyphs"
+
+[[scenario]]
+scope = "A loaded harvester picks the nearer refinery, keeps that choice while driving and survives reloads. Nearest-first is an assumption not yet compared with the original game"
+state = "approximate"
+issue = 1789
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "loaded_harvester_picks_nearer_second_refinery_and_keeps_choice_while_driving"
+
+[[scenario]]
+scope = "Equal-distance refineries break ties to the lower building ID in either placement order"
+state = "approximate"
+issue = 1789
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "equal_distance_refineries_tie_break_to_lower_building_id"
+
+[[scenario]]
+scope = "Destroying, selling or capturing the chosen refinery redirects the harvester to a surviving owned refinery"
+state = "approximate"
+issue = 1789
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "destroying_selling_or_capturing_chosen_refinery_switches_to_survivor"
+
+[[scenario]]
+scope = "Two harvesters pick separate refineries and credit only their own owners"
+state = "approximate"
+issue = 1789
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "two_harvesters_pick_different_refineries_and_credit_their_owners"
+
+[[scenario]]
+scope = "A busy chosen refinery keeps perimeter queueing without switching to a farther refinery"
+state = "approximate"
+issue = 1789
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "busy_chosen_refinery_keeps_queueing_without_switching"
+
+[[scenario]]
+scope = "A refinery cut off by terrain, before or during the trip, gives way to the nearest one with a route"
+state = "approximate"
+issue = 1789
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "a_refinery_that_cannot_be_reached_gives_way_to_one_that_can"
+
+[[scenario]]
+scope = "Orders and packing up the chosen refinery, on the way or while unloading, leave a match that saves and reloads"
+state = "implemented"
+issue = 1789
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "orders_and_packing_up_leave_a_match_that_can_be_saved"
+
+[[scenario]]
+scope = "One refinery and slave miners keep their previous delivery paths with nearest-refinery enabled"
+state = "implemented"
+issue = 1789
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "one_refinery_and_slave_miners_behave_unchanged_with_nearest_refinery"
+
+[[scenario]]
+scope = "An older save keeps the first-built refinery choice byte for byte and hostile refinery fields fail validation"
+state = "implemented"
+issue = 1789
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "old_save_keeps_first_built_choice_and_rejects_hostile_refinery_choices"
+
+[[scenario]]
+scope = "Restarting a restored match keeps the nearest-refinery rule it was saved with"
+state = "implemented"
+issue = 1789
+groups = ["movement", "save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_the_saved_nearest_refinery_rule"
+
+[[scenario]]
+scope = "Shared building animation sampling tracks unloading at a second owned refinery"
+state = "implemented"
+issue = 1789
+groups = ["animation"]
+target = "yr-app --lib"
+test = "shared_building_state_tracks_unloading_at_a_second_refinery"

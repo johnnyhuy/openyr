@@ -175,6 +175,8 @@ pub(super) enum VehicleTiming {
         yard_turns: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         measured_steering: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        nearest_refinery: bool,
         #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
         turret_kinds: BTreeSet<u16>,
     },
@@ -329,11 +331,33 @@ impl Sim {
         )
     }
 
+    /// New matches send loaded harvesters to their nearest owned refinery.
+    /// Older saves omit the flag and keep the first-built refinery choice.
+    pub fn enable_nearest_refinery(&mut self) {
+        if let Some(VehicleTiming::Field {
+            nearest_refinery, ..
+        }) = &mut self.vehicle_turn_rates
+        {
+            *nearest_refinery = true;
+        }
+    }
+
+    pub fn uses_nearest_refinery(&self) -> bool {
+        matches!(
+            self.vehicle_turn_rates,
+            Some(VehicleTiming::Field {
+                nearest_refinery: true,
+                ..
+            })
+        )
+    }
+
     pub fn set_field_timing(&mut self, field_rates: Vec<u8>) {
         self.vehicle_turn_rates = Some(VehicleTiming::Field {
             field_rates,
             yard_turns: false,
             measured_steering: false,
+            nearest_refinery: false,
             turret_kinds: BTreeSet::new(),
         });
     }

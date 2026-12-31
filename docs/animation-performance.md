@@ -42,8 +42,8 @@ least N squared power contributions per redraw, even while idle.
 `BuildingAnimations` now samples power and the first host of each role once
 per redraw. Marker lookups search at most six roles in one owner's summary.
 The owner key is a u8, bounding the owner map to 256 entries. Refinery unloading
-still uses the simulation's authoritative docking query, once per owner with
-a refinery. That query's internal scans are unchanged; this is not a claim
+still uses the simulation's authoritative docking query, once per refinery
+since #1789. That query's internal scans are unchanged; this is not a claim
 that all simulation or refinery work is linear.
 
 Each redraw builds a fresh summary, including paused redraws. No cached tick,

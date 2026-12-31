@@ -1357,12 +1357,24 @@ and matches without field timing keep their immediate placement rules.
 
 The retail `GAREFN` art foundation is 4x3. Testing adjacency to the
 footprint centre leaves every accepted cell inside the blocked building,
-so a full harvester never delivers (#68). The prototype now accepts the
-exterior one-cell ring around the first owned refinery's whole footprint.
+so a full harvester never delivers (#68). The prototype accepts the
+exterior one-cell ring around the chosen owned refinery's whole footprint.
 The movement system approaches its centre and substitutes a standable
 cell outside it. Legacy refinery unit markers use a 1x1 footprint.
 This is a prototype docking policy; exact docking cells, queue reservations
 and Chrono Miner teleportation still need Wine validation.
+
+In new matches, a loaded ordinary harvester picks the live owned refinery
+nearest to it by squared lepton distance to the footprint centre, with ties
+going to the lower building ID (#1789). It makes that choice once when
+turning for home and keeps it until unloading finishes, choosing again only
+if that refinery is destroyed, sold or no longer owned, or if a river or
+wall leaves no way to it. It then takes the nearest one with a route. Units
+in the way do not count, so a busy refinery keeps the existing perimeter
+queueing. With no way to any refinery, the harvester waits. Slave miners still return only to their own
+structure, and older saves keep the first-built refinery choice. Picking
+the nearest refinery first is an engine assumption and has not been
+compared with the original game.
 
 The harvester must remain beside a live owned refinery throughout its
 30-tick unloading timer. Destroying the host preserves the cargo and

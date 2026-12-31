@@ -62,18 +62,19 @@ pub struct BuildingAnimations<'a> {
     sim: &'a Sim,
     session: Option<&'a crate::session::Session>,
     owners: BTreeMap<u8, BuildingOwner>,
+    unloading: BTreeMap<u32, u64>,
 }
 
 #[derive(Default)]
 struct BuildingOwner {
     power: (i64, i64),
     hosts: Vec<(yr_sim::Role, u32, Option<u64>)>,
-    unloading: Option<u64>,
 }
 
 impl<'a> BuildingAnimations<'a> {
     pub fn new(sim: &'a Sim) -> Self {
         let mut owners: BTreeMap<u8, BuildingOwner> = BTreeMap::new();
+        let mut unloading = BTreeMap::new();
         for b in sim.buildings() {
             let owner = owners.entry(b.owner).or_default();
             let power = b.effective_power();
@@ -81,6 +82,11 @@ impl<'a> BuildingAnimations<'a> {
                 owner.power.0 += power;
             } else {
                 owner.power.1 -= power;
+            }
+            if b.role == yr_sim::Role::Refinery {
+                if let Some(elapsed) = sim.refinery_unloading(b.id) {
+                    unloading.insert(b.id, u64::from(elapsed));
+                }
             }
             // Role has six variants, so this search stays bounded as bases grow.
             if !owner.hosts.iter().any(|h| h.0 == b.role) {
@@ -93,16 +99,10 @@ impl<'a> BuildingAnimations<'a> {
                 owner.hosts.push((host.role, host.id, production));
             }
         }
-        for owner in owners.values_mut() {
-            if let Some(host) = owner.hosts.iter().find(|h| h.0 == yr_sim::Role::Refinery) {
-                // Keep the simulation's docking policy in one place. Query only
-                // the first refinery per owner, never every building marker.
-                owner.unloading = sim.refinery_unloading(host.1).map(u64::from);
-            }
-        }
         Self {
             sim,
             owners,
+            unloading,
             session: None,
         }
     }
@@ -129,9 +129,7 @@ impl<'a> BuildingAnimations<'a> {
             } else {
                 host.and_then(|h| h.2)
             },
-            unloading: host
-                .filter(|h| h.0 == yr_sim::Role::Refinery)
-                .and_then(|_| owner?.unloading),
+            unloading: self.unloading.get(&b.id).copied(),
             red_health: self.sim.red_health(b),
             damaged: i128::from(b.hp) * 2 <= i128::from(b.max_hp),
             powered: owner.is_none_or(|o| o.power.0 >= o.power.1),

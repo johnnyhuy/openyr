@@ -115,6 +115,78 @@ fn shared_building_state_matches_independent_queries_through_host_churn() {
 }
 
 #[test]
+fn shared_building_state_tracks_unloading_at_a_second_refinery() {
+    let mut sim = Sim::new(11);
+    let mut grid = yr_sim::TerrainGrid::new(0, 0, 16, 10);
+    grid.set_resource(10, 4, yr_sim::terrain::Overlay::Ore, 40);
+    sim.set_terrain(grid);
+    sim.set_field_timing(vec![5]);
+    sim.enable_nearest_refinery();
+    sim.step(&[
+        Command::PlaceBuilding {
+            kind: 0,
+            x: 1,
+            y: 3,
+            w: 2,
+            h: 2,
+            hp: 1000,
+            armor: 0,
+            power: 0,
+            owner: yr_sim::OWNER_PLAYER,
+            role: Role::Refinery,
+        },
+        Command::PlaceBuilding {
+            kind: 0,
+            x: 11,
+            y: 3,
+            w: 2,
+            h: 2,
+            hp: 1000,
+            armor: 0,
+            power: 0,
+            owner: yr_sim::OWNER_PLAYER,
+            role: Role::Refinery,
+        },
+    ]);
+    let second = sim.buildings()[1].id;
+    let id = sim.next_id_peek();
+    sim.step(&[
+        Command::Spawn {
+            kind: 0,
+            x: Fix::from_int(10) + Fix::from_raw(128),
+            y: Fix::from_int(4) + Fix::from_raw(128),
+            loco: yr_sim::terrain::Loco::Track,
+            speed: Fix::from_raw(128),
+            hp: 100,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id,
+            owner: yr_sim::OWNER_PLAYER,
+        },
+        Command::AssignRole {
+            id,
+            role: Role::Harvester,
+        },
+        Command::Harvest { id },
+    ]);
+    let mut saw_unloading = false;
+    for _ in 0..600 {
+        sim.step(&[]);
+        compare(&sim);
+        if sim.refinery_unloading(second).is_some() {
+            saw_unloading = true;
+            let sample = BuildingAnimations::new(&sim);
+            assert_eq!(sample.get(&sim.buildings()[0]).unloading, None);
+            assert!(sample.get(&sim.buildings()[1]).unloading.is_some());
+            break;
+        }
+    }
+    assert!(saw_unloading, "harvester {id} unloaded at second refinery");
+}
+
+#[test]
 #[ignore = "manual presentation sampling probe; no CI timing threshold"]
 fn building_animation_scaling_probe() {
     use std::{hint::black_box, time::Instant};
