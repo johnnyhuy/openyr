@@ -41,6 +41,7 @@ pub mod sprites;
 mod terrain_art;
 pub use terrain_art::TerrainArt;
 mod voxels;
+pub use buildings::building_turret_mount;
 pub use voxels::{firing_offset, tilted_firing_offset};
 
 use std::collections::HashMap;
@@ -756,8 +757,53 @@ pub fn render_parsed_map_with_cancel(
                     let (fx, fy) = art.and_then(|a| a.foundation).unwrap_or((1, 1));
                     let level = levels.get(&(obj.x, obj.y)).copied().unwrap_or(0);
                     let (cx, top) = cell_screen(obj.x, obj.y, level);
-                    jobs.push(Job {
-                        key: u32::from(obj.x) + u32::from(obj.y) + u32::from(fx) + u32::from(fy),
+                    let remap = Some(house_color(&rules_ini, &obj.owner));
+                    let key = u32::from(obj.x) + u32::from(obj.y) + u32::from(fx) + u32::from(fy);
+                    let turret_job = techno
+                        .and_then(|t| t.turret.as_ref())
+                        .filter(|t| t.is_voxel)
+                        .and_then(|t| {
+                            let tx = cx.checked_add(t.x)?;
+                            let ty = top.checked_add(t.y)?;
+                            let cache_key = format!(
+                                "TURRET:{}:{}",
+                                t.anim.to_ascii_uppercase(),
+                                image.to_ascii_uppercase()
+                            );
+                            let ok = vxl_cache
+                                .entry(cache_key.clone())
+                                .or_insert_with(|| {
+                                    voxels::VoxelModel::load_building_turret(vfs, &t.anim, &image)
+                                })
+                                .is_some();
+                            ok.then(|| {
+                                (
+                                    t.z_adjust > 0,
+                                    Job {
+                                        key,
+                                        cx: tx,
+                                        cy: ty,
+                                        file: None,
+                                        frame: 0,
+                                        unit: true,
+                                        kind: Some(yr_rules::TechnoKind::Building),
+                                        overlay: OverlayArt::Ordinary,
+                                        marker: None,
+                                        shadow: false,
+                                        remap,
+                                        voxel: Some((
+                                            cache_key,
+                                            voxels::unit_rotation(obj.initial_facing()),
+                                            voxels::VoxelStyle::Vehicle { shadow: None },
+                                        )),
+                                        cell: (obj.x, obj.y),
+                                        scenery: false,
+                                    },
+                                )
+                            })
+                        });
+                    let base_job = Job {
+                        key,
                         cx,
                         cy: top,
                         file: Some(file),
@@ -767,11 +813,22 @@ pub fn render_parsed_map_with_cancel(
                         overlay: OverlayArt::Ordinary,
                         marker: None,
                         shadow: true,
-                        remap: Some(house_color(&rules_ini, &obj.owner)),
+                        remap,
                         voxel: None,
                         cell: (obj.x, obj.y),
                         scenery: false,
-                    });
+                    };
+                    match turret_job {
+                        Some((true, turret)) => {
+                            jobs.push(turret);
+                            jobs.push(base_job);
+                        }
+                        Some((false, turret)) => {
+                            jobs.push(base_job);
+                            jobs.push(turret);
+                        }
+                        None => jobs.push(base_job),
+                    }
                 }
                 None => {
                     markers += 1;
@@ -838,7 +895,7 @@ pub fn render_parsed_map_with_cancel(
         let drill_light = matches!(job.overlay, OverlayArt::Drill)
             .then(|| lighting::drill_light(&map.ini, lights.building_level(job.cell)));
         let light = match job.kind {
-            Some(yr_rules::TechnoKind::Building) if job.voxel.is_none() => {
+            Some(yr_rules::TechnoKind::Building) => {
                 let level = lights.building_level(job.cell);
                 lights.building(level)
             }
@@ -1109,7 +1166,14 @@ pub(crate) fn live_building_art(
         .techno(kind)
         .filter(|t| t.kind == yr_rules::TechnoKind::Building)?;
     let art = techno.art.as_ref()?;
-    buildings::BuildingArt::load(vfs, art_ini, &techno.image, &art.section, theater)
+    buildings::BuildingArt::load(
+        vfs,
+        art_ini,
+        &techno.image,
+        &art.section,
+        theater,
+        techno.turret.as_ref(),
+    )
 }
 
 /// SHP names to try for building image `image`: NewTheater art swaps the

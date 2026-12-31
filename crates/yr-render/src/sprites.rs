@@ -5,7 +5,7 @@
 //! map renderer's shadow pass.
 
 pub use crate::buildings::{has_powered_loop, BuildingAnimation, ConstructionClip, PlacementClip};
-use crate::buildings::{BuildingArt, Layer, Overlay};
+use crate::buildings::{BuildingArt, Layer, Overlay, TurretArt};
 use crate::check_render_cancel;
 use std::collections::{HashMap, HashSet, VecDeque};
 use yr_assets::{AssetFs, Theater};
@@ -17,6 +17,8 @@ mod cache_tests;
 mod decoded_cache;
 mod model_cache;
 mod passenger;
+#[cfg(test)]
+mod turret_tests;
 use decoded_cache::DecodedCache;
 
 /// Alpha value marking a shadow pixel (darken the destination by half).
@@ -330,6 +332,19 @@ pub struct BuildingSprites<'a> {
     pub layers: Vec<&'a Sprite>,
     /// The first layer above a vehicle on the factory ramp.
     pub roof_start: Option<usize>,
+    /// Index in `layers` of a projected voxel turret, if any.
+    pub turret_index: Option<usize>,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct TurretSpriteKey {
+    anim: String,
+    image: String,
+    facing: u8,
+    remap: [u8; 3],
+    offset: (i32, i32),
+    light_level: Option<u16>,
+    tint: Option<[u8; 3]>,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -395,6 +410,7 @@ pub struct SpriteBank {
     map_structures: HashMap<(String, u16, u16), MapStructure>,
     map_unit_kinds: HashSet<String>,
     layers: DecodedCache<LayerKey>,
+    turrets: DecodedCache<TurretSpriteKey>,
     effects: crate::effects::Effects,
     projectiles: crate::projectiles::Projectiles,
 }
@@ -495,6 +511,7 @@ impl SpriteBank {
             map_structures,
             map_unit_kinds,
             layers: DecodedCache::default(),
+            turrets: DecodedCache::default(),
             effects: Default::default(),
             projectiles: Default::default(),
         })
@@ -1028,6 +1045,7 @@ impl SpriteBank {
                 layer.clip.frame_once(elapsed)
             }));
         }
+        let turret = art.turret.clone();
         // Reserve the base first, then retain every earlier layer in this
         // request. Later optional layers cannot evict the parent or each other.
         // A construction frame replaces the finished bib, roof and attachments.
@@ -1036,6 +1054,7 @@ impl SpriteBank {
             return Some(BuildingSprites {
                 bib: None,
                 roof_start: None,
+                turret_index: None,
                 layers: vec![self.layers.get(&k)?.as_ref()?],
             });
         }
@@ -1060,16 +1079,110 @@ impl SpriteBank {
                 .flatten()
                 .find(|key| self.cache_layer(key, &selected))
         });
+        let turret_key = turret.as_ref().and_then(|spec| {
+            self.cache_building_turret(spec, animation.turret_facing, remap, light_level, tint)
+                .map(|key| (key, spec.behind_base))
+        });
         // A missing base must still trigger the caller's fallback marker.
         self.layers.get(base)?.as_ref()?;
+        let mut layers: Vec<_> = selected
+            .into_iter()
+            .filter_map(|key| self.layers.get(key)?.as_ref())
+            .collect();
+        let mut turret_index = None;
+        if let Some((key, behind_base)) = turret_key {
+            if let Some(sprite) = self.turrets.get(&key).and_then(Option::as_ref) {
+                if behind_base {
+                    layers.insert(0, sprite);
+                    turret_index = Some(0);
+                    if let Some(start) = &mut roof_start {
+                        *start += 1;
+                    }
+                } else {
+                    turret_index = Some(layers.len());
+                    layers.push(sprite);
+                }
+            }
+        }
         Some(BuildingSprites {
             bib: bib.and_then(|key| self.layers.get(key)?.as_ref()),
             roof_start,
-            layers: selected
-                .into_iter()
-                .filter_map(|key| self.layers.get(key)?.as_ref())
-                .collect(),
+            turret_index,
+            layers,
         })
+    }
+
+    fn cache_building_turret(
+        &mut self,
+        turret: &TurretArt,
+        facing: u8,
+        remap: [u8; 3],
+        light_level: Option<u16>,
+        tint: Option<[u8; 3]>,
+    ) -> Option<TurretSpriteKey> {
+        let key = TurretSpriteKey {
+            anim: turret.anim.clone(),
+            image: turret.image.clone(),
+            facing,
+            remap,
+            offset: turret.offset,
+            light_level,
+            tint,
+        };
+        if !self.turrets.contains_key(&key) {
+            let model_key = (
+                format!("{}:{}", turret.anim, turret.image),
+                model_cache::ModelVariant {
+                    turret: 0,
+                    empty_rack: false,
+                    building_turret: true,
+                },
+            );
+            let loaded = if self.voxels.contains_key(&model_key) {
+                None
+            } else {
+                Some(crate::voxels::VoxelModel::load_building_turret(
+                    &self.vfs,
+                    &turret.anim,
+                    &turret.image,
+                ))
+            };
+            let model = loaded
+                .as_ref()
+                .or_else(|| self.voxels.get(&model_key))?
+                .as_ref();
+            let sprite = model.and_then(|model| {
+                let mut paint = crate::voxels::VoxelPaint::plain(
+                    &self.unit_pal,
+                    Some(remap),
+                    crate::voxels::VoxelStyle::Vehicle { shadow: None },
+                )
+                .with_lighting(
+                    crate::voxels::light_table(&self.vfs),
+                    self.lights.building(light_level),
+                    &self.houses,
+                );
+                paint.tint = tint;
+                let mut sprite = crate::voxels::animated_sprite(
+                    model,
+                    crate::voxels::unit_rotation(facing),
+                    &[],
+                    paint,
+                )?;
+                sprite.ax = sprite.ax.checked_sub(turret.offset.0)?;
+                sprite.ay = sprite.ay.checked_sub(turret.offset.1)?;
+                Some(sprite)
+            });
+            if let Some(loaded) = loaded {
+                self.voxels.insert(model_key, loaded);
+            }
+            self.turrets.insert(key.clone(), sprite, &[]);
+        }
+        self.turrets
+            .get(&key)
+            .and_then(Option::as_ref)
+            .is_some()
+            .then_some(key)
     }
 
     /// Sprite for rules type `id` facing `facing` (sim convention: 0 is
@@ -1165,6 +1278,7 @@ impl SpriteBank {
             let variant = model_cache::ModelVariant {
                 turret: self.passenger_art.variant(&id, unit.passenger),
                 empty_rack: t.no_spawn_alt && unit.empty_rack,
+                building_turret: false,
             };
             return self
                 .voxel_sprite(

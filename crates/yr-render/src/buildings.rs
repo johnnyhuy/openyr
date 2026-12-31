@@ -9,6 +9,22 @@ use yr_formats::{IniFile, IniSection, ShpFile};
 /// The live blitter takes the tile centre, half a tile below that vertex.
 pub(crate) const CANVAS_OFFSET: (i32, i32) = (0, -crate::HALF_H);
 
+/// Screen offset from a building's foundation centre (`b.centre()`) to its
+/// turret mount origin, in native pixels.
+pub fn building_turret_mount(
+    turret: &yr_rules::BuildingTurret,
+    foundation: (u8, u8),
+) -> (f32, f32) {
+    let dcx = (f32::from(foundation.0.max(1)) - 1.0) * 0.5;
+    let dcy = (f32::from(foundation.1.max(1)) - 1.0) * 0.5;
+    let centre_x = (dcx - dcy) * crate::HALF_W as f32;
+    let centre_y = (dcx + dcy) * crate::HALF_H as f32;
+    (
+        (CANVAS_OFFSET.0 + turret.x) as f32 - centre_x,
+        (CANVAS_OFFSET.1 + turret.y) as f32 - centre_y,
+    )
+}
+
 /// State sampled from the simulation when a building is drawn.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct BuildingAnimation {
@@ -32,6 +48,8 @@ pub struct BuildingAnimation {
     pub powered: bool,
     /// True while Force Shield protection covers the building.
     pub shielded: bool,
+    /// Aimed direction for a structure's turret (sim convention: 0 is cell -Y, clockwise).
+    pub turret_facing: u8,
 }
 
 #[derive(Clone)]
@@ -92,6 +110,15 @@ impl Overlay {
     }
 }
 
+#[derive(Clone)]
+pub(crate) struct TurretArt {
+    pub anim: String,
+    pub image: String,
+    pub offset: (i32, i32),
+    pub behind_base: bool,
+    pub reach: (u32, u32),
+}
+
 pub(crate) struct BuildingArt {
     pub base: Layer,
     pub construction: Option<Layer>,
@@ -102,6 +129,7 @@ pub(crate) struct BuildingArt {
     pub special: Overlay,
     pub shell: [Overlay; 3],
     pub roof: Overlay,
+    pub turret: Option<TurretArt>,
 }
 
 #[derive(Clone, Copy)]
@@ -141,7 +169,7 @@ impl BuildingArt {
             .chain(&self.idle);
         let reach =
             |offset: i32, length: u16| offset.unsigned_abs() + u32::from(length).div_ceil(2);
-        std::iter::once(&self.base)
+        let mut extent = std::iter::once(&self.base)
             .chain(&self.bib)
             .chain(layers.filter_map(|layer| layer.normal.as_ref()))
             .fold((0, 0), |(x, y), layer| {
@@ -149,7 +177,24 @@ impl BuildingArt {
                     x.max(reach(layer.offset.0, layer.size.0)),
                     y.max(reach(layer.offset.1, layer.size.1)),
                 )
-            })
+            });
+        if let Some(turret) = &self.turret {
+            extent.0 = extent.0.max(
+                turret
+                    .offset
+                    .0
+                    .unsigned_abs()
+                    .saturating_add(turret.reach.0),
+            );
+            extent.1 = extent.1.max(
+                turret
+                    .offset
+                    .1
+                    .unsigned_abs()
+                    .saturating_add(turret.reach.1),
+            );
+        }
+        extent
     }
 
     pub fn load(
@@ -158,6 +203,7 @@ impl BuildingArt {
         image: &str,
         section: &str,
         theater: Theater,
+        turret: Option<&yr_rules::BuildingTurret>,
     ) -> Option<Self> {
         let section = ini.section(section)?;
         let offset = CANVAS_OFFSET;
@@ -166,6 +212,9 @@ impl BuildingArt {
             .get("BibShape")
             .and_then(|name| load_layer(vfs, ini, name, theater, offset, true, Playback::State));
         let overlay = |key: &str, playback| load_overlay(vfs, ini, section, theater, key, playback);
+        let turret = turret
+            .filter(|t| t.is_voxel)
+            .and_then(|t| load_turret(vfs, image, t));
         Some(Self {
             base,
             construction: construction_layer(vfs, ini, section, theater, offset),
@@ -181,8 +230,24 @@ impl BuildingArt {
             shell: ["UnderDoorAnim", "UnderRoofDoorAnim", "RoofDeployingAnim"]
                 .map(|key| overlay(key, Playback::State)),
             roof: overlay("DeployingAnim", Playback::State),
+            turret,
         })
     }
+}
+
+fn load_turret(vfs: &AssetFs, image: &str, turret: &yr_rules::BuildingTurret) -> Option<TurretArt> {
+    let offset = (
+        CANVAS_OFFSET.0.checked_add(turret.x)?,
+        CANVAS_OFFSET.1.checked_add(turret.y)?,
+    );
+    let model = crate::voxels::VoxelModel::load_building_turret(vfs, &turret.anim, image)?;
+    Some(TurretArt {
+        anim: turret.anim.to_ascii_uppercase(),
+        image: image.to_ascii_uppercase(),
+        offset,
+        behind_base: turret.z_adjust > 0,
+        reach: model.bounding_reach(),
+    })
 }
 
 fn load_overlay(
