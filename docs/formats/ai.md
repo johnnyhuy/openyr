@@ -264,16 +264,38 @@ With four tanks every two minutes it still had its yard in all 120 matches,
 before and after. With 12 tanks at ten minutes it destroyed them all in 99 of
 120, before and after.
 
-One start gives almost the same match for every seed. The computer's prebuilt
-base has a miner that nobody sends to work, which was so before #1813, so it
-lives on its 10,000 starting credits. The human's side had one strong power
-plant and sent a tank every four minutes. That was tried on the six maps with
-three speeds of tank, which either fought on the way or went straight for the
-yard. The Allied computer kept its yard in 25 of the 36 against 13 before.
-It kept 16 it had lost before and lost 4 it had kept. Those 4 are matches in
-which about 2,800 credits of guns and a plant left fewer tanks to replace the
-first losses. Buying no defence without a working miner kept only 11. With the
-miner sent to work the computer kept 31 against 20.
+A computer that starts with a built base gives almost the same match for every
+seed, so that start was measured on 30 installed maps instead, one match each.
+It has a miner that nobody sends to work, which was so before #1813, so an
+Allied or Soviet computer has only the credits it starts with. #1826 sends
+that miner out. The table has neither change, each alone, and both. Ten more
+maps were left out because they took too long to run (#1828).
+
+| Of 30 matches | Neither | Defences | Miners | Both |
+| --- | ---: | ---: | ---: | ---: |
+| Allied, four tanks every two minutes, yard kept | 7 | 4 | 19 | 13 |
+| Allied, 12 tanks at ten minutes, yard kept | 2 | 3 | 7 | 4 |
+| Allied, 12 tanks at ten minutes, all destroyed | 0 | 1 | 6 | 1 |
+| Soviet, four tanks every two minutes, yard kept | 30 | 29 | 30 | 30 |
+| Soviet, 12 tanks at ten minutes, yard kept | 29 | 23 | 29 | 29 |
+| Soviet, 12 tanks at ten minutes, all destroyed | 28 | 25 | 28 | 28 |
+
+So this start needs its miner. With no income, defences use up the credits that
+would have replaced lost tanks. With both changes neither of these two does worse
+than with none. An Allied computer would still do better with the miner alone. In
+its first three minutes it can spend about 2,800 credits on four Pillboxes and a
+power plant, and then has nothing left for tanks. Keeping back 4,000 or 6,000
+credits instead of 2,000 did not cure that. It only left almost no defences.
+Against one weaker attack the defences helped even without the miner. With a
+single tank every four minutes, on six maps with three speeds of tank, the
+Allied computer kept its yard in 25 of 36 matches against 13.
+
+The miner makes no difference to a Yuri computer. Against four tanks every two
+minutes it kept all 30 yards with and without the changes. It destroyed all 12
+tanks in 25 matches against 24, and kept its yard in 25 against 27.
+
+From a mobile start on the same 30 maps, every count with both changes was
+within one of the count with neither, for all three sides and both attacks.
 
 In an optimised build a search takes up to about 0.2 ms, on maps of 200x200
 and 277x277 cells. That holds for a full base among 620 units and for four
