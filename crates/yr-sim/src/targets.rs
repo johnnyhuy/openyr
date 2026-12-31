@@ -1,7 +1,7 @@
 //! Air and ground permissions belong to a firing slot. They do not depend
 //! on the projectile image or whether a weapon draws a trail.
 use crate::{
-    combat::{slot, OCCUPANT, PRIMARY, SECONDARY},
+    combat::{slot, types, Types, OCCUPANT, PRIMARY, SECONDARY},
     hash::Hasher,
     save::{require, SaveError},
     Sim, WeaponSpec,
@@ -84,11 +84,14 @@ pub(crate) struct TargetRules(BTreeMap<u16, Profile>);
 impl Sim {
     /// Missing tables preserve the target selection of older matches.
     pub fn configure_target_rules(&mut self, kinds: &[String], rules: &Rules) {
+        self.target_rules = TargetRules::load(&types(kinds, rules), rules);
+    }
+}
+
+impl TargetRules {
+    pub(crate) fn load(types: &Types<'_>, rules: &Rules) -> Self {
         let mut table = BTreeMap::new();
-        for (i, name) in kinds.iter().enumerate() {
-            let (Ok(kind), Some(t)) = (u16::try_from(i), rules.techno(name)) else {
-                continue;
-            };
+        for &(kind, t) in types {
             let mut profile = Profile::default();
             for (slot, name) in crate::combat::slots(t) {
                 if let Some(mask) = Targets::load(rules, name) {
@@ -111,21 +114,19 @@ impl Sim {
                     .as_deref()
                     .filter(|id| rules.weapons.get(id).is_some_and(|w| w.missile.is_none()))
                     .and_then(|id| WeaponSpec::trigger(rules, id))
-                    .filter(valid_air_weapon);
+                    .filter(WeaponSpec::hurts);
             }
             if !profile.slots.is_empty() {
                 table.insert(kind, profile);
             }
         }
-        self.target_rules = TargetRules(table);
+        Self(table)
     }
-}
 
-fn valid_air_weapon(w: &WeaponSpec) -> bool {
-    w.damage > 0 && w.range.raw() > 0 && w.rof_ticks > 0
-}
+    pub(crate) fn kinds(&self) -> impl Iterator<Item = &u16> {
+        self.0.keys()
+    }
 
-impl TargetRules {
     pub(crate) fn get(&self, kind: u16) -> Option<&Profile> {
         self.0.get(&kind)
     }
@@ -153,10 +154,7 @@ impl TargetRules {
                 "invalid projectile target slots",
             )?;
             if let Some(w) = p.air_weapon {
-                require(
-                    p.dedicated_air_slot() && valid_air_weapon(&w),
-                    "invalid air weapon",
-                )?;
+                require(p.dedicated_air_slot() && w.hurts(), "invalid air weapon")?;
                 crate::save::weapon(w)?;
             }
         }

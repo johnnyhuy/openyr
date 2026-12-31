@@ -199,6 +199,7 @@ fn retail_gunner_uses_the_loaded_weapon_and_report() {
             }
             let shot = |follow_up| Event::Fired {
                 follow_up,
+                elite: false,
                 secondary: false,
                 shooter: host,
                 target,

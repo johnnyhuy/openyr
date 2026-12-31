@@ -12,6 +12,7 @@ pub use front::{FrontAudioLoad, PreparedFrontAudio};
 pub use history::SoundHistory;
 pub use output::LiveOutput;
 
+use crate::effects::Gun;
 use crate::match_config::{GameSpeed, Side};
 use crate::session::{Outcome, Session};
 use bank::{Cue, MatchTheme};
@@ -817,7 +818,30 @@ impl AudioScene {
                         continue;
                     };
                     let rules = &self.bank.rules;
-                    let weapon = if let Event::GarrisonFired { kind, .. } = *event {
+                    // An elite names its own weapon in some slots.
+                    let muzzles = &session.particle_sources.muzzles;
+                    let elite = match *event {
+                        Event::GarrisonFired { kind, elite, .. } => {
+                            muzzles.elite_window(kind, elite)
+                        }
+                        Event::Fired {
+                            mode,
+                            secondary,
+                            elite,
+                            ..
+                        } => {
+                            let gun = Gun {
+                                mode,
+                                secondary,
+                                elite,
+                            };
+                            muzzles.elite_weapon(entity.kind_index, gun)
+                        }
+                        _ => None,
+                    };
+                    let weapon = if elite.is_some() {
+                        elite
+                    } else if let Event::GarrisonFired { kind, .. } = *event {
                         let Some(infantry) = session.kinds.get(usize::from(kind)) else {
                             continue;
                         };
@@ -841,9 +865,10 @@ impl AudioScene {
                         Event::Fired {
                             mode: None,
                             secondary,
+                            elite,
                             ..
                         } if !entity.is_building => {
-                            session.sim.missile_source(entity.kind_index, secondary)
+                            (session.sim).missile_source(entity.kind_index, secondary, elite)
                         }
                         _ => None,
                     };

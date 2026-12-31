@@ -1,6 +1,9 @@
 //! Keep recent visual cues even when advancing a match without a sprite bank.
 //! Rebuild clips from the current art without sending events back through the sim.
-use super::{Effect, EffectScene, Foundation, InfantryDeath, MAX_EFFECTS};
+use super::{
+    muzzle::Gun, muzzle_flash, window_flash, Effect, EffectScene, Foundation, InfantryDeath,
+    MAX_EFFECTS,
+};
 use crate::{animation::UnitAnimations, session::Session, visibility::Sight};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -94,6 +97,8 @@ enum Source {
         building: u32,
         kind: u16,
         slot: u8,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        elite: bool,
     },
     Unit {
         kind: u16,
@@ -108,6 +113,8 @@ enum Source {
         secondary: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         follow_up: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        elite: bool,
     },
     VehicleDestroyed {
         kind: u16,
@@ -172,6 +179,7 @@ impl Cue {
                 building: id,
                 kind,
                 slot,
+                elite,
                 ..
             } => {
                 let (x, y) = building(sim, id)
@@ -184,6 +192,7 @@ impl Cue {
                         building: id,
                         kind,
                         slot,
+                        elite,
                     },
                 )
             }
@@ -192,6 +201,7 @@ impl Cue {
                 mode,
                 secondary,
                 follow_up,
+                elite,
                 ..
             } => {
                 let (kind, facing, (x, y)) = firing_pose(sim, shooter)?;
@@ -206,6 +216,7 @@ impl Cue {
                         mode,
                         secondary,
                         follow_up,
+                        elite,
                     },
                 )
             }
@@ -276,8 +287,10 @@ impl Cue {
                     building: id,
                     kind,
                     slot,
+                    elite,
                 } => {
                     valid_id(id)
+                        && (!elite || sim.arms_elites())
                         && usize::from(kind) < kinds
                         && building(sim, id).is_none_or(|b| {
                             b.centre() == (self.x, self.y)
@@ -293,16 +306,20 @@ impl Cue {
                     mode,
                     secondary,
                     follow_up,
+                    elite,
                     ..
                 } => {
                     usize::from(kind) < kinds
+                        && (!elite || sim.arms_elites())
                         && super::particles::valid_tilt(tilt)
                         && site.is_none_or(|id| {
                             tilt == [0; 2]
                                 && valid_id(id)
                                 && mode.is_none()
                                 && !secondary
-                                && (!follow_up || sim.has_projectile_burst(kind, None, false))
+                                && !elite
+                                && (!follow_up
+                                    || sim.has_projectile_burst(kind, None, false, false))
                                 && building(sim, id).is_none_or(|b| {
                                     b.kind == kind && b.centre() == (self.x, self.y)
                                 })
@@ -310,7 +327,8 @@ impl Cue {
                         && mode.is_none_or(|m| {
                             !secondary
                                 && m < 64
-                                && (!follow_up || sim.has_projectile_burst(kind, mode, false))
+                                && (!follow_up
+                                    || sim.has_projectile_burst(kind, mode, false, elite))
                         })
                 }
                 Source::VehicleDestroyed { kind } | Source::InfantryDeath { kind, .. } => {
@@ -352,10 +370,11 @@ impl Cue {
                 building: id,
                 kind,
                 slot,
+                elite,
             } => {
                 let b = host(id)?;
-                let (name, offset) =
-                    bank.occupant_effect(kind_name(b.kind)?, kind_name(kind)?, slot)?;
+                let site = kind_name(b.kind)?;
+                let (name, offset) = window_flash(session, bank, site, (kind, elite), slot)?;
                 (name, Some(offset), Some(b.foundation))
             }
             Source::Unit {
@@ -366,14 +385,20 @@ impl Cue {
                 mode,
                 secondary,
                 follow_up,
+                elite,
             } => {
+                let gun = Gun {
+                    mode,
+                    secondary,
+                    elite,
+                };
                 offset = session
                     .particle_sources
                     .muzzles
-                    .point(kind, facing, mode, secondary, follow_up, tilt)
+                    .point(kind, facing, gun, follow_up, tilt)
                     .map_or((0., 0.), |(_, p)| p);
                 (
-                    bank.muzzle_effect_for_mode(kind_name(kind)?, facing, mode, secondary)?,
+                    muzzle_flash(session, bank, kind, facing, gun)?,
                     None,
                     site.and_then(host).map(|s| s.foundation),
                 )
@@ -602,12 +627,11 @@ impl History {
         let super::TrailLaunch {
             kind,
             facing,
-            mode,
-            secondary,
             follow_up,
             tilt,
             ..
         } = launch;
+        let gun = launch.gun();
         self.cues
             .iter()
             .rev()
@@ -620,12 +644,18 @@ impl History {
                     mode: m,
                     secondary: s,
                     follow_up: b,
+                    elite: e,
                     ..
                 } = cue.source
                 else {
                     return None;
                 };
-                ((kind, facing, mode, secondary, follow_up, tilt) == (k, f, m, s, b, t))
+                let fired = Gun {
+                    mode: m,
+                    secondary: s,
+                    elite: e,
+                };
+                ((kind, facing, gun, follow_up, tilt) == (k, f, fired, b, t))
                     .then_some((tick - cue.born, (cue.x, cue.y)))
             })
     }
@@ -651,6 +681,7 @@ impl History {
                     mode,
                     secondary,
                     follow_up,
+                    elite,
                     ..
                 } = cue.source
                 else {
@@ -664,6 +695,7 @@ impl History {
                     facing,
                     mode,
                     secondary,
+                    elite,
                     follow_up,
                     travelled: 0.,
                     height: 0,

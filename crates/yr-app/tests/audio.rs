@@ -260,6 +260,7 @@ fn routing_records_selection_orders_combat_production_and_result_without_changin
         &[
             Event::Fired {
                 follow_up: false,
+                elite: false,
                 secondary: false,
                 mode: None,
                 shooter: gi,
@@ -267,6 +268,7 @@ fn routing_records_selection_orders_combat_production_and_result_without_changin
             },
             Event::Fired {
                 follow_up: false,
+                elite: false,
                 secondary: false,
                 mode: None,
                 shooter: other_gi,

@@ -769,6 +769,7 @@ fn garrison_rival_is_inspectable_but_only_targetable_while_visible() {
             building: host,
             shooter: id,
             slot: 0,
+            elite: false,
             kind,
             target: scout,
         }];

@@ -1,10 +1,10 @@
 //! Timers belong to the firing unit. Each released missile is independent.
-use super::{Hasher, Launchers, Unit};
+use super::{Hasher, Unit};
 use crate::save::{require, SaveError};
 use serde::{Deserialize, Serialize};
 use std::num::NonZeroU16;
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RackSpec {
     regen: NonZeroU16,
@@ -80,46 +80,53 @@ impl Rack {
         }
     }
 
-    fn valid(&self, spec: RackSpec, next_id: u32, u: &Unit, reloads: [u32; 2]) -> bool {
-        let regen = spec.regen.get();
-        if self.left.iter().any(|&n| n > regen) || (!spec.paired() && self.left[1] != 0) {
-            return false;
-        }
+    /// Whether these timers follow from one release by this launcher. An
+    /// earlier rank can have filled the second slot with a longer reload.
+    fn valid(&self, spec: RackSpec, rof: u32, longest: Option<u16>, u: &Unit) -> bool {
         let Some(next) = self.pending else {
-            return true;
-        };
-        let Some(gap) = spec.second_after else {
             return false;
         };
-        let Some(elapsed) = gap.get().checked_sub(next.wait) else {
+        let Some(elapsed) = (spec.second_after).and_then(|gap| gap.get().checked_sub(next.wait))
+        else {
             return false;
         };
-        (1..next_id).contains(&next.target)
-            && next.target != u.id
-            && next.wait > 0
-            && self.left[0] == regen.saturating_sub(elapsed)
-            && self.left[1] <= next.wait
-            && reloads
-                .iter()
-                .any(|n| u.cooldown == n.saturating_sub(u32::from(elapsed)))
+        let second = longest.map_or(next.wait, |n| n.saturating_sub(elapsed));
+        next.wait > 0
+            && self.left[0] == spec.regen.get().saturating_sub(elapsed)
+            && self.left[1] <= second
+            && u.cooldown == rof.saturating_sub(u32::from(elapsed))
     }
 }
 
-impl Launchers {
-    pub fn validate_rack(
-        &self,
-        u: &Unit,
-        next_id: u32,
-        ranks: &crate::veterancy::Veterancy,
-    ) -> Result<(), SaveError> {
+impl crate::Sim {
+    pub(crate) fn validate_rack(&self, u: &Unit) -> Result<(), SaveError> {
         let Some(rack) = &u.rack else { return Ok(()) };
+        // A slot can still be counting down from before a promotion.
+        let fired: Vec<_> = self
+            .held_ranks(u)
+            .filter_map(|rank| {
+                let launcher = self.tables_at(u.kind, rank).launchers.0.get(&u.kind)?;
+                let w = self.veterancy.armed_at(u.kind, rank, launcher.weapon);
+                Some((launcher.rack?, w.rof_ticks))
+            })
+            .collect();
+        let regen = |paired: bool| {
+            (fired.iter())
+                .filter(|(spec, _)| !paired || spec.paired())
+                .map(|(spec, _)| spec.regen.get())
+                .max()
+        };
+        let mixed = fired.windows(2).any(|w| w[0].0 != w[1].0);
+        let longest = regen(true).filter(|_| mixed);
         require(
-            self.0.get(&u.kind).is_some_and(|launcher| {
-                let reloads = ranks.reloads(u, launcher.weapon.rof_ticks);
-                launcher
-                    .rack
-                    .is_some_and(|spec| rack.valid(spec, next_id, u, reloads))
-            }),
+            rack.left[0] <= regen(false).unwrap_or(0)
+                && rack.left[1] <= regen(true).unwrap_or(0)
+                && !fired.is_empty()
+                && rack.pending.is_none_or(|next| {
+                    (1..self.next_id).contains(&next.target)
+                        && next.target != u.id
+                        && (fired.iter()).any(|&(spec, rof)| rack.valid(spec, rof, longest, u))
+                }),
             "invalid missile rack",
         )
     }
@@ -136,6 +143,7 @@ impl crate::Sim {
     pub fn missile_rack_empty(&self, unit: &Unit) -> bool {
         !unit.slot_ready(false)
             && self
+                .tables_for(unit)
                 .launchers
                 .0
                 .get(&unit.kind)

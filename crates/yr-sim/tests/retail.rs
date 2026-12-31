@@ -247,7 +247,7 @@ fn retail_projectile_bursts_include_the_passenger_selected_missile() {
             .into_iter()
             .chain(t.weapons.keys().map(|&m| (Some(m), false)))
         {
-            if base.has_projectile_burst(k, mode, secondary) {
+            if base.has_projectile_burst(k, mode, secondary, false) {
                 active.push((t.id.as_str(), mode, secondary));
             }
         }

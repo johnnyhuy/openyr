@@ -88,7 +88,8 @@ fn check_site(name: &str, loco: Loco, report: &str, travelling: bool) {
             target,
             mode: None,
             secondary: false,
-            follow_up: false
+            follow_up: false,
+            elite: false,
         }),
         "{name} {events:?}"
     );

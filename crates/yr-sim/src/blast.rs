@@ -1,7 +1,7 @@
 //! Area damage from travelling rounds and instant flak. The slot survives
 //! the loss of the shooter and never depends on a presentation identifier.
 use crate::{
-    combat::{instant_fire, slot, InstantFire, ARMOR_COUNT, OCCUPANT},
+    combat::{instant_fire, slot, types, InstantFire, Types, ARMOR_COUNT, OCCUPANT},
     hash::Hasher,
     save::{require, SaveError, MAX_PROJECTILE_DAMAGE},
     terrain::Loco,
@@ -17,9 +17,11 @@ const SCALE: i64 = Decimal::ONE.units();
 /// Marks the profile a rank with `FIREPOWER` fires from the same slot. A key
 /// with it keeps that damage after the shooter is promoted or lost.
 const BOOSTED: u8 = 128;
+/// Marks a key into the profiles of the weapons an elite fires.
+const ELITE: u16 = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Key(u16, u8);
+pub(crate) struct Key(u16, u16);
 
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -147,38 +149,31 @@ impl Sim {
     /// Configure once after the garrison profiles. Old saves without this
     /// table keep direct damage on both live and future shots.
     pub fn configure_blasts(&mut self, kinds: &[String], rules: &Rules) {
-        let mut table = BTreeMap::new();
-        for (i, name) in kinds.iter().enumerate() {
-            let (Ok(kind), Some(t)) = (u16::try_from(i), rules.techno(name)) else {
-                continue;
-            };
-            let mut slots = BTreeMap::new();
-            let add = |slots: &mut BTreeMap<_, _>, name: &str, slot, w| {
-                let boosted = self.veterancy.boosted(kind, w);
-                for (slot, w) in [(slot, Some(w)), (slot | BOOSTED, boosted)] {
-                    if let Some(p) = w.and_then(|w| Profile::load(rules, name, w)) {
-                        slots.insert(slot, p);
-                    }
-                }
-            };
-            for (index, name) in crate::combat::slots(t) {
-                if let Some(w) = WeaponSpec::from_rules(rules, name) {
-                    add(&mut slots, name, index, w);
-                }
-            }
-            if let Some(w) = self
-                .garrison_fire_rules()
-                .and_then(|r| r.occupant_weapon(kind))
-            {
-                if let Some(id) = t.occupy_weapon.as_ref().or(t.primary.as_ref()) {
-                    add(&mut slots, id, OCCUPANT, w);
-                }
-            }
-            if !slots.is_empty() {
-                table.insert(kind, slots);
-            }
-        }
-        self.blasts = Blasts(table);
+        let windows = self.garrison_fire_rules();
+        let occupant = |kind| windows?.occupant_weapon(kind);
+        self.blasts = Blasts::load(&types(kinds, rules), rules, &self.veterancy, occupant);
+    }
+
+    fn blast_profile(&self, key: Key) -> Option<&Profile> {
+        let (table, key) = if key.elite() {
+            (&self.elites.tables.blasts, Key(key.0, key.1 & !ELITE))
+        } else {
+            (&self.blasts, key)
+        };
+        table.get(key)
+    }
+
+    pub(crate) fn validate_blast(&self, p: &crate::Projectile) -> Result<(), SaveError> {
+        require(
+            p.blast.is_none_or(|key| {
+                p.speed > Fix::ZERO
+                    && self.blast_profile(key).is_some_and(|profile| {
+                        !profile.airburst && profile.damage.contains(&p.damage)
+                    })
+                    && (!key.elite() || self.fired_by_elite(p.owner))
+            }),
+            "invalid projectile blast slot",
+        )
     }
 
     pub(crate) fn apply_blast(
@@ -188,7 +183,7 @@ impl Sim {
         centre: (Fix, Fix),
         origin: Option<ShotOrigin>,
     ) {
-        let Some(&profile) = self.blasts.get(key) else {
+        let Some(&profile) = self.blast_profile(key) else {
             return;
         };
         self.apply_profile(profile, target, centre, origin);
@@ -227,8 +222,46 @@ impl Sim {
 }
 
 impl Blasts {
+    pub(crate) fn load(
+        types: &Types<'_>,
+        rules: &Rules,
+        ranks: &Veterancy,
+        occupant: impl Fn(u16) -> Option<WeaponSpec>,
+    ) -> Self {
+        let mut table = BTreeMap::new();
+        for &(kind, t) in types {
+            let mut slots = BTreeMap::new();
+            let add = |slots: &mut BTreeMap<_, _>, name: &str, slot, w| {
+                let boosted = ranks.boosted(kind, w);
+                for (slot, w) in [(slot, Some(w)), (slot | BOOSTED, boosted)] {
+                    if let Some(p) = w.and_then(|w| Profile::load(rules, name, w)) {
+                        slots.insert(slot, p);
+                    }
+                }
+            };
+            for (index, name) in crate::combat::slots(t) {
+                if let Some(w) = WeaponSpec::from_rules(rules, name) {
+                    add(&mut slots, name, index, w);
+                }
+            }
+            if let Some(w) = occupant(kind) {
+                if let Some(id) = t.occupy_weapon.as_ref().or(t.primary.as_ref()) {
+                    add(&mut slots, id, OCCUPANT, w);
+                }
+            }
+            if !slots.is_empty() {
+                table.insert(kind, slots);
+            }
+        }
+        Self(table)
+    }
+
     fn get(&self, Key(kind, slot): Key) -> Option<&Profile> {
-        self.0.get(&kind)?.get(&slot)
+        self.0.get(&kind)?.get(&u8::try_from(slot).ok()?)
+    }
+
+    pub(crate) fn kinds(&self) -> impl Iterator<Item = &u16> {
+        self.0.keys()
     }
 
     pub(crate) fn key(
@@ -247,7 +280,8 @@ impl Blasts {
 
     /// The profile with this weapon's damage, from a rank or from the type.
     fn matching(&self, kind: u16, slot: u8, weapon: WeaponSpec) -> Option<Key> {
-        [Key(kind, slot), Key(kind, slot | BOOSTED)]
+        [slot, slot | BOOSTED]
+            .map(|slot| Key(kind, slot.into()))
             .into_iter()
             .find(|&key| self.fits(key, weapon))
     }
@@ -294,18 +328,6 @@ impl Blasts {
         )
     }
 
-    pub(crate) fn validate_flight(&self, p: &crate::Projectile) -> Result<(), SaveError> {
-        require(
-            p.blast.is_none_or(|key| {
-                p.speed > Fix::ZERO
-                    && self.get(key).is_some_and(|profile| {
-                        !profile.airburst && profile.damage.contains(&p.damage)
-                    })
-            }),
-            "invalid projectile blast slot",
-        )
-    }
-
     pub(crate) fn hash(&self, h: &mut Hasher) {
         if self.empty() {
             return;
@@ -331,6 +353,14 @@ impl Blasts {
 }
 
 impl Key {
+    pub(crate) fn for_elite(self) -> Self {
+        Self(self.0, self.1 | ELITE)
+    }
+
+    fn elite(self) -> bool {
+        self.1 & ELITE != 0
+    }
+
     pub(crate) fn hash(self, h: &mut Hasher) {
         h.write_u64(u64::from_be_bytes(*b"BLASTKEY"));
         h.write_u64(self.0.into());

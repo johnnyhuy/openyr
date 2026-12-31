@@ -9,6 +9,7 @@ use yr_rules::Decimal;
 mod exits;
 mod fire;
 mod group;
+pub(crate) use fire::resolve_weapon;
 pub use fire::GarrisonFireRules;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

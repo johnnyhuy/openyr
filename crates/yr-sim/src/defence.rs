@@ -275,6 +275,7 @@ impl Sim {
                     mode: None,
                     secondary: false,
                     follow_up: alternate,
+                    elite: false,
                 });
                 shots.fire(
                     b.id,

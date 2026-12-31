@@ -163,7 +163,8 @@ fn retail_air_target_uses_the_secondary_projectile_and_report() {
                 target,
                 mode: None,
                 secondary,
-                follow_up
+                follow_up,
+                elite: false,
             }));
             let rounds: Vec<_> = s
                 .sim

@@ -1271,7 +1271,7 @@ fn gather(
     })
 }
 
-fn attack_quarry(
+pub(crate) fn attack_quarry(
     sim: &mut Sim,
     ids: &[u32],
     argument: i64,
@@ -1306,6 +1306,7 @@ fn attack_quarry(
         // may need different targets within the same objective.
         let shooter = &sim.units[index];
         let armament = sim
+            .tables_for(shooter)
             .target_rules
             .get(shooter.kind)
             .and_then(|_| sim.armament(shooter));

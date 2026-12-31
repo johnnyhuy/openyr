@@ -1,5 +1,8 @@
 use super::*;
-use yr_formats::audio::{decode_wav, encode_wav, Pcm};
+use yr_formats::{
+    audio::{decode_wav, encode_wav, Pcm},
+    IniFile,
+};
 use yr_sim::OWNER_ENEMY;
 
 fn constant(level: i16) -> Vec<u8> {
@@ -42,6 +45,7 @@ fn field_balance(x: f32) -> f32 {
 fn fired(secondary: bool, follow_up: bool) -> Event {
     Event::Fired {
         follow_up,
+        elite: false,
         secondary,
         shooter: 1,
         target: 1,
@@ -237,6 +241,7 @@ fn unit_gunfire_stays_silent_when_the_shooter_is_hidden_by_fog() {
     scene.set_volumes([0, 10, 0]);
     let event = Event::Fired {
         follow_up: false,
+        elite: false,
         secondary: false,
         shooter: enemy,
         target: 1,
@@ -286,4 +291,80 @@ fn replies_and_announcements_stay_centred_with_a_camera() {
     let (levels, cues) = peaks(&dir, scene);
     assert_levels(levels, [1600, 1600]);
     assert!(cues.contains("\tEva\tEVA_UnitReady\tready"), "{cues}");
+}
+
+#[test]
+fn an_elite_shot_plays_the_report_of_the_elite_weapon() {
+    const RULES: &str = "[General]\nVeteranRatio=3.0\nVeteranCap=2\n\
+        [VehicleTypes]\n0=VAN\n[InfantryTypes]\n0=GI\n\
+        [VAN]\nPrimary=Gun\nElitePrimary=GunE\nSecondary=Side\nWeaponCount=3\nWeapon1=Gun\n\
+        Weapon3=Tool\nEliteWeapon3=ToolE\n\
+        [GI]\nPrimary=Side\nOccupyWeapon=Gun\nEliteOccupyWeapon=ToolE\n\
+        [Gun]\nDamage=10\nROF=20\nRange=5\nWarhead=AP\nReport=GunSound\n\
+        [GunE]\nDamage=20\nROF=20\nRange=5\nWarhead=AP\nReport=GunESound\n\
+        [Side]\nDamage=5\nROF=20\nRange=5\nWarhead=AP\nReport=SideSound\n\
+        [Tool]\nDamage=5\nROF=20\nRange=5\nWarhead=AP\nReport=ToolSound\n\
+        [ToolE]\nDamage=9\nROF=20\nRange=5\nWarhead=AP\nReport=ToolESound\n[AP]\n";
+    let rules = yr_rules::Rules::load(&IniFile::parse(RULES), &IniFile::default());
+    let sounds = [
+        "GunSound",
+        "GunESound",
+        "SideSound",
+        "ToolSound",
+        "ToolESound",
+    ];
+    let named: String = sounds.map(|s| format!("[{s}]\nSounds=shot\n")).concat();
+    let shot = |mode, secondary, elite| Event::Fired {
+        follow_up: false,
+        secondary,
+        elite,
+        shooter: 1,
+        target: 1,
+        mode,
+    };
+    let window = |elite| Event::GarrisonFired {
+        building: 1,
+        shooter: 2,
+        slot: 0,
+        kind: 1,
+        elite,
+        target: 1,
+    };
+    for (event, expected) in [
+        (shot(None, false, false), "GunSound"),
+        (shot(None, false, true), "GunESound"),
+        // Neither slot has an elite name.
+        (shot(None, true, true), "SideSound"),
+        (shot(Some(0), false, true), "GunSound"),
+        (shot(Some(2), false, false), "ToolSound"),
+        (shot(Some(2), false, true), "ToolESound"),
+        (window(false), "GunSound"),
+        (window(true), "ToolESound"),
+    ] {
+        let mut session = drive_session("VAN");
+        session.kinds.push("GI".into());
+        for (kind, id) in [(0, "VAN"), (1, "GI")] {
+            let t = rules.techno(id).unwrap();
+            (session.particle_sources.muzzles).register(kind, t, &rules, &IniFile::default());
+        }
+        let fs = AssetFs::from_files(vec![
+            ("RULESMD.INI".into(), RULES.into()),
+            ("SOUNDMD.INI".into(), named.clone().into()),
+            ("shot.wav".into(), constant(2000)),
+        ]);
+        let dir = CaptureDir::new();
+        let mut scene = AudioScene::for_match(
+            SoundBank::new(fs, "", Side::Allied),
+            &session,
+            Output::Capture(Recorder::new(&dir.0).unwrap()),
+        );
+        scene.set_volumes([0, 10, 0]);
+        scene.update(&session, &[]);
+        scene.update(&session, &[event]);
+        let (_, cues) = peaks(&dir, scene);
+        let heard: Vec<_> = (sounds.into_iter())
+            .filter(|s| cues.contains(&format!("\tEffect\t{s}\tshot")))
+            .collect();
+        assert_eq!(heard, [expected], "{event:?}");
+    }
 }

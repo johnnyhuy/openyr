@@ -17,6 +17,8 @@ pub mod combat;
 mod crush;
 mod defence;
 mod deployment;
+mod elite;
+pub use elite::elite_type;
 mod engineer;
 pub mod exploration;
 mod fix;
@@ -400,8 +402,14 @@ pub enum Event {
         /// Numbered weapon at launch, even if the passenger has since left.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mode: Option<u8>,
+        /// Fired by an elite, from the weapons of that rank. A promotion
+        /// later in the tick does not change this.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        elite: bool,
     },
     GarrisonFired {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        elite: bool,
         building: u32,
         shooter: u32,
         kind: u16,
@@ -765,6 +773,9 @@ pub struct Sim {
     /// Saves without this table never promote a unit.
     #[serde(default, skip_serializing_if = "veterancy::Veterancy::empty")]
     veterancy: veterancy::Veterancy,
+    /// Saves without this table keep the ordinary weapons at every rank.
+    #[serde(default, skip_serializing_if = "elite::Elites::empty")]
+    elites: elite::Elites,
     /// Saves without this table leave buildings unshielded.
     #[serde(default, skip_serializing_if = "force_shield::ForceShield::empty")]
     force_shield: force_shield::ForceShield,
@@ -858,6 +869,7 @@ impl Sim {
             crushing: Default::default(),
             explosions: Default::default(),
             veterancy: Default::default(),
+            elites: Default::default(),
             force_shield: Default::default(),
             events: Vec::new(),
             economies: std::collections::BTreeMap::new(),
@@ -2065,9 +2077,12 @@ impl Sim {
             let launcher = reach.launcher.copied();
             let secondary = reach.secondary;
             let w = self.veterancy.armed(u, *reach.weapon);
+            let tables = self.tables_for(u);
+            let elite = tables.elite;
+            let blast = tables.blast(u.kind, mode, secondary, w);
             let second = matches!(release, Some(launcher::Release::FollowUp));
             let (alternate, next) = if launcher.is_none() && burst::travelling(w) {
-                let Some(round) = self.bursts.round(
+                let Some(round) = tables.bursts.round(
                     (u.kind, u.id),
                     combat::slot(mode, secondary),
                     enemy_id,
@@ -2109,6 +2124,7 @@ impl Sim {
                 shooter: u.id,
                 target: enemy_id,
                 mode,
+                elite,
             });
             if repairing {
                 let target = self.units.iter_mut().find(|u| u.id == enemy_id).unwrap();
@@ -2125,8 +2141,8 @@ impl Sim {
                     (u.x, u.y),
                     w,
                     (enemy_id, earmor),
-                    launcher.map(|l| l.launch(u, second)),
-                    self.blasts.key(u.kind, mode, secondary, w),
+                    launcher.map(|l| l.launch(u, second, elite)),
+                    blast,
                 );
             }
             let u = &mut self.units[i];
@@ -2178,7 +2194,8 @@ impl Sim {
                 launch.remaining -= 1;
                 return false;
             }
-            if let Some(next) = self.launchers.powered_step(launch, p.speed, from, to) {
+            let launchers = self.tables(launch.kind, launch.elite).map(|t| t.launchers);
+            if let Some(next) = launchers.and_then(|l| l.powered_step(launch, p.speed, from, to)) {
                 (p.x, p.y) = next;
                 return next == to;
             }

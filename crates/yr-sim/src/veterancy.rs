@@ -58,6 +58,9 @@ impl Veterancy {
     }
 
     fn rank(&self, kind: u16, experience: i64) -> Rank {
+        if experience == 0 {
+            return Rank::Rookie;
+        }
         // A level needs more than the multiple, so reaching it exactly is short.
         let earned = self
             .level(kind)
@@ -73,6 +76,11 @@ impl Veterancy {
     pub(crate) fn limit(&self, kind: u16) -> i64 {
         self.level(kind)
             .map_or(0, |level| (level * i128::from(self.cap) / ONE + 1) as i64)
+    }
+
+    /// Whether this kind can reach the last rank.
+    pub(crate) fn makes_elites(&self, kind: u16) -> bool {
+        self.cap == MAX_LEVEL as u8 && self.trainable.contains(&kind)
     }
 
     pub(crate) fn hash(&self, h: &mut Hasher) {

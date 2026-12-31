@@ -522,6 +522,7 @@ fn retail_effects_follow_shots_deaths_and_leave_sim_and_saves_unchanged() {
         &[
             Event::Fired {
                 follow_up: false,
+                elite: false,
                 secondary: false,
                 mode: None,
                 shooter: tank.id,
@@ -560,6 +561,7 @@ fn retail_effects_follow_shots_deaths_and_leave_sim_and_saves_unchanged() {
     let events = vec![
         Event::Fired {
             follow_up: false,
+            elite: false,
             secondary: false,
             mode: None,
             shooter: survivor,
@@ -1377,4 +1379,70 @@ fn retail_turrets_aim_a_control_missile_without_steering_the_hull() {
         mounts.len()
     );
     assert!(kinds.len() >= 80 && mounts.len() >= 17);
+}
+
+/// The van has a gun for a passenger in its third slot and the soldier can
+/// stand at a window. Each gun names its own clips.
+const ELITES: &str = "[General]\nVeteranRatio=3.0\nVeteranCap=2\n\
+    [VehicleTypes]\n0=VAN\n[InfantryTypes]\n0=GI\n[BuildingTypes]\n0=FLAT\n\
+    [VAN]\nCost=500\nPrimary=Gun\nElitePrimary=GunE\nSecondary=Side\nWeaponCount=3\nWeapon1=Gun\n\
+    EliteWeapon1=GunE\nWeapon3=Tool\nEliteWeapon3=ToolE\n\
+    [GI]\nCost=200\nOccupier=yes\nPrimary=Side\nOccupyWeapon=Gun\nEliteOccupyWeapon=ToolE\n\
+    [Gun]\nDamage=10\nROF=20\nRange=5\nWarhead=AP\nAnim=GUNFIRE\nOccupantAnim=IN\n\
+    [GunE]\nDamage=20\nROF=20\nRange=5\nWarhead=AP\nAnim=GUNFIREE\nOccupantAnim=INE\n\
+    [Side]\nDamage=5\nROF=20\nRange=5\nWarhead=AP\nAnim=SIDE\n\
+    [Tool]\nDamage=5\nROF=20\nRange=5\nWarhead=AP\nAnim=TOOL\n\
+    [ToolE]\nDamage=9\nROF=20\nRange=5\nWarhead=AP\nAnim=TOOLE\nOccupantAnim=INTOOLE\n[AP]\n";
+
+#[test]
+fn an_elite_shot_shows_the_flash_and_trail_of_the_elite_weapon() {
+    let ini = yr_formats::IniFile::parse(ELITES);
+    let art = "[FLAT]\nMuzzleFlash0=2,0\n";
+    let rules = yr_rules::Rules::load(&ini, &yr_formats::IniFile::parse(art));
+    let fs = yr_assets::AssetFs::from_files(vec![
+        ("ISOTEM.PAL".into(), vec![0; 768]),
+        ("RULESMD.INI".into(), ELITES.into()),
+        ("ARTMD.INI".into(), art.into()),
+    ]);
+    let map = yr_formats::MapFile::parse(
+        "[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n\
+         [IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n",
+    )
+    .unwrap();
+    let bank = SpriteBank::from_parsed_map_with_cancel(fs, &map, &|| false).unwrap();
+    let mut session = crate::session::save_tests::fresh("Van", 500, None);
+    session.kinds = vec!["VAN".into(), "GI".into()];
+    for (kind, id) in (0..).zip(&session.kinds) {
+        let muzzles = &mut session.particle_sources.muzzles;
+        muzzles.register(kind, rules.techno(id).unwrap(), &rules, &Default::default());
+    }
+    for (mode, secondary, elite, weapon) in [
+        (None, false, false, "Gun"),
+        (None, false, true, "GunE"),
+        // No elite name, so the usual weapon stays.
+        (None, true, true, "Side"),
+        (Some(0), false, true, "GunE"),
+        (Some(2), false, false, "Tool"),
+        (Some(2), false, true, "ToolE"),
+    ] {
+        let gun = Gun {
+            mode,
+            secondary,
+            elite,
+        };
+        let clip = ini.value(weapon, "Anim").unwrap();
+        assert_eq!(
+            muzzle_flash(&session, &bank, 0, 0, gun).as_deref(),
+            Some(clip)
+        );
+        assert_eq!(
+            session.particle_sources.muzzles.source(0, gun),
+            Some(rules.weapons.get(weapon).unwrap().source_id()),
+            "{gun:?}"
+        );
+    }
+    for (elite, clip) in [(false, "IN"), (true, "INTOOLE")] {
+        let (name, offset) = window_flash(&session, &bank, "FLAT", (1, elite), 0).unwrap();
+        assert_eq!((name.as_str(), offset), (clip, (2, 0)));
+    }
 }

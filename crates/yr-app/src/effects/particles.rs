@@ -1,7 +1,7 @@
 //! Keep emission positions on the match clock, including steps without a draw.
 use super::{
     history::History,
-    muzzle::{distance, elevation, Muzzles},
+    muzzle::{distance, elevation, Gun, Muzzles},
     DamageSmoke, Joint, Trail, MAX_SMOKE, MAX_TRAILS,
 };
 use crate::visibility::Sight;
@@ -69,7 +69,7 @@ impl Faded {
 
 #[derive(Default)]
 pub(crate) struct Sources {
-    pub(super) muzzles: super::muzzle::Muzzles,
+    pub(crate) muzzles: super::muzzle::Muzzles,
     raised_lines: bool,
     pub(super) flights: BTreeMap<u64, super::muzzle::Flight>,
     weights: BTreeMap<u16, f64>,
@@ -532,6 +532,7 @@ impl Particles {
                     kind,
                     mode,
                     secondary,
+                    elite,
                     travelled,
                     ..
                 } = record;
@@ -539,6 +540,7 @@ impl Particles {
                 if !record.valid_pose() || launches > MAX_LAUNCHES
                     || usize::from(kind) >= kinds
                     || (secondary && mode.is_some())
+                    || (elite && !sight.sim.arms_elites())
                     || !travelled.is_finite()
                     || travelled < 0.
                     // The largest legal single step spans the diagonal of

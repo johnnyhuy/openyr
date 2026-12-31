@@ -114,6 +114,7 @@ fn weapon_reports_follow_sight_and_keep_visible_shots_from_reaped_units() {
             assert!(
                 events.contains(&Event::Fired {
                     follow_up: false,
+                    elite: false,
                     secondary: false,
                     mode: None,
                     shooter,
@@ -143,6 +144,7 @@ fn weapon_reports_follow_sight_and_keep_visible_shots_from_reaped_units() {
         let events = session.sim.drain_events();
         assert!(events.contains(&Event::Fired {
             follow_up: false,
+            elite: false,
             secondary: false,
             mode: None,
             shooter: owned,

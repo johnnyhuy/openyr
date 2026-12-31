@@ -555,6 +555,7 @@ fn a_gunner_vehicle_earns_instead_of_its_passenger() {
         shooter: van,
         target,
         mode: Some(1),
+        elite: false,
     };
     assert!(sim.events().contains(&passenger_mode));
     assert_eq!(record(&sim, van).0, before + 100);
