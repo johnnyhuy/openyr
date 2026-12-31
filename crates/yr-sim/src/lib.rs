@@ -34,6 +34,7 @@ mod transport;
 use deployment::YardOrder;
 mod blast;
 mod burst;
+mod explode;
 mod native;
 pub mod path;
 mod primary;
@@ -744,6 +745,9 @@ pub struct Sim {
     /// Saves without this table keep infantry as an obstacle to vehicles.
     #[serde(default, skip_serializing_if = "crush::Crushing::empty")]
     crushing: crush::Crushing,
+    /// Saves without this table leave a destroyed object with no area damage.
+    #[serde(default, skip_serializing_if = "explode::Explosions::empty")]
+    explosions: explode::Explosions,
     events: Vec<Event>,
     economies: std::collections::BTreeMap<u8, Economy>,
     ai: Option<ai::ComputerPlayers>,
@@ -832,6 +836,7 @@ impl Sim {
             target_rules: Default::default(),
             defences: Default::default(),
             crushing: Default::default(),
+            explosions: Default::default(),
             events: Vec::new(),
             economies: std::collections::BTreeMap::new(),
             ai: None,
@@ -1340,6 +1345,7 @@ impl Sim {
         self.fire_phase();
         self.projectile_phase();
         self.evacuate_damaged_garrisons();
+        self.resolve_death_explosions();
         self.refresh_exploration();
         self.tick += 1;
     }
@@ -2363,6 +2369,8 @@ impl Sim {
         if !dead_buildings.is_empty() {
             self.buildings.retain(|b| b.hp > 0);
             for b in &dead_buildings {
+                let (x, y) = b.centre();
+                self.queue_death_explosion(b.id, b.kind, x, y);
                 self.release_structure(b);
                 self.events.push(Event::Died { id: b.id });
             }
@@ -2380,14 +2388,15 @@ impl Sim {
             .units
             .iter()
             .filter(|u| u.hp <= 0)
-            .map(|u| (u.id, garrison::cell(u), u.facing))
+            .map(|u| (u.id, u.kind, u.x, u.y, garrison::cell(u), u.facing))
             .collect();
         if dead.is_empty() {
             return;
         }
         self.units.retain(|u| u.hp > 0);
-        for (id, origin, facing) in dead {
+        for (id, kind, x, y, origin, facing) in dead {
             self.forget_refinery(id);
+            self.queue_death_explosion(id, kind, x, y);
             self.garrisons.orders.remove(&id);
             self.engineers.orders.remove(&id);
             self.transports.orders.remove(&id);

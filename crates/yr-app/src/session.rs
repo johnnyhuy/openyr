@@ -875,6 +875,7 @@ pub struct SetupMode {
     measured_steering: bool,
     crushing: bool,
     nearest_refinery: bool,
+    explosions: bool,
     walk_out: bool,
     roll_out: bool,
 }
@@ -887,6 +888,7 @@ impl From<MatchRules> for SetupMode {
             measured_steering: true,
             crushing: true,
             nearest_refinery: true,
+            explosions: true,
             walk_out: true,
             roll_out: true,
         }
@@ -945,6 +947,7 @@ pub(crate) fn load_with_setup(
         measured_steering: mode.measured_steering,
         crushing: mode.crushing,
         nearest_refinery: mode.nearest_refinery,
+        explosions: mode.explosions,
         walk_out: mode.walk_out,
         roll_out: mode.roll_out,
         legacy_auto_starts: false,
@@ -1119,6 +1122,7 @@ pub fn setup(
             measured_steering: true,
             crushing: true,
             nearest_refinery: true,
+            explosions: true,
             walk_out: true,
             roll_out: true,
             legacy_auto_starts: false,
@@ -1212,6 +1216,7 @@ struct MatchSetup<'a> {
     measured_steering: bool,
     crushing: bool,
     nearest_refinery: bool,
+    explosions: bool,
     walk_out: bool,
     roll_out: bool,
     legacy_auto_starts: bool,
@@ -1236,6 +1241,7 @@ fn setup_profile(
         measured_steering,
         crushing,
         nearest_refinery,
+        explosions,
         walk_out,
         roll_out,
         legacy_auto_starts,
@@ -1621,6 +1627,9 @@ fn setup_profile(
         sim.configure_defences(&kinds, rules);
         if crushing {
             sim.configure_crushing(&kinds, rules);
+        }
+        if explosions {
+            sim.configure_explosions(&kinds, rules);
         }
     }
     if use_turn_rates {
@@ -2566,6 +2575,7 @@ impl Session {
                 measured_steering: self.sim.uses_measured_steering(),
                 crushing: self.sim.crushes_infantry(),
                 nearest_refinery: self.sim.uses_nearest_refinery(),
+                explosions: self.sim.explodes_on_death(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
                 roll_out: self
                     .sim
@@ -3365,6 +3375,33 @@ pub(crate) mod save_tests {
             crate::snapshot::restore(&mut restored, &saved).unwrap();
             assert_eq!(restored.sim.uses_nearest_refinery(), current);
             assert_eq!(restored.restart_mode().nearest_refinery, current);
+        }
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_explosion_profile() {
+        assert!(SetupMode::from(MatchRules::Current).explosions);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[BuildingTypes]\n0=BARREL\n[BARREL]\nExplodes=yes\nDeathWeapon=Burst\n\
+                 [Burst]\nDamage=80\nWarhead=Boom\n[Boom]\nCellSpread=2\nPercentAtMax=.5\n\
+                 Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%",
+            ),
+            &Default::default(),
+        );
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session.sim.configure_explosions(&["BARREL".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.explodes_on_death(), current);
+            assert_eq!(restored.restart_mode().explosions, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }
 

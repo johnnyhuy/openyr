@@ -89,6 +89,7 @@ impl Sim {
         setup.target_rules = Default::default();
         setup.defences = Default::default();
         setup.crushing = Default::default();
+        setup.explosions = Default::default();
         for unit in &mut setup.units {
             unit.rack = None;
             unit.burst = None;
@@ -593,6 +594,7 @@ impl Sim {
         self.target_rules.validate()?;
         self.validate_defences()?;
         self.validate_crushing()?;
+        self.validate_explosions()?;
         for (&id, job) in &self.repairs {
             let b = self.buildings.iter().find(|b| {
                 b.id == id && b.owner == crate::OWNER_PLAYER && b.hp > 0 && b.hp < b.max_hp

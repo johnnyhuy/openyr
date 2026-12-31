@@ -817,3 +817,59 @@ fn retail_mobile_flak_bursts_only_hit_nearby_aircraft() {
         assert_eq!(sim.buildings()[0].hp, 500);
     }
 }
+
+#[test]
+fn retail_barrel_death_weapon_loads_without_a_range() {
+    use yr_sim::{Role, TerrainGrid, OWNER_ENEMY, OWNER_NEUTRAL};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    let kinds: Vec<_> = rules.technos().map(|t| t.id.clone()).collect();
+    let barrel = kinds.iter().position(|id| id == "CAMISC01").unwrap() as u16;
+    let gi = kinds.iter().position(|id| id == "E1").unwrap() as u16;
+    let mut sim = Sim::new(3);
+    sim.set_terrain(TerrainGrid::new(0, 0, 16, 16));
+    sim.configure_explosions(&kinds, &rules);
+    assert!(sim.explodes_on_death());
+    sim.step(&[yr_sim::Command::PlaceBuilding {
+        kind: barrel,
+        x: 5,
+        y: 5,
+        w: 1,
+        h: 1,
+        hp: 5,
+        armor: 7,
+        power: 0,
+        owner: OWNER_NEUTRAL,
+        role: Role::Combat,
+    }]);
+    let id = sim.next_id_peek();
+    sim.step(&[
+        yr_sim::Command::Spawn {
+            kind: gi,
+            x: yr_sim::Fix::from_int(6) + yr_sim::Fix::from_raw(128),
+            y: yr_sim::Fix::from_int(5) + yr_sim::Fix::from_raw(128),
+            loco: yr_sim::terrain::Loco::Foot,
+            speed: yr_sim::Fix::ONE,
+            hp: 400,
+            armor: 0,
+            weapon: None,
+        },
+        yr_sim::Command::AssignOwner {
+            id,
+            owner: OWNER_ENEMY,
+        },
+    ]);
+    let barrel_id = sim.buildings()[0].id;
+    sim.step(&[yr_sim::Command::Destroy { id: barrel_id }]);
+    let hp = sim.units()[0].hp;
+    assert!(hp < 400, "retail barrel explosion dealt no damage");
+    sim.step(&[]);
+    assert!(sim.buildings().is_empty());
+}

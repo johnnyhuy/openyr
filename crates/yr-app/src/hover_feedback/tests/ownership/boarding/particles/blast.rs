@@ -53,7 +53,15 @@ fn vehicles_at_the_radius_rock_on_impact_or_destruction() {
                     .iter()
                     .find(|u| u.id == id + i as u32)
                     .unwrap();
-                let expected = if arrival.is_some() && i < 2 { 260 } else { 300 };
+                let expected = if arrival.is_some() && i < 2 {
+                    if lethal {
+                        220
+                    } else {
+                        260
+                    }
+                } else {
+                    300
+                };
                 assert_eq!(
                     (u.x, u.y, u.hp),
                     (Fix::from_int(x), Fix::from_int(y), expected)
