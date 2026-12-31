@@ -848,3 +848,47 @@ fn retail_building_turrets_match_the_eight_installed_structures() {
         );
     }
 }
+
+#[test]
+fn base_defences_and_their_values_match_the_installed_rules() {
+    let Some(r) = retail() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let d = &r.globals.base_defences;
+    for (side, buildings, counts) in [
+        (&d.allied, vec!["GAPILL", "ATESLA", "NASAM"], [25, 20, 6]),
+        (
+            &d.soviet,
+            vec!["NALASR", "NABNKR", "TESLA", "NAFLAK"],
+            [25, 22, 6],
+        ),
+        (&d.third, vec!["YAGGUN", "YAPSYT", "NATBNK"], [25, 22, 6]),
+    ] {
+        assert_eq!(side.buildings, buildings);
+        assert_eq!([0, 1, 2].map(|n| side.counts.get(n)), counts.map(Some));
+    }
+    assert_eq!(
+        [0, 1, 2].map(|n| d.force_fudge.get(n)),
+        [5, 25, 80].map(Some)
+    );
+    assert_eq!(d.power_surplus, Some(50));
+    for (id, infantry, armor, air) in [
+        ("GAPILL", 25, 10, 0),
+        ("ATESLA", 25, 25, 0),
+        ("NASAM", 0, 0, 25),
+        ("NABNKR", 25, 10, 0),
+        ("YAGGUN", 25, 10, 25),
+        ("NATBNK", 10, 25, 0),
+    ] {
+        let t = r.techno(id).unwrap();
+        assert_eq!(
+            (t.anti_infantry_value, t.anti_armor_value, t.anti_air_value),
+            (Some(infantry), Some(armor), Some(air)),
+            "{id}"
+        );
+    }
+    for id in ["JUMPJET", "ZEP", "SHAD"] {
+        assert_eq!(r.techno(id).unwrap().considered_aircraft, Some(true));
+    }
+}

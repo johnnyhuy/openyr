@@ -10,8 +10,10 @@
 //! game would compute differently.
 
 pub mod ai;
+mod base_defence;
 mod gattling;
 mod missile;
+pub use base_defence::{BaseDefences, SideDefences};
 pub use gattling::{Gattling, GattlingStage};
 pub use missile::Missile;
 pub mod value;
@@ -233,6 +235,12 @@ pub struct TechnoType {
     pub elite_weapons: BTreeMap<u8, String>,
     /// Set by `IsGattling=yes` with a `WeaponStages`.
     pub gattling: Option<Gattling>,
+    /// How much a computer prefers this building against each kind of force.
+    pub anti_infantry_value: Option<i64>,
+    pub anti_armor_value: Option<i64>,
+    pub anti_air_value: Option<i64>,
+    /// Counts as an aircraft when a computer weighs a force.
+    pub considered_aircraft: Option<bool>,
     /// Building `SuperWeapon=`: the superweapon this structure grants.
     pub super_weapon: Option<String>,
     /// `Image=`, defaulting to the ID.
@@ -707,6 +715,7 @@ pub struct Globals {
     /// `[General] AITriggerTrackRecordCoefficient`. Retail rules use 1.
     /// Scales the failure history term. Kept when it parses as a decimal.
     pub ai_trigger_track_record_coefficient: Option<Decimal>,
+    pub base_defences: BaseDefences,
     pub ore_growth_rate: Option<Decimal>,
     pub tiberium_grows: Option<bool>,
     pub tiberium_spreads: Option<bool>,
@@ -1356,6 +1365,10 @@ fn load_techno(
         weapons,
         elite_weapons,
         gattling: gattling::load(sec),
+        anti_infantry_value: int(sec, "AntiInfantryValue"),
+        anti_armor_value: int(sec, "AntiArmorValue"),
+        anti_air_value: int(sec, "AntiAirValue"),
+        considered_aircraft: sec.and_then(|s| s.get_bool("ConsideredAircraft")),
         super_weapon: reference(sec, "SuperWeapon"),
         image,
         art: art_info,
@@ -1640,6 +1653,7 @@ fn load_globals(rules: &IniFile) -> Globals {
         ai_trigger_success_weight_delta: int(g, "AITriggerSuccessWeightDelta"),
         ai_trigger_failure_weight_delta: int(g, "AITriggerFailureWeightDelta"),
         ai_trigger_track_record_coefficient: dec(g, "AITriggerTrackRecordCoefficient"),
+        base_defences: base_defence::load(rules),
         ore_growth_rate: dec(g, "GrowthRate"),
         tiberium_grows: boolean(g, "TiberiumGrows"),
         tiberium_spreads: boolean(g, "TiberiumSpreads"),
