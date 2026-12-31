@@ -3012,3 +3012,83 @@ issue = 687
 groups = ["combat", "save-load"]
 target = "yr-app --lib"
 test = "restarting_keeps_the_saved_force_shield_profile"
+
+[[scenario]]
+scope = "The Force Shield button charges, reads Ready and fires through sidebar and map input. Its place in the grid is an assumption"
+state = "approximate"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "force_shield_button_charges_ready_and_fires_through_input"
+
+[[scenario]]
+scope = "Authored and installed Force Shield cameos draw in the sidebar button"
+state = "implemented"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "force_shield_authored_and_installed_cameos_draw_in_the_button"
+
+[[scenario]]
+scope = "Right click, Escape and a sidebar right click cancel Force Shield targeting with the charge intact"
+state = "implemented"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "force_shield_targeting_cancels_by_right_click_escape_and_sidebar_right_click"
+
+[[scenario]]
+scope = "Repair, sell, build tabs and building placement trade places with Force Shield targeting"
+state = "implemented"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "force_shield_targeting_switches_with_repair_sell_placement_and_tabs"
+
+[[scenario]]
+scope = "Losing the lab, sidebar and radar clicks, pause and a finished match end Force Shield targeting without firing. Scrolling keeps it"
+state = "implemented"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "force_shield_targeting_ends_on_lab_loss_pause_finish_and_sidebar_clicks"
+
+[[scenario]]
+scope = "An off map Force Shield click keeps targeting and a later on map click fires. Firing on shrouded ground is allowed as an assumption"
+state = "approximate"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "force_shield_off_map_click_keeps_targeting_and_shroud_is_allowed"
+
+[[scenario]]
+scope = "The installed FORCICON cameo loads through the production cameo path"
+state = "implemented"
+issue = 687
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "retail_force_shield_cameo_loads_from_the_installed_rules"
+
+[[scenario]]
+scope = "The Superweapons checkbox in Skirmish setup toggles the match choice"
+state = "implemented"
+issue = 687
+groups = ["combat"]
+target = "yr-app --lib"
+test = "superweapons_checkbox_toggles_the_match_choice"
+
+[[scenario]]
+scope = "The Superweapons choice defaults on and an old save without it re-encodes byte for byte"
+state = "implemented"
+issue = 687
+groups = ["combat", "save-load"]
+target = "yr-app --lib"
+test = "superweapons_default_on_and_old_saves_reencode_the_same"
+
+[[scenario]]
+scope = "Superweapons default on, old saves omit the choice and re-encode the same, and a match with it off stays off after a save and a restart"
+state = "implemented"
+issue = 687
+groups = ["combat", "save-load"]
+target = "yr-app --lib"
+test = "superweapons_off_survives_a_save_and_a_restart"

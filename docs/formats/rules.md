@@ -1638,6 +1638,46 @@ the charge. Cover already up runs to its end.
 The original recharge length, radius, allied cover and shroud refusal
 have not been measured.
 
+The player fires it from the sidebar. While the player owns a standing
+lab the button takes the first cameo slot, ahead of the production slots
+on every page, and the production slots keep their own ids one place
+later. That place is an assumption. The installed rules name the cameo
+through `SidebarImage=FORCICON` on `ForceShieldSpecial`, and
+[ModEnc SideBarImage](https://modenc.renegadeprojects.com/SideBarImage)
+lists `FORCICON` for the Force Shield, so the button decodes that SHP
+through the production cameo path. Without installed art it draws a
+simple authored fallback. While charging, the production clock covers
+the cameo, with a thin progress bar when no clock sheet is present.
+When the charge completes the button shows the existing `Ready` label.
+Public sidebar writing agrees that superweapon cameos sit in the sidebar
+with their own clocks, and that superweapons come before units there.
+It does not pin the exact slot, so the first slot stays an assumption
+until a capture measures it.
+
+Clicking a ready button starts targeting and ends repair, sell,
+placement and attack-move, and starting any of those ends targeting, as
+does a build tab. The next left click on the map sends
+`FireForceShield` with the player's own owner, never another side,
+because the simulation trusts that owner. A right click, Escape or a
+sidebar right click cancels with the charge intact. A click on the
+sidebar or radar cancels instead of firing at the cell under the panel.
+Scrolling keeps targeting. Losing the lab ends targeting on the next
+tick. A click off the map keeps the player in targeting, because the
+simulation would refuse it and keep the charge. Firing on shrouded
+ground is allowed. The original shroud refusal is unmeasured, so that
+stays an assumption. Targeting is presentation state and is not saved.
+
+`DisableableFromShell=yes` on the superweapon is now wired to the
+Superweapons checkbox in Skirmish setup, at its existing row. Turning it
+off starts a match with no Force Shield table. The choice defaults on.
+The installed `[Skirmish]` settings in `RA2MD.INI` carry
+`SuperWeaponsAllowed=yes`, and the dialog settings carry no off default,
+so on matches the original. The choice is stored in the match config
+only when it is off, so saves from before the choice load and re-encode
+byte for byte, and a match with it off stays off across a save and a
+restart. The shield artwork on buildings, the clock sweep, cursor art
+and sounds are a later slice.
+
 ## AI teams
 
 `AIMD.INI` is separate from the rules pair. `AiData::load` reads
