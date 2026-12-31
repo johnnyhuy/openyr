@@ -1220,3 +1220,107 @@ fn beam_drawing_preserves_state_hash_and_save_and_loaded_match_starts_without_be
     }
     assert!(saw_beams, "expected all three beam kinds to fire");
 }
+
+#[test]
+fn split_impacts_draw_beams_from_the_parent_impact_and_evict_the_oldest() {
+    let (mut session, rules) = authored_session(true);
+    let laser_kind = kind_id(&session, "LASERH");
+    let spec = WeaponSpec::from_rules(&rules, "HouseLaser").unwrap();
+    let source = spec.source.unwrap();
+    // Two player units so the scene knows both ends; no combat happens.
+    session.sim.step(&[
+        spawn_unit(laser_kind, 7, 10, 500, None),
+        Command::AssignOwner {
+            id: 1,
+            owner: OWNER_PLAYER,
+        },
+        spawn_unit(laser_kind, 13, 10, 500, None),
+        Command::AssignOwner {
+            id: 2,
+            owner: OWNER_PLAYER,
+        },
+    ]);
+    session.sim.drain_events();
+    let mut app = authored_app(session);
+    let s = app.session.as_ref().unwrap();
+    let from = (Fix::from_int(10), Fix::from_int(10));
+    let split = |target: u32, x: i32| Event::SplitImpact {
+        target,
+        x: Fix::from_int(x),
+        y: Fix::from_int(10),
+        from,
+        origin: Some(ShotOrigin {
+            shooter: 1,
+            weapon: Some(source),
+            damage: 30,
+        }),
+    };
+    app.effects
+        .update_with_bank(s, &[split(2, 13)], None);
+    assert_eq!(app.effects.beams.len(), 1);
+    let beam = app.effects.beams[0];
+    assert_eq!(beam.from, from, "the beam starts at the parent impact");
+    assert_eq!(beam.to, (Fix::from_int(13), Fix::from_int(10)));
+    assert_eq!(beam.style.duration(), 10);
+
+    // A volley past the cap keeps the newest beams and drops the oldest.
+    let volley: Vec<Event> = (0..300).map(|i| split(0, 8 + (i % 5))).collect();
+    app.effects.update_with_bank(s, &volley, None);
+    assert_eq!(app.effects.beams.len(), 256);
+    assert_eq!(
+        app.effects.beams[0].to,
+        (Fix::from_int(8 + (44 % 5)), Fix::from_int(10)),
+        "the oldest 45 beams were evicted"
+    );
+}
+
+#[test]
+fn split_beams_stay_hidden_without_sight() {
+    let (mut session, rules) = authored_session(true);
+    let laser_kind = kind_id(&session, "LASERH");
+    let spec = WeaponSpec::from_rules(&rules, "HouseLaser").unwrap();
+    let source = spec.source.unwrap();
+    session.sim.enable_exploration(vec![2u8; session.kinds.len()]);
+    session.explored_terrain_fog = true;
+    session.sim.step(&[
+        spawn_unit(laser_kind, 2, 2, 500, None),
+        Command::AssignOwner {
+            id: 1,
+            owner: OWNER_PLAYER,
+        },
+        spawn_unit(laser_kind, 20, 20, 500, None),
+        Command::AssignOwner {
+            id: 2,
+            owner: OWNER_ENEMY,
+        },
+    ]);
+    session.sim.drain_events();
+    let mut app = authored_app(session);
+    let s = app.session.as_ref().unwrap();
+    let far = Event::SplitImpact {
+        target: 2,
+        x: Fix::from_int(20),
+        y: Fix::from_int(20),
+        from: (Fix::from_int(19), Fix::from_int(20)),
+        origin: Some(ShotOrigin {
+            shooter: 2,
+            weapon: Some(source),
+            damage: 30,
+        }),
+    };
+    app.effects.update_with_bank(s, &[far], None);
+    assert!(app.effects.beams.is_empty(), "hidden splits draw nothing");
+    let near = Event::SplitImpact {
+        target: 1,
+        x: Fix::from_int(2),
+        y: Fix::from_int(2),
+        from: (Fix::from_int(3), Fix::from_int(2)),
+        origin: Some(ShotOrigin {
+            shooter: 2,
+            weapon: Some(source),
+            damage: 30,
+        }),
+    };
+    app.effects.update_with_bank(s, &[near], None);
+    assert_eq!(app.effects.beams.len(), 1, "a split in sight is drawn");
+}

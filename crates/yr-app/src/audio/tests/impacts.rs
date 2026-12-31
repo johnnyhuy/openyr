@@ -276,3 +276,62 @@ fn retail_missile_audio_follows_the_fired_slot_and_each_release() {
         }
     }
 }
+
+#[test]
+fn split_impacts_play_the_split_weapons_report_at_the_split_target() {
+    let dir = crate::retail_directory();
+    if !dir.is_dir() {
+        eprintln!("skip: retail install not present");
+        return;
+    }
+    let root = dir.to_str().unwrap();
+    let fs = AssetFs::open(&dir).unwrap();
+    let ini = |n: &str| yr_formats::IniFile::parse(&String::from_utf8_lossy(&fs.read(n).unwrap()));
+    let rules = yr_rules::Rules::load(&ini("RULESMD.INI"), &ini("ARTMD.INI"));
+    let session = crate::session::load(root, "EB1.MMX", 42).unwrap();
+    let origin = |name: &str| {
+        let w = yr_sim::WeaponSpec::from_rules(&rules, name).unwrap();
+        ShotOrigin {
+            shooter: 1,
+            weapon: w.source,
+            damage: w.damage,
+        }
+    };
+    // Read from the installed rules by hand: TeslaFragment reports
+    // TeslaCoilAttack, the comet fragments report nothing of their own.
+    assert_eq!(
+        session.particle_sources.weapon_report(origin("TeslaFragment")),
+        Some("TeslaCoilAttack")
+    );
+    assert_eq!(
+        session.particle_sources.weapon_report(origin("CometFragment")),
+        None
+    );
+    let tesla = origin("TeslaFragment");
+    let Some(unit) = session
+        .sim
+        .units()
+        .iter()
+        .find(|u| u.owner == yr_sim::OWNER_PLAYER)
+    else {
+        eprintln!("skip: no player unit in the opening");
+        return;
+    };
+    let (target, x, y) = (unit.id, unit.x, unit.y);
+    let capture = CaptureDir::new();
+    let mut audio =
+        AudioScene::capture(root, "EB1.MMX", &session, capture.0.to_str().unwrap()).unwrap();
+    audio.update(
+        &session,
+        &[Event::SplitImpact {
+            target,
+            x,
+            y,
+            from: (x, y),
+            origin: Some(tesla),
+        }],
+    );
+    audio.finish().unwrap();
+    let log = std::fs::read_to_string(capture.0.join("audio-cues.tsv")).unwrap();
+    assert!(log.contains("TeslaCoilAttack"), "{log}");
+}

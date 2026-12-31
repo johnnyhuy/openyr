@@ -803,6 +803,38 @@ impl EffectScene {
                         style,
                     });
                 }
+                Event::SplitImpact {
+                    target,
+                    x,
+                    y,
+                    from,
+                    origin: Some(origin),
+                } => {
+                    let Some(source) = origin.weapon else {
+                        continue;
+                    };
+                    let Some(style) = session.particle_sources.beam(source) else {
+                        continue;
+                    };
+                    let to = (x, y);
+                    if !segment_has_sight(sight, from, to) {
+                        continue;
+                    }
+                    self.push_beam(Beam {
+                        shooter: origin.shooter,
+                        owner: entities.get(&origin.shooter).map_or(0, |e| e.owner),
+                        from,
+                        window_cell: None,
+                        from_offset: (0., 0.),
+                        to,
+                        from_foundation: None,
+                        to_foundation: (target != 0)
+                            .then(|| entities.get(&target).and_then(|e| e.foundation))
+                            .flatten(),
+                        born: tick,
+                        style,
+                    });
+                }
                 Event::GarrisonFired {
                     building,
                     shooter,

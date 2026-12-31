@@ -758,6 +758,19 @@ impl AudioScene {
                         self.spatial_effect(tick, report, impact_pan(target, x, y));
                     }
                 }
+                // Split shots play their own weapon's report at the split
+                // target, never at the parent impact.
+                Event::SplitImpact {
+                    target,
+                    x,
+                    y,
+                    origin: Some(origin),
+                    ..
+                } if session.sight().point(x, y) => {
+                    if let Some(report) = session.particle_sources.weapon_report(origin) {
+                        self.spatial_effect(tick, report, impact_pan(target, x, y));
+                    }
+                }
                 Event::Hit {
                     building_owner: Some(OWNER_PLAYER),
                     ..

@@ -75,6 +75,7 @@ pub(crate) struct Sources {
     weights: BTreeMap<u16, f64>,
     rockers: BTreeMap<u64, Blast>,
     reports: BTreeMap<u64, yr_render::ImpactList<String>>,
+    fire_reports: BTreeMap<u64, String>,
     launch_sounds: BTreeMap<u64, String>,
     destruction: BTreeMap<u16, (u64, i64)>,
     direct: f64,
@@ -96,6 +97,11 @@ impl Sources {
             .get(&origin.weapon?)?
             .get(origin.damage)
             .map(String::as_str)
+    }
+
+    /// The weapon's own `Report=`, which split shots play at their target.
+    pub(crate) fn weapon_report(&self, origin: yr_sim::ShotOrigin) -> Option<&str> {
+        self.fire_reports.get(&origin.weapon?).map(String::as_str)
     }
 
     pub(crate) fn trail(
@@ -177,10 +183,14 @@ impl Sources {
                 return Err("Particle setup cancelled".into());
             }
             let source = w.source_id();
+            if let Some(name) = w.report.first().filter(|n| !n.is_empty()) {
+                out.fire_reports.insert(source, name.clone());
+            }
             if !seen.insert(source) {
                 out.trails.remove(&source);
                 out.rockers.remove(&source);
                 out.reports.remove(&source);
+                out.fire_reports.remove(&source);
                 out.flights.remove(&source);
                 out.launch_sounds.remove(&source);
                 out.beams.remove(&source);
