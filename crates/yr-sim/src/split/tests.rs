@@ -186,7 +186,7 @@ fn volley(extra: &str, others: &[(i32, i32, u8)]) -> (Sim, u32, u32, Vec<u32>, V
 }
 
 #[test]
-fn prism_hit_splits_to_five_others_once_each_in_fixed_order() {
+fn a_target_that_survives_is_split_onto_again_before_four_others_in_order() {
     let others = [
         (11, 9, OWNER_ENEMY),
         (11, 10, OWNER_ENEMY),
@@ -1547,7 +1547,7 @@ fn a_structure_is_measured_from_its_nearest_cell_not_its_middle() {
 }
 
 #[test]
-fn a_target_killed_by_the_hit_still_splits() {
+fn a_killing_hit_splits_onto_five_others_once_each_in_order() {
     let (mut sim, rules) = configured("");
     let comet = spec(&rules, "Comet");
     let (ids, _) = spawn_typed(
@@ -1555,6 +1555,11 @@ fn a_target_killed_by_the_hit_still_splits() {
         &[
             (10, 10, OWNER_ENEMY, None, Loco::Track, 1),
             (11, 10, OWNER_ENEMY, None, Loco::Track, 1),
+            (11, 11, OWNER_ENEMY, None, Loco::Track, 1),
+            (10, 11, OWNER_ENEMY, None, Loco::Track, 1),
+            (12, 10, OWNER_ENEMY, None, Loco::Track, 1),
+            (10, 9, OWNER_ENEMY, None, Loco::Track, 1),
+            (12, 12, OWNER_ENEMY, None, Loco::Track, 1),
         ],
     );
     sim.step(&[Command::SetMapUnitHealth {
@@ -1571,12 +1576,12 @@ fn a_target_killed_by_the_hit_still_splits() {
         target: ids[0],
     }]);
     events.extend(sim.drain_events());
-    assert_eq!(
-        splits(&events).len(),
-        5,
-        "the killing hit still splits from that cell: {events:?}"
-    );
-    assert_eq!(hp(&sim, ids[1]), 970);
+    // The dead target is not taken again, so five others are hit once each,
+    // ring by ring and row by row. The furthest of the six is left alone.
+    let order = [ids[5], ids[1], ids[3], ids[2], ids[4]];
+    assert_eq!(splits(&events), order.map(|id| (id, 30)), "{events:?}");
+    let health: Vec<_> = ids[1..].iter().map(|&id| hp(&sim, id)).collect();
+    assert_eq!(health, [970, 970, 970, 970, 970, 1000]);
 }
 
 #[test]
