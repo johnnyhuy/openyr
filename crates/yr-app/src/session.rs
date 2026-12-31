@@ -888,6 +888,7 @@ pub struct SetupMode {
     elite_weapons: bool,
     charge_turrets: bool,
     gattlings: bool,
+    defence_gattlings: bool,
     build_limits: bool,
     force_shield: bool,
     walk_out: bool,
@@ -908,6 +909,7 @@ impl From<MatchRules> for SetupMode {
             elite_weapons: true,
             charge_turrets: true,
             gattlings: true,
+            defence_gattlings: true,
             build_limits: true,
             force_shield: true,
             walk_out: true,
@@ -983,6 +985,7 @@ pub(crate) fn load_with_setup(
         elite_weapons: mode.elite_weapons,
         charge_turrets: mode.charge_turrets,
         gattlings: mode.gattlings,
+        defence_gattlings: mode.defence_gattlings,
         build_limits: mode.build_limits,
         force_shield: mode.force_shield,
         walk_out: mode.walk_out,
@@ -1165,6 +1168,7 @@ pub fn setup(
             elite_weapons: true,
             charge_turrets: true,
             gattlings: true,
+            defence_gattlings: true,
             build_limits: true,
             force_shield: true,
             walk_out: true,
@@ -1266,6 +1270,7 @@ struct MatchSetup<'a> {
     elite_weapons: bool,
     charge_turrets: bool,
     gattlings: bool,
+    defence_gattlings: bool,
     build_limits: bool,
     force_shield: bool,
     walk_out: bool,
@@ -1298,6 +1303,7 @@ fn setup_profile(
         elite_weapons,
         charge_turrets,
         gattlings,
+        defence_gattlings,
         build_limits,
         force_shield,
         walk_out,
@@ -1747,6 +1753,11 @@ fn setup_profile(
         // Older matches kept a gattling at its first weapon.
         if gattlings {
             sim.configure_gattlings(&kinds, rules);
+        }
+        // A cannon needs its stages, so its gun comes with them. A match
+        // saved before this has no such gun and keeps the cannon silent.
+        if defence_gattlings {
+            sim.configure_defence_gattlings(&kinds, rules);
         }
         // Part two of #1785 saved ranks that kept the ordinary weapons.
         if elite_weapons {
@@ -2727,6 +2738,7 @@ impl Session {
                 elite_weapons: self.sim.arms_elites(),
                 charge_turrets: self.sim.arms_charge_turrets(),
                 gattlings: self.sim.spins_gattlings(),
+                defence_gattlings: self.sim.spins_defence_gattlings(),
                 build_limits: self.sim.enforces_build_limits(),
                 force_shield: self.sim.force_shield_enabled(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
@@ -3605,6 +3617,37 @@ pub(crate) mod save_tests {
             crate::snapshot::restore(&mut restored, &saved).unwrap();
             assert_eq!(restored.sim.spins_gattlings(), current);
             assert_eq!(restored.restart_mode().gattlings, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn restarting_keeps_a_cannon_that_never_fires() {
+        assert!(SetupMode::from(MatchRules::Current).defence_gattlings);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[BuildingTypes]\n0=GI\n[GI]\nPowered=yes\nIsGattling=yes\nWeaponCount=2\n\
+                 Weapon1=Gun\nWeapon2=GunA\nWeaponStages=1\nStage1=9\nRateUp=1\n\
+                 [Gun]\nDamage=8\nROF=20\nRange=4\nProjectile=Low\nWarhead=AP\n\
+                 [GunA]\nDamage=8\nROF=20\nRange=4\nProjectile=High\nWarhead=AP\n\
+                 [Low]\nInviso=yes\n[High]\nInviso=yes\nAA=yes\nAG=no\n[AP]\n",
+            ),
+            &Default::default(),
+        );
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session.sim.configure_target_rules(&["GI".into()], &rules);
+                session.sim.configure_gattlings(&["GI".into()], &rules);
+                session.sim.configure_defence_gattlings(&["GI".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.spins_defence_gattlings(), current);
+            assert_eq!(restored.restart_mode().defence_gattlings, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }
