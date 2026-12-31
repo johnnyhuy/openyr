@@ -30,6 +30,10 @@ const AVOID: u64 = 2700;
 /// Losses remembered at once. The oldest is forgotten first.
 const MOST_LOSSES: usize = 16;
 const MOST_PLANTS: usize = 16;
+/// Ticks to save up for a choice before weighing the enemy again.
+const PATIENCE: u64 = 2700;
+/// Defences to own before saving up for what unlocks better ones.
+const FIRST: usize = 3;
 
 // Limits on what the rules can ask for.
 const MOST_CHOICES: usize = 32;
@@ -70,6 +74,14 @@ struct Loss {
     until: u64,
 }
 
+/// A defence, or a structure it needs, that may still need saving for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Wanted {
+    kind: u16,
+    until: u64,
+}
+
 /// Resolved with the match and stored with its controller. A controller from
 /// an older save has none and builds no defences.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +103,7 @@ pub struct BasePlan {
     /// Defences that stood at the last decision.
     posts: BTreeMap<u32, (u16, u16)>,
     losses: Vec<Loss>,
+    wanted: Option<Wanted>,
     /// Tick of the next order or search.
     next: u64,
 }
@@ -187,6 +200,7 @@ impl BasePlan {
             worth: worths(kinds, rules),
             posts: BTreeMap::new(),
             losses: Vec::new(),
+            wanted: None,
             next: 0,
         })
     }
@@ -234,8 +248,9 @@ impl BasePlan {
                 if let Some((x, y)) = site {
                     sim.place_produced(owner, kind, x, y);
                 }
-            } else if self.plant == Some(kind) {
-                // The ordinary search still takes a plant that finds no room.
+            } else if self.plant == Some(kind) && count(sim, owner, kind) > 0 {
+                // The ordinary search takes the first, as it always did, and
+                // any that finds no room here.
                 if let Some((x, y)) = self.site(sim, owner, &spec, Facing::Away, &rival) {
                     sim.place_produced(owner, kind, x, y);
                 }
@@ -280,42 +295,77 @@ impl BasePlan {
         if !room {
             return;
         }
-        if let Some(build) = self.unlocks.iter().find_map(|&k| self.unlock(sim, ai, k)) {
-            order(sim, owner, build);
-            return;
+        let busy = Factory::Building.yard_queue_full(sim.production_of(owner));
+        if let Some(build) = self.unlock(sim, ai).filter(|_| !busy) {
+            if build.cost <= spare_credits(sim, owner) && self.powers(sim, ai, build) {
+                order(sim, owner, build);
+                return;
+            }
+            if self.posts.len() >= FIRST && self.powers(sim, ai, build) {
+                let kind = build.kind;
+                let until = sim.tick + PATIENCE;
+                if self.wanted.get_or_insert(Wanted { kind, until }).kind == kind
+                    && self.wanted.is_some_and(|w| w.until > sim.tick)
+                {
+                    return;
+                }
+            }
         }
         if pending.is_some() {
             return;
         }
-        self.next = sim.tick + RETRY;
-        let Some(kind) = self.pick(sim, ai, &rival) else {
+        let Some((build, spec)) = self.choose(sim, ai, &rival) else {
             return;
         };
-        let Some((build, spec)) = ai.structure(kind) else {
+        if build.cost > spare_credits(sim, owner) {
             return;
-        };
+        }
         // Look before paying. The spot is chosen again once it is built.
         let site = self.site(sim, owner, &spec, Facing::Enemy, &rival);
-        if site.is_some() {
+        self.next = if site.is_some() {
             order(sim, owner, build);
-            self.next = next;
+            self.wanted = None;
+            next
+        } else {
+            sim.tick + RETRY
+        };
+    }
+
+    /// The first structure on that list that is missing and can be built.
+    fn unlock<'a>(&self, sim: &Sim, ai: &'a SkirmishAi) -> Option<&'a AiBuild> {
+        (self.unlocks.iter())
+            .filter(|&&kind| count(sim, ai.owner, kind) == 0)
+            .filter_map(|&kind| ai.structure(kind))
+            .map(|(b, _)| b)
+            .find(|b| ai.allowed(sim, b))
+    }
+
+    /// The choice already made, while it can still be built, or a new one.
+    fn choose<'a>(
+        &mut self,
+        sim: &mut Sim,
+        ai: &'a SkirmishAi,
+        rival: &impl Fn(u8) -> bool,
+    ) -> Option<(&'a AiBuild, BuildingSpec)> {
+        let kept = self.wanted.filter(|w| w.until > sim.tick);
+        let kept = kept.filter(|w| self.options(sim, ai).iter().any(|c| c.kind == w.kind));
+        if kept.is_none() {
+            self.wanted = self.pick(sim, ai, rival).map(|kind| Wanted {
+                kind,
+                until: sim.tick + PATIENCE,
+            });
+            if self.wanted.is_none() {
+                self.next = sim.tick + RETRY;
+            }
         }
+        ai.structure(self.wanted?.kind)
     }
 
-    /// The build of a missing structure on that list, once it can be spared.
-    fn unlock<'a>(&self, sim: &Sim, ai: &'a SkirmishAi, kind: u16) -> Option<&'a AiBuild> {
-        let (build, _) = ai.structure(kind)?;
-        let missing = !(sim.buildings.iter()).any(|b| b.owner == ai.owner && b.kind == kind);
-        let free = !Factory::Building.yard_queue_full(sim.production_of(ai.owner));
-        (missing && free && ai.allowed(sim, build) && self.affords(sim, ai, build)).then_some(build)
-    }
-
-    /// Whether the power and the money for this build can both be spared.
-    fn affords(&self, sim: &Sim, ai: &SkirmishAi, build: &AiBuild) -> bool {
+    /// Whether this build can run and still leave power to spare.
+    fn powers(&self, sim: &Sim, ai: &SkirmishAi, build: &AiBuild) -> bool {
         let (supply, load) = sim.power_of(ai.owner);
         let drain = drain(build.product);
-        (drain == 0 || supply - load - drain >= self.surplus)
-            && build.cost <= spare_credits(sim, ai.owner)
+        drain == 0 || supply - load - drain >= self.surplus
     }
 
     fn lists(&self, kind: u16) -> bool {
@@ -354,8 +404,10 @@ impl BasePlan {
         let (build, spec) = ai.structure(self.plant?)?;
         let hungriest = (self.choices.iter())
             .filter_map(|c| ai.structure(c.kind))
-            .filter(|(b, _)| room && ai.allowed(sim, b))
-            .map(|(b, _)| drain(b.product))
+            .map(|(b, _)| b)
+            .chain(self.unlock(sim, ai))
+            .filter(|b| room && ai.allowed(sim, b))
+            .map(|b| drain(b.product))
             .max()
             .unwrap_or(0);
         let (supply, load) = sim.power_of(ai.owner);
@@ -366,9 +418,7 @@ impl BasePlan {
     }
 
     fn can_order_plant(&self, sim: &Sim, ai: &SkirmishAi, build: &AiBuild) -> bool {
-        let owned = (sim.buildings.iter())
-            .filter(|b| b.owner == ai.owner && b.kind == build.kind)
-            .count();
+        let owned = count(sim, ai.owner, build.kind);
         let busy = Factory::Building.yard_queue_full(sim.production_of(ai.owner));
         !busy && owned < MOST_PLANTS && ai.allowed(sim, build)
     }
@@ -382,17 +432,25 @@ impl BasePlan {
         }
     }
 
-    /// Weigh the enemy, then draw from what can be built and powered now.
-    fn pick(&self, sim: &mut Sim, ai: &SkirmishAi, rival: &impl Fn(u8) -> bool) -> Option<u16> {
+    /// What can be built and powered now, whatever it costs.
+    fn options(&self, sim: &Sim, ai: &SkirmishAi) -> Vec<&Choice> {
         let crew = self.finds_crew(sim, ai.owner);
-        let options: Vec<_> = (self.choices.iter())
+        (self.choices.iter())
             .filter(|c| {
                 ai.structure(c.kind).is_some_and(|(b, _)| {
-                    ai.allowed(sim, b) && self.affords(sim, ai, b) && (!c.crewed || crew)
+                    ai.allowed(sim, b) && self.powers(sim, ai, b) && (!c.crewed || crew)
                 })
             })
-            .collect();
-        if options.is_empty() {
+            .collect()
+    }
+
+    /// Weigh the enemy, then draw one. A computer that cannot pay for the
+    /// cheapest does neither.
+    fn pick(&self, sim: &mut Sim, ai: &SkirmishAi, rival: &impl Fn(u8) -> bool) -> Option<u16> {
+        let options = self.options(sim, ai);
+        let cost = |c: &&Choice| ai.structure(c.kind).map(|(b, _)| b.cost);
+        let cheapest = options.iter().filter_map(cost).min()?;
+        if cheapest > spare_credits(sim, ai.owner) {
             return None;
         }
         let force = self.strongest(sim, rival) as usize;
@@ -472,6 +530,9 @@ impl BasePlan {
         let soon = |tick: u64| tick < u64::MAX / 2 + AVOID;
         require(
             soon(self.next)
+                && self.wanted.is_none_or(|w| {
+                    (self.lists(w.kind) || self.unlocks.contains(&w.kind)) && soon(w.until)
+                })
                 && self.losses.len() <= MOST_LOSSES
                 && self.losses.iter().all(|l| soon(l.until)),
             "invalid base defence history",
@@ -515,6 +576,11 @@ impl BasePlan {
         for l in &self.losses {
             cell(l.cell, l.until);
         }
+        let wanted = self
+            .wanted
+            .map_or((u64::MAX, 0), |w| (w.kind.into(), w.until));
+        h.write_u64(wanted.0);
+        h.write_u64(wanted.1);
         h.write_u64(self.next);
     }
 }
@@ -523,6 +589,11 @@ fn owns(sim: &Sim, owner: u8, role: Role) -> bool {
     sim.buildings
         .iter()
         .any(|b| b.owner == owner && b.role == role)
+}
+
+fn count(sim: &Sim, owner: u8, kind: u16) -> usize {
+    let same = |b: &&crate::Building| b.owner == owner && b.kind == kind;
+    sim.buildings.iter().filter(same).count()
 }
 
 /// Credits left after the reserve and what is already on order.

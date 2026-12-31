@@ -477,6 +477,71 @@ fn the_army_is_filled_before_a_defence_is_ordered() {
 }
 
 #[test]
+fn a_dear_choice_is_saved_for_and_weighed_again_in_time() {
+    // The cheap one is worth next to nothing against armour here.
+    let extra = LIST.to_owned() + "[Pill]\nAntiArmorValue=1\n[Coil]\nAntiArmorValue=100000\n";
+    let mut s = based(&extra, &BASE);
+    s.step(&[place(PLANT, 40, 30, E)]);
+    army(&mut s, TANK, 4);
+    s.set_credits_of(E, RESERVE + 600);
+    run(&mut s, 900);
+    assert!(s.production_of(E).is_empty());
+    let first = plan(&s).wanted.unwrap();
+    assert_eq!(first.kind, COIL);
+    // It does not wait for ever on the same estimate.
+    run(&mut s, PATIENCE);
+    let second = plan(&s).wanted.unwrap();
+    assert!(second.until > first.until + 1);
+    s.set_credits_of(E, RESERVE + 1500);
+    run(&mut s, 31);
+    let queued: Vec<_> = s.production_of(E).iter().map(|o| o.kind).collect();
+    assert_eq!(queued, [COIL]);
+    assert_eq!(plan(&s).wanted, None);
+}
+
+#[test]
+fn saving_for_a_radar_slows_the_defences_but_does_not_stop_them() {
+    let few: Vec<_> = BASE.iter().copied().filter(|b| b.0 != 5).collect();
+    let mut s = based(LIST, &few);
+    let mut ai = s.ai().unwrap().clone();
+    let plan = *ai.base_plan.take().unwrap();
+    ai.set_base_plan(Some(plan.unlock_with([5])));
+    s.set_ai(Some(ai));
+    s.step(&[place(PLANT, 40, 30, E)]);
+    army(&mut s, TANK, 1);
+    // Enough for one more gun at a time and never for the radar.
+    let mut third = None;
+    while posts(&s, E).len() <= FIRST {
+        s.set_credits_of(E, RESERVE + 999);
+        s.step(&[]);
+        if posts(&s, E).len() == FIRST {
+            third.get_or_insert(s.tick());
+        }
+        assert!(s.tick() < 12_000, "{:?}", posts(&s, E));
+    }
+    assert!(s.tick() - third.unwrap() >= PATIENCE);
+}
+
+#[test]
+fn the_first_plant_goes_where_it_always_did() {
+    let few: Vec<_> = BASE.iter().copied().filter(|b| b.0 == 0).collect();
+    let first = |plans: bool| {
+        let mut s = based(LIST, &few);
+        if !plans {
+            let mut ai = s.ai().unwrap().clone();
+            ai.set_base_plan(None);
+            s.set_ai(Some(ai));
+        }
+        while !s.buildings.iter().any(|b| b.owner == E && b.kind == PLANT) {
+            s.step(&[]);
+            assert!(s.tick() < 600);
+        }
+        s.buildings.iter().find(|b| b.kind == PLANT).unwrap().cell
+    };
+    assert_eq!(first(true), first(false));
+}
+
+#[test]
 fn a_radar_bought_for_a_defence_waits_for_spare_money_and_power() {
     let few: Vec<_> = BASE.iter().copied().filter(|b| b.0 != 5).collect();
     let with_dome = |credits| {
@@ -693,9 +758,15 @@ fn a_plan_carries_on_from_a_save_and_changes_the_hash() {
     }
     let ai = s.ai().unwrap().clone();
     let hash = s.state_hash();
-    let changes: [fn(&mut BasePlan); 11] = [
+    let changes: [fn(&mut BasePlan); 12] = [
         |p| p.plant = None,
         |p| p.unlocks.push(5),
+        |p| {
+            p.wanted = Some(Wanted {
+                kind: PILL,
+                until: 9_000,
+            })
+        },
         |p| p.choices[0].values[0] += 1,
         |p| p.choices[0].crewed = true,
         |p| p.count += 1,
@@ -724,7 +795,7 @@ fn a_hostile_save_is_refused() {
     let mut s = based(LIST, &BASE);
     run(&mut s, 700);
     let ai = s.ai().unwrap().clone();
-    let changes: [fn(&mut BasePlan); 11] = [
+    let changes: [fn(&mut BasePlan); 13] = [
         |p| p.choices.clear(),
         |p| p.choices = vec![p.choices[0].clone(); 2],
         |p| p.choices[0].values[1] = MOST_VALUE as u32 + 1,
@@ -734,6 +805,18 @@ fn a_hostile_save_is_refused() {
         |p| p.surplus = -1,
         |p| p.worth.get_mut(&TANK).unwrap().cost = -1,
         |p| p.next = u64::MAX,
+        |p| {
+            p.wanted = Some(Wanted {
+                kind: TANK,
+                until: 1,
+            })
+        },
+        |p| {
+            p.wanted = Some(Wanted {
+                kind: PILL,
+                until: u64::MAX,
+            })
+        },
         |p| {
             p.losses = vec![
                 Loss {
