@@ -873,7 +873,7 @@ fn load_crafted(base: &[u8], edit: impl FnOnce(&mut serde_json::Value)) -> Resul
 }
 
 #[test]
-fn crafted_elite_tables_are_refused_without_a_projectile() {
+fn an_elite_trigger_without_its_launcher_is_refused() {
     let (sim, _) = arena();
     let bytes = savable(&sim);
     assert!(load_crafted(&bytes, |_| {}).is_ok());
@@ -881,11 +881,6 @@ fn crafted_elite_tables_are_refused_without_a_projectile() {
         let error = load_crafted(&bytes, edit).expect_err(name);
         assert!(!error.is_empty(), "{name}");
     };
-    refused("tank in the missile table", &|json| {
-        let table = &mut json["elites"];
-        table["weapons"]["6"] = table["weapons"]["0"].clone();
-        table["tables"]["launchers"]["6"] = table["tables"]["launchers"]["0"].clone();
-    });
     refused("tank in the weapons only", &|json| {
         json["elites"]["weapons"]["6"] = json["elites"]["weapons"]["0"].clone();
     });
@@ -895,10 +890,83 @@ fn crafted_elite_tables_are_refused_without_a_projectile() {
             .unwrap()
             .remove("0");
     });
-    refused("an extra second weapon on V3", &|json| {
-        let slots = json["elites"]["weapons"]["0"].as_object_mut().unwrap();
-        slots.insert("65".into(), slots["64"].clone());
-    });
+}
+
+#[test]
+fn every_table_the_rules_can_make_can_be_saved() {
+    let gun = "[Gun]\nDamage=20\nROF=20\nRange=5\nProjectile=Float\nWarhead=AP\n\
+               [GunE]\nDamage=30\nROF=20\nRange=5\nProjectile=Float\nWarhead=AP\n";
+    let with = |from: &str, to: &str| {
+        assert_eq!(MISSILES.matches(from).count(), 1, "{from}");
+        MISSILES.replace(from, to) + gun
+    };
+    let cases = [
+        (
+            "a tank with an ordinary elite gun beside the launchers",
+            with(
+                "[Tank]\nCost=100\n",
+                "[Tank]\nCost=100\nPrimary=Gun\nElitePrimary=GunE\n",
+            ),
+        ),
+        (
+            "a launcher that trades its missile for a gun",
+            with(
+                "[V3]\nCost=800\nPrimary=V3Launcher\n",
+                "[V3]\nCost=800\nPrimary=V3Launcher\nElitePrimary=GunE\n",
+            ),
+        ),
+        (
+            "a gun that becomes a launcher",
+            with(
+                "[Tank]\nCost=100\n",
+                "[Tank]\nCost=100\nPrimary=Gun\nElitePrimary=V3Launcher\nSpawns=V3ROCKET\n",
+            ),
+        ),
+        (
+            "a launcher with a second gun",
+            with(
+                "[V3]\nCost=800\nPrimary=V3Launcher\n",
+                "[V3]\nCost=800\nPrimary=V3Launcher\nSecondary=Gun\nEliteSecondary=GunE\n",
+            ),
+        ),
+        (
+            "only the damage differs, and nothing has an area",
+            MISSILES
+                .replace("EliteWarhead=", "Unused=")
+                .replace("CellSpread=", "Unused="),
+        ),
+    ];
+    for (name, text) in cases {
+        for elite_weapons in [true, false] {
+            let (sim, _) = if elite_weapons {
+                arena_with(&text, true)
+            } else {
+                missiles_only(&text)
+            };
+            let bytes = (sim.save_bytes()).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let back = Sim::from_save_bytes(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(back.state_hash(), sim.state_hash(), "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_type_that_launches_only_as_an_elite_counts_as_armed_with_missiles() {
+    // No type has a launcher to begin with, so only the tank's elite weapon
+    // can set the flag that a restart reads.
+    let text = MISSILES
+        .replace("Primary=V3Launcher", "")
+        .replace("Primary=DredLauncher", "")
+        .replace("Secondary=CruiseLauncher", "")
+        .replace(
+            "[Tank]\nCost=100\n",
+            "[Tank]\nCost=100\nPrimary=BoomerTorpedo\nElitePrimary=V3Launcher\nSpawns=V3ROCKET\n",
+        );
+    let (sim, _) = arena_with(&text, true);
+    assert!(sim.arms_elite_missiles());
+    let launcher = sim.elites.tables.launchers.kinds().copied();
+    assert_eq!(launcher.collect::<Vec<_>>(), [6]);
+    assert!(!arena_with(&text, false).0.arms_elite_missiles());
 }
 
 #[test]
@@ -910,6 +978,7 @@ fn forged_elite_blast_is_refused_when_the_elite_warhead_has_no_area() {
     let (mut sim, _) = arena_with(&text, true);
     let forged = serde_json::from_value(serde_json::json!([BSUB, 65 | 128 | 256])).unwrap();
     sim.projectiles.push(crate::Projectile {
+        house: None,
         blast: Some(forged),
         launch: None,
         origin: None,

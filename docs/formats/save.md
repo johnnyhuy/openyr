@@ -618,9 +618,10 @@ New matches that include elite missile payloads set `missiles: true` on the
 The flag is omitted when false and hashed when present. A save from before
 it omits the flag, keeps every byte and hash, and fires ordinary missiles
 even if it already has elite weapon entries. Restart keeps that choice.
-Loading refuses an elite launcher without an ordinary launcher, a primary
-launcher with an elite secondary weapon and an elite missile kind without
-its weapon table.
+Saving and loading refuse an elite weapon that launches a missile without
+its entry in the elite launchers, because the elite would fire the trigger
+instead, a shot for one damage. A type may trade its missile for a gun as an
+elite, or gain one, so no other difference between the two tables is refused.
 
 ## Building occupants
 

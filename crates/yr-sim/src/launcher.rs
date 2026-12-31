@@ -265,8 +265,10 @@ impl Launchers {
         self.0.contains_key(&kind)
     }
 
-    pub(crate) fn secondary(&self, kind: u16) -> Option<bool> {
-        self.0.get(&kind).map(|entry| entry.secondary)
+    /// Whether this is the trigger of a known launcher. Any type that has
+    /// the weapon first launches with it.
+    pub(crate) fn triggered_by(&self, trigger: &WeaponSpec) -> bool {
+        trigger.source.is_some() && self.0.values().any(|l| l.weapon.source == trigger.source)
     }
 }
 

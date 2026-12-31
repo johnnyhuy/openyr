@@ -214,29 +214,23 @@ impl Sim {
     /// With elite weapons off, only those missile payloads are included.
     /// A type that has only a secondary launcher is not supported.
     pub fn configure_elite_missiles(&mut self, kinds: &[String], rules: &Rules) {
-        let existing = self.elites.weapons.clone();
         let mut named = Vec::new();
         let mut fires_missile = Vec::new();
         for (kind, t) in types(kinds, rules) {
             if t.kind == TechnoKind::Building || !self.veterancy.makes_elites(kind) {
                 continue;
             }
-            let fires = [t.primary.as_ref(), t.secondary.as_ref()]
+            let armed = self.elites.has_kind(kind);
+            let elite = elite_type(rules, t).filter(|_| armed);
+            let elite = elite.unwrap_or_else(|| t.clone());
+            let fires = [&elite.primary, &elite.secondary]
                 .into_iter()
                 .flatten()
                 .filter_map(|id| rules.weapons.get(id))
                 .any(yr_rules::WeaponType::has_elite_missile);
-            let prior = existing.get(&kind);
-            if prior.is_none() && !fires {
+            if !armed && !fires {
                 continue;
             }
-            let elite = if let Some(slots) = prior {
-                let named = elite_type(rules, t)
-                    .filter(|named| self.elite_slots(kind, named, rules) == *slots);
-                named.unwrap_or_else(|| t.clone())
-            } else {
-                t.clone()
-            };
             if fires {
                 fires_missile.push(kind);
             }
@@ -401,34 +395,15 @@ impl Sim {
             "elite tables without a weapon",
         )?;
         if self.elites.missiles {
-            for kind in tables.launchers.kinds().copied() {
+            // Without its launcher the elite fires the trigger, a shot for one
+            // damage. Rules can change anything else about a launcher.
+            for (&kind, slots) in weapons {
                 require(
-                    self.launchers.has_kind(kind),
-                    "elite launcher without an ordinary launcher",
+                    !(slots.get(&PRIMARY)).is_some_and(|w| self.launchers.triggered_by(w))
+                        || tables.launchers.has_kind(kind),
+                    "elite weapon without its launcher",
                 )?;
-                if tables.launchers.secondary(kind) == Some(false) {
-                    require(
-                        !weapons
-                            .get(&kind)
-                            .is_some_and(|slots| slots.contains_key(&SECONDARY)),
-                        "elite launcher with a second weapon",
-                    )?;
-                }
             }
-            for &kind in weapons.keys() {
-                if self.launchers.has_kind(kind) {
-                    require(
-                        tables.launchers.has_kind(kind),
-                        "elite weapon without its launcher",
-                    )?;
-                }
-            }
-            require(
-                weapons.keys().all(|kind| {
-                    self.launchers.has_kind(*kind) || tables.kinds().any(|k| k == kind)
-                }),
-                "elite missile without a weapon table",
-            )?;
         }
         tables.launchers.validate()?;
         tables.minimum_ranges.validate()?;

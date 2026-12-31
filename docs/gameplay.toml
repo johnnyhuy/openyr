@@ -2059,12 +2059,28 @@ target = "yr-sim --lib"
 test = "elite_missiles_alone_arm_the_table_and_leave_elite_weapon_names_off"
 
 [[scenario]]
-scope = "Crafted elite tables without a projectile, without the ordinary launcher or with an elite secondary weapon are refused"
+scope = "A save with an elite launch weapon and no launcher for it is refused, also with no missile in the air"
 state = "implemented"
 issue = 1803
 groups = ["save-load"]
 target = "yr-sim --lib"
-test = "crafted_elite_tables_are_refused_without_a_projectile"
+test = "an_elite_trigger_without_its_launcher_is_refused"
+
+[[scenario]]
+scope = "Launcher types that gain, lose or keep a gun as elites can all be saved and loaded"
+state = "implemented"
+issue = 1803
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "every_table_the_rules_can_make_can_be_saved"
+
+[[scenario]]
+scope = "A type that launches a missile only as an elite sets the flag that a restart reads"
+state = "implemented"
+issue = 1803
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_type_that_launches_only_as_an_elite_counts_as_armed_with_missiles"
 
 [[scenario]]
 scope = "Elite missile source ids draw the same projectile body as the ordinary missile"

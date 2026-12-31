@@ -981,7 +981,6 @@ impl Rules {
             .map(|(_, ids)| ids.as_slice())
     }
 
-    /// Look a techno up in any of the four registries.
     /// Resolve a presentation source id to its weapon and whether it names
     /// the elite missile payload. Ambiguous ids yield no weapon.
     pub fn weapon_for_source(&self, source: u64) -> Option<(&WeaponType, bool)> {
@@ -1006,6 +1005,7 @@ impl Rules {
         self.weapon_for_source(source).is_some()
     }
 
+    /// Look a techno up in any of the four registries.
     pub fn techno(&self, id: &str) -> Option<&TechnoType> {
         TechnoKind::ALL
             .iter()
