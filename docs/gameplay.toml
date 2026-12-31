@@ -5339,6 +5339,145 @@ target = "yr-render --lib"
 test = "a_turning_gun_builds_the_picture_of_each_heading_once"
 
 [[scenario]]
+scope = "A vehicle turns its turret, or its hull when the gun is fixed, at ROT and fires on the tick it is round. Uncompared tolerance"
+state = "approximate"
+issue = 1784
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement"]
+target = "yr-sim --lib"
+test = "a_vehicle_fires_on_the_tick_its_gun_comes_round"
+
+[[scenario]]
+scope = "The installed vehicles wait for a quarter turn at their own rates, and OmniFire weapons do not wait"
+state = "approximate"
+issue = 1784
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --test retail"
+test = "the_installed_vehicles_turn_before_they_fire"
+
+[[scenario]]
+scope = "The reload goes on while the gun of a vehicle turns. Uncompared choice"
+state = "approximate"
+issue = 1784
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_vehicle_reloads_while_its_gun_turns"
+
+[[scenario]]
+scope = "Hull and turret of a vehicle turn on their own while it drives to its target"
+state = "approximate"
+issue = 1784
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement"]
+target = "yr-sim --lib"
+test = "hull_and_turret_turn_on_their_own"
+
+[[scenario]]
+scope = "A vehicle's turret goes back to the front of the hull without a target. Uncompared choice"
+state = "approximate"
+issue = 1784
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_turret_goes_back_to_the_front_without_a_target"
+
+[[scenario]]
+scope = "A turret that came round on the way fires on the tick its vehicle arrives in range"
+state = "approximate"
+issue = 1784
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement"]
+target = "yr-sim --lib"
+test = "a_turret_that_is_round_before_the_range_fires_on_arrival"
+
+[[scenario]]
+scope = "A vehicle with a fixed gun stops the turn of its drive before it turns to its target"
+state = "approximate"
+issue = 1784
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement"]
+target = "yr-sim --lib"
+test = "a_fixed_gun_stops_its_drive_turn_first"
+
+[[scenario]]
+scope = "The second missile of a pair does not wait for the hull. Uncompared choice"
+state = "approximate"
+issue = 1784
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "the_second_missile_of_a_pair_does_not_wait"
+
+[[scenario]]
+scope = "A repair vehicle turns its arm to the vehicle it repairs. Uncompared choice"
+state = "approximate"
+issue = 1784
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_repair_vehicle_turns_to_what_it_repairs"
+
+[[scenario]]
+scope = "A target that circles a vehicle cannot keep its gun from firing for ever"
+state = "approximate"
+issue = 1784
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_target_that_circles_cannot_outrun_the_gun_for_ever"
+
+[[scenario]]
+scope = "The script of a computer team leaves a vehicle its target until it has fired. Uncompared choice"
+state = "approximate"
+issue = 1784
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_computer_team_leaves_a_turning_vehicle_its_target"
+
+[[scenario]]
+scope = "A match saved before vehicles aimed keeps its hash and size, and its guns point at once"
+state = "implemented"
+issue = 1784
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "an_older_match_keeps_its_bytes_and_hash"
+
+[[scenario]]
+scope = "Hostile lists of weapons without aim and hostile turret headings are refused"
+state = "implemented"
+issue = 1784
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "hostile_lists_and_headings_are_refused"
+
+[[scenario]]
+scope = "Restarting an installed older match does not make its vehicles aim"
+state = "implemented"
+issue = 1784
+groups = ["combat", "save-load"]
+target = "yr-app --lib"
+test = "restarting_an_older_match_does_not_add_the_vehicle_aim"
+
+[[scenario]]
+scope = "A vehicle's gun is drawn on the short way between two ticks, and its shot leaves from the mount"
+state = "implemented"
+issue = 1784
+groups = ["animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_gun_sweeps_the_short_way_and_the_shot_leaves_from_its_mount"
+
+[[scenario]]
+scope = "A hull that turns under its gun is drawn in the steps of the gun"
+state = "implemented"
+issue = 1784
+groups = ["animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_hull_that_turns_under_its_gun_is_drawn_in_steps"
+
+[[scenario]]
 scope = "Sheet-based structure turrets with TurretAnimIsVoxel=no"
 state = "missing"
 issue = 1818

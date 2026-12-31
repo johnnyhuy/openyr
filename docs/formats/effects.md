@@ -1277,7 +1277,7 @@ at both ends of the displayed interval.
 
 On tick 3 of the authored test the vehicle turns from heading 60 to 64
 and advances 32 leptons into range. At quarter intervals the moving
-hull displays 60, 61, 62, 63 and 64, with the turret at 64 throughout.
+hull displays 60, 60, 64, 64 and 64, with the turret at 64 throughout.
 The previous first redraw jumped to 64 and differed from a parked
 control by 916 pixels and 136 click targets. The test also checks the
 reverse approach and both directions into heading zero. A separate
@@ -1285,7 +1285,12 @@ rocket travels four cells, hits on tick 17 and rocks the target by
 tick 18. The comparison checks OpenYR steering. The original game's
 turret speed remains unmeasured. A structure's gun turns
 [at `ROT`](rules.md#structure-guns-that-turn-before-they-fire) in a new match,
-while the turret of a vehicle still takes any bearing in one tick (#1784).
+and so does [that of a vehicle](rules.md#vehicle-guns-that-turn-before-they-fire).
+A turret that moves on its own is drawn at 64 headings, and so is a hull that
+turns under it, because each pair has its own picture. Alone, the hull keeps
+all 256. An authored test follows a gun from 32 the short way to 192 at
+quarters of a tick, with the hull and with a turret, through a shot, a load
+and the way back.
 
 The desktop compositor samples a visible shot on the same fractional
 clock as unit movement (#1397). It adds a fraction of the current homing

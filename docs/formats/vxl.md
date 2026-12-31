@@ -931,7 +931,8 @@ jumps to the firing direction on each shot.
 
 A turning gun is drawn at a heading between the last two ticks, along the
 shorter arc, with an exact half turn clockwise as for a vehicle. While it
-moves, that heading is rounded to one of 64, so a step is 5.6 degrees. A gun
+moves, that heading is rounded to one of 64, so a step is 5.6 degrees. The
+turret of a vehicle and the hull under it do the same. A gun
 at rest is drawn at its exact heading. On the tick a shot leaves, the barrel
 is drawn at the firing heading at once, because the flash and the shot start
 there. The flash stays at that heading while the gun goes on turning.
