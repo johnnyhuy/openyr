@@ -97,17 +97,18 @@ impl Gunners {
 }
 
 impl Sim {
-    /// The numbered weapon of a carrier before any rank changes it.
+    /// The numbered weapon of a type before any rank changes it.
     pub(crate) fn numbered_weapon(&self, kind: u16, mode: u8) -> Option<&WeaponSpec> {
-        let rules = self.transport_rules()?.gunners.as_ref()?;
-        rules.weapons.get(&kind)?.get(&mode)
+        (self.transport_rules())
+            .and_then(|r| r.gunners.as_ref()?.weapons.get(&kind)?.get(&mode))
+            .or_else(|| self.gattlings.weapon(kind, mode))
     }
 
     fn gunner(&self, u: &Unit, rank: Rank) -> Option<(u8, WeaponSpec)> {
         let passenger = self.passengers(u.id).first()?;
         let rules = self.transport_rules()?.gunners.as_ref()?;
         let mode = *rules.modes.get(&passenger.kind)?;
-        let w = *self.numbered_weapon(u.kind, mode)?;
+        let w = *rules.weapons.get(&u.kind)?.get(&mode)?;
         Some((mode, self.issued(u.kind, rank, mode, w)))
     }
 
@@ -123,6 +124,10 @@ impl Sim {
         }
         if let Some(w) = self.charge_turrets.weapon(u.kind) {
             return Some((Some(0), self.issued(u.kind, rank, 0, w)));
+        }
+        if let Some(pair) = self.gattling_pair(u, rank) {
+            let (slot, w) = pair.into_iter().flatten().next()?;
+            return Some((Some(slot), *w));
         }
         self.gunner(u, rank)
             .map(|(m, w)| (Some(m), w))

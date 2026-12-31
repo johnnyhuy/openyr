@@ -263,10 +263,14 @@ impl Sim {
         slot: u8,
         ordinary: WeaponSpec,
     ) -> WeaponSpec {
-        (self.elites.weapons.get(&kind))
+        (self.elite_weapon(kind, slot))
             .filter(|_| rank == Rank::Elite)
-            .and_then(|slots| slots.get(&slot).copied())
+            .copied()
             .unwrap_or(ordinary)
+    }
+
+    pub(crate) fn elite_weapon(&self, kind: u16, slot: u8) -> Option<&WeaponSpec> {
+        self.elites.weapons.get(&kind)?.get(&slot)
     }
 
     /// Ranks are never lost, so these are the ones a unit can have fired at.

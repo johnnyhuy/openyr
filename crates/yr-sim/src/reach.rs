@@ -111,6 +111,8 @@ impl MinimumRanges {
 
 pub(crate) struct Reach<'a> {
     pub launcher: Option<&'a Launcher>,
+    /// The numbered slot. A gattling has one for each kind of target.
+    pub mode: Option<u8>,
     pub weapon: &'a WeaponSpec,
     pub secondary: bool,
     pub too_close: bool,
@@ -148,7 +150,12 @@ impl Sim {
         let launchers = tables.launchers.get(u, mode);
         let limits = tables.minimum_ranges.0.get(&u.kind);
         let profile = tables.target_rules.get(u.kind);
+        let pair = self.gattling_pair(u, self.rank(u));
         move |to, air| {
+            let (mode, weapon) = match pair {
+                Some(pair) => pair[usize::from(air)].map(|(slot, w)| (Some(slot), w))?,
+                None => (mode, weapon),
+            };
             let launcher = launchers.filter(|l| l.targets(self, to));
             let secondary = u.stance.is_some() || launcher.is_some_and(|l| l.secondary);
             let (weapon, secondary) = crate::targets::Profile::select(
@@ -167,6 +174,7 @@ impl Sim {
                 && crate::dist2(dx, dy) < i64::from(minimum).pow(2);
             Some(Reach {
                 launcher: launcher.filter(|l| l.secondary == secondary),
+                mode,
                 weapon,
                 secondary,
                 too_close,
