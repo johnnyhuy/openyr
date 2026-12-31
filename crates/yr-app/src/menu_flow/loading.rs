@@ -111,7 +111,9 @@ impl App {
             }
             _ => MatchRules::Current.into(),
         };
-        let setup = if self.menu.front {
+        // The Skirmish choice starts a new match. A saved game brings
+        // its own shield choice, so it never takes the checkbox value.
+        let setup = if self.menu.front && matches!(kind, LoadKind::Match(None)) {
             setup.with_superweapons(self.menu.setup.config.superweapons)
         } else {
             setup
@@ -583,6 +585,88 @@ mod tests {
             Page::Message { ref back, .. } if **back == Page::Skirmish
         ));
         assert!(app.session.is_none());
+    }
+
+    #[test]
+    fn front_saved_loads_keep_their_own_force_shield_choice() {
+        let dir = crate::menu_flow::retail_directory();
+        if !dir.is_dir() {
+            eprintln!("skip: retail install not present");
+            return;
+        }
+        let gamedir = dir.to_str().unwrap().to_string();
+        let scratch = crate::menu_flow::Scratch::new();
+        let with = yr_app::session::load(&gamedir, "EB1.MMX", 42).unwrap();
+        assert!(with.sim.force_shield_enabled());
+        let with_path = scratch.0.join("with.oyrsave");
+        yr_app::snapshot::save(&with, &with_path).unwrap();
+        let without = yr_app::session::load_with_map_and_rules(
+            &gamedir,
+            "EB1.MMX",
+            42,
+            Default::default(),
+            Default::default(),
+            yr_app::session::SetupMode::from(yr_app::session::MatchRules::Current)
+                .with_superweapons(false),
+            &|| false,
+        )
+        .unwrap();
+        assert!(!without.session.sim.force_shield_enabled());
+        let without_path = scratch.0.join("without.oyrsave");
+        yr_app::snapshot::save(&without.session, &without_path).unwrap();
+
+        let load = |path: &std::path::Path, box_on: bool| {
+            let mut app = new_app(gamedir.clone(), "EB1.MMX".into(), 1);
+            app.menu.front = true;
+            app.menu.setup.config.superweapons = box_on;
+            let (job, _sender, _progress) = LoadJob::channel(Page::Load);
+            app.load_job = Some(job);
+            app.open_menu(Page::Loading);
+            app.apply_menu_effect(Effect::CancelLoad);
+            app.start_load(LoadKind::Match(Some(path.to_path_buf())));
+            let request = app
+                .load_job
+                .as_mut()
+                .unwrap()
+                .next
+                .take()
+                .expect("queued saved load");
+            assert!(
+                request.setup.superweapons_enabled(),
+                "a saved load must not take the Skirmish checkbox choice"
+            );
+            let (progress, _receiver) = std::sync::mpsc::channel();
+            match request.prepare(&progress, &|| false).unwrap() {
+                Prepared::Match { session, .. } => *session,
+                _ => panic!("saved load did not prepare a match"),
+            }
+        };
+        let loaded = load(&with_path, false);
+        assert!(loaded.sim.force_shield_enabled());
+        assert!(
+            loaded.force_shield_cameo.is_some(),
+            "a saved shield match keeps its real cameo with the box off"
+        );
+        let mut loaded = load(&without_path, true);
+        assert!(!loaded.sim.force_shield_enabled());
+        let kind = loaded.kinds.iter().position(|k| k == "GATECH").unwrap() as u16;
+        loaded.sim.step(&[yr_sim::Command::PlaceBuilding {
+            kind,
+            x: 5,
+            y: 5,
+            w: 1,
+            h: 1,
+            hp: 400,
+            armor: 0,
+            power: 0,
+            owner: yr_sim::OWNER_PLAYER,
+            role: yr_sim::Role::Combat,
+        }]);
+        assert!(
+            !yr_app::sidebar::force_shield_visible(&loaded),
+            "a save without the shield shows no button with the box on"
+        );
+        println!("Front saved loads keep their own Force Shield cameo and choice.");
     }
 
     #[test]

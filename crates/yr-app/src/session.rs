@@ -909,6 +909,10 @@ impl SetupMode {
         self
     }
 
+    pub fn superweapons_enabled(&self) -> bool {
+        self.force_shield
+    }
+
     pub(crate) fn saved(hash: u64) -> Self {
         Self {
             saved_setup: Some(hash),
