@@ -91,6 +91,9 @@ pub struct TechnoType {
     pub powered: Option<bool>,
     pub armor: Option<Armor>,
     pub cost: Option<i64>,
+    /// `BuildLimit=`: positive caps owned plus queued, negative caps match
+    /// completions, zero forbids human construction. `None` means unlimited.
+    pub build_limit: Option<i64>,
     pub engineer: Option<bool>,
     pub capturable: Option<bool>,
     pub produce_cash_startup: Option<i64>,
@@ -1149,6 +1152,7 @@ fn load_techno(
         powered: sec.and_then(|s| s.get_bool("Powered")),
         armor: armor.flatten(),
         cost: int(sec, "Cost"),
+        build_limit: int(sec, "BuildLimit"),
         engineer: sec.and_then(|x| x.get_bool("Engineer")),
         capturable: sec.and_then(|x| x.get_bool("Capturable")),
         produce_cash_startup: int(sec, "ProduceCashStartup"),
@@ -2239,5 +2243,51 @@ ChronoBeamColor=128,200,255
         );
         assert_eq!(bad_globals.globals.rad_color, None);
         assert_eq!(bad_globals.globals.chrono_beam_color, None);
+    }
+
+    #[test]
+    fn build_limit_reads_signed_and_hostile_values() {
+        let rules = Rules::load(
+            &IniFile::parse(
+                "[BuildingTypes]
+0=ONE
+1=ZERO
+2=UNSET
+[InfantryTypes]
+0=NEG
+1=HUGE
+[VehicleTypes]
+0=TINY
+1=BAD
+[AircraftTypes]
+0=OVER
+[ONE]
+BuildLimit=1
+[ZERO]
+BuildLimit=0
+[UNSET]
+Cost=500
+[NEG]
+BuildLimit=-3
+[HUGE]
+BuildLimit=9223372036854775807
+[TINY]
+BuildLimit=-9223372036854775808
+[BAD]
+BuildLimit=unlimited
+[OVER]
+BuildLimit=99999999999999999999999999
+",
+            ),
+            &IniFile::default(),
+        );
+        assert_eq!(rules.techno("ONE").unwrap().build_limit, Some(1));
+        assert_eq!(rules.techno("ZERO").unwrap().build_limit, Some(0));
+        assert_eq!(rules.techno("UNSET").unwrap().build_limit, None);
+        assert_eq!(rules.techno("NEG").unwrap().build_limit, Some(-3));
+        assert_eq!(rules.techno("HUGE").unwrap().build_limit, Some(i64::MAX));
+        assert_eq!(rules.techno("TINY").unwrap().build_limit, Some(i64::MIN));
+        assert_eq!(rules.techno("BAD").unwrap().build_limit, None);
+        assert_eq!(rules.techno("OVER").unwrap().build_limit, None);
     }
 }
