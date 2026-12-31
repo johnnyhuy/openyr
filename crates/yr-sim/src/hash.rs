@@ -392,6 +392,9 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
             h.write_u64(u64::from(rate));
         }
     }
+    if sim.uses_measured_steering() {
+        h.write_u64(u64::from_be_bytes(*b"STEER005"));
+    }
     if let Some(kinds) = sim.turret_kinds() {
         h.write_u64(u64::from_be_bytes(*b"TURRETS1"));
         h.write_u64(kinds.len() as u64);

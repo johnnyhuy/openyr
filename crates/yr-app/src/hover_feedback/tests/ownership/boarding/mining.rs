@@ -164,7 +164,7 @@ fn automatic_gathering_matches_the_moving_hull_and_pick_map() {
                 y: centre(19),
             }),
             // Stop the control when it enters the deposit, just like a gatherer.
-            46 => Some(Command::Stop { id }),
+            43 => Some(Command::Stop { id }),
             _ => None,
         };
         let order = match tick {
@@ -202,5 +202,5 @@ fn automatic_gathering_matches_the_moving_hull_and_pick_map() {
             }
         }
     }
-    assert_eq!((gap, first_load), (None, Some(67)));
+    assert_eq!((gap, first_load), (None, Some(64)));
 }

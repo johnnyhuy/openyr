@@ -93,7 +93,11 @@ fn check_turn(
         let s = app.session.as_ref().unwrap();
         let u = s.sim.units().iter().find(|u| u.id == host).unwrap();
         assert_eq!((u.x, u.y), (Fix::from_int(x), Fix::from_int(y)));
-        let expected = (224 + 4 * (step - 6i32).clamp(0, 32)) as u8;
+        // New matches turn the tracked hull at the measured ROT 5 rate.
+        // Direct field-timing fixtures keep the earlier four units a tick.
+        let rate = if retail { 5 } else { 4 };
+        let turned = (rate * (step - 6i32).clamp(0, 32)).min(128);
+        let expected = (224 + turned) as u8;
         assert_eq!(u.facing, expected, "step {step}");
         assert_eq!(u.target.is_some(), (7..=14).contains(&step));
         if private {

@@ -173,6 +173,8 @@ pub(super) enum VehicleTiming {
         field_rates: Vec<u8>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         yard_turns: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        measured_steering: bool,
         #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
         turret_kinds: BTreeSet<u16>,
     },
@@ -304,10 +306,34 @@ impl Sim {
         self.vehicle_turn_rates = Some(VehicleTiming::Calibrated { rates });
     }
 
+    /// New matches use the measured ROT 5 turn for driving. Older saves
+    /// omit the flag and keep the steering they started with.
+    pub fn enable_measured_steering(&mut self) {
+        if let Some(VehicleTiming::Field {
+            field_rates,
+            measured_steering,
+            ..
+        }) = &mut self.vehicle_turn_rates
+        {
+            *measured_steering = field_rates.contains(&5);
+        }
+    }
+
+    pub fn uses_measured_steering(&self) -> bool {
+        matches!(
+            self.vehicle_turn_rates,
+            Some(VehicleTiming::Field {
+                measured_steering: true,
+                ..
+            })
+        )
+    }
+
     pub fn set_field_timing(&mut self, field_rates: Vec<u8>) {
         self.vehicle_turn_rates = Some(VehicleTiming::Field {
             field_rates,
             yard_turns: false,
+            measured_steering: false,
             turret_kinds: BTreeSet::new(),
         });
     }
@@ -406,6 +432,14 @@ impl Sim {
     }
 
     pub(super) fn drive_step(&self, i: usize) -> (u8, Fix) {
+        self.vehicle_step(i, self.uses_measured_steering())
+    }
+
+    pub(super) fn exit_motion(&self, i: usize) -> (u8, Fix) {
+        self.vehicle_step(i, false)
+    }
+
+    fn vehicle_step(&self, i: usize, measured_steering: bool) -> (u8, Fix) {
         let u = &self.units[i];
         let rate = self
             .vehicle_turn_rates()
@@ -414,9 +448,13 @@ impl Sim {
             .copied()
             .unwrap_or(0);
         if self.uses_field_timing() {
-            // A half turn at ROT 5 takes about 32 steps. The recorded
-            // diagonal advances 20 leptons on each axis per step.
-            let turn = ((u16::from(rate) * 4 + 2) / 5).min(128) as u8;
+            // The fitted half turn takes 26 ticks. Keep the previous
+            // estimate for other rates and for factory and transport exits.
+            let turn = if measured_steering && rate == 5 {
+                rate
+            } else {
+                ((u16::from(rate) * 4 + 2) / 5).min(128) as u8
+            };
             let stored = i64::from(u.speed.raw());
             let distance = if rate == 0 {
                 // Keep the earlier real-time pace for unmeasured types.
@@ -451,7 +489,7 @@ impl Sim {
         let factor = terrain
             .and_then(|grid| grid.speed_factor(self.units[i].loco, landing.0, landing.1))
             .unwrap_or(Fix::ONE);
-        let (rate, speed) = self.drive_step(i);
+        let (rate, speed) = self.exit_motion(i);
         let u = &mut self.units[i];
         let target = crate::garrison::centre(landing);
         if let Some(ramp) = u.rollout {

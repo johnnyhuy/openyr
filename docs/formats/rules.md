@@ -49,13 +49,31 @@ game seconds per wall second. With 15 rule ticks per game second, OpenYR
 uses 60 ticks per second as the new Very Fast default. This estimates one
 setting. The recording cannot establish the exact engine tick rate.
 
-New skirmishes use four heading steps per tick at ROT 5 and a 29-lepton
-budget at Speed 7. The latter gives 20 leptons along each diagonal axis.
-Positive tracked rates scale by 4/5, rounded to the nearest step and capped
-at a half turn. Their stored distance scales by 4/25 before terrain
-modifiers. Other locomotors and zero rates use a quarter of the stored
-distance to approximate their previous real-time travel. Those speeds
-still need measurements. The shorter arc wins, with ties clockwise.
+[Eleven later reversals](https://github.com/johnnyhuy/openyr/issues/1761#issuecomment-8225709299)
+on the same five-cell route had a median of 420 ms from visible order
+feedback to the first movement of the health bar, then 1,070 ms to
+arrival. The time to first movement ranged from 400 to 1,240 ms. Two
+passes on the same recording agreed on the events. These are visible
+intervals. They do not directly measure the internal turn rate.
+
+New matches use five heading units per tick for ground-model driving
+at ROT 5 (#1761). A half turn takes 26 ticks. At 100 Hz the authored van on the
+flat route started moving after a median 420 ms across 16 reversals,
+down from 525 ms. Travel took 1,070 ms with either setting. The input
+phase was fixed and eight trips in each set used extra redraws before
+release. The measurement covers one speed and turn rate on one vehicle.
+Other locomotors at ROT 5 follow the same model without their own
+timing. Other speeds, partial turns and bends at ROT 5 still need
+independent timing.
+
+Older field saves retain four units per tick at ROT 5, including on
+restart. Factory exits and transport unloading keep the earlier rate.
+Other positive tracked rates scale by 4/5, rounded to the nearest
+step and capped at a half turn. Stored distance scales by 4/25 before
+terrain modifiers. At Speed 7 that gives 29 leptons per tick. Other
+locomotors and zero rates use a quarter of the stored distance to
+approximate their previous real-time travel. Those speeds still need
+measurements. The shorter arc wins, with ties clockwise.
 Travel begins on alignment. The same simulation steps apply to every
 preset, so a slower preset stretches the entire match.
 
@@ -117,10 +135,11 @@ of the five-cell drive. The vehicle reached 779 instead of 780. By step
 64 it had travelled 1,277 of 1,280 leptons and needed an extra tick.
 
 For a 29-lepton budget, 20 on each axis fits and 21 does not. The 64
-equal steps include the first movement at step 32 of the reversal. The
-last falls at step 95. The 63 intervals from first motion to arrival
-take 1.05 seconds at 60 Hz. The recording above cannot distinguish a
-single tick reliably. The per-step distances come from OpenYR's model.
+equal steps include the first movement at step 26 of the reversal and
+the last at step 89. Older field matches use steps 32 to 95. The 63
+intervals from first motion to arrival take 1.05 seconds at 60 Hz. The
+recording above cannot distinguish a single tick reliably. The per-step
+distances come from OpenYR's model.
 
 The simulation applies the terrain fraction to the projected stride and
 checks the next waypoint before spending any remainder. A speed change
