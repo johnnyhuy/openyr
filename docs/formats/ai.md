@@ -167,24 +167,40 @@ The other choices are constants in `ai/defences.rs` and `ai/defences/sites.rs`.
 | Before the first | A refinery, a barracks and a war factory stand, and the army has 12 units or orders |
 | Most at once | 3 for each other building in the base, up to the count |
 | Money kept back | 2,000 credits after every order is paid for |
-| Between two | 300 ticks, and 300 more after a search that finds nothing |
+| Between two | 300 ticks, or 300 after a search that finds nothing. An extra plant or a radar without room has its own wait of 300 and does not hold a gun back |
 | Saving for one choice | 2,700 ticks, then the enemy is weighed again |
 | Radar or battle lab | Bought only for a defence that needs it, and saved for in the same way once 3 defences stand |
-| Bunkers | One at a time until soldiers fill it |
+| Bunkers | One at a time until soldiers fill it or 2,700 ticks pass without another coming |
+| No room once built | Kept for 1,800 ticks, then cancelled and paid back. Nothing more is ordered for 2,700 ticks, and up to four times that when it keeps happening |
 | Spread | At least 6 cells apart while there is room, nearest the enemy first |
 | Kept clear | 3 cells before a factory door, 2 round a refinery and a line from it to the nearest ore |
-| Round each one | A ring that a tank can drive, with no ore in it |
+| Round each one | A ring of cells that a tank could drive, with no ore in it |
 | After a loss | Nothing within 4 cells of that spot for 2,700 ticks. The last 16 losses count |
+
+The ring is checked when the defence is placed. A building, a wall, water or
+a cliff breaks it, so a defence never closes a gap between two buildings.
+Units are not counted. The base can still build something else beside the
+defence later.
 
 A shortage of power is answered with a power plant before anything else. An
 extra plant also comes before a defence that would leave less than
-`PowerSurplus` spare. The first plant goes where it always did. Extra ones go
-on the side away from the enemy.
+`PowerSurplus` spare. The first plant goes where it always did. Extra ones,
+and a radar or battle lab bought for a defence, go to the side away from the
+enemy if there is room with the same clearances. If not, the search the
+computer uses for its other buildings may put them anywhere. A finished one
+that fits nowhere is given up in the same way as a defence.
+
+Soldiers may never reach a bunker. One more is then tried somewhere else, in
+case the place was the trouble. If that stays empty as well, no third is
+built, because it would do nothing either. Empty bunkers do not use up the
+count, so other defences take their place, and bunkers start again once
+soldiers go in.
 
 Only a new choice draws from the match's random numbers, and then four times,
 or once when the fudge is 0. The computer does not keep to a type's build
 limit. Limits hold rules that ask for hundreds of defences or for negative and
-huge values. The search for a spot looks at no more than 4,096 cells.
+huge values. One decision looks for one place at most, among no more than
+4,096 cells.
 
 ### What was measured
 

@@ -316,12 +316,16 @@ when loaded. An older reader rejects a new save that uses the field.
 In a new match a computer that plans base defences also stores `base_plan`
 (#1813). It holds the choices with their values, the count, fudge and
 surplus, the plant, the structures bought to unlock a defence, the worth of
-each unit kind, the cells of standing defences, recent losses, the choice
-being saved for and the tick of the next order. It has its own state hash
-tag. A save without it keeps its bytes and hash, builds no defences and stays
-that way after a restart. Loading rejects an empty or repeated choice list,
-more than 100 defences, 32 choices or 16 losses, a value over 1,000,000, a
-fudge over 100 and a tick too far ahead.
+each unit kind, the standing defences with their crews, recent losses, the
+choice being saved for and how the orders for guns and for other structures
+are going. It has its own state hash tag. A save without it keeps its bytes
+and hash, builds no defences and stays that way after a restart.
+
+Loading rejects a plan the computer could not have made. That covers a kind
+its yard does not build, an empty or repeated list, a cell off the map, a
+standing defence with an unused ID, and any wait longer than the plan sets.
+It holds at most 100 planned and 128 standing defences, 32 choices, 16 losses
+and 1,024 unit kinds, values up to 1,000,000 and a fudge up to 100.
 
 The simulation's `ai` payload stores `null`, one controller object, or
 a two-element array for a local free-for-all (#695). The pair uses

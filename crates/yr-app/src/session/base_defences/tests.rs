@@ -97,6 +97,60 @@ fn a_plan_leaves_the_setup_key_alone_and_a_restart_keeps_it() {
     assert_eq!(found[0], found[1]);
 }
 
+/// The kinds of match written just before this one, with and without the
+/// longer vehicle list and build limits.
+#[test]
+fn the_newest_older_matches_keep_every_byte_and_no_plan() {
+    let Some(directory) = installed() else {
+        return;
+    };
+    let path = std::env::temp_dir().join(format!("openyr-1813-{}.oyrsave", std::process::id()));
+    for (roster, build_limits) in [(0, false), (1, false), (1, true)] {
+        let mode = SetupMode {
+            build_limits,
+            base_defences: false,
+            ..MatchRules::Current.into()
+        };
+        let mut config = MatchConfig {
+            roster,
+            ..MatchConfig::default()
+        };
+        config.players[1].country = Country::Russia;
+        let mut session = load_with_setup(
+            || AssetFs::open(&directory).map_err(|e| e.to_string()),
+            "EB1.MMX",
+            11,
+            StartOptions::default(),
+            config,
+            mode,
+            &|| false,
+        )
+        .unwrap()
+        .session;
+        for _ in 0..90 {
+            session.step(&[]);
+        }
+        let saved = crate::snapshot::encode(&session).unwrap();
+        let text = String::from_utf8_lossy(&saved);
+        assert_eq!(text.contains("\"build_limits\""), build_limits);
+        assert!(!text.contains("base_plan"));
+        std::fs::write(&path, &saved).unwrap();
+        let mut loaded = crate::snapshot::load(directory.to_str().unwrap(), "EB1.MMX", &path)
+            .unwrap_or_else(|error| panic!("{roster} {build_limits}: {error}"));
+        assert!(crate::snapshot::encode(&loaded).unwrap() == saved);
+        assert_eq!(loaded.sim.state_hash(), session.sim.state_hash());
+        assert_eq!(loaded.restart_mode().build_limits, build_limits);
+        assert!(!loaded.restart_mode().base_defences);
+        for _ in 0..900 {
+            session.step(&[]);
+            loaded.step(&[]);
+        }
+        assert_eq!(loaded.sim.state_hash(), session.sim.state_hash());
+        assert_eq!(planned(&loaded), None);
+    }
+    std::fs::remove_file(&path).unwrap();
+}
+
 #[test]
 fn a_map_can_ban_a_defence() {
     let Some(directory) = installed() else {

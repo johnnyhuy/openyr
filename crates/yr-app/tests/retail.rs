@@ -954,7 +954,8 @@ fn eb1_sidebar_slots_produce_units() {
     assert!(roles.contains(&yr_sim::Role::WarFactory), "{roles:?}");
     assert!(roles.contains(&yr_sim::Role::Barracks), "{roles:?}");
 
-    // Keep the previous scripted win as a regression for existing saves.
+    // The same playthrough at the ordinary speed with the vehicle clock that
+    // older saves restore, then at the default one.
     let mut legacy = setup(&mut fs, &map, &rules, &overlay_types, 5).unwrap();
     legacy.match_config.speed = yr_app::match_config::GameSpeed::Normal;
     let rates = legacy.sim.vehicle_turn_rates().unwrap().to_vec();

@@ -2028,6 +2028,32 @@ target = "yr-app --lib"
 test = "a_plan_leaves_the_setup_key_alone_and_a_restart_keeps_it"
 
 [[scenario]]
+scope = "A computer gives up a finished defence that finds no room, gets its money back and carries on. The waits are OpenYR choices"
+state = "approximate"
+issue = 1813
+evidence = "docs/formats/ai.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_finished_defence_with_nowhere_to_go_is_given_up_and_paid_back"
+
+[[scenario]]
+scope = "A computer whose first bunker stays empty tries one more and no third. What the original does is unmeasured"
+state = "approximate"
+issue = 1813
+evidence = "docs/formats/ai.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_bunker_that_never_fills_lets_one_more_be_tried_elsewhere"
+
+[[scenario]]
+scope = "Matches from before base defences, with or without the longer vehicle list and build limits, keep every byte and hash and build none"
+state = "implemented"
+issue = 1813
+groups = ["save-load", "determinism"]
+target = "yr-app --lib"
+test = "the_newest_older_matches_keep_every_byte_and_no_plan"
+
+[[scenario]]
 scope = "Yuri computers building base defences, which waits for the ones on their list to fire"
 state = "missing"
 issue = 1813
