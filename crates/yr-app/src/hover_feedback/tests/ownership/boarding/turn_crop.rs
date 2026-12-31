@@ -51,6 +51,7 @@ fn turning_vehicle_crop_preserves_body_shadow_and_pick_pixels() {
         empty_rack: false,
         tilt: [0; 2],
         turret: None,
+        charge: None,
     };
     let mut crops = std::collections::BTreeSet::new();
     let mut poses = Vec::new();

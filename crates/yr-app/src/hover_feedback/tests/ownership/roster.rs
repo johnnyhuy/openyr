@@ -272,6 +272,7 @@ fn check_tank(tank: Tank) {
             empty_rack: false,
             tilt: [0; 2],
             turret,
+            charge: None,
         };
         let sprite = sprites
             .get_unit_in_cell(look, hull, [200, 30, 30], Default::default(), 0, None)

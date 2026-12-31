@@ -47,6 +47,7 @@ fn bank() -> SpriteBank {
         unit_pal: Palette::parse(&palette).unwrap(),
         infantry: Default::default(),
         passenger_art: Default::default(),
+        charge_art: Default::default(),
         cache: Default::default(),
         voxels: Default::default(),
         buildings: Default::default(),
@@ -1317,6 +1318,7 @@ fn passenger_appearance_uses_final_pairs_and_rejects_unknown_art() {
             empty_rack: false,
             tilt: [0; 2],
             turret: None,
+            charge: None,
         };
         assert_eq!(
             normal,
@@ -1347,6 +1349,7 @@ fn retail_passenger_appearance_keeps_body_shadow_and_cache_separate() {
                     empty_rack: false,
                     tilt: [0; 2],
                     turret: None,
+                    charge: None,
                 },
                 facing,
                 [70, 130, 240],
@@ -1422,6 +1425,7 @@ fn rack_sprite(
                 empty_rack,
                 tilt: [0; 2],
                 turret: None,
+                charge: None,
             },
             heading,
             [70, 130, 240],

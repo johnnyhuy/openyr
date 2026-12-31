@@ -287,7 +287,7 @@ impl VoxelModel {
                 })
             }) {
                 parts.push(top);
-                parts.extend(load(&format!("BARL{variant}")));
+                parts.extend(load(&format!("BARL{variant}")).or_else(|| load("BARL")));
                 let model = Self { parts };
                 if model.fits_unit_sprite() {
                     return Some(model);

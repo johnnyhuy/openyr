@@ -1354,6 +1354,7 @@ impl App {
             empty_rack: bool,
             tilt: [i8; 2],
             turret: Option<u8>,
+            charge: Option<yr_render::sprites::ChargeReload>,
             animation: yr_render::sprites::InfantryAnimation,
             building: Option<yr_render::sprites::BuildingAnimation>,
             death: Option<(u8, u64)>,
@@ -1381,6 +1382,7 @@ impl App {
                     empty_rack: self.empty_rack,
                     tilt: self.tilt,
                     turret: self.turret,
+                    charge: self.charge,
                 };
                 bank.unit_canvas_in_cell(unit, facing, remap, self.animation, tick, Some(cell))
             }
@@ -1525,6 +1527,7 @@ impl App {
                     empty_rack: false,
                     tilt: [0; 2],
                     turret: None,
+                    charge: None,
                     animation: Default::default(),
                     building: Some(animation),
                     death: None,
@@ -1593,6 +1596,12 @@ impl App {
                     empty_rack: sim.missile_rack_empty(u),
                     tilt: session.vehicle_tilt(u.id),
                     turret: session.animations.turret_pose(u),
+                    charge: sim
+                        .unit_reload(u)
+                        .map(|reload| yr_render::sprites::ChargeReload {
+                            left: u.cooldown,
+                            reload,
+                        }),
                     building: None,
                     death: None,
                     map_remap: (u.owner == yr_sim::OWNER_NEUTRAL && map_unit)
@@ -1630,6 +1639,7 @@ impl App {
                     empty_rack: false,
                     tilt: [0; 2],
                     turret: None,
+                    charge: None,
                     animation: Default::default(),
                     building: None,
                     map_remap: None,
