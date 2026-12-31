@@ -3,6 +3,15 @@ use serde::{Deserialize, Serialize};
 
 pub const SECOND_COMPUTER: u8 = 3;
 
+/// The unit list that a new match offers. Slot numbers are the kind numbers
+/// of the whole match, so a match keeps the list it started with. Zero is
+/// the list from before saves recorded one.
+pub const CURRENT_ROSTER: u8 = 1;
+
+/// Vehicles that roster 1 adds, in slot order (#1814). The rules decide
+/// which countries can build each one, and what it needs.
+pub const ROSTER_VEHICLES: [&str; 7] = ["YTNK", "TNKD", "TTNK", "MGTK", "AMCV", "SMCV", "PCV"];
+
 /// Count each occupied waypoint cell once, regardless of its authored numbers.
 pub(crate) fn has_three_distinct_starts(starts: [Option<(u16, u16)>; 8]) -> bool {
     starts
@@ -256,6 +265,9 @@ pub struct MatchConfig {
     /// Missing in saves made before the Skirmish choice existed.
     #[serde(default = "superweapons_enabled", skip_serializing_if = "is_enabled")]
     pub superweapons: bool,
+    /// Missing in saves made before the list grew.
+    #[serde(default, skip_serializing_if = "is_first_roster")]
+    pub roster: u8,
     pub speed: GameSpeed,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub second_computer: Option<Participant>,
@@ -271,6 +283,10 @@ fn superweapons_enabled() -> bool {
 
 fn is_enabled(value: &bool) -> bool {
     *value
+}
+
+fn is_first_roster(roster: &u8) -> bool {
+    *roster == 0
 }
 
 impl Default for MatchConfig {
@@ -296,15 +312,18 @@ impl Default for MatchConfig {
             mcv_repacks: true,
             mobile_start: false,
             superweapons: true,
+            roster: CURRENT_ROSTER,
             speed: GameSpeed::default(),
             second_computer: None,
         }
     }
 }
 impl MatchConfig {
-    /// Envelopes 1 to 3 omit the participants and always ran at Normal.
+    /// Envelopes 1 to 3 omit the participants and always ran at Normal,
+    /// with the first unit list.
     pub(crate) fn implicit() -> Self {
         Self {
+            roster: 0,
             speed: GameSpeed::Normal,
             ..Self::default()
         }
@@ -334,6 +353,9 @@ impl MatchConfig {
     }
 
     pub fn validate(&self) -> Result<(), String> {
+        if self.roster > CURRENT_ROSTER {
+            return Err("This match uses a unit list from a newer OpenYR version".into());
+        }
         for (_, p) in self.participants() {
             if p.name.trim().is_empty()
                 || p.name.len() > 96
@@ -423,6 +445,25 @@ mod tests {
         let loaded: MatchConfig = serde_json::from_str(&saved).unwrap();
         assert!(!loaded.superweapons);
         assert_eq!(serde_json::to_string(&loaded).unwrap(), saved);
+    }
+
+    #[test]
+    fn a_missing_roster_is_the_first_list_and_stays_missing() {
+        assert_eq!(MatchConfig::default().roster, CURRENT_ROSTER);
+        assert_eq!(MatchConfig::free_for_all().roster, CURRENT_ROSTER);
+        assert_eq!(MatchConfig::implicit().roster, 0);
+        let new = serde_json::to_string(&MatchConfig::default()).unwrap();
+        assert!(new.contains("\"roster\":1"), "{new}");
+        let old = new.replace("\"roster\":1,", "");
+        let loaded: MatchConfig = serde_json::from_str(&old).unwrap();
+        assert_eq!(loaded.roster, 0);
+        assert!(loaded.validate().is_ok());
+        assert_eq!(serde_json::to_string(&loaded).unwrap(), old);
+        let later = MatchConfig {
+            roster: CURRENT_ROSTER + 1,
+            ..Default::default()
+        };
+        assert!(later.validate().unwrap_err().contains("newer"));
     }
 
     #[test]

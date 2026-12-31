@@ -464,6 +464,63 @@ Otherwise the vehicle takes over with the yard's current health fraction.
 Selection follows only if the player still has that yard selected.
 D alone leaves the vehicle stationary.
 
+## The vehicle list (#1814)
+
+Each side starts with four vehicles in fixed slots. A new match adds these
+after every other slot, so the earlier ones keep their numbers.
+
+| Vehicle | Countries | Needs | TechLevel | Cost |
+| --- | --- | --- | --- | --- |
+| Gattling Tank `YTNK` | Yuri | `YAWEAP` | 4 | 600 |
+| Tank Destroyer `TNKD` | Germany | `GAWEAP`, `RADAR` | 2 | 900 |
+| Tesla Tank `TTNK` | Russia | `NAWEAP`, `NARADR` | 10 | 1200 |
+| Mirage Tank `MGTK` | the five Allied countries | `GAWEAP`, `GATECH` | 9 | 1000 |
+| Construction vehicle `AMCV` | the five Allied countries | `GAWEAP`, `GADEPT` | 10 | 3000 |
+| Construction vehicle `SMCV` | the four Soviet countries | `NAWEAP`, `NADEPT` | 10 | 3000 |
+| Construction vehicle `PCV` | Yuri | `YAWEAP`, `YAGRND` | 10 | 3000 |
+
+The values come from the installed `rulesmd.ini`, read on 31 December 2026.
+OpenYR names the seven types and reads the rest from the rules in use:
+`Owner`, `RequiredHouses`, `ForbiddenHouses`, `TechLevel`, `Prerequisite` and
+`Cost`. A map or an add-on can withdraw one or change what it needs. If an
+add-on also lists one of them in its `[VehicleTypes]`, it keeps the slot that
+the add-on gives it and appears once.
+
+A match keeps its list. The save records it as [`roster`](save.md#envelope),
+and a restart uses the list of the match it restarts. Starting a match from
+the Skirmish page always uses the current list, even when the page still
+holds the settings of an older match that was loaded before.
+
+A construction vehicle leaves the war factory like any other vehicle and
+deploys into a second yard. The yards share one structure queue and one
+defence queue. The first yard stays the primary one. Buildings can then go
+beside the second yard, since placement measures from any building of the
+player's base. Either yard can be packed while the other keeps working. In a
+short game an undeployed construction vehicle keeps the player in the match,
+as the starting one does.
+
+The computer does not build any of these. Its generic queue holds one
+vehicle, one infantry type and four structures of its side, chosen by name,
+and an attack team adds its own members. None of that depends on slot
+numbers, so its choices and the random draws are the same with either list.
+
+None of this has been compared with a running copy of the original game. The
+order of the slots is known to differ. The
+[ModEnc page on cameo sorting](https://modenc.renegadeprojects.com/Cameo_Sorting)
+puts the player's own side first, then the lower `TechLevel`, the lower cost
+and the name. OpenYR shows slots in list order.
+
+The Mirage Tank fires and drives, but it has no disguise. It also follows a
+target out of range, although the rules set `CanApproachTarget=no`, and it is
+drawn with its turret model although they set `Turret=no`. The elite
+`EliteSecondary` it names has no ordinary secondary, so an elite one fires
+its usual gun.
+
+```sh
+cargo test -p yr-app --lib roster -- --nocapture
+cargo test -p yr-app --bin openyr ownership::roster -- --nocapture
+```
+
 ## Demonstration sessions
 
 On EB1.MMX with seed 7 and Yuri at start 1, the buildings around the

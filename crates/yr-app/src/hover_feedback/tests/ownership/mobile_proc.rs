@@ -89,12 +89,14 @@ fn owned_mobile_proc_alternate_unlocks_player_production_and_survives_restore() 
     println!("Save bytes round-trip. Restored production starts, and losing the last alternate closes the gate.");
 }
 
+/// The pinned hashes are from before new matches offered the `AMCV` (#1814),
+/// so these rules withdraw it.
 fn computer_fixture() -> Session {
     session_with_rules(
         "[Waypoints]\n0=10010\n1=25025\n[Units]\n0=Neutral,SMIN,256,20,20,0\n",
         "[VehicleTypes]\n3=SMIN\n[SMIN]\nStrength=100\n\
          [General]\nBuildSpeed=0.1\nPrerequisiteProc=GAREFN\nPrerequisiteProcAlternate=smin\nPrerequisitePower=SMIN\n\
-         [GAWEAP]\nFactory=UnitType\n[GAPILE]\nFactory=InfantryType\n[MTNK]\nPrerequisite=GAWEAP,PROC\n[E1]\nPrerequisite=GAPILE,POWER\n",
+         [GAWEAP]\nFactory=UnitType\n[GAPILE]\nFactory=InfantryType\n[MTNK]\nPrerequisite=GAWEAP,PROC\n[E1]\nPrerequisite=GAPILE,POWER\n[AMCV]\nTechLevel=-1\n",
     )
 }
 
