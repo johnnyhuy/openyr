@@ -246,14 +246,7 @@ fn place_shot(
     elite: bool,
     target_offset: i64,
 ) -> (u32, u32, u32) {
-    let shooter = place(
-        sim,
-        kind,
-        (centre(4), centre(4)),
-        OWNER_PLAYER,
-        1_000,
-        0,
-    );
+    let shooter = place(sim, kind, (centre(4), centre(4)), OWNER_PLAYER, 1_000, 0);
     let target = place(
         sim,
         TARGET,
@@ -273,7 +266,13 @@ fn place_shot(
         1_000_000,
         0,
     );
-    arm(sim, rules, shooter, kind, if elite { Rank::Elite } else { Rank::Rookie });
+    arm(
+        sim,
+        rules,
+        shooter,
+        kind,
+        if elite { Rank::Elite } else { Rank::Rookie },
+    );
     (shooter, target, ally)
 }
 
@@ -330,7 +329,11 @@ fn elite_missiles_at_centre_and_edge_match_hand_calculation() {
             rules.weapons.get("DredLauncher").unwrap()
         };
         let (origin, launch_elite) = fire_and_destroy(&mut sim, shooter, target);
-        assert_eq!(origin.weapon, Some(weapon.source_id_for(elite)), "{name} {elite}");
+        assert_eq!(
+            origin.weapon,
+            Some(weapon.source_id_for(elite)),
+            "{name} {elite}"
+        );
         assert_eq!(origin.damage, direct, "{name} {elite}");
         assert_eq!(launch_elite, elite, "{name} {elite}");
         let ally_before = unit_hp(&sim, ally);
@@ -370,14 +373,7 @@ fn elite_area_reaches_an_ally_outside_the_rookie_radius() {
 fn elite_area_hits_a_multi_cell_building_once() {
     for (elite, expected) in [(false, 0), (true, 220)] {
         let (mut sim, rules) = arena();
-        let shooter = place(
-            &mut sim,
-            V3,
-            (centre(4), centre(4)),
-            OWNER_PLAYER,
-            1_000,
-            0,
-        );
+        let shooter = place(&mut sim, V3, (centre(4), centre(4)), OWNER_PLAYER, 1_000, 0);
         let target = place(
             &mut sim,
             TARGET,
@@ -521,11 +517,7 @@ fn partial_or_hostile_rule_keys_fall_back_for_that_part_only() {
         let ally_before = unit_hp(&sim, ally);
         wait_for_flight(&mut sim);
         assert_eq!(unit_hp(&sim, target), 1_000_000 - direct, "{offset}");
-        assert_eq!(
-            ally_before - unit_hp(&sim, ally),
-            edge,
-            "{offset}"
-        );
+        assert_eq!(ally_before - unit_hp(&sim, ally), edge, "{offset}");
     }
 }
 
@@ -627,14 +619,7 @@ fn a_lost_target_removes_an_elite_missile_without_area_damage() {
 fn elite_missiles_keep_the_computers_target_choice() {
     for elite in [false, true] {
         let (mut sim, rules) = arena();
-        let shooter = place(
-            &mut sim,
-            V3,
-            (centre(4), centre(4)),
-            OWNER_PLAYER,
-            1_000,
-            0,
-        );
+        let shooter = place(&mut sim, V3, (centre(4), centre(4)), OWNER_PLAYER, 1_000, 0);
         let near = place(
             &mut sim,
             TARGET,

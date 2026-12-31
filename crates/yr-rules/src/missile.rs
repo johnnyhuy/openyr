@@ -315,11 +315,7 @@ CMislEliteWarhead=CMISLEWH
             assert_eq!(w.damage_for(false), Some(damage), "{weapon}");
             assert_eq!(w.damage_for(true), Some(elite), "{weapon}");
             assert_eq!(w.impact_warhead_for(false), Some(warhead), "{weapon}");
-            assert_eq!(
-                w.impact_warhead_for(true),
-                Some(elite_warhead),
-                "{weapon}"
-            );
+            assert_eq!(w.impact_warhead_for(true), Some(elite_warhead), "{weapon}");
             assert!(w.has_elite_missile(), "{weapon}");
             assert!(rules.warheads.get(elite_warhead).is_some(), "{weapon}");
             assert_ne!(w.source_id_for(false), w.source_id_for(true), "{weapon}");
@@ -376,11 +372,7 @@ CMislEliteWarhead=CMISLEWH
         for (general, combat, damage, warhead) in cases {
             let text = base
                 .replacen("[General]\n", &format!("[General]\n{general}"), 1)
-                .replacen(
-                    "[CombatDamage]\n",
-                    &format!("[CombatDamage]\n{combat}"),
-                    1,
-                );
+                .replacen("[CombatDamage]\n", &format!("[CombatDamage]\n{combat}"), 1);
             let label = format!("{general}{combat}");
             let w = load_named(&text, "LaunchV3");
             let m = w.missile.as_ref().unwrap();
@@ -399,10 +391,7 @@ CMislEliteWarhead=CMISLEWH
             );
         }
         // A map can add an elite warhead section and point the key at it.
-        let added = ELITE.replace(
-            "[V3EWH]",
-            "[V3EWH]\nCellSpread=4\n[OtherEWH]\nCellSpread=5",
-        );
+        let added = ELITE.replace("[V3EWH]", "[V3EWH]\nCellSpread=4\n[OtherEWH]\nCellSpread=5");
         let w = load_named(
             &added.replace("V3EliteWarhead=V3EWH", "V3EliteWarhead=OtherEWH"),
             "LaunchV3",

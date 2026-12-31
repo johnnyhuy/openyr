@@ -160,10 +160,17 @@ fn installed_elite_missiles_match_the_values_read_by_hand() {
         let wh = rules.warheads.get(name).unwrap();
         assert_eq!(wh.cell_spread, Some(dec(spread)), "{name}");
         assert_eq!(wh.percent_at_max, Some(dec(edge)), "{name}");
-        assert_eq!(ini.section(name).unwrap().get_bool("Rocker"), Some(wh.id == "V3WH" || wh.id == "V3EWH"));
+        assert_eq!(
+            ini.section(name).unwrap().get_bool("Rocker"),
+            Some(wh.id == "V3WH" || wh.id == "V3EWH")
+        );
         assert_eq!(
             ini.section(name).unwrap().get("AnimList"),
-            Some(if wh.id.ends_with("EWH") { "MININUKE" } else { "XGRYSML1,XGRYSML2,EXPLOSML,XGRYMED1,XGRYMED2,EXPLOMED,EXPLOLRG,TWLT070" }),
+            Some(if wh.id.ends_with("EWH") {
+                "MININUKE"
+            } else {
+                "XGRYSML1,XGRYSML2,EXPLOSML,XGRYMED1,XGRYMED2,EXPLOMED,EXPLOLRG,TWLT070"
+            }),
             "{name}"
         );
     }

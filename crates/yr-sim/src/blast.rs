@@ -151,7 +151,13 @@ impl Sim {
     pub fn configure_blasts(&mut self, kinds: &[String], rules: &Rules) {
         let windows = self.garrison_fire_rules();
         let occupant = |kind| windows?.occupant_weapon(kind);
-        self.blasts = Blasts::load(&types(kinds, rules), rules, &self.veterancy, occupant, false);
+        self.blasts = Blasts::load(
+            &types(kinds, rules),
+            rules,
+            &self.veterancy,
+            occupant,
+            false,
+        );
     }
 
     fn blast_profile(&self, key: Key) -> Option<&Profile> {

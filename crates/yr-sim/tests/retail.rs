@@ -1431,11 +1431,7 @@ fn installed_elite_missiles_fire_their_elite_values() {
         assert!(sim.projectiles().is_empty(), "{kind} {elite}");
         let hp = |sim: &Sim, id| sim.units().iter().find(|u| u.id == id).unwrap().hp;
         assert_eq!(hp(&sim, target), 1_000_000 - direct, "{kind} {elite}");
-        assert_eq!(
-            hp(&sim, ally),
-            1_000_000 - edge,
-            "{kind} {elite}"
-        );
+        assert_eq!(hp(&sim, ally), 1_000_000 - edge, "{kind} {elite}");
     }
 }
 
