@@ -257,12 +257,16 @@ fn building_animation_scaling_probe() {
 
 /// A gun at (9, 9) that turns 8 units a tick, or at once without `turns`.
 fn gun_session(turns: bool) -> crate::session::Session {
+    gun_session_at(if turns { 10 } else { 0 }, yr_sim::OWNER_PLAYER)
+}
+
+fn gun_session_at(rot: u8, owner: u8) -> crate::session::Session {
     let rules = yr_rules::Rules::load(
-        &yr_formats::IniFile::parse(
-            "[BuildingTypes]\n0=GUN\n[GUN]\nPrimary=Round\nROT=10\n\
+        &yr_formats::IniFile::parse(&format!(
+            "[BuildingTypes]\n0=GUN\n[GUN]\nPrimary=Round\nROT={rot}\n\
              [Round]\nDamage=1\nROF=12\nRange=10\nProjectile=Shot\nWarhead=Hit\n\
              [Shot]\nInviso=yes\n[Hit]\nBullets=yes\n",
-        ),
+        )),
         &Default::default(),
     );
     let mut s = crate::session::save_tests::fresh("GUN", 200, None);
@@ -270,7 +274,7 @@ fn gun_session(turns: bool) -> crate::session::Session {
     let kinds = s.kinds.clone();
     s.sim.configure_target_rules(&kinds, &rules);
     s.sim.configure_defences(&kinds, &rules);
-    if turns {
+    if rot != 0 {
         s.sim.configure_defence_turns(&kinds, &rules);
     }
     s.step(&[Command::PlaceBuilding {
@@ -282,7 +286,7 @@ fn gun_session(turns: bool) -> crate::session::Session {
         hp: 100,
         armor: 0,
         power: 0,
-        owner: yr_sim::OWNER_PLAYER,
+        owner,
         role: Role::Combat,
     }]);
     s
@@ -329,18 +333,58 @@ fn a_structures_gun_sweeps_between_ticks_and_meets_its_shot() {
         let exact = BuildingAnimations::for_session(&s).get(b).turret_facing;
         assert_eq!(exact, from.wrapping_sub(8));
         let expected = if tick < 8 {
-            [0, 2, 4, 6, 8].map(|n| from.wrapping_sub(n))
+            // Halfway between two of the 64 headings rounds up.
+            [0, 0, 4, 4, 8].map(|n| from.wrapping_sub(n))
         } else {
             // The shot leaves on this tick, so the barrel is already there.
             [192; 5]
         };
+        assert_eq!(s.present_motion(0.3), tick < 8, "redraw on tick {tick}");
         assert_eq!(drawn(&mut s), expected, "tick {tick}");
     }
     // The opposite side is a tie, which goes clockwise.
     let mut next = gun_target(&s, 13, 9).to_vec();
     next.push(Command::Destroy { id: 2 });
     s.step(&next);
-    assert_eq!(drawn(&mut s), [192, 194, 196, 198, 200]);
+    assert_eq!(drawn(&mut s), [192, 196, 196, 200, 200]);
+}
+
+#[test]
+fn a_gun_at_rest_is_drawn_at_its_exact_heading() {
+    let mut s = gun_session(true);
+    let mut commands = gun_target(&s, 13, 8).to_vec();
+    // Something else that moves keeps the redraws going.
+    let id = s.sim.next_id_peek() + 1;
+    let Command::Spawn { kind, loco, .. } = commands[0] else {
+        unreachable!()
+    };
+    commands.push(Command::Spawn {
+        kind,
+        x: Fix::from_int(2),
+        y: Fix::from_int(2),
+        loco,
+        speed: Fix::from_raw(64),
+        hp: 100,
+        armor: 0,
+        weapon: None,
+    });
+    commands.push(Command::AssignOwner {
+        id,
+        owner: yr_sim::OWNER_PLAYER,
+    });
+    s.step(&commands);
+    s.step(&[Command::Move {
+        id,
+        x: Fix::from_int(30),
+        y: Fix::from_int(2),
+    }]);
+    for _ in 0..9 {
+        s.step(&[]);
+    }
+    let heading = s.sim.defence_facing(1).unwrap();
+    assert_ne!(heading % 4, 0);
+    assert!(s.present_motion(0.3));
+    assert_eq!(drawn(&mut s), [heading; 5]);
 }
 
 #[test]
@@ -364,5 +408,84 @@ fn a_loaded_gun_starts_from_its_saved_heading() {
     crate::snapshot::restore(&mut copy, &saved).unwrap();
     assert_eq!(drawn(&mut copy), [16; 5]);
     copy.step(&[]);
-    assert_eq!(drawn(&mut copy), [16, 18, 20, 22, 24]);
+    assert_eq!(drawn(&mut copy), [16, 20, 20, 24, 24]);
+}
+
+#[test]
+fn a_gun_does_not_sweep_across_a_gap_in_the_ticks() {
+    let mut s = gun_session(true);
+    let target = gun_target(&s, 5, 9);
+    let mut animations = UnitAnimations::default();
+    let mut drawn = Vec::new();
+    // The animations do not see the third tick.
+    for tick in 1..=5 {
+        s.sim.step(if tick == 1 { &target } else { &[] });
+        if tick != 3 {
+            animations.update(&s.sim);
+            animations.present(0.5);
+            let aim = s.sim.defence_facing(1).unwrap();
+            drawn.push((aim, animations.gun_pose(1, aim)));
+        }
+    }
+    assert_eq!(drawn, [(248, 248), (240, 244), (224, 224), (216, 220)]);
+}
+
+#[test]
+fn a_gun_that_is_gone_is_forgotten() {
+    let mut s = gun_session(true);
+    let target = gun_target(&s, 5, 9);
+    s.step(&target);
+    assert_eq!(s.animations.guns.len(), 1);
+    s.step(&[Command::Destroy { id: 1 }]);
+    assert!(s.sim.buildings().is_empty());
+    assert!(s.animations.guns.is_empty());
+}
+
+#[test]
+fn a_gun_that_comes_out_of_the_fog_does_not_sweep_from_where_it_was_seen() {
+    let mut s = gun_session_at(10, yr_sim::OWNER_ENEMY);
+    let mut commands = gun_target(&s, 5, 9).to_vec();
+    commands.push(Command::AssignOwner {
+        id: 2,
+        owner: yr_sim::OWNER_PLAYER,
+    });
+    s.step(&commands);
+    let look = |sim: &Sim, animations: &mut UnitAnimations, hidden: bool| {
+        let mut sim = sim.clone();
+        sim.set_terrain(yr_sim::TerrainGrid::new(0, 0, 32, 32));
+        // The unit of the player sees the gun, or nothing but its own cell.
+        sim.enable_exploration(vec![if hidden { 0 } else { 9 }; 2]);
+        let sight = crate::visibility::Sight::new(&sim, false);
+        assert_eq!(sight.building(&sim.buildings()[0]), !hidden);
+        animations.update_with_sight(sight);
+        animations.present(0.5);
+        animations.gun_pose(1, sim.defence_facing(1).unwrap())
+    };
+    let mut animations = UnitAnimations::default();
+    let shown: Vec<_> = [false, false, true, true, false, false]
+        .map(|hidden| {
+            s.sim.step(&[]);
+            look(&s.sim, &mut animations, hidden)
+        })
+        .to_vec();
+    let exact = s.sim.defence_facing(1).unwrap();
+    // It turns 8 a tick. Only the second and the last look saw two ticks.
+    let back = |n: u8| exact.wrapping_add(8 * n);
+    assert_eq!(
+        shown,
+        [back(5), back(4) + 4, back(3), back(2), back(1), exact + 4]
+    );
+}
+
+#[test]
+fn a_save_whose_guns_turn_at_another_rate_is_refused() {
+    let saved = crate::snapshot::encode(&gun_session_at(10, yr_sim::OWNER_PLAYER)).unwrap();
+    for (rot, fits) in [(10, true), (8, false), (0, true)] {
+        let mut setup = gun_session_at(rot, yr_sim::OWNER_PLAYER);
+        let result = crate::snapshot::restore(&mut setup, &saved);
+        assert_eq!(result.is_ok(), fits, "ROT {rot}: {result:?}");
+    }
+    // An older save has no rates and fits every setup.
+    let older = crate::snapshot::encode(&gun_session_at(0, yr_sim::OWNER_PLAYER)).unwrap();
+    crate::snapshot::restore(&mut gun_session_at(10, yr_sim::OWNER_PLAYER), &older).unwrap();
 }

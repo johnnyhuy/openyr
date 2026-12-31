@@ -154,6 +154,15 @@ fn blend_heading(from: u8, to: u8, phase: f32) -> u8 {
     (i16::from(from) + step) as u8
 }
 
+/// A gun that turns is drawn at 64 headings, so that a crowd of them finds
+/// most of its pictures again. At rest it is drawn at its exact heading.
+fn sweep_heading(from: u8, to: u8, phase: f32) -> u8 {
+    if from == to {
+        return to;
+    }
+    blend_heading(from, to, phase).wrapping_add(2) & !3
+}
+
 struct Observation {
     stance: Option<yr_sim::InfantryPhase>,
     vehicle: Option<u16>,
@@ -395,7 +404,6 @@ impl UnitAnimations {
             } else {
                 facing
             };
-            self.has_motion |= gun.from != facing;
             gun.facing = facing;
             gun.visible = visible;
             gun.seen_at = tick;
@@ -419,7 +427,7 @@ impl UnitAnimations {
     pub fn gun_pose(&self, id: u32, aim: u8) -> u8 {
         self.phase
             .zip(self.guns.get(&id))
-            .map_or(aim, |(phase, gun)| blend_heading(gun.from, aim, phase))
+            .map_or(aim, |(phase, gun)| sweep_heading(gun.from, aim, phase))
     }
 
     /// When the clock restarts mid-tick, interpolate only the remaining
@@ -432,7 +440,9 @@ impl UnitAnimations {
     /// Headless snapshots use the exact simulation pose until this is called.
     pub fn present(&mut self, fraction: f32) -> bool {
         let phase = self.interval_start + (1. - self.interval_start) * fraction.clamp(0., 1.);
-        self.has_motion && self.phase.replace(phase) != Some(phase)
+        // A shot can stop the sweep of a gun after the tick was observed.
+        let moving = self.has_motion || self.guns.values().any(|gun| gun.from != gun.facing);
+        moving && self.phase.replace(phase) != Some(phase)
     }
 
     /// Two strides per forecast, including the one from the previous tick.

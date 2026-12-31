@@ -849,3 +849,86 @@ fn retail_gun_sweep_cost() {
         println!("{id}: {first:.0} us new, {kept:.1} us kept, {bytes} bytes for 256 headings");
     }
 }
+
+/// Forty guns and a hundred tanks that all sweep, at four frames a tick for
+/// 200 ticks. A moving heading is rounded to `grid`, and `drive` turns the
+/// hulls as well.
+#[test]
+#[ignore = "manual timing of the installed guns; run in release"]
+fn retail_crowd_sweep_cost() {
+    const FRAMES: usize = 800;
+    let Some(dir) = install_dir() else {
+        return;
+    };
+    let (red, blue) = ([220, 30, 30], [30, 30, 220]);
+    let guns = ["NALASR", "NASAM", "GTGCAN", "NAFLAK", "YAGGUN", "GAPILL"];
+    let tanks = ["HTNK", "MTNK", "LTNK", "APOC", "FV", "SREF", "YTNK", "HTK"];
+    for (entries, grid, drive) in [
+        (512, 1, false),
+        (8_192, 1, false),
+        (8_192, 4, false),
+        (8_192, 1, true),
+        (8_192, 4, true),
+    ] {
+        // Back and forth over a different arc for each gun.
+        let heading = |n: usize, step: f64, frame: usize| {
+            let arc = 40. + (n * 37 % 90) as f64;
+            let way = (n * 53) as f64 + step * frame as f64 / 4.;
+            let at = (n * 71) as f64 + arc - (way % (2. * arc) - arc).abs();
+            ((at / f64::from(grid)).round() * f64::from(grid)) as usize as u8
+        };
+        // The fastest of five runs leaves out what else the computer does.
+        let mut times = vec![[f64::MAX; 2]; FRAMES];
+        let mut kept = [0; 2];
+        for _ in 0..5 {
+            let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
+            bank.turrets = DecodedCache::with_limits(entries, 128 << 20);
+            bank.cache = DecodedCache::with_limits(entries, 128 << 20);
+            for (frame, best) in times.iter_mut().enumerate() {
+                let start = std::time::Instant::now();
+                for n in 0..40 {
+                    let step = [8., 6., 1., 6., 8., 8.][n % guns.len()];
+                    let side = if n % 2 == 0 { red } else { blue };
+                    bank.get_building(
+                        guns[n % guns.len()],
+                        side,
+                        aimed_at(heading(n, step, frame)),
+                    );
+                }
+                let middle = start.elapsed().as_secs_f64() * 1e3;
+                for n in 0..100 {
+                    let step = if n % 8 == 6 { 8. } else { 5. };
+                    let side = if n % 2 == 0 { red } else { blue };
+                    let unit = UnitAppearance {
+                        kind: tanks[n % tanks.len()],
+                        passenger: None,
+                        empty_rack: false,
+                        tilt: [0; 2],
+                        turret: Some(heading(n, step, frame)),
+                    };
+                    let hull = if drive && n % 4 == 0 {
+                        heading(n + 7, 5., frame)
+                    } else {
+                        (n * 32) as u8
+                    };
+                    bank.get_unit_in_cell(unit, hull, side, Default::default(), 0, None);
+                }
+                let all = start.elapsed().as_secs_f64() * 1e3;
+                *best = [best[0].min(middle), best[1].min(all - middle)];
+            }
+            kept = [bank.turrets.stats().1, bank.cache.stats().1].map(|bytes| bytes >> 10);
+        }
+        let mean = |part: usize| times.iter().map(|t| t[part]).sum::<f64>() / FRAMES as f64;
+        let mut all: Vec<_> = times[1..].iter().map(|t| t[0] + t[1]).collect();
+        all.sort_by(f64::total_cmp);
+        println!(
+            "{entries} entries, grid {grid}, drive {drive}: guns {:.2} ms, tanks {:.2} ms, \
+             99th {:.2} ms, worst {:.2} ms, first {:.1} ms, {kept:?} KiB",
+            mean(0),
+            mean(1),
+            all[FRAMES * 99 / 100],
+            all[FRAMES - 2],
+            times[0][0] + times[0][1]
+        );
+    }
+}

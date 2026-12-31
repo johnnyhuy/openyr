@@ -170,8 +170,9 @@ tests cover unequal part lengths, large clocks and malformed later poses.
 
 `SpriteBank::get_animated_at` takes the absolute tick shared by live and
 headless drawing. Its keys hold resolved per-part frames rather than
-ticks. Parsed voxel models use a separate retention budget (#437), and a FIFO caps decoded
-unit sprites at 512 entries, including failed decodes. Coprime part
+ticks. Parsed voxel models use a separate retention budget (#437), and a FIFO
+caps decoded unit sprites at 8,192 entries and 128 MB, including failed
+decodes. Coprime part
 lengths cannot create an unbounded sprite cache or require a common loop
 period. Repeated ticks, movement changes, wrapping and eviction are
 checked by `retail_voxel_cache_uses_resolved_poses_and_stays_bounded`.
@@ -502,7 +503,7 @@ and voxel art, facings and poses. It compares complete RGBA and anchors twice.
 
 The native app test loads a temporary EB1 map overlay with 140 aliases of six
 retail voxel images. Each of four cases (640x480 and 1280x800, at two simulation
-ticks) exceeds the production 128-model and 512-decoded-sprite history limits.
+ticks) exceeds the production 128-model and 8,192-decoded-sprite history limits.
 It compares complete composed frames before and after churn, then after Session
 snapshot restoration. Session bytes and simulation hash, selected unit IDs and
 pending commands remain identical. The temporary overlay and optional proof
@@ -869,7 +870,7 @@ renders without a ground shadow (`VoxelStyle::Vehicle { shadow: None }`),
 uses building cell lighting and local light posts (`ObjectLights::building`),
 applies the building Force Shield additive tint, and uses
 `SpriteCanvas::Projected` so its anchor stays steady at fractional zoom.
-Decoded sprites sit in a bounded 512-entry cache keyed by turret name,
+Decoded sprites sit in a bounded 8,192-entry cache keyed by turret name,
 structure image, owner colour, facing, offset, light level and shield tint.
 
 While the construction sheet plays (`BuildingAnimation::construction`),
@@ -929,17 +930,27 @@ before it fires. In an older match, and on a structure without a rate, it
 jumps to the firing direction on each shot.
 
 A turning gun is drawn at a heading between the last two ticks, along the
-shorter arc, with an exact half turn clockwise as for a vehicle. On the tick a
-shot leaves, the barrel is drawn at the firing heading at once, because the
-flash and the shot start there. The flash stays at that heading while the gun
-goes on turning.
+shorter arc, with an exact half turn clockwise as for a vehicle. While it
+moves, that heading is rounded to one of 64, so a step is 5.6 degrees. A gun
+at rest is drawn at its exact heading. On the tick a shot leaves, the barrel
+is drawn at the firing heading at once, because the flash and the shot start
+there. The flash stays at that heading while the gun goes on turning.
 
-Each heading of 256 has its own picture in the cache above, so a sweep builds
-a picture once and then finds it again. In a release build a new one took
-between 19 us (`YAREFN`) and 515 us (`GTGCAN`), and a kept one 1 us or less.
-All 256 headings of one gun take between 0.9 and 5.4 MB. A cache of 512
-pictures cannot hold every heading of many guns at once, so a large base in a
-fight builds some again. `retail_gun_sweep_cost` prints these numbers.
+Each drawn heading has its own picture in the cache above. A crowd used to
+push its own pictures out. In `retail_crowd_sweep_cost`, 40 guns of six kinds
+and 100 tanks of eight kinds sweep over different arcs for 800 frames, on a
+release build. The kept bytes are for guns and tanks.
+
+| Kept pictures | Drawn headings | Hulls | Mean | 99th | Worst | Kept |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| 512 | 256 | still | 21.7 ms | 26.0 ms | 28.9 ms | 3.5 + 4.3 MB |
+| 8,192 | 256 | still | 1.1 ms | 22.7 ms | 29.2 ms | 9.1 + 15.9 MB |
+| 8,192 | 64 | still | 0.4 ms | 6.2 ms | 16.1 ms | 2.6 + 4.3 MB |
+| 8,192 | 256 | a quarter turn | 7.6 ms | 23.7 ms | 29.0 ms | 9.1 + 67.3 MB |
+| 8,192 | 64 | a quarter turn | 1.7 ms | 10.3 ms | 17.3 ms | 2.6 + 37.3 MB |
+
+The worst frames are the first ones after the art was read, when every
+picture is new. The limit of 128 MB for each cache is unchanged.
 
 The following items have not been compared against recordings of the
 original game: initial rest facing before the first shot, whether idle

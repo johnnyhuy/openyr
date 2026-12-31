@@ -4,6 +4,9 @@ use super::{HashMap, Sprite, VecDeque};
 use std::hash::Hash;
 
 const MAX_ENTRIES: usize = 512;
+/// A crowd of guns that turn needs a few thousand pictures, at about 10 KB
+/// each. The bytes are the limit for larger ones.
+const MAX_HEADINGS: usize = 8_192;
 const MAX_BYTES: usize = 128 * 1024 * 1024;
 
 pub(super) struct DecodedCache<K> {
@@ -27,6 +30,14 @@ impl<K> Default for DecodedCache<K> {
 }
 
 impl<K: Clone + Eq + Hash> DecodedCache<K> {
+    /// For pictures that are drawn at many headings.
+    pub(super) fn for_headings() -> Self {
+        Self {
+            max_entries: MAX_HEADINGS,
+            ..Self::default()
+        }
+    }
+
     pub(super) fn contains_key(&self, key: &K) -> bool {
         self.entries.contains_key(key)
     }

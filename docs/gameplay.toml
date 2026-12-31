@@ -5059,13 +5059,74 @@ target = "yr-app --bin openyr"
 test = "building_turret_under_shroud_draws_exposed_copy_and_clips_at_black_edge"
 
 [[scenario]]
-scope = "A structure's gun turns at ROT and fires on the tick it points at the target. The tolerance of 4 of 256 is an uncompared choice"
+scope = "A structure's gun turns at ROT and fires on the tick it points at the target"
 state = "approximate"
 issue = 1818
 evidence = "docs/formats/rules.md"
 groups = ["combat"]
 target = "yr-sim --lib"
 test = "a_gun_fires_on_the_tick_it_points_at_the_target"
+
+[[scenario]]
+scope = "A gun may fire from up to 4 of 256 heading units off its target. Uncompared choice"
+state = "approximate"
+issue = 1818
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_gun_is_on_target_within_four_units"
+
+[[scenario]]
+scope = "A turning structure gun keeps the target it chose until it has fired at it. Uncompared choice"
+state = "approximate"
+issue = 1818
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_gun_keeps_its_target_until_it_has_fired_at_it"
+
+[[scenario]]
+scope = "A turning structure gun gives its target up when it cannot hit it any more, or for an order"
+state = "approximate"
+issue = 1818
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_kept_target_is_given_up_when_the_gun_cannot_hit_it"
+
+[[scenario]]
+scope = "Two targets that take turns at being the nearest do not stop a turning structure gun"
+state = "approximate"
+issue = 1818
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "targets_that_trade_places_do_not_stop_the_gun"
+
+[[scenario]]
+scope = "A crowd of targets costs a turning structure gun few shots, except for the slowest gun"
+state = "approximate"
+issue = 1818
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "more_targets_do_not_mean_fewer_shots"
+
+[[scenario]]
+scope = "A save where a structure gun keeps a target it cannot have is refused"
+state = "implemented"
+issue = 1818
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "hostile_kept_targets_are_refused"
+
+[[scenario]]
+scope = "A save whose structure guns turn at other rates than the rules give is refused"
+state = "implemented"
+issue = 1818
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "a_save_whose_guns_turn_at_another_rate_is_refused"
 
 [[scenario]]
 scope = "The installed structure guns wait for a quarter turn at their own rates, and a Grand Cannon gets up to three shots at a vehicle that drives past"
