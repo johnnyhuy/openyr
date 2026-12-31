@@ -892,6 +892,7 @@ pub struct SetupMode {
     charge_turrets: bool,
     gattlings: bool,
     defence_gattlings: bool,
+    defence_turns: bool,
     build_limits: bool,
     split_shots: bool,
     base_defences: bool,
@@ -918,6 +919,7 @@ impl From<MatchRules> for SetupMode {
             charge_turrets: true,
             gattlings: true,
             defence_gattlings: true,
+            defence_turns: true,
             build_limits: true,
             split_shots: true,
             base_defences: true,
@@ -999,6 +1001,7 @@ pub(crate) fn load_with_setup(
         charge_turrets: mode.charge_turrets,
         gattlings: mode.gattlings,
         defence_gattlings: mode.defence_gattlings,
+        defence_turns: mode.defence_turns,
         build_limits: mode.build_limits,
         split_shots: mode.split_shots,
         base_defences: mode.base_defences,
@@ -1187,6 +1190,7 @@ pub fn setup(
             charge_turrets: true,
             gattlings: true,
             defence_gattlings: true,
+            defence_turns: true,
             build_limits: true,
             split_shots: true,
             base_defences: true,
@@ -1294,6 +1298,7 @@ struct MatchSetup<'a> {
     charge_turrets: bool,
     gattlings: bool,
     defence_gattlings: bool,
+    defence_turns: bool,
     build_limits: bool,
     split_shots: bool,
     base_defences: bool,
@@ -1332,6 +1337,7 @@ fn setup_profile(
         charge_turrets,
         gattlings,
         defence_gattlings,
+        defence_turns,
         build_limits,
         split_shots,
         base_defences,
@@ -1809,6 +1815,10 @@ fn setup_profile(
                 controller.set_stuck_structures(true);
             }
             install_computers(&mut sim, &controllers)?;
+        }
+        // Once every gun is in the table. Guns of older matches jump.
+        if defence_turns {
+            sim.configure_defence_turns(&kinds, rules);
         }
         // Part two of #1785 saved ranks that kept the ordinary weapons.
         if elite_weapons {
@@ -2800,6 +2810,7 @@ impl Session {
                 charge_turrets: self.sim.arms_charge_turrets(),
                 gattlings: self.sim.spins_gattlings(),
                 defence_gattlings: self.sim.spins_defence_gattlings(),
+                defence_turns: self.sim.turns_defences(),
                 build_limits: self.sim.enforces_build_limits(),
                 split_shots: self.sim.splits_shots(),
                 base_defences: self.sim.plans_base_defences(),
@@ -3096,6 +3107,8 @@ impl Session {
             self.sim.tick(),
         );
         self.sample_units();
+        self.animations
+            .release_guns(&self.sim.events()[first_event..]);
         self.radar.update(&self.sim, &self.kinds);
         if self.outcome != Outcome::Ongoing {
             return;
@@ -3720,6 +3733,35 @@ pub(crate) mod save_tests {
     }
 
     #[test]
+    fn restarting_keeps_the_guns_that_jump() {
+        assert!(SetupMode::from(MatchRules::Current).defence_turns);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[BuildingTypes]\n0=GI\n[GI]\nPrimary=Gun\nROT=8\n\
+                 [Gun]\nDamage=8\nROF=20\nRange=4\nProjectile=Shot\nWarhead=AP\n\
+                 [Shot]\nInviso=yes\n[AP]\nBullets=yes\n",
+            ),
+            &Default::default(),
+        );
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        session.sim.configure_target_rules(&["GI".into()], &rules);
+        session.sim.configure_defences(&["GI".into()], &rules);
+        for current in [false, true] {
+            if current {
+                session.sim.configure_defence_turns(&["GI".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.turns_defences(), current);
+            assert_eq!(restored.restart_mode().defence_turns, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
     fn restarting_an_older_match_does_not_add_the_cannon_stages() {
         let directory = crate::retail_directory();
         if !directory.is_dir() {
@@ -3771,6 +3813,8 @@ pub(crate) mod save_tests {
         let loaded = crate::snapshot::load(root, "XMP29U2.MAP", &path).unwrap();
         let mode = loaded.restart_mode();
         assert!(!mode.defence_gattlings);
+        // One flag alone changed, so the guns of this match turn.
+        assert!(mode.defence_turns);
         let restarted = load_with_map_and_rules(
             root,
             "XMP29U2.MAP",
@@ -3784,6 +3828,53 @@ pub(crate) mod save_tests {
         .session;
         assert_eq!(restarted.sim.state_hash(), older.sim.state_hash());
         assert_eq!(restarted.sim.save_bytes().unwrap(), bytes);
+    }
+
+    #[test]
+    fn restarting_an_older_match_does_not_add_the_gun_turns() {
+        let directory = crate::retail_directory();
+        if !directory.is_dir() {
+            eprintln!("skip: retail install not present");
+            return;
+        }
+        let root = directory.to_str().unwrap();
+        let mut config = MatchConfig::default();
+        config.players[0].country = Country::Yuri;
+        let start = |mode| {
+            load_with_map_and_rules(
+                root,
+                "XMP29U2.MAP",
+                7,
+                StartOptions::default(),
+                config.clone(),
+                mode,
+                &|| false,
+            )
+            .unwrap()
+            .session
+        };
+        let current = SetupMode::from(MatchRules::Current);
+        let older = start(SetupMode {
+            defence_turns: false,
+            ..current
+        });
+        assert!(!older.sim.turns_defences());
+        // Every other rule of a new match is on, and the guns have no rate.
+        let bytes = older.sim.save_bytes().unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&bytes[12..]).unwrap();
+        let guns = json["defences"]["guns"].as_object().unwrap();
+        assert!(guns.len() > 5);
+        assert!(guns.values().all(|gun| gun.get("rot").is_none()));
+        let path =
+            std::env::temp_dir().join(format!("openyr-turns-older-{}.oyrsave", std::process::id()));
+        crate::snapshot::save(&older, &path).unwrap();
+        let mode = (crate::snapshot::load(root, "XMP29U2.MAP", &path).unwrap()).restart_mode();
+        std::fs::remove_file(&path).unwrap();
+        assert!(!mode.defence_turns && mode.defence_gattlings);
+        let restarted = start(mode);
+        assert_eq!(restarted.sim.state_hash(), older.sim.state_hash());
+        assert_eq!(restarted.sim.save_bytes().unwrap(), bytes);
+        assert_ne!(start(current).sim.state_hash(), older.sim.state_hash());
     }
 
     #[test]

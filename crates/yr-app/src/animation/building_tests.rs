@@ -254,3 +254,115 @@ fn building_animation_scaling_probe() {
         );
     }
 }
+
+/// A gun at (9, 9) that turns 8 units a tick, or at once without `turns`.
+fn gun_session(turns: bool) -> crate::session::Session {
+    let rules = yr_rules::Rules::load(
+        &yr_formats::IniFile::parse(
+            "[BuildingTypes]\n0=GUN\n[GUN]\nPrimary=Round\nROT=10\n\
+             [Round]\nDamage=1\nROF=12\nRange=10\nProjectile=Shot\nWarhead=Hit\n\
+             [Shot]\nInviso=yes\n[Hit]\nBullets=yes\n",
+        ),
+        &Default::default(),
+    );
+    let mut s = crate::session::save_tests::fresh("GUN", 200, None);
+    s.kinds = ["GUN", "Target"].map(str::to_owned).to_vec();
+    let kinds = s.kinds.clone();
+    s.sim.configure_target_rules(&kinds, &rules);
+    s.sim.configure_defences(&kinds, &rules);
+    if turns {
+        s.sim.configure_defence_turns(&kinds, &rules);
+    }
+    s.step(&[Command::PlaceBuilding {
+        kind: 0,
+        x: 8,
+        y: 8,
+        w: 2,
+        h: 2,
+        hp: 100,
+        armor: 0,
+        power: 0,
+        owner: yr_sim::OWNER_PLAYER,
+        role: Role::Combat,
+    }]);
+    s
+}
+
+fn gun_target(s: &crate::session::Session, x: i32, y: i32) -> [Command; 2] {
+    [
+        Command::Spawn {
+            kind: 1,
+            x: Fix::from_int(x),
+            y: Fix::from_int(y),
+            loco: yr_sim::terrain::Loco::Track,
+            speed: Fix::ZERO,
+            hp: 100_000,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: s.sim.next_id_peek(),
+            owner: yr_sim::OWNER_ENEMY,
+        },
+    ]
+}
+
+/// The drawn heading of the gun at quarters of the tick just stepped.
+fn drawn(s: &mut crate::session::Session) -> [u8; 5] {
+    [0., 0.25, 0.5, 0.75, 1.].map(|fraction| {
+        s.present_motion(fraction);
+        let b = &s.sim.buildings()[0];
+        BuildingAnimations::for_session(s).get(b).turret_facing
+    })
+}
+
+#[test]
+fn a_structures_gun_sweeps_between_ticks_and_meets_its_shot() {
+    // West is 64 units back across zero, 8 ticks of 8 units.
+    let mut s = gun_session(true);
+    let target = gun_target(&s, 5, 9);
+    for tick in 1..=8u8 {
+        s.step(if tick == 1 { &target } else { &[] });
+        let from = 0u8.wrapping_sub(8 * (tick - 1));
+        // Headless frames use the exact heading of the simulation.
+        let b = &s.sim.buildings()[0];
+        let exact = BuildingAnimations::for_session(&s).get(b).turret_facing;
+        assert_eq!(exact, from.wrapping_sub(8));
+        let expected = if tick < 8 {
+            [0, 2, 4, 6, 8].map(|n| from.wrapping_sub(n))
+        } else {
+            // The shot leaves on this tick, so the barrel is already there.
+            [192; 5]
+        };
+        assert_eq!(drawn(&mut s), expected, "tick {tick}");
+    }
+    // The opposite side is a tie, which goes clockwise.
+    let mut next = gun_target(&s, 13, 9).to_vec();
+    next.push(Command::Destroy { id: 2 });
+    s.step(&next);
+    assert_eq!(drawn(&mut s), [192, 194, 196, 198, 200]);
+}
+
+#[test]
+fn a_gun_without_a_rate_still_jumps() {
+    let mut s = gun_session(false);
+    let target = gun_target(&s, 5, 9);
+    s.step(&target);
+    assert_eq!(drawn(&mut s), [192; 5]);
+    assert!(!s.present_motion(0.3));
+}
+
+#[test]
+fn a_loaded_gun_starts_from_its_saved_heading() {
+    let mut s = gun_session(true);
+    let target = gun_target(&s, 9, 13);
+    s.step(&target);
+    s.step(&[]);
+    let saved = crate::snapshot::encode(&s).unwrap();
+    let mut copy = crate::session::save_tests::fresh("GUN", 200, None);
+    copy.kinds = s.kinds.clone();
+    crate::snapshot::restore(&mut copy, &saved).unwrap();
+    assert_eq!(drawn(&mut copy), [16; 5]);
+    copy.step(&[]);
+    assert_eq!(drawn(&mut copy), [16, 18, 20, 22, 24]);
+}
