@@ -318,6 +318,11 @@ impl BasePlan {
         let Some((build, spec)) = plant.filter(|(b, _)| self.can_order_plant(sim, ai, b)) else {
             return false;
         };
+        // Paid for at once or not at all. A plant bought on the income of a
+        // base under attack takes the place of the soldiers holding it.
+        if build.cost > free_credits(sim, owner) {
+            return false;
+        }
         self.order_support(sim, owner, build, &spec);
         true
     }
@@ -756,12 +761,17 @@ fn count(sim: &Sim, owner: u8, kind: u16) -> usize {
     sim.buildings.iter().filter(same).count()
 }
 
-/// Credits left after the reserve and what is already on order.
-fn spare_credits(sim: &Sim, owner: u8) -> i64 {
+/// Credits left after what is already on order.
+fn free_credits(sim: &Sim, owner: u8) -> i64 {
     let owed = (sim.production_of(owner).iter())
         .map(|o| o.cost.saturating_sub(o.paid))
-        .fold(RESERVE, i64::saturating_add);
+        .fold(0, i64::saturating_add);
     sim.credits_of(owner).saturating_sub(owed)
+}
+
+/// Credits left after that and the reserve.
+fn spare_credits(sim: &Sim, owner: u8) -> i64 {
+    free_credits(sim, owner).saturating_sub(RESERVE)
 }
 
 fn drain(product: Product) -> i64 {

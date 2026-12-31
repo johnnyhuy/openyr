@@ -410,15 +410,21 @@ fn a_shortage_of_power_is_answered_with_a_plant_before_anything_that_drains() {
 }
 
 #[test]
-fn a_shortage_of_power_is_paid_for_out_of_the_reserve() {
-    for (domes, orders) in [(1, vec![]), (2, vec![PLANT])] {
+fn a_shortage_of_power_is_paid_for_at_once_out_of_the_reserve() {
+    for (domes, credits, orders) in [
+        (1, RESERVE, vec![]),
+        (2, RESERVE, vec![PLANT]),
+        (2, 800, vec![PLANT]),
+        // It would take the income of the army.
+        (2, 799, vec![]),
+    ] {
         let mut s = based(LIST, &BASE);
         let more: Vec<_> = (0..domes).map(|i| place(5, 40, 26 + 4 * i, E)).collect();
         s.step(&more);
-        s.set_credits_of(E, RESERVE);
+        s.set_credits_of(E, credits);
         run(&mut s, 31);
         let queued: Vec<_> = s.production_of(E).iter().map(|o| o.kind).collect();
-        assert_eq!(queued, orders, "{:?}", s.power_of(E));
+        assert_eq!(queued, orders, "{credits} {:?}", s.power_of(E));
     }
 }
 
@@ -628,6 +634,32 @@ fn defences_are_spread_out_and_leave_room_to_drive_round_them() {
     // The enemy is to the east.
     assert!(guns[0].1 .0 > 36, "{guns:?}");
     assert!(guns.iter().any(|g| g.1 .0 < 30), "{guns:?}");
+}
+
+#[test]
+fn defences_stay_off_the_way_to_the_ore_a_miner_is_working() {
+    let extra = LIST.replace("12,6,2", "12,12,12");
+    let mut s = based(&extra, &BASE);
+    // One patch is nearer the refinery and the other nearer the miner.
+    let mut g = s.terrain().unwrap().clone();
+    for (x, y) in [(45, 27), (10, 20)] {
+        g.set_resource(x, y, Overlay::Ore, 9);
+    }
+    s.set_terrain(g);
+    let miner = |u: &crate::Unit| u.role == Role::Harvester;
+    let i = s.units.iter().position(miner).unwrap();
+    s.units[i].harvest = crate::Harvest::ToOre(10, 20);
+    run(&mut s, 20_000);
+    assert_eq!(s.units[i].harvest, crate::Harvest::ToOre(10, 20));
+    let guns = posts(&s, E);
+    assert_eq!(guns.len(), 12);
+    for to in [(45, 27), (10, 20)] {
+        for at in sites::line((31, 26), to) {
+            for &(_, gun) in &guns {
+                assert!(gap(at, gun) > 1, "{gun:?} beside {at:?}");
+            }
+        }
+    }
 }
 
 #[test]

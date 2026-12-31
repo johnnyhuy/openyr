@@ -1,7 +1,7 @@
 //! Where a computer puts a defence. The rules give only how far a building
 //! may stand from the base. The rest of this file is an OpenYR choice.
 use super::BasePlan;
-use crate::{terrain::Loco, BuildingSpec, Role, Sim, TerrainGrid};
+use crate::{terrain::Loco, BuildingSpec, Harvest, Role, Sim, TerrainGrid, Unit};
 use std::collections::BTreeSet;
 
 /// Cells apart at which defences no longer get in each other's way.
@@ -16,6 +16,7 @@ const DOCK: i32 = 2;
 // The search runs inside a tick.
 const MOST_BASES: usize = 48;
 const MOST_REFINERIES: usize = 4;
+const MOST_MINERS: usize = 4;
 const MOST_REACH: u8 = 8;
 pub(super) const MOST_SITES: usize = 4096;
 
@@ -149,10 +150,21 @@ fn outlook(sim: &Sim, owner: u8, rival: impl Fn(u8) -> bool) -> Option<((i64, i6
 }
 
 /// The lanes from the factory doors, the ground harvesters use beside a
-/// refinery and the straight line from it to the nearest ore.
+/// refinery and the straight lines from it to the nearest ore and to the ore
+/// that miners are working.
 fn kept_clear(sim: &Sim, grid: &TerrainGrid, owner: u8) -> Vec<Area> {
     let mut out = Vec::new();
     let mut refineries = 0;
+    // A miner often works a patch that is not the nearest one.
+    let working: Vec<_> = (sim.units.iter())
+        .filter(|u| u.owner == owner && u.role == Role::Harvester)
+        .filter_map(|u| match u.harvest {
+            Harvest::ToOre(x, y) => grid.cell(x, y).map(|_| (x, y)),
+            // Loading there or on the way back.
+            _ => cell_of(u).filter(|_| u.cargo > 0),
+        })
+        .take(MOST_MINERS)
+        .collect();
     for b in sim.buildings.iter().filter(|b| b.owner == owner) {
         let a = Area::of(b.cell, b.size);
         match b.role {
@@ -166,8 +178,9 @@ fn kept_clear(sim: &Sim, grid: &TerrainGrid, owner: u8) -> Vec<Area> {
                     continue;
                 }
                 let from = (b.cell.0 + b.size.0 / 2, b.cell.1 + b.size.1 / 2);
-                if let Some((x, y, _)) = grid.nearest_resource(from) {
-                    out.extend(line(from, (x, y)).map(|c| Area::of(c, (1, 1)).grown(1)));
+                let nearest = grid.nearest_resource(from).map(|(x, y, _)| (x, y));
+                for to in nearest.into_iter().chain(working.iter().copied()) {
+                    out.extend(line(from, to).map(|c| Area::of(c, (1, 1)).grown(1)));
                 }
             }
             _ => {}
@@ -176,8 +189,13 @@ fn kept_clear(sim: &Sim, grid: &TerrainGrid, owner: u8) -> Vec<Area> {
     out
 }
 
+fn cell_of(u: &Unit) -> Option<(u16, u16)> {
+    let (x, y) = (u.x.to_int_floor(), u.y.to_int_floor());
+    Some((u16::try_from(x).ok()?, u16::try_from(y).ok()?))
+}
+
 /// One cell for each step along the longer axis.
-fn line(from: (u16, u16), to: (u16, u16)) -> impl Iterator<Item = (u16, u16)> {
+pub(super) fn line(from: (u16, u16), to: (u16, u16)) -> impl Iterator<Item = (u16, u16)> {
     let (dx, dy) = (
         i32::from(to.0) - i32::from(from.0),
         i32::from(to.1) - i32::from(from.1),
