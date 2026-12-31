@@ -743,7 +743,7 @@ issue = 1792
 groups = ["movement"]
 
 [[scenario]]
-scope = "Kills add up to veteran at VeteranRatio times the unit's cost and elite at the next multiple. Reaching it exactly is enough, which is an assumption"
+scope = "Kills add up to veteran above VeteranRatio times the unit's cost and to elite above the next multiple. That follows ModEnc and is unmeasured"
 state = "approximate"
 issue = 1785
 groups = ["combat"]
@@ -751,7 +751,7 @@ target = "yr-sim --lib"
 test = "kills_add_up_to_veteran_and_then_elite"
 
 [[scenario]]
-scope = "Fractional ratios, a lower cap and the credit just below each threshold"
+scope = "Fractional ratios, a lower cap and an exact multiple, which is one credit short"
 state = "implemented"
 issue = 1785
 groups = ["combat", "determinism"]
@@ -767,12 +767,12 @@ target = "yr-sim --lib"
 test = "one_valuable_victim_can_give_both_ranks"
 
 [[scenario]]
-scope = "Own, neutral and worthless victims pay nothing. ModEnc says neutral victims count"
+scope = "Neutral victims pay. Own victims and types with Insignificant or DontScore do not. That follows ModEnc and is unmeasured"
 state = "approximate"
 issue = 1785
 groups = ["combat"]
 target = "yr-sim --lib"
-test = "friends_neutrals_and_worthless_victims_earn_nothing"
+test = "only_other_sides_and_objects_that_score_earn_anything"
 
 [[scenario]]
 scope = "Two shooters hitting one victim on one tick give one credit, to the hit that emptied its health"
@@ -791,12 +791,20 @@ target = "yr-sim --lib"
 test = "a_shell_pays_only_while_its_shooter_lives"
 
 [[scenario]]
-scope = "Area damage credits the shooter for every enemy it kills"
+scope = "Area damage credits the shooter for every victim on another side"
 state = "implemented"
 issue = 1785
 groups = ["combat"]
 target = "yr-sim --lib"
-test = "a_blast_credits_every_enemy_it_kills"
+test = "a_blast_credits_everything_it_kills_on_other_sides"
+
+[[scenario]]
+scope = "An explosion on death pays nobody. The original is unmeasured"
+state = "approximate"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "an_explosion_on_death_pays_nobody"
 
 [[scenario]]
 scope = "A launcher earns the kills of its missiles"

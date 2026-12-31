@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     terrain::Loco, BuildingSpec, Command, Fix, GarrisonType, RepairSpec, Role, TerrainGrid,
-    UnitSpec, WeaponSpec, OWNER_ENEMY, OWNER_PLAYER,
+    UnitSpec, WeaponSpec, OWNER_ENEMY, OWNER_NEUTRAL, OWNER_PLAYER,
 };
 use yr_formats::IniFile;
 use Rank::*;
@@ -25,9 +25,10 @@ const TRUCK: u16 = 11;
 const MORTAR: u16 = 12;
 const FITTER: u16 = 13;
 
-/// Two hundred credits of enemies make a tank a veteran, four an elite.
+/// Two crates make a tank a veteran and four an elite. The ratio is just under
+/// two because reaching a multiple exactly is not enough.
 const RULES: &str = "[General]
-VeteranRatio=2.0
+VeteranRatio=1.99
 VeteranCap=2
 TestType=Package
 TestDamage=1000
@@ -310,8 +311,8 @@ fn kills_add_up_to_veteran_and_then_elite() {
         (100, Rookie),
         (200, Veteran),
         (300, Veteran),
-        (400, Elite),
-        (400, Elite),
+        (399, Elite),
+        (399, Elite),
     ] {
         assert_eq!(feed(&mut sim, tank, CRATE, 8, 5), expected);
     }
@@ -325,7 +326,7 @@ fn kills_add_up_to_veteran_and_then_elite() {
 fn one_valuable_victim_can_give_both_ranks() {
     let mut sim = field(true);
     let tank = place(&mut sim, TANK, OWNER_PLAYER, 5, 5);
-    assert_eq!(feed(&mut sim, tank, VAULT, 8, 5), (400, Elite));
+    assert_eq!(feed(&mut sim, tank, VAULT, 8, 5), (399, Elite));
 }
 
 #[test]
@@ -336,29 +337,36 @@ fn thresholds_are_exact_for_a_fractional_ratio_and_a_lower_cap() {
         sim.veterancy.clone()
     };
     let t = load(&mut sim, "[General]\nVeteranRatio=1.5\n[Tank]\nCost=101\n");
-    let ranks = [151, 152, 302, 303].map(|n| t.rank(TANK, n));
+    let ranks = [151, 152, 303, 304].map(|n| t.rank(TANK, n));
     assert_eq!(ranks, [Rookie, Veteran, Veteran, Elite]);
-    assert_eq!(t.limit(TANK), 303);
+    assert_eq!(t.limit(TANK), 304);
+    let t = load(&mut sim, "[General]\nVeteranRatio=3\n");
+    let ranks = [0, 300, 301, 600, 601].map(|n| t.rank(TANK, n));
+    assert_eq!(ranks, [Rookie, Rookie, Veteran, Veteran, Elite]);
     let t = load(&mut sim, "[General]\nVeteranCap=1\n");
     assert_eq!((t.limit(TANK), t.rank(TANK, 200)), (200, Veteran));
     // There is no rank above elite.
     let t = load(&mut sim, "[General]\nVeteranCap=9\n");
-    assert_eq!((t.limit(TANK), t.rank(TANK, 400)), (400, Elite));
+    assert_eq!((t.limit(TANK), t.rank(TANK, 399)), (399, Elite));
 }
 
 #[test]
-fn friends_neutrals_and_worthless_victims_earn_nothing() {
-    for (kind, owner) in [
-        (CRATE, OWNER_PLAYER),
-        (CRATE, OWNER_NEUTRAL),
-        (RELIC, OWNER_ENEMY),
+fn only_other_sides_and_objects_that_score_earn_anything() {
+    for (kind, owner, rules, expected) in [
+        (CRATE, OWNER_ENEMY, "", 100),
+        (CRATE, OWNER_NEUTRAL, "", 100),
+        (CRATE, OWNER_PLAYER, "", 0),
+        (RELIC, OWNER_ENEMY, "", 0),
+        (CRATE, OWNER_ENEMY, "[Crate]\nInsignificant=yes\n", 0),
+        (CRATE, OWNER_ENEMY, "[Crate]\nDontScore=yes\n", 0),
     ] {
         let mut sim = field(true);
+        sim.configure_veterancy(&names(), &rules_with(rules));
         let tank = place(&mut sim, TANK, OWNER_PLAYER, 5, 5);
         let victim = place(&mut sim, kind, owner, 8, 5);
         step(&mut sim, &[attack(tank, victim)]);
         run_until(&mut sim, "loss", |s| !alive(s, victim));
-        assert_eq!(record(&sim, tank), (0, Rookie));
+        assert_eq!(record(&sim, tank), (expected, Rookie), "{owner} {rules}");
     }
     // An untrainable killer never earns, however much it destroys.
     let mut sim = field(true);
@@ -379,7 +387,7 @@ fn both_sides_can_be_promoted() {
     let tank = place(&mut sim, TANK, OWNER_ENEMY, 5, 5);
     let victim = place(&mut sim, VAULT, OWNER_PLAYER, 8, 5);
     run_until(&mut sim, "kill", |s| !alive(s, victim));
-    assert_eq!(record(&sim, tank), (400, Elite));
+    assert_eq!(record(&sim, tank), (399, Elite));
 }
 
 /// A shell on its way from a mortar to a crate.
@@ -439,7 +447,7 @@ fn a_shell_still_pays_a_soldier_who_has_boarded_since() {
 }
 
 #[test]
-fn a_blast_credits_every_enemy_it_kills() {
+fn a_blast_credits_everything_it_kills_on_other_sides() {
     let mut sim = field(true);
     let mortar = place(&mut sim, MORTAR, OWNER_PLAYER, 5, 5);
     let around = [
@@ -451,8 +459,23 @@ fn a_blast_credits_every_enemy_it_kills() {
     step(&mut sim, &[attack(mortar, around[0])]);
     run_until(&mut sim, "impact", |s| !alive(s, around[0]));
     assert!(around.iter().all(|&id| !alive(&sim, id)));
-    // Two rifles at fifty each. The friend and the neutral add nothing.
-    assert_eq!(record(&sim, mortar), (100, Rookie));
+    // Two rifles at fifty each and the neutral crate. The friend adds nothing.
+    assert_eq!(record(&sim, mortar), (200, Veteran));
+}
+
+#[test]
+fn an_explosion_on_death_pays_nobody() {
+    let rules = rules_with("[Crate]\nExplodes=yes\nDeathWeapon=Lob\n");
+    let mut sim = field(true);
+    sim.configure_explosions(&names(), &rules);
+    let barrel = target(&mut sim, CRATE, 9, 5);
+    let beside = target(&mut sim, VAULT, 10, 5);
+    // The tank comes last because it opens fire as soon as it has a target.
+    let tank = place(&mut sim, TANK, OWNER_PLAYER, 5, 5);
+    run_until(&mut sim, "shot", |s| !alive(s, barrel));
+    assert!(!alive(&sim, beside));
+    // It earns the crate it shot, not the vault the crate took with it.
+    assert_eq!(record(&sim, tank), (100, Rookie));
 }
 
 #[test]
@@ -549,7 +572,7 @@ fn a_launcher_earns_the_kills_of_its_missiles() {
     assert!(sim.projectiles()[0].launch.is_some());
     assert_eq!(record(&sim, rack), (0, Rookie));
     run_until(&mut sim, "impact", |s| !alive(s, target));
-    assert_eq!(record(&sim, rack), (400, Elite));
+    assert_eq!(record(&sim, rack), (399, Elite));
 }
 
 #[test]
@@ -634,7 +657,7 @@ fn a_rank_survives_deploying_and_packing_up() {
     assert!(sim.buildings().is_empty());
     let id = sim.units()[0].id;
     assert_eq!(record(&sim, id), (300, Veteran));
-    assert_eq!(feed(&mut sim, id, CRATE, 13, 10), (400, Elite));
+    assert_eq!(feed(&mut sim, id, CRATE, 13, 10), (399, Elite));
 }
 
 #[test]
@@ -804,7 +827,7 @@ fn an_older_save_counts_no_kills_and_encodes_the_same_bytes() {
     }
     assert_eq!(old.units().len(), 1);
     assert_eq!(record(&old, 1), (0, Rookie));
-    assert_eq!(record(&current, 1), (400, Elite));
+    assert_eq!(record(&current, 1), (399, Elite));
 }
 
 #[test]
@@ -814,19 +837,23 @@ fn the_table_follows_the_rules_and_rejects_impossible_saves() {
     assert_eq!(table.trainable, [0, 1, 2, 3, 4, 7, 8, 9, 11, 12, 13].into());
     assert_eq!(table.values.len(), KINDS.len() - 1);
     assert!(!table.values.contains_key(&RELIC));
+    assert!(table.unpaid.is_empty());
     let tank = place(&mut sim, TANK, OWNER_PLAYER, 5, 5);
     place(&mut sim, DRONE, OWNER_PLAYER, 5, 6);
     site(&mut sim, OFFICE, OWNER_PLAYER, 20, 20);
     let hash = sim.state_hash();
-    let edits: [fn(&mut Sim); 6] = [
+    let edits: [fn(&mut Sim); 7] = [
         |s| s.veterancy.ratio = Decimal::ONE,
         |s| s.veterancy.cap = 1,
         |s| *s.veterancy.values.get_mut(&TANK).unwrap() += 1,
         |s| {
             s.veterancy.trainable.remove(&RACK);
         },
-        |s| s.units[0].experience = 400,
-        |s| s.buildings[0].experience = 4000,
+        |s| s.units[0].experience = 399,
+        |s| s.buildings[0].experience = 3981,
+        |s| {
+            s.veterancy.unpaid.insert(CRATE);
+        },
     ];
     for edit in edits {
         let mut changed = sim.clone();
@@ -834,7 +861,7 @@ fn the_table_follows_the_rules_and_rejects_impossible_saves() {
         assert_ne!(changed.state_hash(), hash);
         assert!(changed.save_bytes().is_ok());
     }
-    let invalid: [fn(&mut Sim); 13] = [
+    let invalid: [fn(&mut Sim); 14] = [
         |s| s.veterancy.ratio = Decimal::ZERO,
         |s| s.veterancy.ratio = Decimal::from_int(1001),
         |s| s.veterancy.cap = 0,
@@ -850,13 +877,16 @@ fn the_table_follows_the_rules_and_rejects_impossible_saves() {
             s.veterancy.values.insert(RELIC, i64::MAX);
         },
         |s| s.units[0].experience = -1,
-        |s| s.units[0].experience = 401,
+        |s| {
+            s.veterancy.unpaid.insert(RELIC);
+        },
+        |s| s.units[0].experience = 400,
         // A drone cannot be trained at all.
         |s| s.units[1].experience = 1,
-        |s| s.buildings[0].experience = 4001,
+        |s| s.buildings[0].experience = 3982,
         |s| s.veterancy = Veterancy::default(),
     ];
-    sim.units[0].experience = 400;
+    sim.units[0].experience = 399;
     for (n, edit) in invalid.into_iter().enumerate() {
         let mut changed = sim.clone();
         edit(&mut changed);
@@ -866,7 +896,7 @@ fn the_table_follows_the_rules_and_rejects_impossible_saves() {
         serde_json::to_writer(&mut bytes, &changed).unwrap();
         assert!(Sim::from_save_bytes(&bytes).is_err(), "case {n}");
     }
-    assert_eq!(record(&sim, tank), (400, Elite));
+    assert_eq!(record(&sim, tank), (399, Elite));
 
     // Rules that cannot promote anyone leave nothing behind.
     for text in [
@@ -890,9 +920,9 @@ fn packing_into_a_cheaper_vehicle_stays_within_its_limit() {
     let miner = place(&mut sim, MINER, OWNER_PLAYER, 10, 10);
     step(&mut sim, &[camp(miner)[0]]);
     // A hand-edited structure can hold as much as the dearest vehicle.
-    sim.buildings[0].experience = 4000;
+    sim.buildings[0].experience = 3981;
     let [_, pack] = camp(sim.buildings()[0].id);
     step(&mut sim, &[pack]);
     let id = sim.units()[0].id;
-    assert_eq!(record(&sim, id), (400, Elite));
+    assert_eq!(record(&sim, id), (399, Elite));
 }

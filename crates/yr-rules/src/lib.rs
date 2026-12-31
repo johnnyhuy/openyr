@@ -106,6 +106,9 @@ pub struct TechnoType {
     pub deployed_crushable: Option<bool>,
     /// `Trainable=`: can be promoted. Units default to yes, buildings to no.
     pub trainable: Option<bool>,
+    /// `Insignificant=` and `DontScore=`: destroying it earns nothing.
+    pub insignificant: Option<bool>,
+    pub dont_score: Option<bool>,
     pub unsellable: Option<bool>,
     /// `Factory=`: what a building produces (`UnitType`, `InfantryType`,
     /// `BuildingType`, `AircraftType`).
@@ -1052,6 +1055,8 @@ fn load_techno(
         crushable: sec.and_then(|x| x.get_bool("Crushable")),
         deployed_crushable: sec.and_then(|x| x.get_bool("DeployedCrushable")),
         trainable: sec.and_then(|x| x.get_bool("Trainable")),
+        insignificant: sec.and_then(|x| x.get_bool("Insignificant")),
+        dont_score: sec.and_then(|x| x.get_bool("DontScore")),
         unsellable: sec.and_then(|x| x.get_bool("Unsellable")),
         factory: string(sec, "Factory"),
         harvester: sec.and_then(|x| x.get_bool("Harvester")),

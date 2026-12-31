@@ -34,7 +34,8 @@ fn spawn(app: &mut App, name: &str, owner: u8, x: i32, weapon: Option<WeaponSpec
     id
 }
 
-/// Every type in this fixture costs 100, so three kills make a level.
+/// Every type in this fixture costs 100 and a level needs more than three
+/// times that, so the fourth kill makes a veteran and the seventh an elite.
 fn yard(ranks: bool) -> App {
     let general = if ranks {
         "[General]\nVeteranRatio=3.0\nVeteranCap=2\n[GAREFN]\nTrainable=yes\n"
@@ -91,7 +92,7 @@ fn a_van_gains_one_chevron_and_then_three() {
         let van = spawn(&mut app, "MTNK", OWNER_PLAYER, 13, gun());
         let mut marks = vec![chevrons(&app)];
         capture(&app, &format!("{label}-kills-0"));
-        for kill in 1..=6 {
+        for kill in 1..=7 {
             let victim = spawn(&mut app, "E1", OWNER_ENEMY, 16, None);
             for _ in 0..20 {
                 app.tick_session();
@@ -99,7 +100,7 @@ fn a_van_gains_one_chevron_and_then_three() {
             let sim = &app.session.as_ref().unwrap().sim;
             assert!(sim.units().iter().all(|u| u.id != victim));
             marks.push(chevrons(&app));
-            if [2, 3, 6].contains(&kill) {
+            if [3, 4, 7].contains(&kill) {
                 capture(&app, &format!("{label}-kills-{kill}"));
             }
         }
@@ -111,10 +112,10 @@ fn a_van_gains_one_chevron_and_then_three() {
         assert_eq!(rank(&app, van), Rank::Elite);
         assert_eq!(
             marks.iter().map(|m| m.0).collect::<Vec<_>>(),
-            [0, 0, 0, 14, 14, 14, 42]
+            [0, 0, 0, 0, 14, 14, 14, 42]
         );
         // The marker grows upwards from the same baseline.
-        let (one, three) = (marks[3].1.unwrap(), marks[6].1.unwrap());
+        let (one, three) = (marks[4].1.unwrap(), marks[7].1.unwrap());
         assert_eq!((one[0], one[2], one[3]), (three[0], three[2], three[3]));
         assert_eq!((one[3] - one[1], three[3] - three[1]), (4, 12));
 
@@ -133,7 +134,7 @@ fn a_van_gains_one_chevron_and_then_three() {
 fn an_enemy_rank_shows_only_while_the_unit_is_in_sight() {
     let mut app = yard(true);
     let foe = spawn(&mut app, "MTNK", OWNER_ENEMY, 13, gun());
-    for _ in 0..3 {
+    for _ in 0..4 {
         spawn(&mut app, "E1", OWNER_PLAYER, 16, None);
         for _ in 0..20 {
             app.tick_session();
@@ -156,7 +157,7 @@ fn infantry_and_deployed_vehicles_carry_the_same_marker() {
     let mut app = yard(true);
     let earn = |app: &mut App, name: &str| {
         let id = spawn(app, name, OWNER_PLAYER, 13, gun());
-        for _ in 0..3 {
+        for _ in 0..4 {
             spawn(app, "E1", OWNER_ENEMY, 16, None);
             for _ in 0..20 {
                 app.tick_session();

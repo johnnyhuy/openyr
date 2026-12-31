@@ -559,4 +559,13 @@ fn veterancy_settings_match_the_installed_types() {
     ]
     .map(|kind| of(kind, Some(false)).count());
     assert_eq!(refused, [38, 40, 4]);
+    // Slaves, missiles and walls pay their killer nothing.
+    let flags = |id: &str| {
+        let t = rules.techno(id).unwrap();
+        (t.insignificant, t.dont_score)
+    };
+    assert_eq!(flags("SLAV"), (None, Some(true)));
+    assert_eq!(flags("V3ROCKET"), (None, Some(true)));
+    assert_eq!(flags("GAWALL"), (Some(true), None));
+    assert_eq!(flags("E2"), (None, None));
 }

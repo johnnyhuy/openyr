@@ -529,13 +529,14 @@ byte for byte.
 ## Unit ranks
 
 New matches save a `veterancy` table with the ratio, the highest level,
-the value of each unit kind and the kinds that can be promoted (#1785).
+the value of each unit kind, the kinds that can be promoted and the kinds
+that pay their killer nothing (#1785).
 Each unit and building stores the credits it has earned in `experience`,
 which is omitted at zero. The rank is worked out from the two and is not
 stored. The table and each non-zero total have their own state hash tags.
 
 Loading requires a ratio above zero and no higher than 1000, one or two
-levels, positive values and a value for every kind that can be promoted.
+levels, positive values and a value for every kind in the other two lists.
 A unit's total cannot be negative or exceed what its highest rank needs,
 whether it is on the ground, in a building or in a transport. A building
 can hold the total of the vehicle that deployed there, so it is checked

@@ -1,9 +1,9 @@
-//! Units collect the value of the enemies they destroy. One running total is
+//! Units collect the value of what they destroy. One running total is
 //! stored per unit and its rank follows from the rules saved with the match.
 use crate::{
     hash::Hasher,
     save::{require, SaveError, MAX_STAT},
-    Building, Event, Sim, Unit, OWNER_NEUTRAL,
+    Building, Event, Sim, Unit,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -32,6 +32,8 @@ pub(crate) struct Veterancy {
     /// Credits each kind is worth, both to its killer and for its own ranks.
     values: BTreeMap<u16, i64>,
     trainable: BTreeSet<u16>,
+    /// Kinds with a value of their own that pay their killer nothing.
+    unpaid: BTreeSet<u16>,
 }
 
 pub(crate) fn none(experience: &i64) -> bool {
@@ -52,9 +54,10 @@ impl Veterancy {
     }
 
     fn rank(&self, kind: u16, experience: i64) -> Rank {
+        // A level needs more than the multiple, so reaching it exactly is short.
         let earned = self
             .level(kind)
-            .map_or(0, |level| i128::from(experience) * ONE / level);
+            .map_or(0, |level| (i128::from(experience) * ONE - 1).max(0) / level);
         match earned.min(self.cap.into()) {
             0 => Rank::Rookie,
             1 => Rank::Veteran,
@@ -64,9 +67,8 @@ impl Veterancy {
 
     /// The highest rank needs this many credits. Nothing is counted past it.
     pub(crate) fn limit(&self, kind: u16) -> i64 {
-        self.level(kind).map_or(0, |level| {
-            (level * i128::from(self.cap) + ONE - 1).div_euclid(ONE) as i64
-        })
+        self.level(kind)
+            .map_or(0, |level| (level * i128::from(self.cap) / ONE + 1) as i64)
     }
 
     pub(crate) fn hash(&self, h: &mut Hasher) {
@@ -83,6 +85,10 @@ impl Veterancy {
         }
         h.write_u64(self.trainable.len() as u64);
         for &kind in &self.trainable {
+            h.write_u64(kind.into());
+        }
+        h.write_u64(self.unpaid.len() as u64);
+        for &kind in &self.unpaid {
             h.write_u64(kind.into());
         }
     }
@@ -122,6 +128,9 @@ impl Sim {
             if t.trainable.unwrap_or(t.kind != TechnoKind::Building) {
                 table.trainable.insert(kind);
             }
+            if t.insignificant == Some(true) || t.dont_score == Some(true) {
+                table.unpaid.insert(kind);
+            }
         }
         if !table.trainable.is_empty() {
             self.veterancy = table;
@@ -151,7 +160,7 @@ impl Sim {
                     && (1..=MAX_LEVEL).contains(&t.cap.into())
                     && t.values.values().all(|v| (1..=MAX_STAT).contains(v))
                     && !t.trainable.is_empty()
-                    && t.trainable.iter().all(|k| t.values.contains_key(k))),
+                    && (t.trainable.iter().chain(&t.unpaid)).all(|k| t.values.contains_key(k))),
             "invalid veterancy rules",
         )?;
         require(
@@ -190,6 +199,9 @@ impl Sim {
         let Some(&value) = table.values.get(&victim) else {
             return;
         };
+        if table.unpaid.contains(&victim) {
+            return;
+        }
         let (kind, owner, experience) =
             if let Ok(i) = self.units.binary_search_by_key(&shooter, |u| u.id) {
                 let u = &mut self.units[i];
@@ -206,7 +218,7 @@ impl Sim {
             } else {
                 return;
             };
-        if owner != side && ![owner, side].contains(&OWNER_NEUTRAL) {
+        if owner != side {
             let total = experience.saturating_add(value).min(table.limit(kind));
             *experience = total.max(*experience);
         }

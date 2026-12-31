@@ -906,8 +906,9 @@ fn retail_costs_decide_how_many_kills_a_rank_takes() {
         &fs.read_ini("RULESMD.INI").unwrap(),
         &fs.read_ini("ARTMD.INI").unwrap(),
     );
-    // A GI costs 200, a Grizzly 700 and a Conscript 100, at three times each.
-    for (id, loco, veteran, elite) in [("E1", Loco::Foot, 6, 12), ("MTNK", Loco::Track, 21, 42)] {
+    // A GI costs 200, a Grizzly 700 and a Conscript 100. A rank takes more than
+    // three times the unit's own cost, so an exact multiple is one short.
+    for (id, loco, veteran, elite) in [("E1", Loco::Foot, 7, 13), ("MTNK", Loco::Track, 22, 43)] {
         let kinds = [id.into(), "E2".into()];
         let mut sim = Sim::new(9);
         sim.configure_veterancy(&kinds, &rules);

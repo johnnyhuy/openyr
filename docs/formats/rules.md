@@ -353,35 +353,36 @@ decides whether a type can be promoted. Its comment gives a default of yes
 for units and no for buildings. The deployed Slave Miner (`YAREFN`) is the
 only installed building that sets it to yes.
 
-In a new match a unit collects the `Cost` of every enemy it destroys. It
-becomes a veteran at three times its own `Cost` and elite at six times.
-Six Conscripts promote a GI and twelve make it elite. A Grizzly needs 21
-and 42. A rank only shows a marker for now. The bonuses in `VeteranCombat`
-and its neighbours, the listed abilities, elite weapons and promotion
-sounds have no effect yet.
+In a new match a unit collects the `Cost` of everything it destroys that
+is not its owner's. It becomes a veteran once that is more than three times
+its own `Cost`, and elite at more than six times. Seven Conscripts promote
+a GI and 13 make it elite. A Grizzly needs 22 and 43. A rank only shows a
+marker for now. The bonuses in `VeteranCombat` and its neighbours, the
+listed abilities, elite weapons and promotion sounds have no effect yet.
 
 The credit goes to whoever fired the hit that emptied the victim's health.
-A blast pays for each enemy it kills. A launcher earns the kills of its
-missiles, a gunner vehicle earns instead of its passenger, and a soldier
-at a window earns for themselves. A vehicle earns the infantry it drives
-over. A shot that lands after its shooter has gone pays nobody. Own and
-neutral victims pay nothing. The total follows a unit into and out of
-buildings and transports, through repair, and between the two forms of a
-vehicle that deploys.
+A blast pays for each victim. A launcher earns the kills of its missiles,
+a gunner vehicle earns instead of its passenger, and a soldier at a window
+earns for themselves. A vehicle earns the infantry it drives over. A shot
+that lands after its shooter has gone pays nobody, and nor does an
+explosion on death. Types with `Insignificant` or `DontScore` pay nothing,
+which covers walls, slaves, missiles and most civilian objects. The total
+follows a unit into and out of buildings and transports, through repair,
+and between the two forms of a vehicle that deploys.
 
 Several details are assumptions that have not been checked in the original
 game.
 
 - Value means `Cost`, as [ModEnc describes it](https://modenc.renegadeprojects.com/VeteranRatio).
   A type without a positive cost neither pays nor ranks.
-- Reaching the multiple exactly is enough. ModEnc says the total has to
-  exceed it.
-- Neutral victims pay nothing. ModEnc says they count.
+- The total has to exceed the multiple and neutral victims count, as
+  ModEnc says on the same page. An owner's own victims pay nothing.
+  ModEnc says they count for weapons with `Temporal=yes`, which OpenYR
+  does not have yet.
 - Progress past a threshold is kept, so one valuable victim can give both
   ranks at once. Counting stops when the highest rank is reached.
 - A promotion inside a building or transport applies at once. ModEnc says
   a garrisoned soldier is promoted [on leaving](https://modenc.renegadeprojects.com/Trainable).
-- `DontScore` and `Insignificant` types still pay. ModEnc says they do not.
 
 `PIPS.SHP` holds the marker. Frame 14 is a single gold chevron and frame
 15 is three on the same baseline. Both use only the gold palette entries
