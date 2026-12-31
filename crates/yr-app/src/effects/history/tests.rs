@@ -11,6 +11,7 @@ fn unit(tick: u64) -> Cue {
             site: None,
             tilt: [0; 2],
             follow_up: false,
+            elite: false,
             secondary: false,
             kind: 0,
             facing: 16,
@@ -115,6 +116,7 @@ fn unobserved_activity_never_enters_history() {
     }]);
     let event = Event::Fired {
         follow_up: false,
+        elite: false,
         secondary: false,
         mode: None,
         shooter: s.sim.units()[0].id,
@@ -359,6 +361,7 @@ fn destruction_history_caps_large_foundations_and_skips_hidden_sites() {
                     mode: None,
                     secondary: false,
                     follow_up: false,
+                    elite: false,
                     travelled: 1.2345678e22,
                     height: 65536,
                     tilt: [-45; 2]
@@ -367,6 +370,32 @@ fn destruction_history_caps_large_foundations_and_skips_hidden_sites() {
             shells::MAX_SHELLS
         ],
     };
+    // No cue of an elite shot takes more room than the ruins above.
+    let widest = serde_json::to_vec(&full.cues[0]).unwrap().len();
+    for source in [
+        Source::Unit {
+            site: None,
+            tilt: [-45; 2],
+            follow_up: false,
+            secondary: false,
+            elite: true,
+            kind: u16::MAX,
+            facing: u8::MAX,
+            mode: None,
+        },
+        Source::Window {
+            building: u32::MAX,
+            kind: u16::MAX,
+            slot: u8::MAX,
+            elite: true,
+        },
+    ] {
+        let cue = Cue {
+            source,
+            ..full.cues[0]
+        };
+        assert!(serde_json::to_vec(&cue).unwrap().len() <= widest);
+    }
     // Both optional keys can coexist. Check every split of the shared cap.
     for n in 0..=aims::MAX_LEGS {
         full.legs.truncate(aims::MAX_LEGS - n);

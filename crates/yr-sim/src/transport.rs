@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use yr_rules::{Rules, TechnoKind};
 
-mod gunner;
+pub(crate) mod gunner;
 use gunner::Gunners;
 
 type Cell = (u16, u16);

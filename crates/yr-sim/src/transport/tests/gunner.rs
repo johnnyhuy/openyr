@@ -56,7 +56,8 @@ fn gunner_range_reload_and_exit_follow_admission() {
         secondary: false,
         shooter: 1,
         target,
-        mode: Some(2)
+        mode: Some(2),
+        elite: false,
     }));
     assert_eq!(s.ground_unit(target).unwrap().hp, hp - 7);
     s.step(&[]);

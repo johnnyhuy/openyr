@@ -247,7 +247,7 @@ fn retail_projectile_bursts_include_the_passenger_selected_missile() {
             .into_iter()
             .chain(t.weapons.keys().map(|&m| (Some(m), false)))
         {
-            if base.has_projectile_burst(k, mode, secondary) {
+            if base.has_projectile_burst(k, mode, secondary, false) {
                 active.push((t.id.as_str(), mode, secondary));
             }
         }
@@ -1054,4 +1054,218 @@ fn a_ranked_grizzly_fights_a_rhino_with_the_installed_bonuses() {
             (71, 60, 36, 10, 214)
         ]
     );
+}
+
+/// The numbers are read off `rulesmd.ini` by hand. A victim without armour
+/// takes 100 percent of every elite weapon here.
+#[test]
+fn installed_elites_fire_the_weapon_their_type_names() {
+    use yr_sim::{terrain::Loco, GarrisonType, Rank, Role, TerrainGrid};
+    use yr_sim::{OWNER_ENEMY, OWNER_NEUTRAL, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    let kinds: Vec<_> = rules.technos().map(|t| t.id.clone()).collect();
+    let index = |id: &str| kinds.iter().position(|s| s == id).unwrap() as u16;
+    let mut base = Sim::new(3);
+    base.set_terrain(TerrainGrid::new(0, 0, 64, 64));
+    base.configure_launchers(&kinds, &rules);
+    base.configure_minimum_ranges(&kinds, &rules);
+    base.configure_bursts(&kinds, &rules);
+    base.configure_target_rules(&kinds, &rules);
+    base.configure_veterancy(&kinds, &rules);
+    // The office on the campaign maps, with room for five.
+    let garrison = |t: &yr_rules::TechnoType| match t.id.as_str() {
+        "CATEXS07" => GarrisonType::Building(5),
+        "E1" | "E2" | "INIT" => GarrisonType::Infantry,
+        _ => GarrisonType::Ineligible,
+    };
+    base.configure_garrisons(rules.technos().map(garrison).collect());
+    base.configure_garrison_fire(&kinds, &rules);
+    base.configure_transports(&kinds, &rules);
+    base.configure_blasts(&kinds, &rules);
+    base.configure_elite_weapons(&kinds, &rules);
+    let spawn = |sim: &mut Sim, id: &str, x, owner, hp, speed: i32, loco| {
+        let t = rules.techno(id).unwrap();
+        let unit = sim.next_id_peek();
+        let trigger = |w| WeaponSpec::trigger(&rules, w);
+        sim.step(&[
+            Command::Spawn {
+                kind: index(id),
+                x: Fix::from_int(x),
+                y: Fix::from_int(20),
+                loco,
+                speed: Fix::from_raw(speed),
+                hp,
+                armor: 0,
+                weapon: t.primary.as_deref().and_then(trigger),
+            },
+            Command::AssignOwner { id: unit, owner },
+        ]);
+        unit
+    };
+    let hp = |sim: &Sim, id| sim.units().iter().find(|u| u.id == id).map(|u| u.hp);
+    // An MCV is worth 3000. The dearest of these takes four of them.
+    let promote = |sim: &mut Sim, id| {
+        for _ in 0..8 {
+            let mcv = spawn(sim, "AMCV", 22, OWNER_ENEMY, 1, 0, Loco::Track);
+            while hp(sim, mcv).is_some() {
+                sim.step(&[]);
+                assert!(sim.tick() < 5_000);
+            }
+            if sim.rank(sim.units().iter().find(|u| u.id == id).unwrap()) == Rank::Elite {
+                // Let the gun reload and the last rounds land.
+                for _ in 0..200 {
+                    sim.step(&[]);
+                }
+                sim.drain_events();
+                return;
+            }
+        }
+        panic!("no elite after eight kills");
+    };
+    // The damage, shots in a burst and ticks to the next burst of each rank,
+    // and the last whole cell an elite reaches.
+    for (id, rookie, elite, reach) in [
+        ("MTNK", (16, 1, 60), (65, 2, 50), 5),
+        ("APOC", (25, 2, 80), (100, 4, 80), 5),
+        ("FV", (25, 2, 50), (80, 4, 50), 6),
+        ("DESO", (125, 1, 50), (200, 1, 50), 8),
+        ("VIRUS", (125, 1, 100), (125, 1, 80), 16),
+        ("TANY", (125, 1, 5), (125, 1, 10), 8),
+        ("E1", (15, 1, 20), (25, 1, 20), 4),
+        // `Electricbounce` lands as a plain hit. The arcs it should throw
+        // to neighbours are not modelled.
+        ("SHK", (50, 1, 60), (50, 1, 40), 5),
+        ("TTNK", (135, 1, 75), (150, 1, 60), 6),
+        // A second elite weapon without a second or first one to replace.
+        ("MGTK", (100, 1, 70), (100, 1, 70), 7),
+    ] {
+        let mut sim = base.clone();
+        let loco = Loco::Track;
+        let gun = spawn(&mut sim, id, 20, OWNER_PLAYER, 1_000, 0, loco);
+        let measure = |sim: &mut Sim, x| {
+            let target = spawn(sim, "AMCV", x, OWNER_ENEMY, 100_000, 0, loco);
+            let (mut fired, mut damages) = (Vec::new(), Vec::new());
+            for _ in 0..400 {
+                sim.step(&[]);
+                for e in sim.drain_events() {
+                    match e {
+                        Event::Fired { shooter, elite, .. } if shooter == gun => {
+                            fired.push((sim.tick(), elite));
+                        }
+                        Event::Hit {
+                            target: t, damage, ..
+                        } if t == target => damages.push(damage),
+                        _ => {}
+                    }
+                }
+            }
+            sim.step(&[Command::Destroy { id: target }]);
+            damages.dedup();
+            let gaps: Vec<_> = fired.windows(2).map(|w| w[1].0 - w[0].0).collect();
+            let pause = gaps.iter().copied().max()?;
+            // The first burst may have begun as the target was put down.
+            let start = gaps.iter().position(|&g| g == pause).unwrap() + 1;
+            let burst = 1 + gaps[start..].iter().take_while(|&&g| g < pause).count();
+            assert_eq!(damages.len(), 1, "{id} {damages:?}");
+            Some(((damages[0], burst, pause), fired[0].1))
+        };
+        assert_eq!(measure(&mut sim, 22), Some((rookie, false)), "{id}");
+        promote(&mut sim, gun);
+        let named = yr_sim::elite_type(&rules, rules.techno(id).unwrap()).is_some();
+        assert_eq!(named, id != "MGTK");
+        assert_eq!(measure(&mut sim, 20 + reach), Some((elite, named)), "{id}");
+        assert_eq!(measure(&mut sim, 21 + reach), None, "{id}");
+    }
+    // These have an elite rank or a gun, and no elite weapon.
+    for id in ["V3", "DRED", "BFRT", "TERROR", "YURI"] {
+        let t = rules.techno(id).unwrap();
+        assert!(t.primary.is_some());
+        assert!(yr_sim::elite_type(&rules, t).is_none(), "{id}");
+    }
+
+    // The flak track reaches ten cells into the air, and eight as an elite.
+    for elite in [false, true] {
+        let mut sim = base.clone();
+        let track = spawn(&mut sim, "HTK", 20, OWNER_PLAYER, 1_000, 20, Loco::Track);
+        if elite {
+            promote(&mut sim, track);
+        }
+        let from = sim.target_pos(track).unwrap();
+        let flyer = spawn(&mut sim, "ORCA", 29, OWNER_ENEMY, 100_000, 0, Loco::Fly);
+        let order = Command::Attack {
+            id: track,
+            target: flyer,
+        };
+        sim.step(&[order]);
+        while hp(&sim, flyer) == Some(100_000) {
+            sim.step(&[]);
+            assert!(sim.tick() < 5_000);
+        }
+        let (x, _) = sim.target_pos(track).unwrap();
+        assert_eq!(x != from.0, elite, "only the elite had to close in");
+        assert!(elite || x == Fix::from_int(20));
+        // 35 and 20 at 150 percent against no armour.
+        let dealt = 100_000 - hp(&sim, flyer).unwrap();
+        assert_eq!(dealt, if elite { 30 } else { 52 });
+    }
+
+    // `OccupyDamageMultiplier` and `OccupyROFMultiplier` are both 1.2.
+    for (id, rookie, elite, interval) in
+        [("E1", 36, 48, 13), ("E2", 24, 36, 17), ("INIT", 75, 87, 13)]
+    {
+        for (rank, damage) in [(Rank::Rookie, rookie), (Rank::Elite, elite)] {
+            let mut sim = base.clone();
+            let soldier = spawn(&mut sim, id, 20, OWNER_PLAYER, 1_000, 100, Loco::Foot);
+            if rank == Rank::Elite {
+                promote(&mut sim, soldier);
+            }
+            let building = sim.next_id_peek();
+            sim.step(&[Command::PlaceBuilding {
+                kind: index("CATEXS07"),
+                x: 21,
+                y: 20,
+                w: 3,
+                h: 3,
+                hp: 1_000,
+                armor: 0,
+                power: 0,
+                owner: OWNER_NEUTRAL,
+                role: Role::Combat,
+            }]);
+            let enter = Command::EnterBuilding {
+                id: soldier,
+                building,
+            };
+            sim.step(&[enter]);
+            for _ in 0..100 {
+                sim.step(&[]);
+            }
+            assert_eq!(sim.occupants(building).len(), 1, "{id}");
+            let target = spawn(&mut sim, "AMCV", 27, OWNER_ENEMY, 100_000, 0, Loco::Track);
+            let (mut shots, mut flags) = (Vec::new(), Vec::new());
+            sim.drain_events();
+            for _ in 0..100 {
+                sim.step(&[]);
+                for e in sim.drain_events() {
+                    if let Event::GarrisonFired { elite, .. } = e {
+                        shots.push(sim.tick());
+                        flags.push(elite);
+                    }
+                }
+            }
+            assert!(shots.windows(2).all(|w| w[1] - w[0] == interval), "{id}");
+            assert!(flags.iter().all(|&e| e == (rank == Rank::Elite)));
+            let dealt = 100_000 - hp(&sim, target).unwrap();
+            assert_eq!(dealt % damage, 0, "{id} {rank:?} {dealt}");
+            assert!((shots.len() as i64..=shots.len() as i64 + 1).contains(&(dealt / damage)));
+        }
+    }
 }

@@ -693,7 +693,8 @@ fn restart_keeps_the_saved_match_simulation_rules() {
     let mut rules_ini = std::fs::read_to_string(&rules_path).unwrap();
     rules_ini = rules_ini.replace("4=GAPILE\n", "4=GAPILE\n5=GATECH\n");
     rules_ini.push_str(
-        "[MTNK]\nCost=700\nROT=5\nCrusher=yes\nExplodes=yes\nDeathWeapon=Burst\n[E1]\nCost=200\nVeteranAbilities=FIREPOWER\n\
+        "[MTNK]\nCost=700\nROT=5\nCrusher=yes\nExplodes=yes\nDeathWeapon=Burst\n[E1]\nCost=200\nVeteranAbilities=FIREPOWER\nPrimary=Rifle\nElitePrimary=RifleE\n\
+         [Rifle]\nDamage=8\nROF=20\nRange=4\nWarhead=Boom\n[RifleE]\nDamage=20\nROF=20\nRange=4\nWarhead=Boom\n\
          [Burst]\nDamage=80\nWarhead=Boom\n[Boom]\nCellSpread=1\n\
          [GATECH]\nOwner=Americans\nStrength=100\nTechLevel=1\nCost=2000\nPrerequisite=GACNST\nSuperWeapon=ForceShieldSpecial\n\
          [ForceShieldSpecial]\nType=ForceShield\nRechargeTime=5\nIsPowered=true\n\
@@ -726,8 +727,8 @@ fn restart_keeps_the_saved_match_simulation_rules() {
 
     // How many of the later rules a save has. They arrived in this order,
     // the steering in #1761, crushing in #1783, refineries in #1789,
-    // explosions in #1788, ranks in #1785, the Force Shield in #687 and
-    // what a rank changes in part two of #1785.
+    // explosions in #1788, ranks in #1785, the Force Shield in #687, what a
+    // rank changes in part two of #1785 and elite weapons in part three.
     for (label, rules, later) in [
         ("SplitMix", MatchRules::SplitMix, 0),
         ("Random2 without turn rates", MatchRules::InstantTurns, 0),
@@ -753,10 +754,11 @@ fn restart_keeps_the_saved_match_simulation_rules() {
             MatchRules::Current,
             6,
         ),
-        ("Field timing", MatchRules::Current, 7),
+        ("Field timing without elite weapons", MatchRules::Current, 7),
+        ("Field timing", MatchRules::Current, 8),
     ] {
-        let [measured, crushing, nearest, explosions, ranks, force_shield, bonuses] =
-            [1, 2, 3, 4, 5, 6, 7].map(|n| later >= n);
+        let [measured, crushing, nearest, explosions, ranks, force_shield, bonuses, elites] =
+            [1, 2, 3, 4, 5, 6, 7, 8].map(|n| later >= n);
         let legacy = rules == MatchRules::SplitMix;
         let mut initial = yr_app::session::load_with_map_and_rules(
             directory,
@@ -810,7 +812,8 @@ fn restart_keeps_the_saved_match_simulation_rules() {
             initial.sim.grants_rank_bonuses(),
             rules == MatchRules::Current
         );
-        if rules == MatchRules::Current && !bonuses {
+        assert_eq!(initial.sim.arms_elites(), rules == MatchRules::Current);
+        if rules == MatchRules::Current && !elites {
             let mut bytes = initial.sim.save_bytes().unwrap();
             let find = |bytes: &[u8], text: &[u8]| {
                 bytes.windows(text.len()).position(|w| w == text).unwrap()
@@ -828,6 +831,7 @@ fn restart_keeps_the_saved_match_simulation_rules() {
             for (kept, field) in [
                 (crushing, &br#","crushing":{"#[..]),
                 (explosions, br#","explosions":{"#),
+                (elites, br#","elites":{"#),
                 (bonuses, br#","bonuses":{"#),
                 (ranks, br#","veterancy":{"#),
                 (force_shield, br#","force_shield":{"#),
@@ -855,6 +859,7 @@ fn restart_keeps_the_saved_match_simulation_rules() {
             assert_eq!(initial.sim.promotes_units(), ranks);
             assert_eq!(initial.sim.force_shield_enabled(), force_shield);
             assert_eq!(initial.sim.grants_rank_bonuses(), bonuses);
+            assert_eq!(initial.sim.arms_elites(), elites);
         }
         let start_bytes = yr_app::snapshot::encode(&initial).unwrap();
         initial.sim.next_random();
@@ -877,6 +882,7 @@ fn restart_keeps_the_saved_match_simulation_rules() {
         assert_eq!(loaded.sim.promotes_units(), ranks);
         assert_eq!(loaded.sim.force_shield_enabled(), force_shield);
         assert_eq!(loaded.sim.grants_rank_bonuses(), bonuses);
+        assert_eq!(loaded.sim.arms_elites(), elites);
         assert_eq!(yr_app::snapshot::encode(loaded).unwrap(), saved_bytes);
         app.open_menu(Page::Abort);
         let activate = |app: &mut App| {
@@ -910,6 +916,7 @@ fn restart_keeps_the_saved_match_simulation_rules() {
         assert_eq!(restarted.sim.promotes_units(), ranks);
         assert_eq!(restarted.sim.force_shield_enabled(), force_shield);
         assert_eq!(restarted.sim.grants_rank_bonuses(), bonuses);
+        assert_eq!(restarted.sim.arms_elites(), elites);
         assert_eq!(yr_app::snapshot::encode(restarted).unwrap(), start_bytes);
         assert_eq!(std::fs::read(&checkpoint).unwrap(), saved_bytes);
         println!("{label} restart rebuilt the exact starting save. Cancellation kept the active match and saved file.");
@@ -927,6 +934,7 @@ fn restart_keeps_the_saved_match_simulation_rules() {
     assert!(fresh.crushes_infantry() && fresh.uses_nearest_refinery());
     assert!(fresh.explodes_on_death() && fresh.promotes_units());
     assert!(fresh.force_shield_enabled() && fresh.grants_rank_bonuses());
+    assert!(fresh.arms_elites());
     println!("A fresh Skirmish used Random2 and measured steering.");
 }
 

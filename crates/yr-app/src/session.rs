@@ -881,6 +881,7 @@ pub struct SetupMode {
     explosions: bool,
     veterancy: bool,
     rank_bonuses: bool,
+    elite_weapons: bool,
     force_shield: bool,
     walk_out: bool,
     roll_out: bool,
@@ -897,6 +898,7 @@ impl From<MatchRules> for SetupMode {
             explosions: true,
             veterancy: true,
             rank_bonuses: true,
+            elite_weapons: true,
             force_shield: true,
             walk_out: true,
             roll_out: true,
@@ -968,6 +970,7 @@ pub(crate) fn load_with_setup(
         explosions: mode.explosions,
         veterancy: mode.veterancy,
         rank_bonuses: mode.rank_bonuses,
+        elite_weapons: mode.elite_weapons,
         force_shield: mode.force_shield,
         walk_out: mode.walk_out,
         roll_out: mode.roll_out,
@@ -1146,6 +1149,7 @@ pub fn setup(
             explosions: true,
             veterancy: true,
             rank_bonuses: true,
+            elite_weapons: true,
             force_shield: true,
             walk_out: true,
             roll_out: true,
@@ -1243,6 +1247,7 @@ struct MatchSetup<'a> {
     explosions: bool,
     veterancy: bool,
     rank_bonuses: bool,
+    elite_weapons: bool,
     force_shield: bool,
     walk_out: bool,
     roll_out: bool,
@@ -1271,6 +1276,7 @@ fn setup_profile(
         explosions,
         veterancy,
         rank_bonuses,
+        elite_weapons,
         force_shield,
         walk_out,
         roll_out,
@@ -1711,6 +1717,10 @@ fn setup_profile(
     }
     if shared_forces && match_rules == MatchRules::Current {
         sim.configure_blasts(&kinds, rules);
+        // Part two of #1785 saved ranks that kept the ordinary weapons.
+        if elite_weapons {
+            sim.configure_elite_weapons(&kinds, rules);
+        }
     }
     let sight: Vec<_> = kinds
         .iter()
@@ -2663,6 +2673,7 @@ impl Session {
                 explosions: self.sim.explodes_on_death(),
                 veterancy: self.sim.promotes_units(),
                 rank_bonuses: self.sim.grants_rank_bonuses(),
+                elite_weapons: self.sim.arms_elites(),
                 force_shield: self.sim.force_shield_enabled(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
                 roll_out: self
@@ -3503,6 +3514,36 @@ pub(crate) mod save_tests {
             assert!(restored.sim.promotes_units());
             assert_eq!(restored.sim.grants_rank_bonuses(), current);
             assert_eq!(restored.restart_mode().rank_bonuses, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_elite_weapons() {
+        assert!(SetupMode::from(MatchRules::Current).elite_weapons);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[General]\nVeteranRatio=3.0\nVeteranCap=2\n[InfantryTypes]\n0=GI\n\
+                 [GI]\nCost=200\nPrimary=Gun\nElitePrimary=GunE\n\
+                 [Gun]\nDamage=8\nROF=20\nRange=4\nWarhead=AP\n\
+                 [GunE]\nDamage=20\nROF=20\nRange=4\nWarhead=AP\n[AP]\n",
+            ),
+            &Default::default(),
+        );
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        session.sim.configure_veterancy(&["GI".into()], &rules);
+        for current in [false, true] {
+            if current {
+                session.sim.configure_elite_weapons(&["GI".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert!(restored.sim.promotes_units());
+            assert_eq!(restored.sim.arms_elites(), current);
+            assert_eq!(restored.restart_mode().elite_weapons, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }

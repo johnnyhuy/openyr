@@ -117,12 +117,16 @@ impl Veterancy {
     /// The factors, if this unit's rank has the ability. A rookie without a
     /// kill stops at the first comparison.
     fn with(&self, u: &Unit, ability: u8) -> Option<&Bonuses> {
-        if u.experience == 0 {
+        if u.experience == 0 || self.bonuses.is_none() {
             return None;
         }
+        self.gained(u.kind, self.rank(u.kind, u.experience), ability)
+    }
+
+    fn gained(&self, kind: u16, rank: Rank, ability: u8) -> Option<&Bonuses> {
         let b = self.bonuses.as_ref()?;
-        let [veteran, elite] = *b.kinds.get(&u.kind)?;
-        let held = match self.rank(u.kind, u.experience) {
+        let [veteran, elite] = *b.kinds.get(&kind)?;
+        let held = match rank {
             Rank::Rookie => 0,
             Rank::Veteran => veteran,
             Rank::Elite => elite,
@@ -131,21 +135,22 @@ impl Veterancy {
     }
 
     /// The weapon as this unit fires it now. The result is fixed for the shot.
-    pub(crate) fn armed(&self, u: &Unit, mut w: WeaponSpec) -> WeaponSpec {
-        if let Some(b) = self.with(u, FIREPOWER) {
-            w.damage = scaled(w.damage, b.combat, Decimal::ONE);
+    pub(crate) fn armed(&self, u: &Unit, w: WeaponSpec) -> WeaponSpec {
+        if u.experience == 0 {
+            return w;
         }
-        [_, w.rof_ticks] = self.reloads(u, w.rof_ticks);
-        w
+        self.armed_at(u.kind, self.rank(u.kind, u.experience), w)
     }
 
-    /// The type's own interval and the one this unit has now. A unit promoted
-    /// since its last shot is still waiting out the first.
-    pub(crate) fn reloads(&self, u: &Unit, ticks: u32) -> [u32; 2] {
-        let own = self
-            .with(u, ROF)
-            .map_or(ticks, |b| scaled(ticks.into(), b.rof, Decimal::ONE) as u32);
-        [ticks, own]
+    /// The weapon as a unit of this kind and rank fires it.
+    pub(crate) fn armed_at(&self, kind: u16, rank: Rank, mut w: WeaponSpec) -> WeaponSpec {
+        if let Some(b) = self.gained(kind, rank, FIREPOWER) {
+            w.damage = scaled(w.damage, b.combat, Decimal::ONE);
+        }
+        if let Some(b) = self.gained(kind, rank, ROF) {
+            w.rof_ticks = scaled(w.rof_ticks.into(), b.rof, Decimal::ONE) as u32;
+        }
+        w
     }
 
     /// Whether a rank of this kind has `FIREPOWER`. An elite keeps what a

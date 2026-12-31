@@ -195,7 +195,7 @@ fn blast_parameters_and_armed_rounds_are_hashed_and_bounded_on_restore() {
             1 => p.radius = MAX_RADIUS + 1,
             2 => p.edge = SCALE + 1,
             3 => p.damage[1] = i64::MAX,
-            4 => bad.projectiles[0].blast = Some(Key(0, SECONDARY)),
+            4 => bad.projectiles[0].blast = Some(Key(0, SECONDARY.into())),
             5 => p.airburst = true,
             _ => bad.projectiles[0].damage += 1,
         }

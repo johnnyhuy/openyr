@@ -126,8 +126,11 @@ fn dual_weapon_range_and_flight_use_the_same_target_class() {
     let p = land.projectiles[0];
     assert!(land.attack_uses_secondary(1, 2));
     assert!(!land.attack_uses_secondary(1, 999));
-    assert_eq!(land.missile_source(0, true), p.origin.unwrap().weapon);
-    assert_eq!(land.missile_source(0, false), None);
+    assert_eq!(
+        land.missile_source(0, true, false),
+        p.origin.unwrap().weapon
+    );
+    assert_eq!(land.missile_source(0, false, false), None);
     assert_eq!(land.units[1].hp, 100);
     assert_eq!(p.launch.unwrap().remaining, 4);
     assert_eq!(land.projectile_motion(&p), Some((Fix::ZERO, Fix::ZERO)));
@@ -601,8 +604,8 @@ fn a_mobile_launcher_closes_on_a_distant_target_but_stops_when_it_gets_too_close
 fn a_water_burst_cannot_skip_the_land_launchers_reload() {
     let rules = paired().replace("ROF=90", "ROF=90\nBurst=2");
     let mut water = launch_with(Ground::Water, 5, &rules);
-    assert!(water.has_projectile_burst(0, None, false));
-    assert!(!water.has_projectile_burst(0, None, true));
+    assert!(water.has_projectile_burst(0, None, false, false));
+    assert!(!water.has_projectile_burst(0, None, true, false));
     let mut change = water.clone();
     water.step(&[]);
     assert_eq!(water.units[0].shots, 2);

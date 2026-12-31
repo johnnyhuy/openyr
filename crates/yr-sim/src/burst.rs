@@ -1,7 +1,7 @@
 //! Ordinary weapons can fire several travelling rounds before the reload.
 //! Keep the count with the gameplay slot. Art source IDs stay presentation-only.
 use crate::{
-    combat::{slot, PRIMARY, SECONDARY},
+    combat::{slot, types, Types, PRIMARY, SECONDARY},
     hash::Hasher,
     save::{require, SaveError},
     Fix, Sim, Unit, WeaponSpec,
@@ -47,11 +47,66 @@ impl Sim {
     /// Configure only fresh matches. Existing saves with no burst table
     /// continue to fire single shots.
     pub fn configure_bursts(&mut self, kinds: &[String], rules: &Rules) {
-        let mut table = BTreeMap::new();
-        for (i, name) in kinds.iter().enumerate() {
-            let (Ok(kind), Some(t)) = (u16::try_from(i), rules.techno(name)) else {
-                continue;
+        self.bursts = Bursts::load(&types(kinds, rules), rules);
+    }
+
+    /// Validate alternate firing points in restored effect history, even
+    /// if the shooter has since been destroyed or changed passengers.
+    pub fn has_projectile_burst(
+        &self,
+        kind: u16,
+        mode: Option<u8>,
+        secondary: bool,
+        elite: bool,
+    ) -> bool {
+        mode.is_none_or(|m| !secondary && m < PRIMARY)
+            && self
+                .tables(kind, elite)
+                .is_some_and(|t| t.bursts.count(kind, slot(mode, secondary)) > 1)
+    }
+
+    /// The last round can have left at any rank the unit has held, with the
+    /// weapon, count and interval of that rank.
+    pub(crate) fn validate_burst(&self, u: &Unit) -> Result<(), SaveError> {
+        let Some(next) = u.burst else { return Ok(()) };
+        let air = self
+            .ground_unit(next.target)
+            .is_some_and(|t| t.loco == crate::terrain::Loco::Fly);
+        let fired = |rank| {
+            let tables = self.tables_at(u.kind, rank);
+            let Some((mode, w)) = self.armament_at(u, rank) else {
+                return false;
             };
+            let Some((w, secondary)) = crate::targets::Profile::select(
+                tables.target_rules.get(u.kind),
+                mode,
+                u.stance.is_some(),
+                &w,
+                air,
+            ) else {
+                return false;
+            };
+            let selected = slot(mode, secondary);
+            travelling(*w)
+                && self.veterancy.armed_at(u.kind, rank, *w).rof_ticks == u.cooldown
+                && next.slot == selected
+                && (1..tables.bursts.count(u.kind, selected)).contains(&next.fired)
+        };
+        require(
+            self.held_ranks(u).any(fired)
+                && u.attack == Some(next.target)
+                && next.target != u.id
+                && (1..self.next_id).contains(&next.target)
+                && u.shots >= u32::from(next.fired),
+            "invalid pending burst",
+        )
+    }
+}
+
+impl Bursts {
+    pub(crate) fn load(types: &Types<'_>, rules: &Rules) -> Self {
+        let mut table = BTreeMap::new();
+        for &(kind, t) in types {
             let mut slots = BTreeMap::new();
             for (slot, name) in crate::combat::slots(t) {
                 let Some(w) = rules.weapons.get(name) else {
@@ -71,48 +126,13 @@ impl Sim {
                 table.insert(kind, slots);
             }
         }
-        self.bursts = Bursts(table);
+        Self(table)
     }
 
-    /// Validate alternate firing points in restored effect history, even
-    /// if the shooter has since been destroyed or changed passengers.
-    pub fn has_projectile_burst(&self, kind: u16, mode: Option<u8>, secondary: bool) -> bool {
-        mode.is_none_or(|m| !secondary && m < PRIMARY)
-            && self.bursts.count(kind, slot(mode, secondary)) > 1
+    pub(crate) fn kinds(&self) -> impl Iterator<Item = &u16> {
+        self.0.keys()
     }
 
-    pub(crate) fn validate_burst(&self, u: &Unit) -> Result<(), SaveError> {
-        let Some(next) = u.burst else { return Ok(()) };
-        require(
-            self.armament(u).is_some_and(|(mode, w)| {
-                let air = self
-                    .ground_unit(next.target)
-                    .is_some_and(|t| t.loco == crate::terrain::Loco::Fly);
-                let Some((w, secondary)) = crate::targets::Profile::select(
-                    self.target_rules.get(u.kind),
-                    mode,
-                    u.stance.is_some(),
-                    &w,
-                    air,
-                ) else {
-                    return false;
-                };
-                let selected = slot(mode, secondary);
-                travelling(*w)
-                    && (self.veterancy.reloads(u, w.rof_ticks)).contains(&u.cooldown)
-                    && u.attack == Some(next.target)
-                    && next.target != u.id
-                    && (1..self.next_id).contains(&next.target)
-                    && next.slot == selected
-                    && (1..self.bursts.count(u.kind, selected)).contains(&next.fired)
-                    && u.shots >= u32::from(next.fired)
-            }),
-            "invalid pending burst",
-        )
-    }
-}
-
-impl Bursts {
     pub(crate) fn empty(&self) -> bool {
         self.0.is_empty()
     }

@@ -1112,8 +1112,14 @@ Johnny on 2026-10-31.
       healing bonuses their types list in new matches (#1785). Saves from
       before this keep the marker only. Rounding and the healing rate have
       not been compared with the original.
-- [ ] Switch elite units to their elite weapons, play the promotion sounds
-      and let units that list `SCATTER` move out of danger (#1785).
+- [x] Fire the elite weapon a type names once a unit is elite, in new
+      matches (#1785). Saves from before this keep the ordinary weapons.
+      Bouncing electricity is a plain hit. What a promotion does to a burst
+      has not been compared with the original.
+- [ ] Play the promotion sounds and let units that list `SCATTER` move out
+      of danger (#1785).
+- [ ] Give the missiles of an elite `V3`, `DRED` and `BSUB` the elite damage
+      and warhead that `[General]` and `[CombatDamage]` give them (#1785).
 - [ ] Heal the 19 installed types that set `SelfHealing=yes` whatever their
       rank (#1799).
 - [x] Send a loaded harvester to the nearest refinery it can reach in new

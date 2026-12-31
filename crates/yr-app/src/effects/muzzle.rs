@@ -14,13 +14,28 @@ enum Slot {
     Numbered(u8),
 }
 
+/// What an event or a saved shot says about the gun that fired. An elite
+/// can have another weapon in the same slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Gun {
+    pub(crate) mode: Option<u8>,
+    pub(crate) secondary: bool,
+    pub(crate) elite: bool,
+}
+
 struct FiringPoints {
+    weapon: String,
     source: u64,
     offsets: Option<[[i16; 3]; 2]>,
 }
 
 #[derive(Default)]
-pub(super) struct Muzzles(BTreeMap<(u16, Slot), FiringPoints>);
+pub(crate) struct Muzzles {
+    ordinary: BTreeMap<(u16, Slot), FiringPoints>,
+    /// Only the kinds whose elites carry something else.
+    elite: BTreeMap<(u16, Slot), FiringPoints>,
+    elite_windows: BTreeMap<u16, String>,
+}
 
 fn coordinates(value: &str) -> Option<[i16; 3]> {
     let mut parts = value.split(',');
@@ -37,7 +52,26 @@ fn coordinates(value: &str) -> Option<[i16; 3]> {
 }
 
 impl Muzzles {
-    pub(super) fn register(&mut self, kind: u16, t: &TechnoType, rules: &Rules, art: &IniFile) {
+    pub(crate) fn register(&mut self, kind: u16, t: &TechnoType, rules: &Rules, art: &IniFile) {
+        Self::add(&mut self.ordinary, kind, t, rules, art);
+        // The same choice of slots as the simulation. Installed art lists
+        // elite firing points for three types, each equal to the usual one.
+        let Some(t) = yr_sim::elite_type(rules, t) else {
+            return;
+        };
+        Self::add(&mut self.elite, kind, &t, rules, art);
+        if let Some(window) = t.occupy_weapon.or(t.primary) {
+            self.elite_windows.insert(kind, window);
+        }
+    }
+
+    fn add(
+        table: &mut BTreeMap<(u16, Slot), FiringPoints>,
+        kind: u16,
+        t: &TechnoType,
+        rules: &Rules,
+        art: &IniFile,
+    ) {
         let section = art.section(&t.image);
         let get = |name: &str| section.and_then(|s| s.get(name));
         let shift = get("SecondSpawnOffset").and_then(coordinates);
@@ -53,9 +87,10 @@ impl Muzzles {
                 });
                 [first, second]
             });
-            self.0.insert(
+            table.insert(
                 (kind, slot),
                 FiringPoints {
+                    weapon: weapon.id.clone(),
                     source: weapon.source_id(),
                     offsets,
                 },
@@ -85,12 +120,11 @@ impl Muzzles {
         &self,
         kind: u16,
         facing: u8,
-        mode: Option<u8>,
-        secondary: bool,
+        gun: Gun,
         follow_up: bool,
         tilt: [i8; 2],
     ) -> Option<(u64, (f32, f32))> {
-        let points = self.mount(kind, mode, secondary)?;
+        let points = self.mount(kind, gun)?;
         let offset = points.offsets?[usize::from(follow_up)];
         Some((
             points.source,
@@ -102,31 +136,45 @@ impl Muzzles {
         [false, true]
             .into_iter()
             .filter_map(|secondary| {
-                self.point(
-                    launch.kind,
-                    launch.facing,
-                    None,
+                let gun = Gun {
+                    mode: None,
                     secondary,
-                    launch.second,
-                    [0; 2],
-                )
+                    elite: launch.elite,
+                };
+                self.point(launch.kind, launch.facing, gun, launch.second, [0; 2])
             })
             .find(|(weapon, _)| *weapon == source)
             .map_or((0., 0.), |(_, p)| p)
     }
 
-    fn mount(&self, kind: u16, mode: Option<u8>, secondary: bool) -> Option<&FiringPoints> {
-        let slot = match (mode, secondary) {
+    fn mount(&self, kind: u16, gun: Gun) -> Option<&FiringPoints> {
+        let slot = match (gun.mode, gun.secondary) {
             (Some(i), false) => Slot::Numbered(i),
             (None, true) => Slot::Secondary,
             (None, false) => Slot::Primary,
             (Some(_), true) => return None,
         };
-        self.0.get(&(kind, slot))
+        (self.elite.get(&(kind, slot)))
+            .filter(|_| gun.elite)
+            .or_else(|| self.ordinary.get(&(kind, slot)))
     }
 
-    pub(super) fn source(&self, kind: u16, mode: Option<u8>, secondary: bool) -> Option<u64> {
-        Some(self.mount(kind, mode, secondary)?.source)
+    pub(super) fn source(&self, kind: u16, gun: Gun) -> Option<u64> {
+        Some(self.mount(kind, gun)?.source)
+    }
+
+    /// The weapon of an elite shot. An ordinary one is named by its type.
+    pub(crate) fn elite_weapon(&self, kind: u16, gun: Gun) -> Option<&str> {
+        if !gun.elite {
+            return None;
+        }
+        Some(&self.mount(kind, gun)?.weapon)
+    }
+
+    pub(crate) fn elite_window(&self, kind: u16, elite: bool) -> Option<&str> {
+        (self.elite_windows.get(&kind))
+            .filter(|_| elite)
+            .map(String::as_str)
     }
 }
 
@@ -234,14 +282,13 @@ impl Path {
         let TrailLaunch {
             kind,
             facing,
-            mode,
-            secondary,
             follow_up,
             travelled: length,
             height,
             tilt,
+            ..
         } = launch;
-        let mount = muzzles.mount(kind, mode, secondary)?;
+        let mount = muzzles.mount(kind, launch.gun())?;
         if mount.source != weapon {
             return None;
         }
@@ -857,6 +904,14 @@ impl Session {
 mod tests {
     use super::*;
 
+    const fn gun(mode: Option<u8>, secondary: bool) -> Gun {
+        Gun {
+            mode,
+            secondary,
+            elite: false,
+        }
+    }
+
     #[test]
     fn firing_point_uses_the_resolved_image_and_exact_weapon_slot() {
         let ini = IniFile::parse("[VehicleTypes]\n0=A\n1=B\n[A]\nImage=BODY\nWeaponCount=3\nPrimary=W\nSecondary=S\nWeapon1=W\nWeapon3=T\n[B]\nImage=OTHER\nWeaponCount=1\nPrimary=S\nWeapon1=W\n[W]\nDamage=1\n[S]\nDamage=2\n[T]\nDamage=3\n");
@@ -866,7 +921,9 @@ mod tests {
         bank.register(0, rules.techno("A").unwrap(), &rules, &art);
         bank.register(1, rules.techno("B").unwrap(), &rules, &art);
         let check = |slot, secondary, name, (x, y): (f32, f32)| {
-            let (weapon, (dx, dy)) = bank.point(0, 64, slot, secondary, false, [0; 2]).unwrap();
+            let (weapon, (dx, dy)) = bank
+                .point(0, 64, gun(slot, secondary), false, [0; 2])
+                .unwrap();
             assert_eq!(weapon, rules.weapons.get(name).unwrap().source_id());
             assert!((dx - x).abs() < 0.01 && (dy - y).abs() < 0.01);
         };
@@ -874,9 +931,13 @@ mod tests {
         check(Some(0), false, "W", (30., 15.));
         check(None, true, "S", (30., -15.));
         check(Some(2), false, "T", (0., -36.742));
-        assert!(bank.point(0, 64, Some(1), false, false, [0; 2]).is_none());
-        assert!(bank.point(0, 64, Some(0), true, false, [0; 2]).is_none());
-        assert!(bank.point(1, 64, None, false, false, [0; 2]).is_none());
+        assert!(bank
+            .point(0, 64, gun(Some(1), false), false, [0; 2])
+            .is_none());
+        assert!(bank
+            .point(0, 64, gun(Some(0), true), false, [0; 2])
+            .is_none());
+        assert!(bank.point(1, 64, gun(None, false), false, [0; 2]).is_none());
     }
 
     #[test]
@@ -896,7 +957,7 @@ mod tests {
             ] {
                 for (next, offset) in [(false, first), (true, second)] {
                     let (_, got) = bank
-                        .point(kind, facing, None, kind == 1, next, [0; 2])
+                        .point(kind, facing, gun(None, kind == 1), next, [0; 2])
                         .unwrap();
                     assert_eq!(got, yr_render::firing_offset(facing, offset));
                 }
@@ -958,7 +1019,7 @@ mod tests {
                 let offset = art.value(&t.image, field).map(|v| coordinates(v).unwrap());
                 for facing in (0..=255u8).step_by(32) {
                     assert_eq!(
-                        bank.point(kind, facing, mode, secondary, false, [0; 2]),
+                        bank.point(kind, facing, gun(mode, secondary), false, [0; 2]),
                         offset.map(|p| (weapon.source_id(), yr_render::firing_offset(facing, p))),
                         "{} {field} {} at {facing}",
                         t.id,

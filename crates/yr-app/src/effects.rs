@@ -3,6 +3,7 @@
 pub(crate) mod history;
 mod muzzle;
 pub(crate) mod particles;
+pub(crate) use muzzle::Gun;
 pub use particles::{Particles, TrailLaunch};
 
 use crate::session::Session;
@@ -207,6 +208,36 @@ pub struct InfantryDeath {
     pub born: u64,
 }
 
+/// The clip at the muzzle of this gun, by the weapon that fired.
+fn muzzle_flash(
+    session: &Session,
+    bank: &SpriteBank,
+    kind: u16,
+    facing: u8,
+    gun: Gun,
+) -> Option<String> {
+    if let Some(weapon) = session.particle_sources.muzzles.elite_weapon(kind, gun) {
+        return bank.weapon_flash(weapon, facing);
+    }
+    let name = session.kinds.get(usize::from(kind))?;
+    bank.muzzle_effect_for_mode(name, facing, gun.mode, gun.secondary)
+}
+
+/// The clip at a window, for a soldier of this kind who is an elite or not.
+fn window_flash(
+    session: &Session,
+    bank: &SpriteBank,
+    building: &str,
+    (kind, elite): (u16, bool),
+    slot: u8,
+) -> Option<(String, (i16, i16))> {
+    if let Some(weapon) = session.particle_sources.muzzles.elite_window(kind, elite) {
+        return bank.window_flash(building, weapon, slot);
+    }
+    let infantry = session.kinds.get(usize::from(kind))?;
+    bank.occupant_effect(building, infantry, slot)
+}
+
 #[derive(Default)]
 pub struct EffectScene {
     entities: BTreeMap<u32, Entity>,
@@ -271,6 +302,7 @@ impl EffectScene {
                 building,
                 kind,
                 slot,
+                elite,
                 ..
             } = *event
             {
@@ -280,13 +312,11 @@ impl EffectScene {
                 let Some(foundation) = host.foundation else {
                     continue;
                 };
-                let Some(infantry) = session.kinds.get(usize::from(kind)) else {
-                    continue;
-                };
                 if !session.sight().point(host.x, host.y) {
                     continue;
                 }
-                if let Some((name, offset)) = bank.occupant_effect(&host.kind, infantry, slot) {
+                let flash = window_flash(session, bank, &host.kind, (kind, elite), slot);
+                if let Some((name, offset)) = flash {
                     self.push(
                         bank,
                         Effect {
@@ -390,18 +420,26 @@ impl EffectScene {
                 }
                 continue;
             }
-            let (id, firing, mode, secondary, follow_up) = match *event {
+            let (id, fired) = match *event {
                 Event::Fired {
                     shooter,
                     mode,
                     secondary,
                     follow_up,
+                    elite,
                     ..
-                } => (shooter, true, mode, secondary, follow_up),
-                Event::Died { id } => (id, false, None, false, false),
+                } => {
+                    let gun = Gun {
+                        mode,
+                        secondary,
+                        elite,
+                    };
+                    (shooter, Some((gun, follow_up)))
+                }
+                Event::Died { id } => (id, None),
                 _ => continue,
             };
-            if !firing {
+            if fired.is_none() {
                 if let Some((victim, sequence)) =
                     fatal_hits.remove(&id).and_then(|(victim, origin)| {
                         let source = origin?.weapon?;
@@ -427,7 +465,7 @@ impl EffectScene {
             let Some(entity) = entities.get(&id) else {
                 continue;
             };
-            if let (false, Some(foundation)) = (firing, entity.foundation) {
+            if let (None, Some(foundation)) = (fired, entity.foundation) {
                 let site = history::Site {
                     id,
                     kind: entity.kind.as_str(),
@@ -437,33 +475,27 @@ impl EffectScene {
                 self.building_blasts(site, tick, tick, seen, bank);
                 continue;
             }
-            let name = if firing {
-                bank.muzzle_effect_for_mode(&entity.kind, entity.facing, mode, secondary)
-            } else {
-                bank.destruction_effect(&entity.kind)
+            let name = match fired {
+                Some((gun, _)) => muzzle_flash(session, bank, entity.kind_id, entity.facing, gun),
+                None => bank.destruction_effect(&entity.kind),
             };
             if let Some(name) = name {
                 self.push(
                     bank,
                     Effect {
-                        shooter: (firing && entity.foundation.is_none()).then_some(id),
+                        shooter: (fired.is_some() && entity.foundation.is_none()).then_some(id),
                         impact_target: None,
-                        offset: if firing {
-                            session
-                                .particle_sources
-                                .muzzles
-                                .point(
+                        offset: fired
+                            .and_then(|(gun, follow_up)| {
+                                session.particle_sources.muzzles.point(
                                     entity.kind_id,
                                     entity.facing,
-                                    mode,
-                                    secondary,
+                                    gun,
                                     follow_up,
                                     session.particles.vehicle_tilt(id, tick, 0.),
                                 )
-                                .map_or((0., 0.), |(_, p)| p)
-                        } else {
-                            (0., 0.)
-                        },
+                            })
+                            .map_or((0., 0.), |(_, p)| p),
                         window: None,
                         name,
                         x: entity.x,

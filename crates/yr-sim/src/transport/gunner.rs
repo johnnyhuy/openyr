@@ -1,7 +1,11 @@
 //! A passenger selects a numbered weapon. Keep the carrier's own weapon
 //! intact so a reservation, cancellation or release needs no weapon swap.
 use super::{require, Hasher, Loco, Rules, SaveError, Sim, TransportRules, Unit};
-use crate::{Fix, WeaponSpec, OWNER_PLAYER};
+use crate::{
+    combat::{PRIMARY, SECONDARY},
+    veterancy::Rank,
+    Fix, WeaponSpec, OWNER_PLAYER,
+};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -11,7 +15,7 @@ pub(super) struct Gunners {
     weapons: BTreeMap<u16, BTreeMap<u8, WeaponSpec>>,
 }
 
-fn supported(w: &WeaponSpec) -> bool {
+pub(crate) fn supported(w: &WeaponSpec) -> bool {
     w.range > Fix::ZERO
         && w.rof_ticks > 0
         && (w.damage > 0 || (w.damage < 0 && w.projectile_speed == Fix::ZERO))
@@ -93,20 +97,33 @@ impl Gunners {
 }
 
 impl Sim {
-    fn gunner(&self, u: &Unit) -> Option<(u8, WeaponSpec)> {
+    /// The numbered weapon of a carrier before any rank changes it.
+    pub(crate) fn numbered_weapon(&self, kind: u16, mode: u8) -> Option<&WeaponSpec> {
+        let rules = self.transport_rules()?.gunners.as_ref()?;
+        rules.weapons.get(&kind)?.get(&mode)
+    }
+
+    fn gunner(&self, u: &Unit, rank: Rank) -> Option<(u8, WeaponSpec)> {
         let passenger = self.passengers(u.id).first()?;
         let rules = self.transport_rules()?.gunners.as_ref()?;
         let mode = *rules.modes.get(&passenger.kind)?;
-        Some((mode, *rules.weapons.get(&u.kind)?.get(&mode)?))
+        let w = *self.numbered_weapon(u.kind, mode)?;
+        Some((mode, self.issued(u.kind, rank, mode, w)))
     }
 
     pub(crate) fn armament(&self, u: &Unit) -> Option<(Option<u8>, WeaponSpec)> {
+        self.armament_at(u, self.rank(u))
+    }
+
+    /// The weapon this unit would hold at that rank, before any rank bonus.
+    pub(crate) fn armament_at(&self, u: &Unit, rank: Rank) -> Option<(Option<u8>, WeaponSpec)> {
+        let issued = |slot, w| (None, self.issued(u.kind, rank, slot, w));
         if let Some(p) = &u.stance {
-            return p.weapon().map(|w| (None, w));
+            return p.weapon().map(|w| issued(SECONDARY, w));
         }
-        self.gunner(u)
+        self.gunner(u, rank)
             .map(|(m, w)| (Some(m), w))
-            .or_else(|| u.weapon.map(|w| (None, w)))
+            .or_else(|| u.weapon.map(|w| issued(PRIMARY, w)))
     }
 
     pub fn unit_weapon(&self, u: &Unit) -> Option<WeaponSpec> {
@@ -115,7 +132,7 @@ impl Sim {
 
     fn repair_tool(&self, id: u32) -> Option<WeaponSpec> {
         let host = self.ground_unit(id)?;
-        let (_, w) = self.gunner(host)?;
+        let (_, w) = self.gunner(host, self.rank(host))?;
         (host.hp > 0 && host.owner == OWNER_PLAYER && w.damage < 0).then_some(w)
     }
 

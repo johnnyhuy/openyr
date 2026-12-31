@@ -1,6 +1,7 @@
 //! Occupants take turns at the host's windows. The property owner never changes.
 use super::GarrisonType;
 use crate::{
+    combat::OCCUPANT,
     save::{require, SaveError},
     terrain::Loco,
     Building, CellKnowledge, Event, Fix, Shots, Sim, WeaponSpec, OWNER_NEUTRAL, OWNER_PLAYER,
@@ -36,7 +37,7 @@ fn reload_ticks(rof: u32, rate: Decimal) -> Option<u32> {
     scaled.div_ceil(rate.units() as u64).try_into().ok()
 }
 
-fn resolve_weapon(rules: &Rules, id: &str) -> Option<WeaponSpec> {
+pub(crate) fn resolve_weapon(rules: &Rules, id: &str) -> Option<WeaponSpec> {
     let mut w = WeaponSpec::from_rules(rules, id)?;
     let g = &rules.globals;
     if let Some(range) = g.occupy_weapon_range {
@@ -54,6 +55,13 @@ fn resolve_weapon(rules: &Rules, id: &str) -> Option<WeaponSpec> {
 impl GarrisonFireRules {
     pub(crate) fn occupant_weapon(&self, kind: u16) -> Option<WeaponSpec> {
         self.weapons.get(&kind).copied()
+    }
+
+    /// Whether a window can fire this weapon.
+    pub(crate) fn usable(&self, w: &WeaponSpec) -> bool {
+        w.damage > 0
+            && w.range.raw() > 0
+            && reload_ticks(w.rof_ticks, self.rof_multiplier.unwrap_or(Decimal::ONE)).is_some()
     }
 
     fn resolve(types: &[GarrisonType], kinds: &[String], rules: &Rules) -> Option<Self> {
@@ -172,10 +180,7 @@ impl Sim {
             crate::save::weapon(w)?;
             require(
                 state.types.get(usize::from(kind)) == Some(&GarrisonType::Infantry)
-                    && w.damage > 0
-                    && reload_ticks(w.rof_ticks, rules.rof_multiplier.unwrap_or(Decimal::ONE))
-                        .is_some()
-                    && w.range.raw() > 0,
+                    && rules.usable(&w),
                 "invalid occupant weapon",
             )?;
         }
@@ -207,11 +212,15 @@ impl Sim {
         let group = self.occupants(host);
         self.building_controller(b) == OWNER_PLAYER
             && group.iter().any(|u| {
-                rules
-                    .weapons
-                    .get(&u.kind)
-                    .is_some_and(|w| self.garrison_target(b, u, w, Some(target)).is_some())
+                self.window_weapon(u)
+                    .is_some_and(|w| self.garrison_target(b, u, &w, Some(target)).is_some())
             })
+    }
+
+    /// What this soldier fires from a window, before any rank bonus.
+    fn window_weapon(&self, u: &crate::Unit) -> Option<WeaponSpec> {
+        let w = self.garrison_fire_rules()?.occupant_weapon(u.kind)?;
+        Some(self.issued(u.kind, self.rank(u), OCCUPANT, w))
     }
 
     pub fn garrison_attack_order(&self, host: u32) -> Option<u32> {
@@ -243,13 +252,14 @@ impl Sim {
         w: &WeaponSpec,
         order: Option<u32>,
     ) -> Option<(u32, u8)> {
+        let tables = self.tables_for(shooter);
         self.site_target(
             b,
             shooter.owner,
             w,
-            self.minimum_ranges.occupant(shooter.kind),
+            tables.minimum_ranges.occupant(shooter.kind),
             order,
-            |air| self.target_rules.occupant(shooter.kind, air),
+            |air| tables.target_rules.occupant(shooter.kind, air),
         )
     }
 
@@ -358,8 +368,8 @@ impl Sim {
                 (0..group.len()).find_map(|n| {
                     let slot = (next + n) % group.len();
                     let u = &group[slot];
-                    let w = rules.weapons.get(&u.kind)?;
-                    let (target, armor) = self.garrison_target(b, u, w, order)?;
+                    let w = self.window_weapon(u)?;
+                    let (target, armor) = self.garrison_target(b, u, &w, order)?;
                     Some((slot, w, target, armor))
                 })
             };
@@ -370,22 +380,18 @@ impl Sim {
             v.remaining = 0;
             if let Some((slot, w, target, armor)) = ordered.or_else(|| select(None)) {
                 let u = &group[slot];
-                let w = self.veterancy.armed(u, *w);
+                let w = self.veterancy.armed(u, w);
+                let tables = self.tables_for(u);
+                let (elite, blast) = (tables.elite, tables.occupant_blast(u.kind, w));
                 self.events.push(Event::GarrisonFired {
+                    elite,
                     building: host,
                     shooter: u.id,
                     kind: u.kind,
                     slot: slot as u8,
                     target,
                 });
-                shots.fire(
-                    u.id,
-                    b.centre(),
-                    w,
-                    (target, armor),
-                    None,
-                    self.blasts.occupant(u.kind, w),
-                );
+                shots.fire(u.id, b.centre(), w, (target, armor), None, blast);
                 fired.push((host, slot));
                 v.next = ((slot + 1) % group.len()) as u8;
                 // Start a fresh interval. Three GIs keep a five-tick gap

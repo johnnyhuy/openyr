@@ -91,6 +91,7 @@ impl Sim {
         setup.crushing = Default::default();
         setup.explosions = Default::default();
         setup.veterancy = Default::default();
+        setup.elites = Default::default();
         for building in &mut setup.buildings {
             building.experience = 0;
         }
@@ -242,7 +243,7 @@ impl Sim {
         Ok(())
     }
 
-    fn validate_save(&self) -> Result<(), SaveError> {
+    pub(crate) fn validate_save(&self) -> Result<(), SaveError> {
         // Leave ample headroom for ordinary tick/id increments after loading.
         require(self.tick < u64::MAX / 2, "tick out of range")?;
         require(self.rng.indices_in_range(), "random index out of range")?;
@@ -287,8 +288,7 @@ impl Sim {
             "unit ids not ordered or next id stale",
         )?;
         for u in self.units.iter().chain(self.contained_units()) {
-            self.launchers
-                .validate_rack(u, self.next_id, &self.veterancy)?;
+            self.validate_rack(u)?;
             self.validate_burst(u)?;
             require(
                 u.turret_aim
@@ -603,6 +603,7 @@ impl Sim {
         self.validate_crushing()?;
         self.validate_explosions()?;
         self.validate_veterancy()?;
+        self.validate_elites()?;
         self.validate_force_shield()?;
         for (&id, job) in &self.repairs {
             let b = self.buildings.iter().find(|b| {
@@ -629,9 +630,8 @@ impl Sim {
                 require(origin.shooter == p.owner, "shot source owner mismatch")?;
             }
             point((p.x, p.y))?;
-            self.launchers
-                .validate_flight(p, &self.blasts, &self.veterancy)?;
-            self.blasts.validate_flight(p)?;
+            self.validate_missile(p)?;
+            self.validate_blast(p)?;
             require(
                 (0..=crate::combat::MAX_PROJECTILE_SPEED).contains(&p.speed.raw()),
                 "projectile speed out of range",

@@ -357,8 +357,8 @@ In a new match a unit collects the `Cost` of everything it destroys that
 is not its owner's. It becomes a veteran once that is more than three times
 its own `Cost`, and elite at more than six times. Seven Conscripts promote
 a GI and 13 make it elite. A Grizzly needs 22 and 43. A rank shows a
-marker and gives the bonuses described below. Elite weapons and promotion
-sounds have no effect yet.
+marker, gives the bonuses described below and hands an elite its elite
+weapons. Promotion sounds have no effect yet.
 
 The credit goes to whoever fired the hit that emptied the victim's health.
 A blast pays for each victim. A launcher earns the kills of its missiles,
@@ -472,6 +472,68 @@ game.
 
 A match stores the resolved factors and lists with its ranks. A save from
 before them keeps its markers and changes no numbers.
+
+### Elite weapons
+
+An elite in a new match fires `ElitePrimary`, `EliteSecondary` and
+`EliteWeaponN` in place of the weapon in the same slot, and
+`EliteOccupyWeapon` at a window. The comments in `rulesmd.ini` call
+`ElitePrimary` the new primary weapon at elite status, with the usual one as
+its default, and say the same of `EliteSecondary`. The other two follow
+their names. A slot without an elite name keeps its weapon, and so do
+rookies and veterans. Damage, warhead, range, minimum range, firing
+interval, burst, projectile, area, choice of targets, report, muzzle flash
+and trail all come from the weapon that fires. Rank bonuses are applied on
+top of it.
+
+| Type | Up to veteran | Elite |
+| --- | --- | --- |
+| `MTNK` | `105mm`, one shot of 65 every 60 ticks | `105mmE`, two of 65 every 50 |
+| `APOC` | `120mmx`, two of 100 | `120mmxE`, four of 100 |
+| `FV` empty | `HoverMissile`, two of 25 | `HoverMissileE`, four of 80 |
+| `HTK` against aircraft | `FlakTrackAAGun`, range 10 | `FlakTrackAAGunE`, range 8 |
+| `DESO` | `RadBeamWeapon`, 125 at range 6 | `RadBeamWeaponE`, 200 at range 8 |
+| `VIRUS` | `Virusgun`, range 10 | `VirusgunE`, range 16 |
+| `TANY` | `DoublePistols`, every 5 ticks | `DoublePistolsE`, every 10 |
+| `E1` at a window | `UCPara`, 30 | `UCElitePara`, 40 |
+
+`V3`, `DRED`, `BFRT`, `TERROR` and `YURI` are among the types that name no
+elite weapon. The missiles that `V3`, `DRED` and `BSUB` launch have elite
+values of their own. `V3RocketEliteDamage=400`, `DMislEliteDamage=600`,
+`CMislEliteDamage=250` and a warhead for each apply when the launcher is
+elite. OpenYR does not read them yet (#1803).
+
+None of this has been compared with the original game. These are the
+choices OpenYR makes where the installed files do not decide.
+
+- `MGTK` names `EliteSecondary=MirageGunE` and has neither a `Secondary`
+  nor an `ElitePrimary`. It keeps `MirageGun`. An elite name only replaces
+  a weapon that the slot already has.
+- An elite name that does not resolve, or that cannot do damage where the
+  usual weapon can, leaves the usual weapon in place.
+- A window uses `EliteOccupyWeapon`, then `ElitePrimary`, then
+  `OccupyWeapon`, then the first weapon.
+  [ModEnc](https://modenc.renegadeprojects.com/EliteOccupyWeapon) documents
+  the first step. E1, E2 and INIT all name `EliteOccupyWeapon`.
+- The shot that earns the rank is an ordinary one, and the wait after it
+  does not change. The next shot is an elite one. A round in the air keeps
+  the damage, warhead, area and flight it left with.
+- A promotion during a burst finishes that burst with the elite weapon, up
+  to the count of the elite weapon. The burst ends at once if that many
+  rounds have gone, if the elite weapon hits at once or if the unit fires
+  missiles from a rack.
+- A vehicle with a gunner uses its own rank to choose between `WeaponN` and
+  `EliteWeaponN`, not the rank of its passenger.
+- Elite weapons leave from the usual firing point. The installed art gives
+  `TTNK`, `YTNK` and `YAGGUN` an elite one, and each equals the usual one.
+- No structure changes its weapon. `YAREFN` is the only installed structure
+  that can be promoted.
+
+`SHK` and `TTNK` use the `Electricbounce` projectile as elites, which names
+a `ShrapnelWeapon` for its neighbours. OpenYR has no shrapnel, so the shot is
+a plain hit on one target (#1804). `SREF` has only numbered weapons and no
+passenger to choose one, so it still does not fire (#1807). The later gattling
+stages of `YTNK` and their elite versions are not modelled either (#1808).
 
 ## Infantry group moves (#1116)
 
@@ -644,7 +706,7 @@ complete snapshots and continued state with baseline production code.
   (`E1`, `E2` and `INIT`) specify elite garrison weapons. Together these
   slots add eight weapon definitions and the `SuperCometP` projectile
   (#1438). Check with `mix-dump rules <gamedir> FV SREF YTNK YAGGUN E1 E2 INIT`.
-  Promotion and rank-dependent firing remain unverified.
+  [Elite weapons](#elite-weapons) describes when they fire.
 - `HTNK` (UI "Rhino Heavy Tank" from `RA2MD.CSF`): 400 HP, heavy armor,
   900 credits. `120mm`: damage 90, ROF 65, range 5.75 cells (1,472 leptons).
 - `[General] AISafeDistance=20`, the gather ring for script action 53.

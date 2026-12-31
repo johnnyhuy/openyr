@@ -2,7 +2,7 @@
 //! Match setup supplies the kind indices, as it does for missile profiles.
 //! Keeping the table in the match preserves earlier saves with no inner limit.
 use crate::{
-    combat::MAX_WEAPON_RANGE,
+    combat::{types, Types, MAX_WEAPON_RANGE},
     hash::Hasher,
     launcher::Launcher,
     save::{require, SaveError},
@@ -26,7 +26,7 @@ struct Limits {
 }
 
 impl MinimumRanges {
-    fn load(kinds: &[String], rules: &Rules) -> Self {
+    pub(crate) fn load(types: &Types<'_>, rules: &Rules) -> Self {
         let limit = |id: &String| {
             let w = rules.weapons.get(id)?;
             let min = w.minimum_range?.to_leptons();
@@ -34,10 +34,7 @@ impl MinimumRanges {
             (1..=max).contains(&min).then_some(min as i32)
         };
         let mut table = BTreeMap::new();
-        for (kind, id) in kinds.iter().enumerate() {
-            let (Ok(kind), Some(t)) = (u16::try_from(kind), rules.techno(id)) else {
-                continue;
-            };
+        for &(kind, t) in types {
             let entry = Limits {
                 primary: t.primary.as_ref().and_then(limit).unwrap_or(0),
                 secondary: t.secondary.as_ref().and_then(limit).unwrap_or(0),
@@ -58,6 +55,10 @@ impl MinimumRanges {
             }
         }
         Self(table)
+    }
+
+    pub(crate) fn kinds(&self) -> impl Iterator<Item = &u16> {
+        self.0.keys()
     }
 
     pub fn empty(&self) -> bool {
@@ -132,7 +133,7 @@ impl Sim {
     /// Install after the setup fingerprint. Historical match profiles
     /// and snapshots without this table retain maximum-only checks.
     pub fn configure_minimum_ranges(&mut self, kinds: &[String], rules: &Rules) {
-        self.minimum_ranges = MinimumRanges::load(kinds, rules);
+        self.minimum_ranges = MinimumRanges::load(&types(kinds, rules), rules);
     }
 
     /// Look up the available slots once per shooter. A dual-weapon
@@ -143,9 +144,10 @@ impl Sim {
         mode: Option<u8>,
         weapon: &'a WeaponSpec,
     ) -> impl Fn((Fix, Fix), bool) -> Option<Reach<'a>> + Copy + 'a {
-        let launchers = self.launchers.get(u, mode);
-        let limits = self.minimum_ranges.0.get(&u.kind);
-        let profile = self.target_rules.get(u.kind);
+        let tables = self.tables_for(u);
+        let launchers = tables.launchers.get(u, mode);
+        let limits = tables.minimum_ranges.0.get(&u.kind);
+        let profile = tables.target_rules.get(u.kind);
         move |to, air| {
             let launcher = launchers.filter(|l| l.targets(self, to));
             let secondary = u.stance.is_some() || launcher.is_some_and(|l| l.secondary);
@@ -174,7 +176,8 @@ impl Sim {
     }
 
     pub(super) fn rejects_target(&self, u: &Unit, target: crate::TargetInfo) -> bool {
-        (self.minimum_ranges.0.contains_key(&u.kind) || self.target_rules.get(u.kind).is_some())
+        let tables = self.tables_for(u);
+        (tables.minimum_ranges.0.contains_key(&u.kind) || tables.target_rules.get(u.kind).is_some())
             && self.armament(u).is_some_and(|(mode, w)| {
                 self.targeting(u, mode, &w)(target.pos, target.air).is_none_or(|r| r.too_close)
             })

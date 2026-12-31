@@ -30,6 +30,18 @@ pub(crate) fn slots(t: &yr_rules::TechnoType) -> impl Iterator<Item = (u8, &str)
         )
 }
 
+/// The rules types behind the kinds of a match, in kind order.
+pub(crate) type Types<'a> = [(u16, &'a yr_rules::TechnoType)];
+
+pub(crate) fn types<'a>(
+    kinds: &[String],
+    rules: &'a Rules,
+) -> Vec<(u16, &'a yr_rules::TechnoType)> {
+    (kinds.iter().enumerate())
+        .filter_map(|(i, name)| Some((u16::try_from(i).ok()?, rules.techno(name)?)))
+        .collect()
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum InstantFire {
     Bullet,
@@ -160,6 +172,11 @@ impl WeaponSpec {
         Some(weapon)
     }
 
+    /// Whether a shot can reach and hurt something.
+    pub(crate) fn hurts(&self) -> bool {
+        self.damage > 0 && self.range > Fix::ZERO && self.rof_ticks > 0
+    }
+
     /// Damage this weapon deals to armour class `armor` (index into
     /// `Armor::ALL`).
     pub fn damage_against(&self, armor: u8) -> i64 {
@@ -220,6 +237,7 @@ mod tests {
                 follow_up: false,
                 secondary: false,
                 mode: None,
+                elite: false,
                 shooter: 1,
                 target: 2
             }

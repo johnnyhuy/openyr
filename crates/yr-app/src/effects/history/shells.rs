@@ -86,6 +86,7 @@ impl Shells {
                 mode,
                 secondary,
                 follow_up,
+                elite,
                 ..
             } = *event
             else {
@@ -94,24 +95,25 @@ impl Shells {
             let Some((kind, facing, pos)) = super::firing_pose(sim, shooter) else {
                 continue;
             };
-            let Some(weapon) = sources.muzzles.source(kind, mode, secondary) else {
-                continue;
-            };
-            if sources.trails.contains_key(&weapon) || sources.flights.contains_key(&weapon) {
-                continue;
-            }
-            let key = Key(shooter, weapon, pos);
             let launch = TrailLaunch {
                 kind,
                 facing,
                 mode,
                 secondary,
+                elite,
                 follow_up,
                 travelled: 0.,
                 height: 0,
                 tilt: particles.vehicle_tilt(shooter, sim.tick(), 0.),
             }
             .at(sim.terrain(), pos);
+            let Some(weapon) = sources.muzzles.source(kind, launch.gun()) else {
+                continue;
+            };
+            if sources.trails.contains_key(&weapon) || sources.flights.contains_key(&weapon) {
+                continue;
+            }
+            let key = Key(shooter, weapon, pos);
             // A returning round and a new one may occupy the same point.
             if previous.insert(key, launch.into()).is_some() {
                 previous.remove(&key);
@@ -195,6 +197,7 @@ impl Shells {
                 kind,
                 mode,
                 secondary,
+                elite,
                 follow_up,
                 travelled,
                 ..
@@ -202,8 +205,9 @@ impl Shells {
             if !launch.valid_pose()
                 || last.is_some_and(|j| i <= j)
                 || usize::from(kind) >= kinds
+                || (elite && !sim.arms_elites())
                 || mode.is_some_and(|m| m >= 64 || secondary)
-                || (follow_up && !sim.has_projectile_burst(kind, mode, secondary))
+                || (follow_up && !sim.has_projectile_burst(kind, mode, secondary, elite))
                 || !travelled.is_finite()
                 || travelled <= 0.
                 || travelled > sim.tick() as f32 * 24_000_000.
@@ -231,6 +235,7 @@ mod tests {
         facing: 64,
         mode: None,
         secondary: false,
+        elite: false,
         follow_up: false,
         travelled: 256.,
         height: 0,
