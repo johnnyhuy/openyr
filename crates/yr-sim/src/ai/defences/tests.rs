@@ -663,6 +663,24 @@ fn defences_stay_off_the_way_to_the_ore_a_miner_is_working() {
 }
 
 #[test]
+fn a_miner_far_off_the_map_does_not_stretch_the_search() {
+    let mut s = based(LIST, &BASE);
+    let miner = |u: &crate::Unit| u.role == Role::Harvester;
+    let i = s.units.iter().position(miner).unwrap();
+    let lanes = |s: &Sim| sites::kept_clear(s, s.terrain().unwrap(), E).len();
+    let before = lanes(&s);
+    s.units[i].cargo = 100;
+    for harvest in [
+        crate::Harvest::ToRefinery(1, 1),
+        crate::Harvest::ToOre(u16::MAX, 9),
+    ] {
+        s.units[i].harvest = harvest;
+        s.units[i].x = Fix::from_int(65_000);
+        assert_eq!(lanes(&s), before);
+    }
+}
+
+#[test]
 fn a_defence_never_closes_the_gap_between_two_buildings() {
     // The hut and another stand one cell apart, with more room everywhere else.
     let mut s = based(LIST, &BASE);

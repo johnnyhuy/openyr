@@ -29,7 +29,7 @@ pub(super) enum Facing {
 
 /// Cells from the first corner up to, but not including, the second.
 #[derive(Clone, Copy)]
-struct Area(i32, i32, i32, i32);
+pub(super) struct Area(i32, i32, i32, i32);
 
 impl Area {
     fn of((x, y): (u16, u16), (w, h): (u16, u16)) -> Self {
@@ -152,17 +152,18 @@ fn outlook(sim: &Sim, owner: u8, rival: impl Fn(u8) -> bool) -> Option<((i64, i6
 /// The lanes from the factory doors, the ground harvesters use beside a
 /// refinery and the straight lines from it to the nearest ore and to the ore
 /// that miners are working.
-fn kept_clear(sim: &Sim, grid: &TerrainGrid, owner: u8) -> Vec<Area> {
+pub(super) fn kept_clear(sim: &Sim, grid: &TerrainGrid, owner: u8) -> Vec<Area> {
     let mut out = Vec::new();
     let mut refineries = 0;
     // A miner often works a patch that is not the nearest one.
     let working: Vec<_> = (sim.units.iter())
         .filter(|u| u.owner == owner && u.role == Role::Harvester)
         .filter_map(|u| match u.harvest {
-            Harvest::ToOre(x, y) => grid.cell(x, y).map(|_| (x, y)),
+            Harvest::ToOre(x, y) => Some((x, y)),
             // Loading there or on the way back.
             _ => cell_of(u).filter(|_| u.cargo > 0),
         })
+        .filter(|&(x, y)| grid.cell(x, y).is_some())
         .take(MOST_MINERS)
         .collect();
     for b in sim.buildings.iter().filter(|b| b.owner == owner) {
@@ -197,12 +198,12 @@ fn cell_of(u: &Unit) -> Option<(u16, u16)> {
 /// One cell for each step along the longer axis.
 pub(super) fn line(from: (u16, u16), to: (u16, u16)) -> impl Iterator<Item = (u16, u16)> {
     let (dx, dy) = (
-        i32::from(to.0) - i32::from(from.0),
-        i32::from(to.1) - i32::from(from.1),
+        i64::from(to.0) - i64::from(from.0),
+        i64::from(to.1) - i64::from(from.1),
     );
     let steps = dx.abs().max(dy.abs()).max(1);
     (0..=steps).map(move |i| {
-        let at = |from: u16, d: i32| (i32::from(from) + d * i / steps) as u16;
+        let at = |from: u16, d: i64| (i64::from(from) + d * i / steps) as u16;
         (at(from.0, dx), at(from.1, dy))
     })
 }
