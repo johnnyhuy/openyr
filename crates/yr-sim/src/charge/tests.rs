@@ -509,6 +509,107 @@ fn an_elite_fires_supercomet_and_a_promotion_changes_the_next_shot() {
 }
 
 #[test]
+fn rank_bonuses_raise_the_damage_and_shorten_the_elite_reload() {
+    let extra = "\
+[General]
+VeteranCombat=1.1
+VeteranROF=0.6
+[SREF]
+VeteranAbilities=FIREPOWER
+EliteAbilities=FIREPOWER,ROF
+";
+    let (rules, kinds) = rules_with(extra);
+    for (rank, damage, reload) in [
+        (Rank::Rookie, 100, 100),
+        (Rank::Veteran, 110, 100),
+        (Rank::Elite, 165, 60),
+    ] {
+        let mut sim = configured(extra);
+        sim.configure_rank_bonuses(&kinds, &rules);
+        spawn_all(
+            &mut sim,
+            &[Unit {
+                kind: SREF,
+                x: 5,
+                y: 5,
+                owner: OWNER_PLAYER,
+                hp: 150,
+            }],
+        );
+        sim.units[0].experience = match rank {
+            Rank::Rookie => 0,
+            Rank::Veteran => sim.veterancy.limit(SREF) / 2 + 1,
+            Rank::Elite => sim.veterancy.limit(SREF),
+        };
+        assert_eq!(sim.rank(&sim.units[0]), rank);
+        let (ids, _) = spawn_all(
+            &mut sim,
+            &[Unit {
+                kind: TARGET,
+                x: 12,
+                y: 5,
+                owner: OWNER_ENEMY,
+                hp: 1000,
+            }],
+        );
+        assert_eq!(hp(&sim, ids[0]), 1000 - damage, "{rank:?}");
+        for _ in 1..reload {
+            sim.step(&[]);
+        }
+        assert_eq!(hp(&sim, ids[0]), 1000 - damage, "{rank:?}");
+        sim.step(&[]);
+        assert_eq!(hp(&sim, ids[0]), 1000 - 2 * damage, "{rank:?}");
+    }
+}
+
+/// No installed type is like any of these. A gunner already chooses among the
+/// numbered weapons, and buildings and infantry have weapons of their own.
+#[test]
+fn only_a_vehicle_that_can_hurt_something_without_a_gunner_is_armed() {
+    let turret = "Cost=100\nWeaponCount=1\nWeapon1=Comet\nIsChargeTurret=yes\n";
+    let text = format!(
+        "{RULES}
+[InfantryTypes]\n0=Foot\n[BuildingTypes]\n0=Block\n
+[VehicleTypes]\n3=Plain\n4=Carrier\n5=Healer\n
+[Foot]\n{turret}[Block]\n{turret}[Plain]\n{turret}
+[Carrier]\n{turret}Gunner=yes\nPassengers=1\n
+[Healer]\n{turret}Weapon1=Mend\n
+[Mend]\nDamage=-50\nROF=100\nRange=10\nProjectile=LargeCometP\nWarhead=CometWH\n"
+    );
+    let rules = Rules::load(&IniFile::parse(&text), &IniFile::default());
+    let kinds = ["Foot", "Block", "Plain", "Carrier", "Healer"].map(str::to_string);
+    assert!(kinds
+        .iter()
+        .all(|id| rules.techno(id).unwrap().is_charge_turret));
+    let mut sim = Sim::new(7);
+    sim.configure_charge_turrets(&kinds, &rules);
+    let armed: Vec<_> = (0..5)
+        .filter(|&kind| sim.charge_turrets.weapon(kind).is_some())
+        .collect();
+    assert_eq!(armed, [2]);
+}
+
+#[test]
+fn an_elite_weapon_that_heals_leaves_the_usual_one() {
+    let mut sim = configured("[SuperComet]\nDamage=-50\n");
+    spawn_all(
+        &mut sim,
+        &[Unit {
+            kind: SREF,
+            x: 5,
+            y: 5,
+            owner: OWNER_PLAYER,
+            hp: 150,
+        }],
+    );
+    sim.units[0].experience = sim.veterancy.limit(SREF);
+    assert_eq!(sim.rank(&sim.units[0]), Rank::Elite);
+    assert_eq!(sim.unit_weapon(&sim.units[0]).unwrap().damage, 100);
+    let copy = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+    assert_eq!(copy.state_hash(), sim.state_hash());
+}
+
+#[test]
 fn comet_without_spread_hits_only_the_target_and_a_travelling_variant_spreads() {
     // Installed CometWH has no CellSpread, so neighbours and allies are safe.
     let mut sim = configured("");
@@ -790,7 +891,13 @@ fn a_changed_charge_table_changes_the_hash_and_a_damaged_one_is_refused() {
         assert!(loaded.save_bytes().is_ok());
     }
     type Damage = fn(&mut serde_json::Value);
-    let damaged: [(&str, Damage); 10] = [
+    let damaged: [(&str, Damage); 12] = [
+        ("healing weapon", |j| {
+            j["charge_turrets"]["0"]["damage"] = (-50).into();
+        }),
+        ("healing elite weapon", |j| {
+            j["elites"]["weapons"]["0"]["0"]["damage"] = (-50).into();
+        }),
         ("zero damage", |j| {
             j["charge_turrets"]["0"]["damage"] = 0.into();
         }),

@@ -551,13 +551,19 @@ the switch. The installed `SREF` is the only type with it. It has
 
 Both weapons are lasers on `Inviso=yes` projectiles, so OpenYR treats the shot
 as an instant hit with no flight body and draws its beam. `CometWH` has no
-`CellSpread` and no `MinimumRange`, so Comet hurts only its target and has
-no friendly fire. `Verses` in `CometWH` still selects the damage per armour
+`CellSpread`, so a shot hurts only its target and has no friendly fire.
+Neither weapon has a `MinimumRange`. `Verses` in `CometWH` still selects the damage per armour
 class. The installed art gives `SREF` only `Weapon1FLH=48,0,184`, which is
-the muzzle for both ranks. Rank bonuses from `VeteranAbilities` and
-`EliteAbilities` apply on top of the weapon, so with rank bonuses enabled
-the installed `FIREPOWER` and `ROF` lists change the raw 100 and 150 values
-and the 100 tick wait. The table above is the raw weapon data.
+the muzzle for both ranks. Rank bonuses apply on top of the weapon.
+`SREF` has `FIREPOWER` in both `VeteranAbilities` and `EliteAbilities`, and
+`ROF` only in the second. With the installed bonuses a veteran does 110 damage
+every 100 ticks, and an elite 165 every 60. The table above is the raw weapon
+data.
+
+Only a vehicle without `Gunner=yes` whose `Weapon1` does damage gets a charge
+turret weapon. Any other type goes on as it did before, and so does one with a
+`Primary` and no usable `Weapon1`. No installed type is like that, and these
+are OpenYR choices.
 
 A new match stores each charge turret kind and its `Weapon1` in the
 simulation after the setup fingerprint. The vehicles fire from that table and

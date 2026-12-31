@@ -177,8 +177,8 @@ fn prism_tank_reads_its_charge_turret_values() {
             &["PrismTankAttack".to_string()][..],
         )
     );
-    // CometWH has no spread and no minimum range, so the shot hurts only
-    // the target. Both projectiles are invisible lasers whose split
+    // CometWH has no spread, so the shot hurts only the target, and neither
+    // weapon has a minimum range. Both projectiles are invisible lasers whose split
     // shrapnel files are not read yet.
     let wh = r.warheads.get("CometWH").unwrap();
     assert_eq!(wh.cell_spread, None);

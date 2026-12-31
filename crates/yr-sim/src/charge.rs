@@ -7,12 +7,11 @@ use crate::{
     combat::{types, Types},
     hash::Hasher,
     save::{require, SaveError},
-    transport::gunner::supported,
     Sim, WeaponSpec,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use yr_rules::Rules;
+use yr_rules::{Rules, TechnoKind};
 
 /// Resolved with the match. An empty table is omitted from saves.
 #[derive(Default, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,7 +41,7 @@ impl ChargeTurrets {
 
     pub(crate) fn validate(&self) -> Result<(), SaveError> {
         for w in self.0.values() {
-            require(supported(w), "invalid charge turret weapon")?;
+            require(w.hurts(), "invalid charge turret weapon")?;
             crate::save::weapon(*w)?;
         }
         Ok(())
@@ -65,13 +64,14 @@ impl ChargeTurrets {
     pub(crate) fn load(types: &Types<'_>, rules: &Rules) -> Self {
         let mut weapons = BTreeMap::new();
         for &(kind, t) in types {
-            if !t.is_charge_turret {
+            // A gunner already chooses among the numbered weapons.
+            if !t.is_charge_turret || t.gunner || t.kind != TechnoKind::Vehicle {
                 continue;
             }
             let Some(id) = t.normal_weapon() else {
                 continue;
             };
-            let Some(w) = WeaponSpec::trigger(rules, id).filter(supported) else {
+            let Some(w) = WeaponSpec::from_rules(rules, id).filter(WeaponSpec::hurts) else {
                 continue;
             };
             weapons.insert(kind, w);

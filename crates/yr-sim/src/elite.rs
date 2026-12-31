@@ -304,9 +304,10 @@ impl Sim {
                         .garrison_fire_rules()
                         .is_some_and(|r| r.occupant_weapon(kind).is_some() && r.usable(w)),
                     mode => {
-                        (self.numbered_weapon(kind, mode).is_some()
-                            || (mode == 0 && self.charge_turrets.weapon(kind).is_some()))
-                            && supported(w)
+                        (self.numbered_weapon(kind, mode).is_some() && supported(w))
+                            || (mode == 0
+                                && self.charge_turrets.weapon(kind).is_some()
+                                && w.hurts())
                     }
                 };
                 require(fires, "invalid elite weapon")?;

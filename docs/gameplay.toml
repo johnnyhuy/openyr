@@ -3683,12 +3683,28 @@ target = "yr-sim --lib"
 test = "a_team_member_attacks_with_weapon_one"
 
 [[scenario]]
-scope = "An elite Prism Tank fires SuperComet and a promotion earned by a shot changes the next shot only. Rank bonuses apply on top"
+scope = "An elite Prism Tank fires SuperComet and a promotion earned by a shot changes the next shot only"
 state = "approximate"
 issue = 1807
-groups = ["combat", "save-load"]
+groups = ["combat"]
 target = "yr-sim --lib"
 test = "an_elite_fires_supercomet_and_a_promotion_changes_the_next_shot"
+
+[[scenario]]
+scope = "Rank bonuses raise the damage of a Prism Tank from veteran and shorten its reload as an elite"
+state = "approximate"
+issue = 1807
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "rank_bonuses_raise_the_damage_and_shorten_the_elite_reload"
+
+[[scenario]]
+scope = "Infantry, structures, carriers with a gunner and healing weapons never get a charge turret weapon"
+state = "approximate"
+issue = 1807
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "only_a_vehicle_that_can_hurt_something_without_a_gunner_is_armed"
 
 [[scenario]]
 scope = "CometWH without spread does no area or friendly fire, while a travelling charge shot keeps its numbered slot area profile"
