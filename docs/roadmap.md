@@ -1114,6 +1114,8 @@ Johnny on 2026-10-31.
       not been compared with the original.
 - [ ] Switch elite units to their elite weapons, play the promotion sounds
       and let units that list `SCATTER` move out of danger (#1785).
+- [ ] Heal the 19 installed types that set `SelfHealing=yes` whatever their
+      rank (#1799).
 - [x] Send a loaded harvester to the nearest refinery it can reach in new
       matches (#1789). Older saves keep the refinery built first. Nearest
       first has not been compared with the original.
