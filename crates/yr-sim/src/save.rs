@@ -118,6 +118,7 @@ impl Sim {
         for projectile in &mut setup.projectiles {
             projectile.origin = None;
             projectile.blast = None;
+            projectile.house = None;
         }
         if let Some(ai) = &mut setup.ai {
             ai.project_legacy_setup();
@@ -638,6 +639,10 @@ impl Sim {
                 )?;
                 require(origin.shooter == p.owner, "shot source owner mismatch")?;
             }
+            require(
+                p.house.is_some() == self.splits.splits(p.origin),
+                "shot house without a split",
+            )?;
             point((p.x, p.y))?;
             self.validate_missile(p)?;
             self.validate_blast(p)?;

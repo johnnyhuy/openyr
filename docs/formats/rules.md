@@ -679,14 +679,11 @@ the same bytes and hash and never splits, also after a restart, because
 the restart reads the saved profile back. Split plans are presentation
 free. They add no weapon to any type, so sight, targeting and the setup
 fingerprint do not change. A save whose table the rules cannot make is
-refused at load. Each shot carries its firer's house from the moment it
-is fired, so a travelling shot still skips its own side after the firer
-dies. Shots saved before that field existed carry no house, and their
-splits fall back to looking the firer up, which is the one case where a
-dead firer's side can be hit. The state
-hash covers the whole split table and, for every shot in flight whose
-weapon can split, the source and house it carries. Any other shot keeps
-the earlier hash exactly.
+refused at load. A shot in flight whose weapon can split carries its
+firer's house, so it still skips its own side after the firer dies. No
+other shot carries one, which keeps the bytes and hash of older matches,
+and a save that says otherwise is refused. The state hash covers the
+whole split table and the weapon and house of each of those shots.
 
 None of this has been compared with the original game. The trigger
 layer, the choice order, the reuse of the hit object, the single shot

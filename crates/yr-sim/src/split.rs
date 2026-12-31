@@ -68,8 +68,11 @@ impl Splits {
         self.0.get(&source).copied()
     }
 
-    pub(crate) fn has_plan(&self, source: u64) -> bool {
-        self.0.contains_key(&source)
+    /// Whether a shot of this origin can split where it lands.
+    pub(crate) fn splits(&self, origin: Option<crate::ShotOrigin>) -> bool {
+        origin
+            .and_then(|o| o.weapon)
+            .is_some_and(|source| self.0.contains_key(&source))
     }
 
     pub(crate) fn hash(&self, h: &mut Hasher) {
@@ -277,17 +280,17 @@ impl Sim {
         Budget::default()
     }
 
-    fn firer(&self, id: u32) -> Option<(u8, (Fix, Fix))> {
+    fn firer(&self, id: u32) -> Option<(Fix, Fix)> {
         if let Some(u) = self.ground_unit(id) {
-            return Some((u.owner, (u.x, u.y)));
+            return Some((u.x, u.y));
         }
         if let Some(u) = self.contained_units().find(|u| u.id == id) {
-            return Some((u.owner, (u.x, u.y)));
+            return Some((u.x, u.y));
         }
         self.buildings
             .iter()
             .find(|b| b.id == id)
-            .map(|b| (b.owner, b.centre()))
+            .map(|b| b.centre())
     }
 
     fn triggered(&self, centre: (Fix, Fix), target: u32, plan: &Plan) -> bool {
@@ -322,7 +325,7 @@ impl Sim {
         })
     }
 
-    fn candidates(&self, from: (Fix, Fix), range: Fix, firer_owner: Option<u8>) -> Vec<Candidate> {
+    fn candidates(&self, from: (Fix, Fix), range: Fix, house: u8) -> Vec<Candidate> {
         let centre_cell = (from.0.to_int_floor(), from.1.to_int_floor());
         let radius = i64::from(range.raw());
         let within = |pos: (Fix, Fix)| {
@@ -334,8 +337,7 @@ impl Sim {
         for u in &self.units {
             // Nothing in the air is ever chosen. The simulation cannot
             // tell a landed aircraft from a flying one, so both stay out.
-            if u.hp <= 0 || u.loco == Loco::Fly || firer_owner.is_some_and(|owner| u.owner == owner)
-            {
+            if u.hp <= 0 || u.loco == Loco::Fly || u.owner == house {
                 continue;
             }
             let pos = (u.x, u.y);
@@ -358,8 +360,7 @@ impl Sim {
             // way ordinary targeting judges it for this firer, so a house
             // held by the firer's own side is skipped and unseen control
             // decides nothing the firer could not already target.
-            let controller = firer_owner.map_or(b.owner, |owner| self.visible_controller(b, owner));
-            if b.hp <= 0 || firer_owner.is_some_and(|owner| controller == owner) {
+            if b.hp <= 0 || self.visible_controller(b, house) == house {
                 continue;
             }
             let pos = nearest_cell(b, from);
@@ -386,11 +387,11 @@ impl Sim {
     /// Fire every split shot for one landed hit. Kills are credited by the
     /// caller over the events this appends, so they name the firer. The
     /// firer's house travels with the shot, so its own side stays skipped
-    /// after it dies; only saves from before the field existed lack it.
+    /// after it dies.
     pub(crate) fn apply_splits(
         &mut self,
         shooter: u32,
-        house: Option<u8>,
+        house: u8,
         weapon: Option<u64>,
         target: u32,
         centre: (Fix, Fix),
@@ -415,7 +416,6 @@ impl Sim {
             }
             let plan = volley.plan;
             let firer = self.firer(shooter);
-            let owner = house.or_else(|| firer.map(|f| f.0));
             // A split is a weapon the firer fired, so its rank damage
             // applies the way the parent weapon's did.
             let weapon = match self
@@ -427,7 +427,7 @@ impl Sim {
             };
             let targeted_ok = weapon.range > Fix::from_int(1);
             let found = if targeted_ok {
-                self.candidates(volley.from, weapon.range, owner)
+                self.candidates(volley.from, weapon.range, house)
             } else {
                 Vec::new()
             };
@@ -435,7 +435,7 @@ impl Sim {
                 0 => u32::try_from(found.len()).unwrap_or(u32::MAX),
                 c if c > 0 => u32::try_from(c).unwrap_or(u32::MAX),
                 c => match firer {
-                    Some((_, pos)) => {
+                    Some(pos) => {
                         let from_cell =
                             (volley.from.0.to_int_floor(), volley.from.1.to_int_floor());
                         let firer_cell = (pos.0.to_int_floor(), pos.1.to_int_floor());

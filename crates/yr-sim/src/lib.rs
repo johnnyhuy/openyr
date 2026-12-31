@@ -753,8 +753,8 @@ pub struct Projectile {
     pub x: Fix,
     pub y: Fix,
     owner: u32,
-    /// The firer's house, carried so splits still skip its own side
-    /// after it dies. Saves from before this field have none.
+    /// The firer's house, so splits still skip its own side after it
+    /// dies. Only a shot whose weapon splits carries one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     house: Option<u8>,
     target: u32,
@@ -2228,7 +2228,12 @@ impl Sim {
         self.turn_gattlings();
         self.defence_fire_phase(&mut shots);
         self.garrison_fire_phase(&mut shots);
-        self.projectiles.extend(shots.spawned);
+        for mut shot in shots.spawned {
+            if !self.splits.splits(shot.origin) {
+                shot.house = None;
+            }
+            self.projectiles.push(shot);
+        }
         for hit in shots.instant {
             let seen = self.events.len();
             let origin = Some(hit.origin);
@@ -2239,7 +2244,7 @@ impl Sim {
             if let Some(pos) = centre {
                 self.apply_splits(
                     hit.origin.shooter,
-                    Some(hit.house),
+                    hit.house,
                     hit.origin.weapon,
                     hit.target,
                     pos,
@@ -2320,10 +2325,10 @@ impl Sim {
             if let Some(key) = p.blast {
                 self.apply_blast(key, p.target, (p.x, p.y), p.origin);
             }
-            if let Some(pos) = centre {
+            if let (Some(pos), Some(house)) = (centre, p.house) {
                 self.apply_splits(
-                    p.origin.map_or(p.owner, |o| o.shooter),
-                    p.house,
+                    p.owner,
+                    house,
                     p.origin.and_then(|o| o.weapon),
                     p.target,
                     pos,

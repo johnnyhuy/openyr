@@ -1350,6 +1350,57 @@ fn saved_tables_the_rules_cannot_make_are_refused() {
 }
 
 #[test]
+fn only_a_shot_that_can_split_carries_its_house() {
+    // PlainShell has nothing to split into, and flies beside a shot that has.
+    let (mut sim, rules) = configured(&format!(
+        "{SLOW}Shell=PlainShell\n[SREF]\nSecondary=Plain\n[Plain]\nDamage=10\nROF=100\nRange=10\nSpeed=40\nProjectile=PlainShell\nWarhead=CometWH\n[PlainShell]\nInviso=no\n"
+    ));
+    let (slow, plain) = (spec(&rules, "CometSlow"), spec(&rules, "Plain"));
+    let (ids, _) = spawn(
+        &mut sim,
+        &[
+            (5, 10, OWNER_PLAYER, Some(slow)),
+            (5, 12, OWNER_PLAYER, Some(plain)),
+            (10, 10, OWNER_ENEMY, None),
+        ],
+    );
+    let orders = [ids[0], ids[1]].map(|id| Command::Attack { id, target: ids[2] });
+    sim.step(&orders);
+    let houses: Vec<_> = sim.projectiles().iter().map(|p| p.house).collect();
+    assert_eq!(houses, [Some(OWNER_PLAYER), None]);
+
+    // A save that gives a house to the other shot, or takes it away, is one
+    // that no match can write.
+    let text = String::from_utf8(sim.save_bytes().unwrap()).unwrap();
+    assert!(Sim::from_save_bytes(text.as_bytes()).is_ok());
+    let field = format!("\"house\":{OWNER_PLAYER},");
+    assert_eq!(text.matches(&field).count(), 1);
+    // Another house splits onto other targets, so it is another match.
+    let other = text.replace(&field, &format!("\"house\":{OWNER_ENEMY},"));
+    let other = Sim::from_save_bytes(other.as_bytes()).unwrap();
+    assert_ne!(other.state_hash(), sim.state_hash());
+    // So does another weapon that splits.
+    let named = |weapon: crate::WeaponSpec| {
+        format!(
+            "\"origin\":{{\"shooter\":{},\"weapon\":{}",
+            ids[0],
+            weapon.source.unwrap()
+        )
+    };
+    let other = text.replace(&named(slow), &named(spec(&rules, "Comet")));
+    assert_ne!(other, text);
+    let other = Sim::from_save_bytes(other.as_bytes()).unwrap();
+    assert_ne!(other.state_hash(), sim.state_hash());
+    let gone = text.replace(&field, "");
+    let owner = format!("\"owner\":{},\"target\"", ids[1]);
+    assert_eq!(text.matches(&owner).count(), 1);
+    let extra = text.replace(&owner, &format!("\"owner\":{},{field}\"target\"", ids[1]));
+    for bad in [gone, extra] {
+        assert!(Sim::from_save_bytes(bad.as_bytes()).is_err());
+    }
+}
+
+#[test]
 fn a_gone_firers_own_house_is_still_skipped() {
     let (mut sim, rules) = configured(SLOW);
     let slow = spec(&rules, "CometSlow");
