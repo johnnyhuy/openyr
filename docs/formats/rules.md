@@ -715,11 +715,10 @@ OpenYR makes where the pages and the installed files do not decide.
   blackout after a Force Shield works the same way, because it cuts the
   owner's produced power to zero. The cover itself does not stop the
   gun, and a shielded target does not either.
-- An order whose target is gone is dropped at once, as a vehicle's is.
-  An order whose target is only out of range stays, because the target
-  may come back and dropping it would fight the player who gave it. The
-  timer rises while anything the gun can hit is in range and falls
-  otherwise, and the gun engages what it can hit meanwhile.
+- A cannon drops an order when the target dies or leaves the range, as
+  every other defence does, and picks the nearest target instead. The
+  timer rises while anything the gun can hit is in range, also during a
+  reload, and falls otherwise.
 - A structure's timer lives with its gun. Selling, destroying or
   capturing the structure takes the gun away, so the timer goes with it
   and the next owner starts from the first stage. A structure that has

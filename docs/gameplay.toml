@@ -1623,6 +1623,40 @@ target = "yr-sim --lib"
 test = "a_dead_order_does_not_cost_a_reloading_gattling_cannon_its_speed"
 
 [[scenario]]
+scope = "A defence drops an order when its target leaves the range, and a save on every tick loads"
+state = "implemented"
+issue = 1808
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "an_order_ends_when_its_target_leaves_the_range"
+
+[[scenario]]
+scope = "A burst whose target dies does not slow a Gattling Cannon while another enemy is in range"
+state = "approximate"
+issue = 1808
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_burst_whose_target_dies_does_not_slow_a_gattling_cannon"
+
+[[scenario]]
+scope = "A Gattling Cannon ordered to attack a structure keeps turning while it reloads"
+state = "approximate"
+issue = 1808
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "an_ordered_structure_keeps_a_reloading_gattling_cannon_turning"
+
+[[scenario]]
+scope = "A burst that kills its target before its last round leaves can still be saved"
+state = "implemented"
+issue = 1808
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_burst_that_kills_its_target_can_still_be_saved"
+
+[[scenario]]
 scope = "A beam monument with no owner gets no gattling gun"
 state = "implemented"
 issue = 1808

@@ -160,6 +160,58 @@ fn manual_order_beats_auto_fire_but_cannot_transfer_a_pending_round() {
 }
 
 #[test]
+fn an_order_ends_when_its_target_leaves_the_range() {
+    let mut s = setup(OWNER_PLAYER);
+    let [Command::Spawn { x, y, .. }, _] = enemy(3, 14 * 256, OWNER_ENEMY) else {
+        panic!("not a spawn");
+    };
+    s.step(&[
+        Command::Spawn {
+            kind: 2,
+            x,
+            y,
+            loco: Loco::Track,
+            speed: Fix::from_int(1),
+            hp: 500,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: 3,
+            owner: OWNER_ENEMY,
+        },
+        Command::Attack { id: 1, target: 3 },
+    ]);
+    assert_eq!(s.defence_attack_order(1), Some(3));
+    let away = Command::Move {
+        id: 3,
+        x: Fix::from_int(28),
+        y,
+    };
+    let near = enemy(4, 13 * 256, OWNER_ENEMY);
+    s.step(&[vec![away], near.to_vec()].concat());
+    shots(&mut s);
+    let mut hit = Vec::new();
+    for _ in 0..30 {
+        s.step(&[]);
+        hit.extend(shots(&mut s));
+        // The order must never sit beside a burst at someone else, which a
+        // save refuses.
+        let bytes = s.save_bytes().unwrap();
+        assert_eq!(
+            Sim::from_save_bytes(&bytes).unwrap().state_hash(),
+            s.state_hash()
+        );
+    }
+    assert!(s.units().iter().any(|u| u.id == 3 && u.hp > 0));
+    assert_eq!(s.defence_attack_order(1), None);
+    assert!(
+        hit.contains(&(4, false)) && hit.contains(&(4, true)),
+        "{hit:?}"
+    );
+}
+
+#[test]
 fn invalid_battery_state_is_rejected_and_old_matches_stay_quiet() {
     let mut s = setup(OWNER_PLAYER);
     let mut old = s.clone();
@@ -801,7 +853,7 @@ fn a_sold_or_destroyed_gattling_cannon_loses_its_timer() {
         } else {
             cannon_step(&mut s, &[Command::Destroy { id: 1 }]);
         }
-        assert!(s.defences.active.get(&1).is_none(), "sell {sell}");
+        assert!(!s.defences.active.contains_key(&1), "sell {sell}");
         assert_eq!(cannon_damage(&mut s, target, 8), [0; 8], "sell {sell}");
         assert_eq!(cannon_hp(&s, target), before, "sell {sell}");
         assert!(
@@ -989,11 +1041,7 @@ fn a_gattling_cannon_save_from_before_it_could_fire_stays_quiet() {
             }
             let mut out = text[..start].to_string();
             let tail = &rest[end..];
-            out.push_str(if tail.starts_with(',') {
-                &tail[1..]
-            } else {
-                tail
-            });
+            out.push_str(tail.strip_prefix(',').unwrap_or(tail));
             if out.ends_with(',') && out.len() == start + 1 {
                 out.pop();
             }
@@ -1300,6 +1348,70 @@ fn a_dead_order_does_not_cost_a_reloading_gattling_cannon_its_speed() {
     // second target without losing a single tick of timer.
     assert_eq!(cannon_dial(&s), Some((10, 1)));
     assert!(cannon_hp(&s, second) < 1_000_000);
+}
+
+#[test]
+fn a_burst_whose_target_dies_does_not_slow_a_gattling_cannon() {
+    let burst = "[Cannon]\nStage1=30\nStage2=60\nStage3=90\nRateDown=50\n\
+        [G1]\nROF=8\nBurst=3\nSpeed=100\nProjectile=Dart\n[Dart]\nImage=Dart";
+    for company in [true, false] {
+        let mut s = cannon_sim(burst);
+        let first = cannon_target(&mut s, 14 * 256, Loco::Track);
+        let second = cannon_target(&mut s, 15 * 256, Loco::Track);
+        let mut attack = vec![Command::AssignOwner {
+            id: first,
+            owner: OWNER_ENEMY,
+        }];
+        if company {
+            attack.push(Command::AssignOwner {
+                id: second,
+                owner: OWNER_ENEMY,
+            });
+        }
+        cannon_step(&mut s, &attack);
+        cannon_step(&mut s, &[]);
+        assert_eq!(cannon_dial(&s), Some((2, 1)));
+        // Two of the three rounds are out. The third has nobody to follow.
+        let events = cannon_step(&mut s, &[Command::Destroy { id: first }]);
+        assert_eq!(cannon_modes(&events), []);
+        assert_eq!(cannon_dial(&s), company.then_some((3, 1)));
+    }
+}
+
+#[test]
+fn a_burst_that_kills_its_target_can_still_be_saved() {
+    let burst =
+        "[G1]\nDamage=1000000\nROF=8\nBurst=3\nSpeed=2000\nProjectile=Dart\n[Dart]\nImage=Dart";
+    let mut s = cannon_sim(burst);
+    let target = cannon_target(&mut s, 10 * 256, Loco::Track);
+    let attack = [Command::AssignOwner {
+        id: target,
+        owner: OWNER_ENEMY,
+    }];
+    let mut left_over = false;
+    for tick in 0..4 {
+        // Every step saves, loads and compares.
+        cannon_step(&mut s, if tick == 0 { &attack } else { &[] });
+        let pending = s.defences.active.get(&1).and_then(|gun| gun.pending);
+        left_over |= pending.is_some() && s.units().is_empty();
+    }
+    assert!(left_over, "no round outlived its target");
+}
+
+#[test]
+fn an_ordered_structure_keeps_a_reloading_gattling_cannon_turning() {
+    let mut s = cannon_sim("[Cannon]\nStage1=30\nStage2=60\nStage3=90\n[G1]\nROF=8");
+    s.step(&[site(1, 14, OWNER_ENEMY, 0)]);
+    s.drain_events();
+    // A cannon never picks a structure by itself.
+    assert_eq!(cannon_modes(&cannon_step(&mut s, &[])), []);
+    assert_eq!(cannon_dial(&s), None);
+    let order = [Command::Attack { id: 1, target: 3 }];
+    assert_eq!(cannon_modes(&cannon_step(&mut s, &order)), [Some(0)]);
+    for tick in 2..=8 {
+        assert_eq!(cannon_modes(&cannon_step(&mut s, &[])), []);
+        assert_eq!(cannon_dial(&s), Some((tick, 1)));
+    }
 }
 
 #[test]

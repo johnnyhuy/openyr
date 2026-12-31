@@ -294,10 +294,11 @@ impl Sim {
                         travelling
                             && state.remaining == pending_rof
                             && valid(p.target())
+                            // The target may have died after the round left.
                             && (!gun.gattling
                                 || self
                                     .target_info(p.target())
-                                    .is_some_and(|target| (p.slot() % 2 == 1) == target.air))
+                                    .is_none_or(|target| (p.slot() % 2 == 1) == target.air))
                             && state.order.is_none_or(|target| target == p.target())
                     })
                     && if gun.gattling {
@@ -395,27 +396,19 @@ impl Sim {
         self.defences.active.get(&id).and_then(|state| state.spin)
     }
 
-    /// Whether the ordered target is still there and still an enemy. One
-    /// that only left the range lives, and its order stays.
-    fn defence_order_lives(&self, b: &Building, id: u32) -> bool {
-        let enemy = |owner: u8| owner != b.owner && owner != OWNER_NEUTRAL;
-        if let Ok(i) = self.buildings.binary_search_by_key(&id, |b| b.id) {
-            return enemy(self.building_controller(&self.buildings[i]));
-        }
-        self.units
-            .binary_search_by_key(&id, |u| u.id)
-            .is_ok_and(|i| enemy(self.units[i].owner))
-    }
-
-    /// Whether anything the gun can hit is in range, in one pass. A
-    /// reloading gun asks this instead of ranking its targets twice.
-    fn defence_any_target(&self, b: &Building, spin: Option<Spin>) -> bool {
-        let Some(pair) = self.defence_pair(b.kind, spin.unwrap_or_default()) else {
+    /// Whether a gattling gun has anything in range, so that its timer
+    /// rises. One pass answers it for every unit. A structure is a target
+    /// only when it is ordered.
+    fn defence_engaged(&self, b: &Building, gun: &Gun, state: &Battery) -> bool {
+        let Some(pair) = self.defence_pair(b.kind, state.spin.unwrap_or_default()) else {
             return false;
         };
         let weapons = pair
             .map(|entry| entry.map(|(slot, w)| (w, self.minimum_ranges.numbered(b.kind, slot))));
         self.site_any(b, b.owner, weapons)
+            || state
+                .order
+                .is_some_and(|id| self.defence_shot(b, gun, state.spin, Some(id)).is_some())
     }
 
     pub fn can_order_defence_attack(&self, id: u32, target: u32) -> bool {
@@ -479,13 +472,6 @@ impl Sim {
                 reloading = prev.remaining != 0 && prev.pending.is_none();
                 prev.pending = None;
             }
-            if let Some(id) = state.order {
-                if !self.defence_order_lives(b, id) {
-                    // A dead order goes at once, as a vehicle's does. One
-                    // whose target only left the range stays.
-                    state.order = None;
-                }
-            }
             if reloading {
                 if gun.gattling {
                     // The time spent reloading counts as firing, as it
@@ -494,9 +480,7 @@ impl Sim {
                     let online = !gun.powered
                         || *grid[usize::from(b.owner)]
                             .get_or_insert_with(|| self.grid_online(b.owner));
-                    let firing = online
-                        && (self.defence_shot(b, gun, state.spin, state.order).is_some()
-                            || self.defence_any_target(b, state.spin));
+                    let firing = online && self.defence_engaged(b, gun, &state);
                     state.spin = self.turn_defence_spin(
                         b.kind,
                         state.spin.unwrap_or_default(),
@@ -524,19 +508,15 @@ impl Sim {
                 }
                 continue;
             }
-            let mut pending = state.pending.take();
-            if pending.is_some_and(|p| !self.defence_order_lives(b, p.target())) {
-                // The burst's target is gone, so the burst is over and the
-                // gun is free to pick another target this tick.
-                pending = None;
-            }
+            let pending = state.pending.take();
             // A burst cannot transfer its remaining shots to another target.
             let request = pending.map(Pending::target).or(state.order);
             let mut shot = self.defence_shot(b, gun, state.spin, request);
-            if shot.is_none() && request.is_some() && pending.is_none() {
-                // The order lives but its target is out of reach. The order
-                // stays, and the gun engages what it can hit meanwhile.
-                shot = self.defence_shot(b, gun, state.spin, None);
+            if shot.is_none() && request.is_some() {
+                state.order = None;
+                if pending.is_none() {
+                    shot = self.defence_shot(b, gun, state.spin, None);
+                }
             }
             if let Some(found) = shot {
                 let (alternate, next) = if burst::travelling(found.weapon) {
@@ -597,10 +577,13 @@ impl Sim {
                 );
             }
             if gun.gattling {
+                // A burst whose target died fires nothing for one tick. The
+                // timer keeps rising while something else is in range.
+                let firing = shot.is_some() || self.defence_engaged(b, gun, &state);
                 state.spin = self.turn_defence_spin(
                     b.kind,
                     state.spin.unwrap_or_default(),
-                    shot.is_some(),
+                    firing,
                     state.pending.is_some(),
                 );
             }
