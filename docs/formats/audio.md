@@ -283,9 +283,10 @@ encoded Session bytes around audio construction, commands and updates.
 Authored checks use distinct PCM samples for all nine supported countries,
 retain effect gain and CSF-label fallback, and exercise missing-side and
 missing-sample recovery without retail data. Set `OPENYR_EVA_PROOF` to an
-external directory and run `cargo test -p yr-app --lib retail_eva_uses_player_side
--- --nocapture` to retain four 12-second mixer WAVs, cue logs and the two input
-saves. Each run exclusively claims a new child directory. These are offline
+external directory and run `cargo test -p yr-app --lib retail_eva_uses_the
+-- --nocapture` to retain six 12-second mixer WAVs, cue logs and the three input
+saves. Allied, Russian and Yuri are separate tests, so they can run side by side,
+and each exclusively claims a new child directory. These are offline
 shared-mixer captures, not physical CoreAudio output or original-game timing
 observations. Retail audio must stay outside Git.
 
