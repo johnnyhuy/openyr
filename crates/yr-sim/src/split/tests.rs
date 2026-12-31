@@ -1,4 +1,3 @@
-use super::*;
 use crate::{
     terrain::Loco, Command, Event, Fix, Role, Sim, TerrainGrid, OWNER_ENEMY, OWNER_PLAYER,
 };

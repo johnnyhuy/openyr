@@ -20,7 +20,7 @@ fn retail_directory() -> Option<PathBuf> {
 fn load() -> Option<Rules> {
     let dir = retail_directory()?;
     let fs = yr_assets::AssetFs::open(&dir).expect("install opens");
-    let ini = |n: &str| yr_formats::IniFile::parse(&String::from_utf8_lossy(&fs.read(n).unwrap()));
+    let ini = |n: &str| yr_formats::IniFile::parse(&String::from_utf8_lossy(fs.read(n).unwrap()));
     Some(Rules::load(&ini("RULESMD.INI"), &ini("ARTMD.INI")))
 }
 
@@ -45,8 +45,7 @@ fn installed_split_values_match_the_hand_read_table() {
     // but no weapon uses it, so it never reaches the projectile registry.
     let dir = retail_directory().unwrap();
     let fs = yr_assets::AssetFs::open(&dir).unwrap();
-    let ini =
-        yr_formats::IniFile::parse(&String::from_utf8_lossy(&fs.read("RULESMD.INI").unwrap()));
+    let ini = yr_formats::IniFile::parse(&String::from_utf8_lossy(fs.read("RULESMD.INI").unwrap()));
     let blimp = ini.section("BlimpBombPE").unwrap();
     assert_eq!(blimp.get("ShrapnelWeapon"), Some("SuperCometFragment"));
     assert_eq!(blimp.get("ShrapnelCount"), Some("8"));

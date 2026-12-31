@@ -286,7 +286,7 @@ fn split_impacts_play_the_split_weapons_report_at_the_split_target() {
     }
     let root = dir.to_str().unwrap();
     let fs = AssetFs::open(&dir).unwrap();
-    let ini = |n: &str| yr_formats::IniFile::parse(&String::from_utf8_lossy(&fs.read(n).unwrap()));
+    let ini = |n: &str| yr_formats::IniFile::parse(&String::from_utf8_lossy(fs.read(n).unwrap()));
     let rules = yr_rules::Rules::load(&ini("RULESMD.INI"), &ini("ARTMD.INI"));
     let session = crate::session::load(root, "EB1.MMX", 42).unwrap();
     let origin = |name: &str| {
