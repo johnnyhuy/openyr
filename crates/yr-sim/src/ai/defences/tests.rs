@@ -902,7 +902,8 @@ fn a_hostile_save_is_refused() {
     s.next_id = 10_000;
     s.save_bytes().unwrap();
     let tick = s.tick();
-    let changes: Vec<Box<dyn Fn(&mut BasePlan)>> = vec![
+    type Change = Box<dyn Fn(&mut BasePlan)>;
+    let changes: Vec<Change> = vec![
         Box::new(|p| p.choices.clear()),
         Box::new(|p| p.choices = vec![p.choices[0].clone(); 2]),
         Box::new(|p| p.choices[0].kind = 900),
