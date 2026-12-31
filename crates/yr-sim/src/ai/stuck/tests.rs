@@ -735,12 +735,34 @@ fn base_plan_defences_and_plan_structures_are_not_handled_twice() {
     ai.set_stuck_structures(true);
     sim.set_ai(Some(ai));
 
-    // Wait until Small (2) is built and Radar (3, plan unlock) or Pill (4) is ordered, then block.
-    run(&mut sim, 300);
+    // Wait until Small (2) is built and BasePlan orders Radar (3, plan unlock),
+    // then wall off all room while Radar is building.
+    while !sim.production_of(E).iter().any(|o| o.kind == 3) {
+        sim.step(&[]);
+        assert!(sim.tick() < 1200, "BasePlan should order unlock Radar");
+    }
     assert!(owns_kind(&sim, 2));
     wall_all(&mut sim, true);
-    run(&mut sim, 4000);
-    // Neither Pill (4), Radar (3, unlock), nor extra Plant (1) may enter stuck_builds.
+    run(&mut sim, 600);
+    assert!(
+        sim.production_of(E).iter().any(|o| o.kind == 3 && o.done()),
+        "Radar should be finished and waiting on BasePlan::support"
+    );
+    assert!(
+        sim.ai()
+            .unwrap()
+            .stuck_builds
+            .as_ref()
+            .unwrap()
+            .lines
+            .is_empty(),
+        "plan-owned Radar must not enter stuck_builds while waiting"
+    );
+    run(&mut sim, GIVE_UP + 600);
+    assert!(
+        !sim.production_of(E).iter().any(|o| o.kind == 3),
+        "BasePlan::support should give up the blocked Radar"
+    );
     let lines = &sim.ai().unwrap().stuck_builds.as_ref().unwrap().lines;
     assert!(
         lines.is_empty(),
