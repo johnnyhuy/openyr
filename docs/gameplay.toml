@@ -1087,7 +1087,275 @@ target = "yr-app --lib"
 test = "restarting_keeps_the_saved_rank_bonuses"
 
 [[scenario]]
-scope = "Elite weapons, promotion sounds and SCATTER"
+scope = "An elite fires ElitePrimary with its own damage, warhead, range and interval. The original is unmeasured"
+state = "approximate"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "an_elite_fires_the_first_weapon_its_type_names"
+
+[[scenario]]
+scope = "A soldier in a firing position fires EliteSecondary as an elite"
+state = "approximate"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_deployed_elite_fires_its_second_elite_weapon"
+
+[[scenario]]
+scope = "An elite at a window fires EliteOccupyWeapon"
+state = "approximate"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "an_elite_at_a_window_fires_its_window_weapon"
+
+[[scenario]]
+scope = "A window without EliteOccupyWeapon falls back to OccupyWeapon and then to the first weapon"
+state = "approximate"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_window_without_a_name_of_its_own_follows_the_first_weapon"
+
+[[scenario]]
+scope = "A window uses the minimum range and targets of the weapon it fires"
+state = "approximate"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_window_checks_the_limits_of_the_weapon_it_fires"
+
+[[scenario]]
+scope = "An elite gunner vehicle fires EliteWeaponN for the slot of its passenger"
+state = "approximate"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "an_elite_carrier_fires_the_elite_weapon_of_its_passengers_slot"
+
+[[scenario]]
+scope = "A slot without a usable elite weapon keeps its weapon. An EliteSecondary with no Secondary does nothing, which is unmeasured"
+state = "approximate"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_type_without_an_elite_weapon_keeps_its_own"
+
+[[scenario]]
+scope = "Only a match whose ranks reach elite resolves elite weapons, and structures have none"
+state = "implemented"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "only_a_match_that_can_make_elites_has_the_table"
+
+[[scenario]]
+scope = "A longer elite range opens fire without moving"
+state = "implemented"
+issue = 1785
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "a_longer_elite_range_opens_fire_without_moving"
+
+[[scenario]]
+scope = "A unit whose elite range is shorter closes in after its promotion"
+state = "implemented"
+issue = 1785
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "a_shorter_elite_range_closes_in_after_the_promotion"
+
+[[scenario]]
+scope = "A minimum range belongs to the weapon that has it, ordinary or elite"
+state = "implemented"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "an_inner_limit_belongs_to_the_weapon_that_has_it"
+
+[[scenario]]
+scope = "The gun for aircraft has its own elite version"
+state = "approximate"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "the_gun_for_aircraft_has_its_own_elite_version"
+
+[[scenario]]
+scope = "Elites and computer teams leave aircraft alone if the elite weapon cannot reach them"
+state = "approximate"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "an_elite_without_a_gun_for_aircraft_leaves_them_alone"
+
+[[scenario]]
+scope = "An elite area round does its own damage and falloff with and without FIREPOWER"
+state = "implemented"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "an_elite_round_keeps_its_own_area_with_and_without_the_bonus"
+
+[[scenario]]
+scope = "A round in the air keeps the weapon it left with through a promotion"
+state = "implemented"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_round_in_the_air_ignores_a_later_promotion"
+
+[[scenario]]
+scope = "An elite at a window fires an elite area round"
+state = "implemented"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_window_soldier_fires_an_elite_area_round"
+
+[[scenario]]
+scope = "A promotion in a burst finishes it with the elite weapon. The original is unmeasured"
+state = "approximate"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_promotion_in_a_burst_finishes_it_with_the_elite_weapon"
+
+[[scenario]]
+scope = "The shot that earns the rank is an ordinary one. The original is unmeasured"
+state = "approximate"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "the_shot_that_earns_the_rank_is_not_an_elite_one"
+
+[[scenario]]
+scope = "A round that lands between two others can promote the unit for the second"
+state = "approximate"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_round_that_lands_can_promote_the_unit_before_the_next"
+
+[[scenario]]
+scope = "A launcher changes its missile timing across a promotion"
+state = "approximate"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_launcher_changes_its_missile_timing_across_a_promotion"
+
+[[scenario]]
+scope = "A launcher whose elite weapon fires one missile drops the second"
+state = "approximate"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_launcher_whose_elite_weapon_fires_one_missile_drops_the_second"
+
+[[scenario]]
+scope = "An elite missile follows its own motor"
+state = "approximate"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "an_elite_missile_follows_its_own_motor"
+
+[[scenario]]
+scope = "Units promoted while bursting, launching, carried and at windows resume from the save of every tick"
+state = "implemented"
+issue = 1785
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_match_saves_and_resumes_on_every_tick_around_each_promotion"
+
+[[scenario]]
+scope = "A match without elite weapons keeps the hashes and bytes measured on the earlier build for 300 ticks"
+state = "implemented"
+issue = 1785
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_match_from_part_two_keeps_every_hash_and_byte"
+
+[[scenario]]
+scope = "A save without elite weapons keeps the ordinary ones after a promotion"
+state = "implemented"
+issue = 1785
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_save_without_the_table_keeps_the_ordinary_weapons"
+
+[[scenario]]
+scope = "A changed table of elite weapons changes the state hash and a damaged one is refused"
+state = "implemented"
+issue = 1785
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_changed_table_changes_the_hash_and_a_damaged_one_is_refused"
+
+[[scenario]]
+scope = "A save can only hold shots from a weapon the unit has had"
+state = "implemented"
+issue = 1785
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_shot_must_come_from_a_weapon_the_unit_can_have_had"
+
+[[scenario]]
+scope = "A tank with 105mm numbers removes more health as an elite, by its damage, burst and interval"
+state = "implemented"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "elite_weapon_table"
+
+[[scenario]]
+scope = "The installed elites, the flak track in the air and the three garrison weapons match the rules read by hand"
+state = "implemented"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --test retail"
+test = "installed_elites_fire_the_weapon_their_type_names"
+
+[[scenario]]
+scope = "An elite shot shows the muzzle flash, window flash and trail of the elite weapon"
+state = "implemented"
+issue = 1785
+groups = ["combat", "rendering"]
+target = "yr-app --lib"
+test = "an_elite_shot_shows_the_flash_and_trail_of_the_elite_weapon"
+
+[[scenario]]
+scope = "An elite shot plays the report of the elite weapon"
+state = "implemented"
+issue = 1785
+groups = ["combat", "audio"]
+target = "yr-app --lib"
+test = "an_elite_shot_plays_the_report_of_the_elite_weapon"
+
+[[scenario]]
+scope = "Restarting a restored match keeps the ordinary weapons if that is how it was saved"
+state = "implemented"
+issue = 1785
+groups = ["combat", "save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_the_saved_elite_weapons"
+
+[[scenario]]
+scope = "The arcs and shrapnel of Electricbounce and SuperCometP, and the gattling stages of elite weapons"
+state = "missing"
+issue = 1785
+groups = ["combat"]
+
+[[scenario]]
+scope = "The elite damage and warhead of the missiles that V3, DRED and BSUB launch"
+state = "missing"
+issue = 1785
+groups = ["combat"]
+
+[[scenario]]
+scope = "Promotion sounds and SCATTER"
 state = "missing"
 issue = 1785
 groups = ["combat", "audio"]

@@ -571,6 +571,30 @@ A save from before the bonuses omits the object. Its units keep their
 markers, no number changes, and it re-encodes byte for byte with the same
 state hash. Restart keeps it that way.
 
+New matches in which some kind has an elite weapon also save an `elites`
+object beside the rank table. `weapons` maps each such kind to the weapon it
+holds in every slot it can fire from, with 64 for the first weapon, 65 for
+the second, 66 for a window and the numbered slots from zero. `tables` holds
+the launchers, minimum ranges, bursts, target rules and area profiles of
+those weapons in the same form as the ordinary ones, and leaves out the
+empty ones. The object has its own state hash tag.
+
+Loading requires each kind to be one that can become elite, a weapon that
+its slot can fire, no table for any other kind and the usual limits inside
+each table. Some state can only come from an elite.
+
+- An area round adds 256 to its slot number to name a profile of an elite
+  weapon. A guided missile records `elite` when an elite launched it. Both
+  require a weapon of that kind and a shooter who is an elite now, or who
+  has gone.
+- A pending burst or missile can belong to any rank up to the present one,
+  because a unit promoted between two rounds is still waiting out the first.
+- The visible cues and launches described below record `elite` as well.
+
+A save from before elite weapons omits the object. Its elites keep their
+ordinary weapons, and it re-encodes byte for byte with the same state hash.
+Restart keeps it that way. Older builds can reject a save containing it.
+
 ## Building occupants
 
 New skirmishes with eligible structures store a per-kind garrison table,
@@ -831,8 +855,8 @@ tick (`born`), fixed-point position (`x`, `y`) and one `source` variant.
 
 | Variant | Fields |
 | --- | --- |
-| `Window` | Host ID, occupant kind and window slot |
-| `Unit` | Unit kind, facing, optional carrier weapon mode, site, secondary and follow-up flags and optional tilt at emission |
+| `Window` | Host ID, occupant kind, window slot and `elite` for a shot from an elite weapon (#1785) |
+| `Unit` | Unit kind, facing, optional carrier weapon mode, site, secondary and follow-up flags, optional tilt at emission and `elite` (#1785) |
 | `VehicleDestroyed` | Last visible vehicle kind (version 13, #1223) |
 | `Impact` | Target ID, weapon key and positive damage |
 | `BuildingDestroyed` | Building ID, kind, foundation cell and size, visible sample mask (version 14, #1225) |
@@ -941,7 +965,9 @@ For both shells and line segments a level launch can append a seventh
 field for a nonzero elevation in leptons. Missing elevation means zero.
 A tilted launch (#1579) uses
 `[kind, facing, mode, flags, travelled, elevation, [x, y]]`.
-Bit 0 selects the secondary weapon and bit 1 marks a follow-up shot.
+Bit 0 selects the secondary weapon and bit 1 marks a follow-up shot. Bit 2
+marks a shot from an elite weapon (#1785), which uses this form even when
+it is level. The simulation must have elite weapons to accept the bit.
 Combining the flags leaves room for both signed angles within the
 existing byte limit. The reader rejects other bits, elevations above
 65536 and angles outside -64 to 64 per axis. The pair gives map-axis
