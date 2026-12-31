@@ -492,3 +492,44 @@ fn crushing_flags_match_the_installed_types() {
         .collect();
     assert_eq!(deployed, [("GGI", Some(true), false)]);
 }
+
+#[test]
+fn explosion_flags_match_the_installed_types() {
+    let Some(rules) = retail() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let mut exploding: Vec<_> = rules
+        .technos()
+        .filter(|t| t.explodes == Some(true))
+        .map(|t| t.id.as_str())
+        .collect();
+    exploding.sort_unstable();
+    assert_eq!(
+        exploding,
+        [
+            "AMMOCRAT", "APOC", "CAMISC01", "CAMISC02", "CAOILD", "DTRUCK", "GAYARD", "IVAN",
+            "NANRCT", "NAYARD", "TERROR", "YAPPPT", "YAYARD"
+        ]
+    );
+    assert_eq!(
+        rules.techno("CAMISC01").unwrap().death_weapon.as_deref(),
+        Some("BarrelExplosion")
+    );
+    assert_eq!(
+        rules.techno("NANRCT").unwrap().death_weapon_damage_modifier,
+        Decimal::parse("0.5")
+    );
+    assert!(rules.techno("APOC").unwrap().death_weapon.is_none());
+    assert_eq!(rules.techno("FV").unwrap().explodes, None);
+    assert_eq!(
+        rules.weapons.get("BarrelExplosion").unwrap().damage,
+        Some(200)
+    );
+    assert!(rules
+        .weapons
+        .get("BarrelExplosion")
+        .unwrap()
+        .range
+        .is_none());
+}

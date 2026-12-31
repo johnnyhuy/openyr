@@ -182,6 +182,10 @@ pub struct TechnoType {
     pub secondary: Option<String>,
     /// Separate from the weapon slots a unit can fire on command.
     pub death_weapon: Option<String>,
+    /// `Explodes=`: fire the death weapon when this object is destroyed.
+    pub explodes: Option<bool>,
+    /// `DeathWeaponDamageModifier=`: scales death-weapon damage. Default 1.
+    pub death_weapon_damage_modifier: Option<Decimal>,
     /// Lengths of Deploy and Undeploy for a directional secondary weapon.
     pub firing_stance: Option<(u8, u8)>,
     pub elite_primary: Option<String>,
@@ -1100,6 +1104,8 @@ fn load_techno(
         primary: reference(sec, "Primary"),
         secondary: reference(sec, "Secondary"),
         death_weapon: reference(sec, "DeathWeapon"),
+        explodes: sec.and_then(|x| x.get_bool("Explodes")),
+        death_weapon_damage_modifier: dec(sec, "DeathWeaponDamageModifier"),
         elite_primary: reference(sec, "ElitePrimary"),
         elite_secondary: reference(sec, "EliteSecondary"),
         aimed_turret: sec.and_then(|s| s.get_bool("Turret")) == Some(true)
@@ -1570,8 +1576,21 @@ VShift=10
         let vehicle = rules.techno("A").unwrap();
         assert!(vehicle.all_weapons().is_empty());
         assert_eq!(vehicle.death_weapon.as_deref(), Some("Pulse"));
+        assert_eq!(vehicle.explodes, None);
+        assert_eq!(vehicle.death_weapon_damage_modifier, None);
         assert_eq!(rules.weapons.iter().next().unwrap().id, "Gun");
         assert_eq!(rules.weapons.get("Pulse").unwrap().damage, Some(40));
+        let flagged = Rules::load(
+            &IniFile::parse(
+                "[BuildingTypes]\n0=Drum\n[Drum]\nExplodes=yes\nDeathWeapon=Pulse\n\
+                 DeathWeaponDamageModifier=.5\n[Pulse]\nDamage=40\nWarhead=Shock\n\
+                 [Shock]\nCellSpread=2",
+            ),
+            &IniFile::default(),
+        );
+        let drum = flagged.techno("Drum").unwrap();
+        assert_eq!(drum.explodes, Some(true));
+        assert_eq!(drum.death_weapon_damage_modifier, Decimal::parse(".5"));
         assert!(rules.warheads.contains("SHOCK"));
     }
 
