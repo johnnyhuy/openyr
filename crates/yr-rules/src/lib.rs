@@ -621,6 +621,12 @@ pub struct Globals {
     pub bridge_strength: Option<i64>,
     pub atom_damage: Option<i64>,
     pub ion_cannon_damage: Option<i64>,
+    /// `[General] ForceShieldRadius` in cells.
+    pub force_shield_radius: Option<i64>,
+    /// `[General] ForceShieldDuration` in frames.
+    pub force_shield_duration: Option<i64>,
+    /// `[General] ForceShieldBlackoutDuration` in frames.
+    pub force_shield_blackout_duration: Option<i64>,
     /// Generic `Prerequisite=` tokens and the buildings that satisfy them,
     /// from `PrerequisitePower=` etc. (`POWER`, `FACTORY`, `BARRACKS`,
     /// `RADAR`, `TECH`, `PROC`; `PROC` also takes `PrerequisiteProcAlternate`).
@@ -1355,6 +1361,9 @@ fn load_globals(rules: &IniFile) -> Globals {
         bridge_strength: int(c, "BridgeStrength"),
         atom_damage: int(c, "AtomDamage"),
         ion_cannon_damage: int(c, "IonCannonDamage"),
+        force_shield_radius: int(g, "ForceShieldRadius"),
+        force_shield_duration: int(g, "ForceShieldDuration"),
+        force_shield_blackout_duration: int(g, "ForceShieldBlackoutDuration"),
         prerequisite_proc_alternates: list(g, "PrerequisiteProcAlternate"),
         prerequisite_groups: PREREQUISITE_GROUPS
             .iter()
