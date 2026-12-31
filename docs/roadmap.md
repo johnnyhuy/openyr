@@ -3696,6 +3696,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       work. It builds Gattling Cannons for now (#1813).
 - [ ] Let a computer build walls in place of a gun and send units home to
       answer an attack (#1813).
+- [x] Let a computer give up on a finished ordinary structure that finds no
+      room in new matches (#1821). After a bounded wait it refunds the cost,
+      rests that kind with growing backoff while building what fits, and
+      checks for room before paying again. Older saves keep their bytes and
+      hashes. Timings are OpenYR choices not compared with the original
+      (`docs/formats/ai.md`, `docs/formats/save.md`).
 - [x] Compare an authored command stream across independent simulation runs
       and detect the first changed tick when two orders are reversed (#689).
 - [ ] Capture a controlled retail match recording, verify its format and
