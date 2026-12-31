@@ -399,6 +399,19 @@ fn a_shortage_of_power_is_answered_with_a_plant_before_anything_that_drains() {
 }
 
 #[test]
+fn a_shortage_of_power_is_paid_for_out_of_the_reserve() {
+    for (domes, orders) in [(1, vec![]), (2, vec![PLANT])] {
+        let mut s = based(LIST, &BASE);
+        let more: Vec<_> = (0..domes).map(|i| place(5, 40, 26 + 4 * i, E)).collect();
+        s.step(&more);
+        s.set_credits_of(E, RESERVE);
+        run(&mut s, 31);
+        let queued: Vec<_> = s.production_of(E).iter().map(|o| o.kind).collect();
+        assert_eq!(queued, orders, "{:?}", s.power_of(E));
+    }
+}
+
+#[test]
 fn a_poor_computer_leaves_its_last_credits_to_the_army() {
     for (credits, orders) in [(0, 0), (RESERVE, 0), (RESERVE + 499, 0), (RESERVE + 500, 1)] {
         let mut s = based(LIST, &BASE);
@@ -488,6 +501,8 @@ fn a_dear_choice_is_saved_for_and_weighed_again_in_time() {
     assert!(s.production_of(E).is_empty());
     let first = plan(&s).wanted.unwrap();
     assert_eq!(first.kind, COIL);
+    run(&mut s, 600);
+    assert_eq!(plan(&s).wanted, Some(first), "one weighing for each choice");
     // It does not wait for ever on the same estimate.
     run(&mut s, PATIENCE);
     let second = plan(&s).wanted.unwrap();
