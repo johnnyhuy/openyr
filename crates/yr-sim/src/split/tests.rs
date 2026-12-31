@@ -1030,9 +1030,25 @@ fn held_civilian_building_uses_its_controller_not_its_owner() {
     }]);
     sim.drain_events();
     let building = sim.buildings()[0].id;
-    let (rifle, _) = spawn_typed(&mut sim, &[(11, 10, OWNER_PLAYER, None, Loco::Foot, 1)]);
+    let rifle = sim.next_id_peek();
+    sim.step(&[
+        Command::Spawn {
+            kind: 1,
+            x: Fix::from_int(11),
+            y: Fix::from_int(10),
+            loco: Loco::Foot,
+            speed: Fix::ONE,
+            hp: 1000,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: rifle,
+            owner: OWNER_PLAYER,
+        },
+    ]);
     sim.step(&[Command::EnterBuilding {
-        id: rifle[0],
+        id: rifle,
         building,
     }]);
     for _ in 0..30 {
@@ -1226,24 +1242,26 @@ VeteranAbilities=FIREPOWER
     sim.configure_veterancy(&kinds(), &rules);
     sim.configure_rank_bonuses(&kinds(), &rules);
     let comet = spec(&rules, "Comet");
-    let (ids, _) = spawn_typed(
-        &mut sim,
-        &[
-            (10, 10, OWNER_ENEMY, None, Loco::Track, 1),
-            (11, 10, OWNER_ENEMY, None, Loco::Track, 1),
-        ],
-    );
     let (shooter, _) = spawn_typed(&mut sim, &[(5, 10, OWNER_PLAYER, Some(comet), Loco::Track, 0)]);
     sim.units
         .iter_mut()
         .find(|u| u.id == shooter[0])
         .unwrap()
         .experience = 100;
+    // The victims arrive after the rank is set, so the first volley the
+    // shooter fires is already a veteran one.
+    let (ids, mut events) = spawn_typed(
+        &mut sim,
+        &[
+            (10, 10, OWNER_ENEMY, None, Loco::Track, 1),
+            (11, 10, OWNER_ENEMY, None, Loco::Track, 1),
+        ],
+    );
     sim.step(&[Command::Attack {
         id: shooter[0],
         target: ids[0],
     }]);
-    let events = sim.drain_events();
+    events.extend(sim.drain_events());
     assert!(
         splits(&events).iter().all(|&(_, d)| d == 33),
         "30 at 1.1 firepower: {events:?}"
@@ -1733,3 +1751,4 @@ ForceShieldBlackoutDuration=4
     );
     assert_eq!(sim.buildings()[2].hp, 1000, "the shield took the split");
 }
+

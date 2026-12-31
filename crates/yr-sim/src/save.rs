@@ -944,6 +944,7 @@ mod tests {
             x: Fix::ONE,
             y: Fix::ONE,
             owner: 1,
+            house: None,
             target: 77,
             damage: 65,
             speed: Fix::from_raw(16),

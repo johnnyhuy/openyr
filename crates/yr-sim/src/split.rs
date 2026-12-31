@@ -5,7 +5,7 @@
 use crate::{
     hash::Hasher,
     save::{require, SaveError},
-    terrain::{Loco, Overlay},
+    terrain::Loco,
     Fix, Sim, WeaponSpec, LEPTONS_PER_CELL,
 };
 use serde::{Deserialize, Serialize};
@@ -20,6 +20,8 @@ pub(crate) const MAX_PER_TICK: u32 = 1024;
 const MAX_GENERATIONS: u8 = 4;
 /// Shots from a negative count whose firer can no longer be found.
 const GONE_FIRER_COUNT: u32 = 3;
+/// Loader limit for a count, however hostile the rules are.
+const COUNT_LIMIT: u64 = 1 << 40;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 enum Block {
@@ -74,21 +76,51 @@ impl Splits {
         h.write_u64(self.0.len() as u64);
         for (&source, p) in &self.0 {
             h.write_u64(source);
+            // Hash the whole plan, the source and the block included.
+            // `WeaponSpec::hash` leaves the source out on purpose, since
+            // it only picks art everywhere else; here it picks a weapon.
+            h.write_u64(p.weapon.source.unwrap_or(0));
             p.weapon.hash(h);
             h.write_i64(p.count);
+            h.write_u64(match p.block {
+                Block::Never => 0,
+                Block::Always => 1,
+                Block::Vehicles => 2,
+            });
             h.write_u64(p.generations.into());
         }
     }
 
     pub(crate) fn validate(&self) -> Result<(), SaveError> {
-        for p in self.0.values() {
+        for (&source, p) in &self.0 {
             crate::save::weapon(p.weapon)?;
             require(p.weapon.damage > 0, "invalid split weapon")?;
+            require(p.weapon.source.is_some(), "split weapon without an id")?;
             require(
-                (1..=MAX_GENERATIONS).contains(&p.generations),
+                p.count.unsigned_abs() <= COUNT_LIMIT,
+                "invalid split count",
+            )?;
+            // The generations must be the chain length in this table, so
+            // a save cannot invent a longer chain than the rules make.
+            let mut generations: u8 = 0;
+            let mut current = source;
+            while generations < MAX_GENERATIONS {
+                let Some(plan) = self.0.get(&current) else {
+                    break;
+                };
+                generations += 1;
+                let Some(next) = plan.weapon.source else {
+                    break;
+                };
+                current = next;
+                if !self.0.contains_key(&current) {
+                    break;
+                }
+            }
+            require(
+                p.generations == generations.max(1),
                 "invalid split generations",
             )?;
-            require(p.count.unsigned_abs() < (1 << 62), "invalid split count")?;
         }
         Ok(())
     }
@@ -163,8 +195,8 @@ impl Splits {
                     split_source,
                     projectile
                         .shrapnel_count
-                        .unwrap_or(1)
-                        .clamp(-(1 << 40), 1 << 40),
+                        .unwrap_or(0)
+                        .clamp(-(COUNT_LIMIT as i64), COUNT_LIMIT as i64),
                     block,
                 ),
             );
@@ -271,12 +303,14 @@ impl Sim {
             Block::Never => {}
         }
         let cell = (centre.0.to_int_floor(), centre.1.to_int_floor());
-        if let Some(grid) = &self.terrain {
-            if let Some(c) = grid.cell(cell.0 as u16, cell.1 as u16) {
-                if matches!(c.overlay, Overlay::Wall | Overlay::Other) {
-                    return true;
-                }
-            }
+        // An impact point inside a structure never splits, whatever
+        // stands on that cell. The simulation keeps no tree or wall
+        // objects, so terrain cannot trigger a split either.
+        if self.buildings.iter().any(|b| {
+            (b.cell.0..b.cell.0 + b.size.0).contains(&(cell.0 as u16))
+                && (b.cell.1..b.cell.1 + b.size.1).contains(&(cell.1 as u16))
+        }) {
+            return false;
         }
         // Ground layer only: a flying target does not trigger by itself,
         // and the object just hit counts even when the hit killed it.
@@ -297,7 +331,10 @@ impl Sim {
         };
         let mut out: Vec<Candidate> = Vec::new();
         for u in &self.units {
-            if u.hp <= 0 || firer_owner.is_some_and(|owner| u.owner == owner) {
+            // Nothing in the air is ever chosen. The simulation cannot
+            // tell a landed aircraft from a flying one, so both stay out.
+            if u.hp <= 0 || u.loco == Loco::Fly || firer_owner.is_some_and(|owner| u.owner == owner)
+            {
                 continue;
             }
             let pos = (u.x, u.y);
@@ -316,7 +353,12 @@ impl Sim {
             });
         }
         for b in &self.buildings {
-            if b.hp <= 0 || firer_owner.is_some_and(|owner| b.owner == owner) {
+            // A garrisoned building belongs to its controller, judged the
+            // way ordinary targeting judges it for this firer, so a house
+            // held by the firer's own side is skipped and unseen control
+            // decides nothing the firer could not already target.
+            let controller = firer_owner.map_or(b.owner, |owner| self.visible_controller(b, owner));
+            if b.hp <= 0 || firer_owner.is_some_and(|owner| controller == owner) {
                 continue;
             }
             let pos = nearest_cell(b, from);
@@ -341,10 +383,13 @@ impl Sim {
     }
 
     /// Fire every split shot for one landed hit. Kills are credited by the
-    /// caller over the events this appends, so they name the firer.
+    /// caller over the events this appends, so they name the firer. The
+    /// firer's house travels with the shot, so its own side stays skipped
+    /// after it dies; only saves from before the field existed lack it.
     pub(crate) fn apply_splits(
         &mut self,
         shooter: u32,
+        house: Option<u8>,
         weapon: Option<u64>,
         target: u32,
         centre: (Fix, Fix),
@@ -369,10 +414,19 @@ impl Sim {
             }
             let plan = volley.plan;
             let firer = self.firer(shooter);
-            let owner = firer.map(|f| f.0);
-            let targeted_ok = plan.weapon.range > Fix::from_int(1);
+            let owner = house.or_else(|| firer.map(|f| f.0));
+            // A split is a weapon the firer fired, so its rank damage
+            // applies the way the parent weapon's did.
+            let weapon = match self
+                .ground_unit(shooter)
+                .or_else(|| self.contained_units().find(|u| u.id == shooter))
+            {
+                Some(u) => self.veterancy.armed(u, plan.weapon),
+                None => plan.weapon,
+            };
+            let targeted_ok = weapon.range > Fix::from_int(1);
             let found = if targeted_ok {
-                self.candidates(volley.from, plan.weapon.range, owner)
+                self.candidates(volley.from, weapon.range, owner)
             } else {
                 Vec::new()
             };
@@ -395,8 +449,8 @@ impl Sim {
             };
             let origin = crate::ShotOrigin {
                 shooter,
-                weapon: plan.weapon.source,
-                damage: plan.weapon.damage,
+                weapon: weapon.source,
+                damage: weapon.damage,
             };
             let mut fired: u32 = 0;
             for candidate in &found {
@@ -406,7 +460,7 @@ impl Sim {
                 fired += 1;
                 per_shot -= 1;
                 budget.tick_left -= 1;
-                let damage = plan.weapon.damage_against(candidate.armor);
+                let damage = weapon.damage_against(candidate.armor);
                 self.apply_split_hit(candidate.id, damage, origin, volley.from);
                 if volley.generations > 1 {
                     if let Some(child) = plan

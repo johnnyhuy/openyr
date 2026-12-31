@@ -313,6 +313,8 @@ struct Shots {
 
 struct InstantHit {
     origin: ShotOrigin,
+    /// The firer's house, carried so splits still skip its own side.
+    house: u8,
     target: u32,
     damage: i64,
     blast: Option<blast::Key>,
@@ -328,6 +330,7 @@ impl Shots {
     fn fire(
         &mut self,
         shooter: u32,
+        house: u8,
         (x, y): (Fix, Fix),
         w: WeaponSpec,
         (target, armor): (u32, u8),
@@ -343,6 +346,7 @@ impl Shots {
         if w.projectile_speed == Fix::ZERO {
             self.instant.push(InstantHit {
                 origin,
+                house,
                 target,
                 damage,
                 blast,
@@ -355,6 +359,7 @@ impl Shots {
                 x,
                 y,
                 owner: shooter,
+                house: Some(house),
                 target,
                 damage,
                 speed: w.projectile_speed,
@@ -749,6 +754,10 @@ pub struct Projectile {
     pub x: Fix,
     pub y: Fix,
     owner: u32,
+    /// The firer's house, carried so splits still skip its own side
+    /// after it dies. Saves from before this field have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    house: Option<u8>,
     target: u32,
     damage: i64,
     speed: Fix,
@@ -2200,6 +2209,7 @@ impl Sim {
             } else {
                 shots.fire(
                     u.id,
+                    u.owner,
                     (u.x, u.y),
                     w,
                     (enemy_id, earmor),
@@ -2231,6 +2241,7 @@ impl Sim {
             if let Some(pos) = centre {
                 self.apply_splits(
                     hit.origin.shooter,
+                    Some(hit.house),
                     hit.origin.weapon,
                     hit.target,
                     pos,
@@ -2314,6 +2325,7 @@ impl Sim {
             if let Some(pos) = centre {
                 self.apply_splits(
                     p.origin.map_or(p.owner, |o| o.shooter),
+                    p.house,
                     p.origin.and_then(|o| o.weapon),
                     p.target,
                     pos,

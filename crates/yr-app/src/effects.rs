@@ -497,6 +497,37 @@ impl EffectScene {
                 }
                 continue;
             }
+            // Split targets explode with the split weapon's own warhead
+            // art, at the split target and never at the parent impact.
+            if let Event::SplitImpact {
+                target,
+                x,
+                y,
+                origin: Some(origin),
+                ..
+            } = *event
+            {
+                if let Some(name) = origin
+                    .weapon
+                    .and_then(|weapon| bank.impact_effect(weapon, origin.damage))
+                {
+                    self.push(
+                        bank,
+                        Effect {
+                            shooter: None,
+                            impact_target: (target != 0).then_some(target),
+                            offset: (0., 0.),
+                            window: None,
+                            name,
+                            x,
+                            y,
+                            born: tick,
+                            foundation: None,
+                        },
+                    );
+                }
+                continue;
+            }
             if let Event::Impact {
                 target,
                 x,

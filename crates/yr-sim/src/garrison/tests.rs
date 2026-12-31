@@ -237,6 +237,7 @@ fn next_hit(sim: &mut Sim, damage: i64) {
         y,
         damage,
         owner: 99,
+        house: None,
         origin: None,
         target: 1,
         speed: Fix::ONE,

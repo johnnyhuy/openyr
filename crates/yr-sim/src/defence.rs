@@ -569,6 +569,7 @@ impl Sim {
                 });
                 shots.fire(
                     b.id,
+                    b.owner,
                     start,
                     found.weapon,
                     (found.target, found.armor),
