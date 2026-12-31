@@ -14,6 +14,8 @@
 
 mod all_selection;
 mod base_navigation;
+#[cfg(test)]
+mod beam_tests;
 mod camera;
 #[cfg(test)]
 mod combat_depth_tests;
