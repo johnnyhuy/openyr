@@ -173,7 +173,7 @@ The other choices are constants in `ai/defences.rs` and `ai/defences/sites.rs`.
 | Bunkers | One at a time until soldiers fill it or 2,700 ticks pass without another coming |
 | No room once built | Kept for 1,800 ticks, then cancelled and paid back. Nothing more is ordered for 2,700 ticks, and up to four times that when it keeps happening |
 | Spread | At least 6 cells apart while there is room, nearest the enemy first |
-| Kept clear | 3 cells before a factory door, 2 round a refinery and a line from it to the nearest ore |
+| Kept clear | 3 cells before a factory door, 2 round a refinery, and lines from it to the nearest ore and to the ore that miners are working |
 | Round each one | A ring of cells that a tank could drive, with no ore in it |
 | After a loss | Nothing within 4 cells of that spot for 2,700 ticks. The last 16 losses count |
 
@@ -182,11 +182,13 @@ a cliff breaks it, so a defence never closes a gap between two buildings.
 Units are not counted. The base can still build something else beside the
 defence later.
 
-A shortage of power is answered with a power plant before anything else. An
-extra plant also comes before a defence that would leave less than
-`PowerSurplus` spare. The first plant goes where it always did. Extra ones,
-and a radar or battle lab bought for a defence, go to the side away from the
-enemy if there is room with the same clearances. If not, the search the
+A shortage of power is answered with a power plant before anything else, once
+it can be paid for outright. Bought on the income of a base under attack, it
+took the place of the soldiers holding that base. An extra plant also comes
+before a defence that would leave less than `PowerSurplus` spare. The first
+plant goes where it always did. Extra ones, and a radar or battle lab bought
+for a defence, go to the side away from the enemy if there is room with the
+same clearances. If not, the search the
 computer uses for its other buildings may put them anywhere. A finished one
 that fits nowhere is given up in the same way as a defence.
 
@@ -211,23 +213,28 @@ guard post.
 
 | After 20 minutes | Allied before | Allied after | Soviet before | Soviet after |
 | --- | --- | --- | --- | --- |
-| Defences | 0 | 1.8 | 0 | 6.6 |
-| Credits | 4,682 | 2,585 | 11,228 | 2,591 |
-| Ticks short of power | 12,716 | 1,116 | 0 | 0 |
-| Units | 13.7 | 13.7 | 12.9 | 12.8 |
+| Defences | 0 | 1.8 | 0 | 6.9 |
+| Credits | 4,682 | 2,593 | 11,228 | 2,581 |
+| Credits mined | 6,558 | 6,558 | 6,680 | 6,550 |
+| Ticks short of power | 12,716 | 3,977 | 0 | 0 |
+| Units | 13.7 | 13.7 | 12.9 | 12.7 |
 | Attack waves | 3.0 | 3.0 | 2.1 | 2.1 |
 
-A Yuri computer played the same match as before.
+A Yuri computer played the same match as before. No miner stopped for good.
+A Soviet miner took 1,292 ticks a trip against 1,285, so in some matches its
+last load came in just after the 20 minutes.
 
-In a harder set the human's side also sent four tanks every two minutes. At
-ten minutes 12 tanks attacked together. The Soviet computer destroyed all 12
-in 60 matches out of 60, against 54 before. It kept its yard in 50, against
-49. The Allied computer did so in 10 out of 53, against 13 before.
+In a harder set the human's side also sent four tanks every two minutes. The
+same map and seed were played before and after. The Allied computer still had
+its yard after 20 minutes in 523 matches of 1,260, against 526. It gained 16
+and lost 19, which is no more than chance.
 
-The Allied computer is a little weaker under steady attack. It earns about
-1,500 credits in five minutes from one miner, and defences and power plants
-take some of what its army would use. Without the 12 tanks it still had its
-yard after 20 minutes in 22 matches out of 60, against 25.
+In another set 12 tanks attacked together at ten minutes. The Soviet computer
+destroyed all 12 in 118 matches of 120, against 106. The Allied computer did
+so in 52 of 217, against 50.
+
+In an optimised build the slowest decision took up to 0.3 ms longer, with a
+full base and about 620 units on a large map.
 
 ### Left for later
 
