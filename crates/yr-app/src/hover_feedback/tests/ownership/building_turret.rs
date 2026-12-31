@@ -484,7 +484,14 @@ fn building_turret_follows_depth_construction_firing_capture_sale_and_terrain_ca
     assert_ne!(aimed, 0);
     let builds_before = fresh.terrain_frame.visibility_builds;
     let after_shot = render_with_terrain(&mut fresh);
-    assert_ne!(after_shot, before_shot);
+    let moved_red = before_shot
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(after_shot.as_chunks::<4>().0)
+        .filter(|(&before, &after)| !is_red(before) && is_red(after))
+        .count();
+    assert!(moved_red > 10, "turret silhouette did not rotate on fire");
     assert_eq!(
         (
             fresh.terrain_frame.resampled,
