@@ -294,6 +294,7 @@ impl Sim {
             for (&slot, w) in slots {
                 crate::save::weapon(*w)?;
                 let fires = match slot {
+                    // Only bounded, like the weapon a unit carries itself.
                     PRIMARY => true,
                     SECONDARY => w.hurts(),
                     OCCUPANT => self

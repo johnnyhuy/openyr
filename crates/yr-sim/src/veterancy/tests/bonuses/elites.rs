@@ -280,16 +280,20 @@ fn an_elite_carrier_fires_the_elite_weapon_of_its_passengers_slot() {
         assert_eq!(volley(&mut sim, van, enemy), (damage, ticks), "{rank:?}");
     }
     // The repair arm is a slot like any other. 90 * 1.1 = 99 at 90 percent.
-    let (mut sim, van) = manned("", MEDIC, Elite);
-    let hurt = soldier(&mut sim, TANK, (7, 5), Rookie);
-    find(&mut sim, hurt).hp = 1_000;
-    let repair = Command::RepairVehicle {
-        id: van,
-        target: hurt,
-    };
-    step(&mut sim, &[repair]);
-    run_until(&mut sim, "repair", |s| hp(s, hurt) > 1_000);
-    assert_eq!(hp(&sim, hurt), 1_000 + 89);
+    // One that never reloads leaves the usual arm in place, 50 * 1.1 = 55.
+    for (arm, repaired) in [("", 89), ("[MendE]\nROF=0\n", 49)] {
+        let (mut sim, van) = manned(arm, MEDIC, Elite);
+        let hurt = soldier(&mut sim, TANK, (7, 5), Rookie);
+        find(&mut sim, hurt).hp = 1_000;
+        let repair = Command::RepairVehicle {
+            id: van,
+            target: hurt,
+        };
+        step(&mut sim, &[repair]);
+        run_until(&mut sim, "repair", |s| hp(s, hurt) > 1_000);
+        assert_eq!(hp(&sim, hurt), 1_000 + repaired);
+        assert!(sim.save_bytes().is_ok(), "{arm}");
+    }
     // Slot four has an elite name and no weapon, so it stays empty. The van
     // fires its own first weapon instead.
     let gap = "[Rifle]\nIFVMode=3\n";
@@ -562,6 +566,19 @@ fn a_window_soldier_fires_an_elite_area_round() {
     find(&mut sim, id).cooldown = 900;
     // 80 * 1.2 = 96, then 105.
     assert_eq!(landed(sim, near), wide(105));
+}
+
+#[test]
+fn a_window_keeps_the_usual_shell_when_the_elite_weapon_is_too_weak_for_it() {
+    // Half of SmallE is nothing. Half of 55 is 27, then 29 with FIREPOWER.
+    let weak = "[Rifle]\nPrimary=Lob\nOccupyWeapon=none\nEliteOccupyWeapon=none\n\
+        [SmallE]\nDamage=1\n[CombatDamage]\nOccupyDamageMultiplier=.5\n";
+    let (mut sim, _, _) = posted(weak, Elite);
+    let near = [(14, 11), (14, 12)].map(|at| dummy(&mut sim, at));
+    run_until(&mut sim, "launch", |s| !s.projectiles().is_empty());
+    let id = sim.projectiles()[0].origin.unwrap().shooter;
+    find(&mut sim, id).cooldown = 900;
+    assert_eq!(landed(sim, near), area(29));
 }
 
 /// Damage of each round this unit fires over so many ticks, by tick.
@@ -1081,7 +1098,7 @@ fn a_shot_must_come_from_a_weapon_the_unit_can_have_had() {
     // rank of that set has. TestDamage=70 is 77 with FIREPOWER.
     let (sim, _, _) = airborne(RACK, Elite);
     type Edit = fn(&mut crate::Projectile);
-    let edits: [(&str, Edit); 3] = [
+    let edits: [(&str, Edit); 4] = [
         ("the ordinary set", |p| {
             p.launch.as_mut().unwrap().elite = false;
         }),
@@ -1089,11 +1106,40 @@ fn a_shot_must_come_from_a_weapon_the_unit_can_have_had() {
             p.origin.as_mut().unwrap().damage = 70;
         }),
         ("an unmarked area", |p| p.blast = None),
+        // The first slot of the elite set without the bonus, 256 + 64. The
+        // area and both damages agree, and still no elite fires them.
+        ("a rookie's damage and area", |p| {
+            p.origin.as_mut().unwrap().damage = 70;
+            p.damage = 35;
+            p.blast = serde_json::from_value(serde_json::json!([4, 320])).unwrap();
+        }),
     ];
     for (name, edit) in edits {
         let mut changed = sim.clone();
         edit(&mut changed.projectiles[0]);
         assert!(changed.validate_save().is_err(), "{name}");
+    }
+
+    // The second missile of a pair waits with the interval of the rank that
+    // fired the first. ROF=40 is 24 for a veteran, and 20 is 12 for an elite.
+    let mut sim = with("");
+    let enemy = dummy(&mut sim, (13, 5));
+    let rack = soldier(&mut sim, RACK, (28, 20), Rookie);
+    let u = find(&mut sim, rack);
+    (u.x, u.y) = (centre(5), centre(5));
+    step(&mut sim, &[attack(rack, enemy)]);
+    for (rank, accepted) in [
+        (Rookie, &[40][..]),
+        (Veteran, &[24, 40]),
+        (Elite, &[12, 24, 40]),
+    ] {
+        give(&mut sim, rack, rank);
+        for cooldown in 0..50 {
+            let mut changed = sim.clone();
+            find(&mut changed, rack).cooldown = cooldown;
+            let ok = accepted.contains(&cooldown);
+            assert_eq!(changed.validate_save().is_ok(), ok, "{rank:?} {cooldown}");
+        }
     }
 
     // A pending burst has the interval of the weapon and rank that began it:
