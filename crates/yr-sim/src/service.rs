@@ -102,16 +102,19 @@ impl Sim {
         }
     }
 
-    pub(crate) fn sell_structure(&mut self, id: u32, cost: i64, percent: Decimal) {
+    /// The structure a sale would remove, or nothing when it is refused.
+    pub(crate) fn sale(&self, id: u32, cost: i64, percent: Decimal) -> Option<usize> {
         if !(0..=i64::from(i32::MAX)).contains(&cost) || !(0..=1_000_000).contains(&percent.units())
         {
-            return;
+            return None;
         }
-        let Some(index) = self
-            .buildings
+        self.buildings
             .iter()
             .position(|b| b.id == id && b.owner == OWNER_PLAYER && b.hp > 0)
-        else {
+    }
+
+    pub(crate) fn sell_structure(&mut self, id: u32, cost: i64, percent: Decimal) {
+        let Some(index) = self.sale(id, cost, percent) else {
             return;
         };
         let building = self.buildings.remove(index);

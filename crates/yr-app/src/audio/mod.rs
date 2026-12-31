@@ -688,16 +688,25 @@ impl AudioScene {
         }) {
             self.voice(tick, id, Bus::Response, keys);
         }
-        for cmd in commands {
+        if !commands
+            .iter()
+            .any(|cmd| matches!(cmd, Command::Produce { .. }))
+        {
+            return;
+        }
+        let mut preview = session.sim.queue_preview(&[]);
+        for &cmd in commands {
+            let queued = preview.apply(cmd);
             if let Command::Produce { factory, .. } = cmd {
                 let role = factory.role();
-                if session
-                    .sim
-                    .buildings()
-                    .iter()
-                    .any(|b| b.owner == OWNER_PLAYER && b.role == role)
+                if queued
+                    && session
+                        .sim
+                        .buildings()
+                        .iter()
+                        .any(|b| b.owner == OWNER_PLAYER && b.role == role)
                 {
-                    let name = if *factory == Factory::Infantry {
+                    let name = if factory == Factory::Infantry {
                         "EVA_Training"
                     } else {
                         "EVA_Building"

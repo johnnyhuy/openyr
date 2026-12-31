@@ -1057,3 +1057,18 @@ An empty table is omitted, so a save from before this change keeps the
 same bytes and hash. Loading rejects a charge without a living lab, a
 timer past its rules length, and a shield on a missing building. Restart
 keeps the table the save already had.
+
+## Build limits (#1815)
+
+A new match stores a `build_limits` table after the setup fingerprint when
+any kind in the match has `BuildLimit=`. The table holds the clamped limit
+per kind and, for negative limits, the non-zero match completion count per
+kind. An empty table is omitted from saves and hashes (`BLDLMT01` and
+`BLDCNT01`), so older saves keep the same bytes, state hash, and setup key,
+keep any multiple standing copies, and stay without limits across restarts.
+Loading rejects build limits on legacy-kernel saves, `i32::MIN` limits,
+completion counts without matching negative limits, zero or over-cap
+completion counts, queued orders for zero-limit kinds, and queued plus
+completed counts past a negative limit. Positive limits may exceed their cap
+on load because captures and map setup are allowed past the limit. Restart
+keeps whether the loaded save enforced build limits.

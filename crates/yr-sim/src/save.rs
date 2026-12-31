@@ -98,6 +98,7 @@ impl Sim {
             building.experience = 0;
         }
         setup.force_shield = Default::default();
+        setup.build_limits = Default::default();
         for unit in &mut setup.units {
             unit.rack = None;
             unit.burst = None;
@@ -610,6 +611,7 @@ impl Sim {
         self.charge_turrets.validate()?;
         self.validate_gattlings()?;
         self.validate_force_shield()?;
+        self.validate_build_limits()?;
         for (&id, job) in &self.repairs {
             let b = self.buildings.iter().find(|b| {
                 b.id == id && b.owner == crate::OWNER_PLAYER && b.hp > 0 && b.hp < b.max_hp

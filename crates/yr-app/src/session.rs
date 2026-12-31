@@ -888,6 +888,7 @@ pub struct SetupMode {
     elite_weapons: bool,
     charge_turrets: bool,
     gattlings: bool,
+    build_limits: bool,
     force_shield: bool,
     walk_out: bool,
     roll_out: bool,
@@ -907,6 +908,7 @@ impl From<MatchRules> for SetupMode {
             elite_weapons: true,
             charge_turrets: true,
             gattlings: true,
+            build_limits: true,
             force_shield: true,
             walk_out: true,
             roll_out: true,
@@ -981,6 +983,7 @@ pub(crate) fn load_with_setup(
         elite_weapons: mode.elite_weapons,
         charge_turrets: mode.charge_turrets,
         gattlings: mode.gattlings,
+        build_limits: mode.build_limits,
         force_shield: mode.force_shield,
         walk_out: mode.walk_out,
         roll_out: mode.roll_out,
@@ -1162,6 +1165,7 @@ pub fn setup(
             elite_weapons: true,
             charge_turrets: true,
             gattlings: true,
+            build_limits: true,
             force_shield: true,
             walk_out: true,
             roll_out: true,
@@ -1262,6 +1266,7 @@ struct MatchSetup<'a> {
     elite_weapons: bool,
     charge_turrets: bool,
     gattlings: bool,
+    build_limits: bool,
     force_shield: bool,
     walk_out: bool,
     roll_out: bool,
@@ -1293,6 +1298,7 @@ fn setup_profile(
         elite_weapons,
         charge_turrets,
         gattlings,
+        build_limits,
         force_shield,
         walk_out,
         roll_out,
@@ -1745,6 +1751,9 @@ fn setup_profile(
         // Part two of #1785 saved ranks that kept the ordinary weapons.
         if elite_weapons {
             sim.configure_elite_weapons(&kinds, rules);
+        }
+        if build_limits {
+            sim.configure_build_limits(&kinds, rules);
         }
     }
     let sight: Vec<_> = kinds
@@ -2718,6 +2727,7 @@ impl Session {
                 elite_weapons: self.sim.arms_elites(),
                 charge_turrets: self.sim.arms_charge_turrets(),
                 gattlings: self.sim.spins_gattlings(),
+                build_limits: self.sim.enforces_build_limits(),
                 force_shield: self.sim.force_shield_enabled(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
                 roll_out: self
@@ -2751,6 +2761,9 @@ impl Session {
 
     /// Show newly unlocked icons and keep existing orders reachable for cancellation.
     pub(crate) fn slot_visible(&self, slot: usize) -> bool {
+        if u16::try_from(slot).is_ok_and(|kind| self.sim.build_limit_hides(PLAYER, kind)) {
+            return false;
+        }
         !self.match_config.mobile_start
             || self.can_build(slot)
             || self
@@ -2768,20 +2781,23 @@ impl Session {
     /// Payment is gradual. A dim slot can still be queued with insufficient credits.
     pub fn slot_available(&self, slot: usize) -> bool {
         self.slot_ready(slot)
-            || self
-                .buildables
-                .get(slot)
-                .is_some_and(|b| self.sim.credits() >= b.cost && self.can_build(slot))
+            || self.buildables.get(slot).is_some_and(|b| {
+                self.sim.credits() >= b.cost
+                    && self.can_build(slot)
+                    && u16::try_from(slot)
+                        .is_ok_and(|kind| self.sim.within_build_limit(PLAYER, kind))
+            })
     }
 
     /// Queue sidebar slot `slot`. `None` when out of range, when its
     /// prerequisites are missing, or its yard queue already has an order.
     pub fn produce(&self, slot: usize) -> Option<Command> {
-        self.produce_in(slot, self.sim.production())
+        self.produce_after(slot, &self.sim.queue_preview(&[]))
     }
 
-    fn produce_in(&self, slot: usize, queue: &[yr_sim::BuildOrder]) -> Option<Command> {
+    fn produce_after(&self, slot: usize, preview: &yr_sim::QueuePreview<'_>) -> Option<Command> {
         let b = self.buildables.get(slot)?;
+        let kind = u16::try_from(slot).ok()?;
         if self.match_config.mobile_start {
             if !self.can_build(slot) {
                 return None;
@@ -2789,12 +2805,12 @@ impl Session {
         } else if !self.prerequisites_met(slot) {
             return None;
         }
-        if b.factory.yard_queue_full(queue) {
+        if b.factory.yard_queue_full(preview.queue()) || !preview.within_limit(kind) {
             return None;
         }
         Some(Command::Produce {
             factory: b.factory,
-            kind: u16::try_from(slot).ok()?,
+            kind,
             product: b.product,
             cost: b.cost,
             ticks: b.ticks,
@@ -2924,8 +2940,9 @@ impl Session {
         pending: &[Command],
     ) -> Option<Command> {
         let b = self.buildables.get(slot)?;
-        let queue = self.sim.production_with_pending(pending);
-        if let Some(head) = queue
+        let preview = self.sim.queue_preview(pending);
+        if let Some(head) = preview
+            .queue()
             .iter()
             .find(|o| o.factory == b.factory)
             .filter(|o| usize::from(o.kind) == slot && !o.done())
@@ -2941,7 +2958,7 @@ impl Session {
         if right {
             self.cancel(slot)
         } else {
-            self.produce_in(slot, &queue)
+            self.produce_after(slot, &preview)
         }
     }
 
@@ -3681,6 +3698,59 @@ pub(crate) mod save_tests {
         assert!(current.sim.arms_charge_turrets());
         assert!(!older.sim.arms_charge_turrets());
         // Older saves are matched to their setup by this key.
+        assert_eq!(current.setup_hash, older.setup_hash);
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_build_limits() {
+        assert!(SetupMode::from(MatchRules::Current).build_limits);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse("[InfantryTypes]\n0=E1\n[E1]\nCost=200\nBuildLimit=1\n"),
+            &Default::default(),
+        );
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session.sim.configure_build_limits(&["E1".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.enforces_build_limits(), current);
+            assert_eq!(restored.restart_mode().build_limits, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn build_limits_leave_the_setup_key_alone() {
+        let directory = crate::retail_directory();
+        if !directory.is_dir() {
+            eprintln!("skip: retail install not present");
+            return;
+        }
+        let load = |build_limits| {
+            let mode = SetupMode {
+                build_limits,
+                ..MatchRules::Current.into()
+            };
+            load_with_setup(
+                || AssetFs::open(&directory).map_err(|e| e.to_string()),
+                "EB1.MMX",
+                11,
+                StartOptions::default(),
+                MatchConfig::implicit(),
+                mode,
+                &|| false,
+            )
+            .unwrap()
+            .session
+        };
+        let [older, current] = [false, true].map(load);
+        assert!(current.sim.enforces_build_limits());
+        assert!(!older.sim.enforces_build_limits());
         assert_eq!(current.setup_hash, older.setup_hash);
     }
 

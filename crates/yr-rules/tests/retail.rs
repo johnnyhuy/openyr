@@ -719,3 +719,30 @@ fn retail_beam_rules_and_global_colors_match_installed_weapons() {
         assert_eq!(w.laser_duration, Some(15), "{}", w.id);
     }
 }
+
+#[test]
+fn retail_build_limits_match_installed_rules() {
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = AssetFs::open(&dir).unwrap();
+    let ini = fs.read_ini("RULESMD.INI").unwrap();
+    let rules = Rules::load(&ini, &fs.read_ini("ARTMD.INI").unwrap());
+    let mut buildings = 0usize;
+    let mut infantry = 0usize;
+    let mut other = 0usize;
+    for t in rules.technos() {
+        let raw = ini.section(&t.id).and_then(|s| s.get_i64("BuildLimit"));
+        assert_eq!(t.build_limit, raw, "{}", t.id);
+        if let Some(limit) = t.build_limit {
+            assert_eq!(limit, 1, "{}", t.id);
+            match t.kind {
+                TechnoKind::Building => buildings += 1,
+                TechnoKind::Infantry => infantry += 1,
+                _ => other += 1,
+            }
+        }
+    }
+    assert_eq!((buildings, infantry, other), (9, 3, 0));
+}

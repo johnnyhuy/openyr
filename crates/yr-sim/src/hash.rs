@@ -421,6 +421,7 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     sim.charge_turrets.hash(&mut h);
     sim.gattlings.hash(&mut h);
     sim.force_shield.hash(&mut h);
+    sim.build_limits.hash(&mut h);
     h.finish()
 }
 

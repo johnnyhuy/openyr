@@ -1994,3 +1994,65 @@ Every installed beam weapon uses an `Inviso=yes` projectile. These fields are
 presentation metadata and do not change simulation hashes or saves. Details of
 rendering, caps and uncalibrated choices live in
 [weapon beams](effects.md#weapon-beams-1805).
+
+## Build limits (#1815)
+
+`TechnoType.build_limit` parses `BuildLimit=` as an optional signed integer.
+Missing and unparseable values stay `None` (unlimited). In the installed
+`RULESMD.INI`, nine buildings (`NAIRON`, `GACSPH`, `GAWEAT`, `NAMISL`,
+`NACLON`, `GAOREP`, `NAINDP`, `YAGNTC`, `YAPPET`) and three infantry
+(`YURIPR`, `TANY`, `BORIS`) set `BuildLimit=1`.
+
+The simulation resolves `BuildLimit=` for each defined kind in a new match
+after the setup fingerprint, clamping signed values to `-i32::MAX..=i32::MAX`.
+Enforcement belongs to `yr-sim`, so clicks and repeated commands in the same
+tick meet the same check. Computer players are not held to build
+limits, so their production choices stay unchanged.
+
+The rules follow [ModEnc BuildLimit](https://modenc.renegadeprojects.com/BuildLimit)
+as summarized in #1815. None of this behaviour has been compared against the
+original game.
+
+- A positive limit caps what the human player owns plus what is in their
+  production queues (queued, actively building, on hold, or a finished
+  structure waiting to be placed). Owned entities count live field units,
+  units walking or rolling out of a factory, deployed infantry, transport
+  passengers, garrison occupants, standing buildings, and structures currently
+  packing. A construction vehicle deploying into a yard or a yard finishing
+  packing changes kind, so each kind is counted separately. Only ordinary
+  construction (`Command::Produce`) is refused. At the limit the sidebar icon
+  stays visible and dark, refuses new orders, and plays no accepted-order EVA
+  line. While that type is being built the icon shows its clock instead, a
+  finished structure can still be placed, and a right click still holds or
+  cancels. Cancelling, selling, or losing an owned copy opens
+  construction again on the tick the count drops below the limit. Selling
+  removes a structure immediately in `yr-sim`, and temporary control (mind
+  control) is not yet implemented, so ownership counts `owner` directly.
+- ModEnc notes an unexpected limitation in the original game where the last
+  copy of a limit above one cannot be queued in a row with the others. OpenYR
+  does not reproduce that limitation and allows queueing up to the full limit.
+- Capturing an enemy building with an engineer is allowed past `BuildLimit=`.
+  An order already in the player's queue when a capture pushes ownership past
+  the limit stays in the queue, finishes, and can still be placed; no new
+  order is accepted until total owned plus queued drops below the limit.
+- A negative limit counts how many copies the human player has completed
+  during the match (unit rollout via `Event::Produced` and structure
+  placement via `PlaceProduced`) plus any copies currently in the queue.
+  Cancelling before completion or placement does not spend the cap. Captures,
+  starting forces, map spawns, deployments, and free units do not increment
+  the negative completion counter. Once completions reach the magnitude of
+  the limit and no order remains in the queue, the sidebar icon disappears
+  permanently even if built copies are later lost or sold.
+- A zero limit refuses all human construction and never shows a sidebar icon.
+
+Owned counts for positive limits are cached on first use, so redrawing the
+sidebar scans units and buildings once rather than once per icon. The cache is
+cleared at the end of each tick. Within a tick it is cleared before an order
+that follows any command outside the queue, since that command may have changed
+what is owned.
+
+The sidebar and the announcer judge an order before the tick runs, from the
+orders and sales still waiting (`QueuePreview`). They do not foresee a vehicle
+that deploys in that same tick. If its structure has a limit, a click can be
+taken and spoken and then refused by the simulation. No installed type is
+affected.

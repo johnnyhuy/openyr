@@ -313,6 +313,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             elite_weapons: true,
             charge_turrets: true,
             gattlings: true,
+            build_limits: false,
             force_shield: true,
             walk_out: true,
             roll_out: true,
