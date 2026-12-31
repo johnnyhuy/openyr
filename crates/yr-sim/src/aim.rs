@@ -40,5 +40,7 @@ pub(crate) fn on_target(heading: u8, bearing: u8) -> bool {
     clockwise.min(clockwise.wrapping_neg()) <= TOLERANCE
 }
 
+mod vehicles;
+
 #[cfg(test)]
 mod tests;

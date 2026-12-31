@@ -423,6 +423,13 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
             h.write_u64(u64::from(kind));
         }
     }
+    if let Some(weapons) = sim.free_aim() {
+        h.write_u64(u64::from_be_bytes(*b"AIMFIRST"));
+        h.write_u64(weapons.len() as u64);
+        for &source in weapons {
+            h.write_u64(source);
+        }
+    }
     sim.crushing.hash(&mut h);
     sim.explosions.hash(&mut h);
     sim.veterancy.hash(&mut h);
