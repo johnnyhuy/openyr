@@ -1,7 +1,7 @@
 //! A structure's own primary weapon is independent of any occupant guns.
 use crate::{
     burst::{self, Pending},
-    combat::{instant_fire, PRIMARY},
+    combat::{instant_fire, InstantFire, PRIMARY},
     hash::Hasher,
     save::{require, SaveError},
     Building, Event, Shots, Sim, WeaponSpec, OWNER_NEUTRAL, OWNER_PLAYER,
@@ -95,10 +95,16 @@ impl Sim {
             let Some(weapon) = WeaponSpec::trigger(rules, &primary.id) else {
                 continue;
             };
+            let fire = instant_fire(rules, primary);
+            // Civilian monuments keep their silence in this slice. Their
+            // beam weapons stay off until the original game shows how a
+            // neutral, captured or player given monument behaves.
+            let civilian_beam =
+                fire == Some(InstantFire::Beam) && t.tech_level.is_some_and(|level| level < 0);
             if primary.missile.is_some()
                 || !valid_gun(weapon)
-                || (weapon.projectile_speed == crate::Fix::ZERO
-                    && instant_fire(rules, primary).is_none())
+                || civilian_beam
+                || (weapon.projectile_speed == crate::Fix::ZERO && fire.is_none())
             {
                 continue;
             }

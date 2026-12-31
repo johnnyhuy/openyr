@@ -1,5 +1,5 @@
 use super::*;
-use crate::{terrain::Loco, Command, Fix, Role, TerrainGrid, OWNER_ENEMY};
+use crate::{terrain::Loco, Command, EngineerAction, Fix, Role, TerrainGrid, OWNER_ENEMY};
 use yr_formats::IniFile;
 
 fn setup(owner: u8) -> Sim {
@@ -205,8 +205,8 @@ fn instant_guns_check_power_and_manual_range_and_reject_special_effects() {
     for (flags, online, fires) in [
         ("", true, true),
         ("", false, false),
-        ("[Round]\nIsLaser=yes", true, false),
-        ("[Round]\nIsElectricBolt=yes", true, false),
+        ("[Round]\nIsLaser=yes", true, true),
+        ("[Round]\nIsElectricBolt=yes", true, true),
         ("[Shot]\nInviso=no", true, false),
         ("[Shot]\nFlakScatter=yes", true, false),
         ("[Hit]\nMindControl=yes", true, false),
@@ -237,4 +237,284 @@ fn instant_guns_check_power_and_manual_range_and_reject_special_effects() {
         assert_eq!(s.buildings()[2].hp, if fires { 490 } else { 500 });
         assert!(s.projectiles().is_empty());
     }
+}
+
+fn beam_sim(owner: u8, flag: &str, kinds: &[&str]) -> Sim {
+    let data = IniFile::parse(&format!(
+        "[BuildingTypes]\n0=Battery\n1=Plant\n[InfantryTypes]\n0=Worker\n\
+         [Battery]\nPrimary=Beam\nPowered=yes\nCapturable=yes\n\
+         [Plant]\n[Worker]\nEngineer=yes\n\
+         [Beam]\nDamage=50\nROF=7\nRange=7\nProjectile=InvisibleHigh\nWarhead=Electric\n{flag}\n\
+         [InvisibleHigh]\nInviso=yes\n\
+         [Electric]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%"
+    ));
+    let rules = Rules::load(&data, &IniFile::default());
+    let kinds: Vec<String> = kinds.iter().map(|s| s.to_string()).collect();
+    let mut s = Sim::new(23);
+    s.set_terrain(TerrainGrid::new(0, 0, 32, 32));
+    s.configure_target_rules(&kinds, &rules);
+    s.configure_minimum_ranges(&kinds, &rules);
+    s.configure_bursts(&kinds, &rules);
+    s.configure_defences(&kinds, &rules);
+    s.configure_engineers(&kinds, &rules);
+    s.step(&[site(0, 8, owner, -50), site(1, 2, owner, 100)]);
+    s.drain_events();
+    s
+}
+
+fn beam_target(s: &mut Sim, x: i32, loco: Loco, owner: u8) -> u32 {
+    let id = s.next_id_peek();
+    s.step(&[
+        Command::Spawn {
+            kind: 3,
+            x: Fix::from_raw(x),
+            y: Fix::from_int(9),
+            loco,
+            speed: Fix::ZERO,
+            hp: 1000,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner { id, owner },
+    ]);
+    id
+}
+
+fn hp(s: &Sim, id: u32) -> i64 {
+    s.units().iter().find(|u| u.id == id).unwrap().hp
+}
+
+#[test]
+fn beam_guns_hit_ground_at_the_installed_damage_and_reload_without_a_projectile() {
+    for flag in ["IsLaser=yes", "IsElectricBolt=yes"] {
+        let mut s = beam_sim(
+            OWNER_PLAYER,
+            &format!("[Beam]\n{flag}"),
+            &["Battery", "Plant", "Worker", "Target"],
+        );
+        let target = beam_target(&mut s, 14 * 256, Loco::Track, OWNER_ENEMY);
+        assert_eq!(shots(&mut s), [(target, false)], "{flag}");
+        assert_eq!(hp(&s, target), 950, "{flag}");
+        assert!(s.projectiles().is_empty());
+        for step in 1..=7 {
+            s.step(&[]);
+            assert_eq!(!shots(&mut s).is_empty(), step == 7, "{flag} step {step}");
+        }
+        assert_eq!(hp(&s, target), 900);
+        let neighbour = beam_target(&mut s, 14 * 256 + 128, Loco::Track, OWNER_ENEMY);
+        s.step(&[]);
+        assert_eq!(
+            hp(&s, neighbour),
+            1000,
+            "beam warheads in this fixture have no spread: {flag}"
+        );
+    }
+}
+
+#[test]
+fn beam_guns_stop_at_the_range_edge_and_never_fire_at_aircraft() {
+    for (x, fires) in [(17 * 256, true), (17 * 256 + 1, false)] {
+        let mut s = beam_sim(
+            OWNER_PLAYER,
+            "[Beam]\nIsElectricBolt=yes",
+            &["Battery", "Plant", "Worker", "Target"],
+        );
+        let target = beam_target(&mut s, x, Loco::Track, OWNER_ENEMY);
+        assert_eq!(!shots(&mut s).is_empty(), fires, "x {x}");
+        assert_eq!(hp(&s, target), if fires { 950 } else { 1000 });
+    }
+    let mut s = beam_sim(
+        OWNER_PLAYER,
+        "[Beam]\nIsLaser=yes",
+        &["Battery", "Plant", "Worker", "Target"],
+    );
+    let air = beam_target(&mut s, 14 * 256, Loco::Fly, OWNER_ENEMY);
+    for _ in 0..16 {
+        s.step(&[]);
+    }
+    assert!(shots(&mut s).is_empty());
+    assert_eq!(hp(&s, air), 1000);
+    assert!(!s.can_order_defence_attack(1, air));
+}
+
+#[test]
+fn beam_guns_follow_power_sight_and_the_computers_owner() {
+    let mut s = beam_sim(
+        OWNER_ENEMY,
+        "[Beam]\nIsElectricBolt=yes",
+        &["Battery", "Plant", "Worker", "Target"],
+    );
+    let target = beam_target(&mut s, 14 * 256, Loco::Track, OWNER_PLAYER);
+    assert_eq!(
+        shots(&mut s),
+        [(target, false)],
+        "an enemy site defends itself"
+    );
+    s.step(&[Command::Destroy { id: 2 }]);
+    for _ in 0..10 {
+        s.step(&[]);
+    }
+    assert!(shots(&mut s).is_empty(), "power loss stops the beam");
+    assert_eq!(hp(&s, target), 950);
+    s.step(&[site(1, 2, OWNER_ENEMY, 100)]);
+    assert_eq!(
+        shots(&mut s),
+        [(target, false)],
+        "restored power resumes fire"
+    );
+    assert_eq!(hp(&s, target), 900);
+
+    let mut hidden = beam_sim(
+        OWNER_PLAYER,
+        "[Beam]\nIsLaser=yes",
+        &["Battery", "Plant", "Worker", "Target"],
+    );
+    hidden.enable_exploration(vec![0; 8]);
+    let unseen = beam_target(&mut hidden, 14 * 256, Loco::Track, OWNER_ENEMY);
+    hidden.step(&[]);
+    assert!(shots(&mut hidden).is_empty());
+    assert_eq!(hp(&hidden, unseen), 1000);
+}
+
+#[test]
+fn beam_guns_take_manual_orders_stop_and_do_not_fire_after_sale_or_destruction() {
+    let mut s = beam_sim(
+        OWNER_PLAYER,
+        "[Beam]\nIsLaser=yes",
+        &["Battery", "Plant", "Worker", "Target"],
+    );
+    s.step(&[site(1, 15, OWNER_ENEMY, 0)]);
+    let plant = s.buildings()[2].id;
+    assert!(s.can_order_defence_attack(1, plant));
+    s.step(&[Command::Attack {
+        id: 1,
+        target: plant,
+    }]);
+    assert_eq!(s.buildings()[2].hp, 450, "a manual order hits a building");
+    assert_eq!(s.defence_attack_order(1), Some(plant));
+    s.step(&[Command::Stop { id: 1 }]);
+    assert_eq!(s.defence_attack_order(1), None);
+    for _ in 0..10 {
+        s.step(&[]);
+    }
+    assert_eq!(s.buildings()[2].hp, 450);
+
+    for sell in [true, false] {
+        let mut s = beam_sim(
+            OWNER_PLAYER,
+            "[Beam]\nIsElectricBolt=yes",
+            &["Battery", "Plant", "Worker", "Target"],
+        );
+        let target = beam_target(&mut s, 14 * 256, Loco::Track, OWNER_ENEMY);
+        assert_eq!(shots(&mut s), [(target, false)]);
+        if sell {
+            s.step(&[Command::Sell {
+                id: 1,
+                cost: 100,
+                percent: yr_rules::Decimal::ONE,
+            }]);
+        } else {
+            s.step(&[Command::Destroy { id: 1 }]);
+        }
+        for _ in 0..14 {
+            s.step(&[]);
+        }
+        assert!(shots(&mut s).is_empty(), "sell {sell}");
+        assert_eq!(hp(&s, target), 950, "sell {sell}");
+        assert!(Sim::from_save_bytes(&s.save_bytes().unwrap()).is_ok());
+    }
+}
+
+#[test]
+fn beam_guns_survive_a_save_on_every_tick_and_reject_hostile_batteries() {
+    let mut s = beam_sim(
+        OWNER_PLAYER,
+        "[Beam]\nIsElectricBolt=yes",
+        &["Battery", "Plant", "Worker", "Target"],
+    );
+    let target = beam_target(&mut s, 14 * 256, Loco::Track, OWNER_ENEMY);
+    for _ in 0..16 {
+        let bytes = s.save_bytes().unwrap();
+        let mut restored = Sim::from_save_bytes(&bytes).unwrap();
+        assert_eq!(restored.save_bytes().unwrap(), bytes);
+        s.step(&[]);
+        restored.step(&[]);
+        assert_eq!(s.state_hash(), restored.state_hash());
+        assert_eq!(s.drain_events(), restored.drain_events());
+    }
+    assert!(hp(&s, target) < 1000);
+    for n in 0..4 {
+        let mut bad = s.clone();
+        match n {
+            0 => bad.defences.guns.get_mut(&0).unwrap().weapon.damage = 0,
+            1 => bad.defences.guns.get_mut(&0).unwrap().weapon.range = Fix::ZERO,
+            2 => bad.defences.active.get_mut(&1).unwrap().remaining = 8,
+            _ => {
+                bad.defences.active.insert(2, Battery::default());
+            }
+        }
+        assert!(bad.save_bytes().is_err(), "hostile case {n}");
+    }
+    let mut old = beam_sim(
+        OWNER_PLAYER,
+        "[Beam]\nIsLaser=yes",
+        &["Battery", "Plant", "Worker", "Target"],
+    );
+    old.defences = Defences::default();
+    let bytes = old.save_bytes().unwrap();
+    assert!(!String::from_utf8_lossy(&bytes).contains("defences"));
+    let mut copy = Sim::from_save_bytes(&bytes).unwrap();
+    assert_eq!(
+        copy.save_bytes().unwrap(),
+        bytes,
+        "an older save keeps its bytes"
+    );
+    let target = beam_target(&mut copy, 14 * 256, Loco::Track, OWNER_ENEMY);
+    copy.step(&[]);
+    assert!(shots(&mut copy).is_empty());
+    assert_eq!(hp(&copy, target), 1000);
+}
+
+#[test]
+fn a_captured_beam_site_fires_for_its_new_owner() {
+    let mut s = beam_sim(
+        OWNER_ENEMY,
+        "[Beam]\nIsElectricBolt=yes",
+        &["Battery", "Plant", "Worker", "Target"],
+    );
+    // The player plant supplies the captured site once it changes hands.
+    s.step(&[site(1, 20, OWNER_PLAYER, 100)]);
+    let engineer = s.next_id_peek();
+    s.step(&[
+        Command::Spawn {
+            kind: 2,
+            x: Fix::from_int(7) + Fix::from_raw(128),
+            y: Fix::from_int(8) + Fix::from_raw(128),
+            loco: Loco::Foot,
+            speed: Fix::from_raw(128),
+            hp: 90,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: engineer,
+            owner: OWNER_PLAYER,
+        },
+    ]);
+    s.step(&[Command::Engineer {
+        id: engineer,
+        building: 1,
+        action: EngineerAction::Capture,
+    }]);
+    for _ in 0..4 {
+        s.step(&[]);
+        if s.buildings()[0].owner == OWNER_PLAYER {
+            break;
+        }
+    }
+    assert_eq!(s.buildings()[0].owner, OWNER_PLAYER);
+    s.drain_events();
+    let target = beam_target(&mut s, 14 * 256, Loco::Track, OWNER_ENEMY);
+    assert_eq!(shots(&mut s), [(target, false)]);
+    assert_eq!(hp(&s, target), 950);
 }
