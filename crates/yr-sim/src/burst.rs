@@ -74,7 +74,7 @@ impl Sim {
             .is_some_and(|t| t.loco == crate::terrain::Loco::Fly);
         let fired = |rank| {
             let tables = self.tables_at(u.kind, rank);
-            let Some((mode, w)) = self.armament_at(u, rank) else {
+            let Some((mode, w)) = self.armament_against(u, rank, air) else {
                 return false;
             };
             let Some((w, secondary)) = crate::targets::Profile::select(

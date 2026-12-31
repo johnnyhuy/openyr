@@ -1348,3 +1348,171 @@ fn installed_prism_tank_uses_weapon_one_without_area_damage() {
     assert_eq!(hp(3), 100_000, "no friendly fire without CellSpread");
     assert_eq!(hp(4), 100_000, "no area damage without CellSpread");
 }
+
+/// The numbers are read off `rulesmd.ini` by hand. Heavy armour takes 10, 25
+/// and 40 percent of 25 from the three warheads on the ground. In the air an
+/// unarmoured target takes all of 25, 30 and 40.
+#[test]
+fn the_installed_gattling_tank_steps_through_its_stages() {
+    use yr_sim::{terrain::Loco, Rank, TerrainGrid, OWNER_ENEMY, OWNER_NEUTRAL, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    let gattling: Vec<_> = (rules.technos().filter(|t| t.gattling.is_some()))
+        .map(|t| t.id.as_str())
+        .collect();
+    assert_eq!(gattling, ["YTNK", "YAGGUN"]);
+    let g = rules.techno("YTNK").unwrap().gattling.as_ref().unwrap();
+    let ends: Vec<_> = (g.stages.iter())
+        .map(|s| (s.end.unwrap(), s.elite_end.unwrap()))
+        .collect();
+    assert_eq!(ends, [(200, 100), (400, 200), (600, 300)]);
+    assert_eq!((g.rate_up, g.rate_down), (1, 50));
+    let kinds: Vec<_> = rules.technos().map(|t| t.id.clone()).collect();
+    let index = |id: &str| kinds.iter().position(|s| s == id).unwrap() as u16;
+    let mut base = Sim::new(3);
+    base.set_terrain(TerrainGrid::new(0, 0, 64, 64));
+    base.configure_minimum_ranges(&kinds, &rules);
+    base.configure_bursts(&kinds, &rules);
+    base.configure_target_rules(&kinds, &rules);
+    base.configure_veterancy(&kinds, &rules);
+    base.configure_gattlings(&kinds, &rules);
+    base.configure_blasts(&kinds, &rules);
+    base.configure_elite_weapons(&kinds, &rules);
+    let spawn = |sim: &mut Sim, id: &str, x, owner, hp, armor, loco| {
+        let unit = sim.next_id_peek();
+        let primary = rules.techno(id).unwrap().primary.as_deref();
+        sim.step(&[
+            Command::Spawn {
+                kind: index(id),
+                x: Fix::from_int(x),
+                y: Fix::from_int(20),
+                loco,
+                speed: Fix::ZERO,
+                hp,
+                armor,
+                weapon: primary.and_then(|w| WeaponSpec::trigger(&rules, w)),
+            },
+            Command::AssignOwner { id: unit, owner },
+        ]);
+        unit
+    };
+    // The first shot of each stage and the reload after it, for tick 1 as
+    // the first shot. Stage 2 is reached at 201 or 101 and stage 3 at 401
+    // or 201, and both wait for the reload in progress.
+    for (elite, loco, armor, expected) in [
+        (
+            false,
+            Loco::Track,
+            5,
+            [(1, 16, 2), (209, 16, 6), (401, 16, 10)],
+        ),
+        (
+            false,
+            Loco::Fly,
+            0,
+            [(1, 16, 25), (209, 8, 30), (401, 4, 40)],
+        ),
+        (
+            true,
+            Loco::Track,
+            5,
+            [(1, 16, 2), (113, 16, 6), (209, 16, 10)],
+        ),
+        (
+            true,
+            Loco::Fly,
+            0,
+            [(1, 16, 25), (113, 8, 25), (201, 4, 25)],
+        ),
+    ] {
+        let mut sim = base.clone();
+        let tank = spawn(&mut sim, "YTNK", 20, OWNER_PLAYER, 1_000, 0, Loco::Track);
+        // An MCV is worth 3000 and an elite takes 3600.
+        for _ in 0..if elite { 2 } else { 0 } {
+            let mcv = spawn(&mut sim, "AMCV", 22, OWNER_ENEMY, 1, 0, Loco::Track);
+            while sim.units().iter().any(|u| u.id == mcv) {
+                sim.step(&[]);
+                assert!(sim.tick() < 500);
+            }
+        }
+        for _ in 0..40 {
+            sim.step(&[]);
+        }
+        let held = sim.units().iter().find(|u| u.id == tank).unwrap();
+        assert_eq!(sim.rank(held) == Rank::Elite, elite);
+        let target = spawn(&mut sim, "AMCV", 24, OWNER_NEUTRAL, 100_000, armor, loco);
+        sim.drain_events();
+        let mut shots = Vec::new();
+        for tick in 1..=440 {
+            let order = Command::Attack { id: tank, target };
+            sim.step(if tick == 1 {
+                std::slice::from_ref(&order)
+            } else {
+                &[]
+            });
+            let events = sim.drain_events();
+            let mode = events.iter().find_map(|e| match *e {
+                Event::Fired { mode, elite: e, .. } => {
+                    assert_eq!(e, elite);
+                    mode
+                }
+                _ => None,
+            });
+            let damage = events.iter().find_map(|e| match *e {
+                Event::Hit { damage, .. } => Some(damage),
+                _ => None,
+            });
+            assert_eq!(mode.is_some(), damage.is_some());
+            if let (Some(mode), Some(damage)) = (mode, damage) {
+                assert_eq!(mode % 2 == 1, loco == Loco::Fly);
+                shots.push((tick, mode / 2, damage));
+            }
+        }
+        for (stage, (first, reload, damage)) in expected.into_iter().enumerate() {
+            let own: Vec<_> = (shots.iter())
+                .filter(|s| usize::from(s.1) == stage)
+                .collect();
+            assert_eq!(own[0].0, first, "{elite} {loco:?} {stage}");
+            assert!(own.iter().all(|s| s.2 == damage), "{own:?}");
+            assert!(own.windows(2).all(|p| p[1].0 - p[0].0 == reload), "{own:?}");
+        }
+        if loco != Loco::Fly {
+            continue;
+        }
+        // Fill the timer and stop on a shot. The last stage reloads in four
+        // ticks, so the next shot leaves on the tick the order returns and
+        // names the stage the tank fell back to at 50 a tick.
+        let slot = |sim: &mut Sim, commands: &[Command]| {
+            sim.step(commands);
+            sim.drain_events().iter().find_map(|e| match *e {
+                Event::Fired { mode, .. } => mode,
+                _ => None,
+            })
+        };
+        for _ in 440..620 {
+            slot(&mut sim, &[]);
+        }
+        while slot(&mut sim, &[]).is_none() {}
+        let falls: &[_] = if elite {
+            &[(3, 1), (4, 0)]
+        } else {
+            &[(3, 2), (4, 1), (7, 1), (8, 0)]
+        };
+        for &(idle, stage) in falls {
+            let mut sim = sim.clone();
+            assert_eq!(slot(&mut sim, &[Command::Stop { id: tank }]), None);
+            for _ in 1..idle {
+                assert_eq!(slot(&mut sim, &[]), None);
+            }
+            let fired = slot(&mut sim, &[Command::Attack { id: tank, target }]);
+            assert_eq!(fired, Some(2 * stage + 1), "{elite} {idle}");
+        }
+    }
+}

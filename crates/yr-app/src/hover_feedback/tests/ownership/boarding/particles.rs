@@ -7,6 +7,7 @@ mod defence;
 mod empty_rack;
 mod first_step;
 mod fog;
+mod gattling;
 mod grade;
 mod height;
 mod impact_audio;

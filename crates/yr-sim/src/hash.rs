@@ -162,6 +162,9 @@ pub(crate) fn unit(h: &mut Hasher, u: &crate::Unit) {
     if let Some(rack) = &u.rack {
         rack.hash(h);
     }
+    if let Some(spin) = u.spin {
+        spin.hash(h);
+    }
     h.write_u64(u.attack.map_or(0, u64::from));
     h.write_u64(u64::from(u.shots));
     h.write_u64(u.role as u64);
@@ -416,6 +419,7 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     sim.veterancy.hash(&mut h);
     sim.elites.hash(&mut h);
     sim.charge_turrets.hash(&mut h);
+    sim.gattlings.hash(&mut h);
     sim.force_shield.hash(&mut h);
     h.finish()
 }

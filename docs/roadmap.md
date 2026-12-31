@@ -1122,6 +1122,13 @@ Johnny on 2026-10-31.
       matches (#1785). Saves from before this keep the ordinary weapons.
       Bouncing electricity is a plain hit. What a promotion does to a burst
       has not been compared with the original.
+- [x] Step the Gattling Tank through its three stages while it fires and back
+      when it stops, in new matches (#1808). Older saves keep the first
+      weapon. Reloading counts as firing. That choice and the falling back
+      have not been compared with the original.
+- [ ] Let the Gattling Cannon `YAGGUN` fire, with the same stages (#1808).
+- [ ] Offer the Gattling Tank in the Yuri vehicle list. Only a map or an
+      add-on can bring one into a match today (#1808).
 - [ ] Play the promotion sounds and let units that list `SCATTER` move out
       of danger (#1785).
 - [ ] Give the missiles of an elite `V3`, `DRED` and `BSUB` the elite damage

@@ -23,6 +23,7 @@ mod engineer;
 pub mod exploration;
 mod fix;
 mod garrison;
+mod gattling;
 mod harvest;
 mod hash;
 #[cfg(test)]
@@ -608,6 +609,9 @@ pub struct Unit {
     rack: Option<Box<launcher::Rack>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     burst: Option<burst::Pending>,
+    /// How far a gattling weapon has spun up. Absent at rest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    spin: Option<gattling::Spin>,
     pub attack: Option<u32>,
     /// Attack-move destination: resume towards it once no hostile is in range.
     guard: Option<(Fix, Fix)>,
@@ -781,6 +785,9 @@ pub struct Sim {
     /// Saves without this table leave numbered-only vehicles unarmed.
     #[serde(default, skip_serializing_if = "charge::ChargeTurrets::empty")]
     charge_turrets: charge::ChargeTurrets,
+    /// Saves without this table fire the first weapon of a gattling only.
+    #[serde(default, skip_serializing_if = "gattling::Gattlings::empty")]
+    gattlings: gattling::Gattlings,
     /// Saves without this table leave buildings unshielded.
     #[serde(default, skip_serializing_if = "force_shield::ForceShield::empty")]
     force_shield: force_shield::ForceShield,
@@ -876,6 +883,7 @@ impl Sim {
             veterancy: Default::default(),
             elites: Default::default(),
             charge_turrets: Default::default(),
+            gattlings: Default::default(),
             force_shield: Default::default(),
             events: Vec::new(),
             economies: std::collections::BTreeMap::new(),
@@ -1008,6 +1016,7 @@ impl Sim {
                         experience: 0,
                         rack: None,
                         burst: None,
+                        spin: None,
                         attack: None,
                         guard: None,
                         shots: 0,
@@ -2081,7 +2090,7 @@ impl Sim {
                 continue;
             }
             let launcher = reach.launcher.copied();
-            let secondary = reach.secondary;
+            let (mode, secondary) = (reach.mode, reach.secondary);
             let w = self.veterancy.armed(u, *reach.weapon);
             let tables = self.tables_for(u);
             let elite = tables.elite;
@@ -2161,6 +2170,7 @@ impl Sim {
                 spec.release(u, enemy_id, second);
             }
         }
+        self.turn_gattlings();
         self.defence_fire_phase(&mut shots);
         self.garrison_fire_phase(&mut shots);
         self.projectiles.extend(shots.spawned);
@@ -2645,6 +2655,7 @@ impl Sim {
             experience: 0,
             rack: None,
             burst: None,
+            spin: None,
             attack: None,
             guard: None,
             shots: 0,

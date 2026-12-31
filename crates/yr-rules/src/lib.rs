@@ -10,7 +10,9 @@
 //! game would compute differently.
 
 pub mod ai;
+mod gattling;
 mod missile;
+pub use gattling::{Gattling, GattlingStage};
 pub use missile::Missile;
 pub mod value;
 
@@ -211,6 +213,8 @@ pub struct TechnoType {
     pub weapons: BTreeMap<u8, String>,
     /// Same slot numbers as `weapons`. An elite entry never fills a gap there.
     pub elite_weapons: BTreeMap<u8, String>,
+    /// Set by `IsGattling=yes` with a `WeaponStages`.
+    pub gattling: Option<Gattling>,
     /// Building `SuperWeapon=`: the superweapon this structure grants.
     pub super_weapon: Option<String>,
     /// `Image=`, defaulting to the ID.
@@ -1232,6 +1236,7 @@ fn load_techno(
         ifv_mode: int(sec, "IFVMode").and_then(|n| n.try_into().ok()),
         weapons,
         elite_weapons,
+        gattling: gattling::load(sec),
         super_weapon: reference(sec, "SuperWeapon"),
         image,
         art: art_info,

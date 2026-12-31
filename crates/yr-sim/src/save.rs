@@ -93,6 +93,7 @@ impl Sim {
         setup.veterancy = Default::default();
         setup.elites = Default::default();
         setup.charge_turrets = Default::default();
+        setup.gattlings = Default::default();
         for building in &mut setup.buildings {
             building.experience = 0;
         }
@@ -100,6 +101,7 @@ impl Sim {
         for unit in &mut setup.units {
             unit.rack = None;
             unit.burst = None;
+            unit.spin = None;
             unit.landing = None;
             unit.exit_from = None;
             unit.rollout = None;
@@ -606,6 +608,7 @@ impl Sim {
         self.validate_veterancy()?;
         self.validate_elites()?;
         self.charge_turrets.validate()?;
+        self.validate_gattlings()?;
         self.validate_force_shield()?;
         for (&id, job) in &self.repairs {
             let b = self.buildings.iter().find(|b| {
