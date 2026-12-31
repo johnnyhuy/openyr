@@ -817,7 +817,7 @@ fn an_earlier_hit_in_the_same_phase_hides_its_dead_from_later_splits() {
 }
 
 #[test]
-fn old_matches_never_split_and_keep_their_hash() {
+fn new_matches_keep_splitting_after_a_reload() {
     let (mut sim, rules) = configured("");
     let comet = spec(&rules, "Comet");
     let (ids, _) = spawn(
@@ -980,4 +980,756 @@ fn decode_hex(text: &str) -> Vec<u8> {
         .step_by(2)
         .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
         .collect()
+}
+
+// --- Review fixes (#1804): each test below failed before its fix. ---
+
+fn spawn_typed(
+    sim: &mut Sim,
+    units: &[(i32, i32, u8, Option<crate::WeaponSpec>, Loco, u16)],
+) -> (Vec<u32>, Vec<Event>) {
+    let mut commands = Vec::new();
+    let mut ids = Vec::new();
+    for (id, &(x, y, owner, weapon, loco, kind)) in (sim.next_id_peek()..).zip(units) {
+        commands.push(Command::Spawn {
+            kind,
+            x: Fix::from_int(x),
+            y: Fix::from_int(y),
+            loco,
+            speed: Fix::ZERO,
+            hp: 1000,
+            armor: 0,
+            weapon,
+        });
+        commands.push(Command::AssignOwner { id, owner });
+        ids.push(id);
+    }
+    sim.step(&commands);
+    (ids, sim.drain_events())
+}
+
+#[test]
+fn held_civilian_building_uses_its_controller_not_its_owner() {
+    let (mut sim, rules) = configured("");
+    sim.configure_garrisons(vec![
+        crate::garrison::GarrisonType::Building(2),
+        crate::garrison::GarrisonType::Infantry,
+        crate::garrison::GarrisonType::Ineligible,
+    ]);
+    sim.step(&[Command::PlaceBuilding {
+        kind: 0,
+        x: 12,
+        y: 9,
+        w: 2,
+        h: 2,
+        hp: 1000,
+        armor: 0,
+        power: 0,
+        owner: crate::OWNER_NEUTRAL,
+        role: Role::Combat,
+    }]);
+    sim.drain_events();
+    let building = sim.buildings()[0].id;
+    let (rifle, _) = spawn_typed(&mut sim, &[(11, 10, OWNER_PLAYER, None, Loco::Foot, 1)]);
+    sim.step(&[Command::EnterBuilding {
+        id: rifle[0],
+        building,
+    }]);
+    for _ in 0..30 {
+        if sim.building_controller(&sim.buildings()[0]) == OWNER_PLAYER {
+            break;
+        }
+        sim.step(&[]);
+    }
+    assert_eq!(
+        sim.building_controller(&sim.buildings()[0]),
+        OWNER_PLAYER,
+        "the rifleman holds the house"
+    );
+    sim.drain_events();
+    let comet = spec(&rules, "Comet");
+    let (ids, _) = spawn_typed(&mut sim, &[(10, 10, OWNER_ENEMY, None, Loco::Track, 1)]);
+    let (shooter, mut events) = spawn_typed(
+        &mut sim,
+        &[(5, 10, OWNER_PLAYER, Some(comet), Loco::Track, 1)],
+    );
+    sim.step(&[Command::Attack {
+        id: shooter[0],
+        target: ids[0],
+    }]);
+    events.extend(sim.drain_events());
+    assert!(
+        splits(&events).iter().all(|&(t, _)| t != building),
+        "the held house is allied through its controller: {events:?}"
+    );
+    assert_eq!(sim.buildings()[0].hp, 1000);
+}
+
+#[test]
+fn aircraft_in_flight_are_not_chosen() {
+    let (mut sim, rules) = configured("");
+    let comet = spec(&rules, "Comet");
+    let (ids, mut events) = spawn_typed(
+        &mut sim,
+        &[
+            (5, 10, OWNER_PLAYER, Some(comet), Loco::Track, 1),
+            (10, 10, OWNER_ENEMY, None, Loco::Track, 1),
+            (11, 10, OWNER_ENEMY, None, Loco::Fly, 1),
+            (10, 11, OWNER_ENEMY, None, Loco::Track, 1),
+        ],
+    );
+    sim.step(&[Command::Attack {
+        id: ids[0],
+        target: ids[1],
+    }]);
+    events.extend(sim.drain_events());
+    assert!(
+        splits(&events).iter().all(|&(t, _)| t != ids[2]),
+        "nothing in the air is chosen: {events:?}"
+    );
+    assert_eq!(hp(&sim, ids[2]), 1000);
+    assert_eq!(hp(&sim, ids[3]), 970, "the ground unit is still chosen");
+}
+
+#[test]
+fn a_unit_on_a_structure_cell_does_not_split() {
+    let (mut sim, rules) = configured("");
+    let comet = spec(&rules, "Comet");
+    sim.step(&[Command::PlaceBuilding {
+        kind: 1,
+        x: 9,
+        y: 9,
+        w: 3,
+        h: 3,
+        hp: 100000,
+        armor: 0,
+        power: 0,
+        owner: OWNER_ENEMY,
+        role: Role::Combat,
+    }]);
+    sim.drain_events();
+    let (ids, mut events) = spawn_typed(
+        &mut sim,
+        &[
+            (5, 10, OWNER_PLAYER, Some(comet), Loco::Track, 1),
+            (10, 10, OWNER_ENEMY, None, Loco::Track, 1),
+            (13, 10, OWNER_ENEMY, None, Loco::Track, 1),
+        ],
+    );
+    sim.step(&[Command::Attack {
+        id: ids[0],
+        target: ids[1],
+    }]);
+    events.extend(sim.drain_events());
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::Impact { target, .. } if *target == ids[1])),
+        "the unit on the footprint was hit: {events:?}"
+    );
+    assert!(
+        splits(&events).is_empty(),
+        "the impact point is inside a structure: {events:?}"
+    );
+}
+
+#[test]
+fn a_wall_alone_does_not_split() {
+    let (mut sim, rules) = configured("");
+    let comet = spec(&rules, "Comet");
+    sim.terrain
+        .as_mut()
+        .unwrap()
+        .set_overlay(10, 10, crate::terrain::Overlay::Wall);
+    let _ = spawn_typed(&mut sim, &[(11, 10, OWNER_ENEMY, None, Loco::Track, 1)]);
+    sim.step(&[Command::Spawn {
+        kind: 1,
+        x: Fix::from_int(10),
+        y: Fix::from_int(10),
+        loco: Loco::Fly,
+        speed: Fix::ZERO,
+        hp: 1000,
+        armor: 0,
+        weapon: None,
+    }]);
+    sim.step(&[Command::AssignOwner {
+        id: 2,
+        owner: OWNER_ENEMY,
+    }]);
+    sim.drain_events();
+    let (shooter, mut events) =
+        spawn_typed(&mut sim, &[(5, 10, OWNER_PLAYER, Some(comet), Loco::Track, 1)]);
+    sim.step(&[Command::Attack {
+        id: shooter[0],
+        target: 2,
+    }]);
+    events.extend(sim.drain_events());
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::Impact { target: 2, .. })),
+        "the aircraft was hit: {events:?}"
+    );
+    assert!(
+        splits(&events).is_empty(),
+        "a wall is not a terrain object that splits: {events:?}"
+    );
+}
+
+#[test]
+fn a_missing_count_fires_once_per_object_in_range() {
+    let extra = "\
+[Dummy]
+Secondary=CometNC
+[CometNC]
+Damage=100
+ROF=100
+Range=10
+Projectile=NoCountP
+Warhead=CometWH
+IsLaser=true
+[NoCountP]
+Inviso=yes
+ShrapnelWeapon=CometFragment
+";
+    let (mut sim, rules) = configured(extra);
+    let gun = spec(&rules, "CometNC");
+    let (ids, mut events) = spawn_typed(
+        &mut sim,
+        &[
+            (5, 10, OWNER_PLAYER, Some(gun), Loco::Track, 1),
+            (10, 10, OWNER_ENEMY, None, Loco::Track, 1),
+            (11, 10, OWNER_ENEMY, None, Loco::Track, 1),
+            (10, 11, OWNER_ENEMY, None, Loco::Track, 1),
+        ],
+    );
+    sim.step(&[Command::Attack {
+        id: ids[0],
+        target: ids[1],
+    }]);
+    events.extend(sim.drain_events());
+    let hit = splits(&events);
+    assert_eq!(hit.len(), 3, "primary plus both neighbours: {hit:?}");
+    assert!(hit.iter().all(|&(t, _)| t != 0), "nothing is left over: {hit:?}");
+}
+
+#[test]
+fn a_veteran_firers_splits_use_its_rank_damage() {
+    let extra = "\
+[General]
+VeteranCombat=1.1
+VeteranRatio=0.05
+[SREF]
+VeteranAbilities=FIREPOWER
+";
+    let (mut sim, rules) = configured(extra);
+    sim.configure_veterancy(&kinds(), &rules);
+    sim.configure_rank_bonuses(&kinds(), &rules);
+    let comet = spec(&rules, "Comet");
+    let (ids, _) = spawn_typed(
+        &mut sim,
+        &[
+            (10, 10, OWNER_ENEMY, None, Loco::Track, 1),
+            (11, 10, OWNER_ENEMY, None, Loco::Track, 1),
+        ],
+    );
+    let (shooter, _) = spawn_typed(&mut sim, &[(5, 10, OWNER_PLAYER, Some(comet), Loco::Track, 0)]);
+    sim.units
+        .iter_mut()
+        .find(|u| u.id == shooter[0])
+        .unwrap()
+        .experience = 100;
+    sim.step(&[Command::Attack {
+        id: shooter[0],
+        target: ids[0],
+    }]);
+    let events = sim.drain_events();
+    assert!(
+        splits(&events).iter().all(|&(_, d)| d == 33),
+        "30 at 1.1 firepower: {events:?}"
+    );
+    assert_eq!(hp(&sim, ids[1]), 967);
+}
+
+#[test]
+fn split_tables_decide_the_hash_through_block_and_source() {
+    const BASE: &str = "\
+[SoftWH]
+Verses=0%,0%,0%,0%,0%,0%,0%,0%,0%,0%,0%
+[CometFragment]
+Warhead=SoftWH
+[SuperCometFragment]
+Warhead=SoftWH
+[TeslaFragment]
+Warhead=SoftWH
+";
+    let setup = |extra: &str| {
+        let (mut sim, rules) = configured(&format!("{BASE}{extra}"));
+        let comet = spec(&rules, "Comet");
+        let mut units = vec![
+            (5, 10, OWNER_PLAYER, Some(comet)),
+            (10, 10, OWNER_ENEMY, None),
+        ];
+        units.extend(
+            [(11, 9), (11, 10), (10, 11), (11, 11)]
+                .iter()
+                .map(|&(x, y)| (x, y, OWNER_ENEMY, None)),
+        );
+        let _ = spawn(&mut sim, &units);
+        sim.state_hash()
+    };
+    let plain = setup("");
+    let blocked = setup(
+        "[BlockedWH]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\nMindControl=yes\n[Comet]\nWarhead=BlockedWH\n",
+    );
+    assert_ne!(plain, blocked, "the block flag decides play and the hash");
+    // A fragment copy with identical numbers but a different name.
+    let renamed = setup(
+        "[CometFragment2]\nDamage=30\nROF=100\nRange=3\nProjectile=SmallCometP\nWarhead=SoftWH\nIsLaser=true\n[LargeCometP]\nShrapnelWeapon=CometFragment2\n[Dummy]\nSecondary=CometFragment2\n",
+    );
+    assert_ne!(plain, renamed, "the split weapon source decides the hash");
+}
+
+#[test]
+fn saved_tables_the_rules_cannot_make_are_refused() {
+    let (mut sim, rules) = configured("");
+    let comet = spec(&rules, "Comet");
+    let _ = spawn(
+        &mut sim,
+        &[(5, 10, OWNER_PLAYER, Some(comet)), (10, 10, OWNER_ENEMY, None)],
+    );
+    let bytes = sim.save_bytes().unwrap();
+    let text = String::from_utf8(bytes.clone()).unwrap();
+    // The elite chain has two generations; three is more than it has.
+    let bad_gen = text.replacen("\"generations\":2", "\"generations\":3", 1);
+    assert_ne!(bad_gen, text);
+    assert!(
+        Sim::from_save_bytes(bad_gen.as_bytes()).is_err(),
+        "generations past the chain must be refused"
+    );
+    let bad_count = text.replacen("\"count\":5", "\"count\":1099511627777", 1);
+    assert_ne!(bad_count, text);
+    assert!(
+        Sim::from_save_bytes(bad_count.as_bytes()).is_err(),
+        "a count past the loader limit must be refused"
+    );
+    // A weapon that splits into itself is legal up to the caps.
+    let (loopy, _) = configured(
+        "[Dummy]\nSecondary=Loop\n[Loop]\nDamage=10\nROF=100\nRange=10\nProjectile=LoopP\nWarhead=CometWH\nIsLaser=true\n[LoopP]\nInviso=yes\nShrapnelWeapon=Loop\nShrapnelCount=4\n",
+    );
+    let saved = loopy.save_bytes().unwrap();
+    assert!(Sim::from_save_bytes(&saved).is_ok());
+}
+
+#[test]
+fn a_gone_firers_own_house_is_still_skipped() {
+    let (mut sim, rules) = configured(SLOW);
+    let slow = spec(&rules, "CometSlow");
+    let (ids, _) = spawn_typed(
+        &mut sim,
+        &[
+            (10, 10, OWNER_ENEMY, None, Loco::Track, 1),
+            (11, 10, OWNER_ENEMY, None, Loco::Track, 1),
+            (10, 11, OWNER_PLAYER, None, Loco::Track, 1),
+        ],
+    );
+    let (shooter, _) = spawn_typed(
+        &mut sim,
+        &[(5, 10, OWNER_PLAYER, Some(slow), Loco::Track, 1)],
+    );
+    sim.step(&[Command::Attack {
+        id: shooter[0],
+        target: ids[0],
+    }]);
+    sim.drain_events();
+    sim.step(&[Command::Destroy { id: shooter[0] }]);
+    sim.drain_events();
+    let mut events = Vec::new();
+    for _ in 0..20 {
+        sim.step(&[]);
+        events.extend(sim.drain_events());
+        if !splits(&events).is_empty() {
+            break;
+        }
+    }
+    assert!(!splits(&events).is_empty(), "the shot still splits: {events:?}");
+    assert!(
+        splits(&events).iter().all(|&(t, _)| t != ids[2]),
+        "the firer's own house is skipped after its death: {events:?}"
+    );
+    assert_eq!(hp(&sim, ids[2]), 1000);
+}
+
+#[test]
+fn the_range_edge_is_inside_and_one_lepton_past_is_outside() {
+    let (mut sim, rules) = configured("");
+    let comet = spec(&rules, "Comet");
+    let (ids, _) = spawn_typed(
+        &mut sim,
+        &[
+            (10, 10, OWNER_ENEMY, None, Loco::Track, 1),
+            (13, 10, OWNER_ENEMY, None, Loco::Track, 1),
+        ],
+    );
+    // One lepton past the three cell edge.
+    let past = sim.next_id_peek();
+    sim.step(&[
+        Command::Spawn {
+            kind: 1,
+            x: Fix::from_int(13) + Fix::from_raw(1),
+            y: Fix::from_int(10),
+            loco: Loco::Track,
+            speed: Fix::ZERO,
+            hp: 1000,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: past,
+            owner: OWNER_ENEMY,
+        },
+    ]);
+    sim.drain_events();
+    let (shooter, mut events) =
+        spawn_typed(&mut sim, &[(5, 10, OWNER_PLAYER, Some(comet), Loco::Track, 1)]);
+    sim.step(&[Command::Attack {
+        id: shooter[0],
+        target: ids[0],
+    }]);
+    events.extend(sim.drain_events());
+    let hit = splits(&events);
+    assert!(hit.iter().any(|&(t, _)| t == ids[1]), "the edge is inside: {hit:?}");
+    assert!(hit.iter().all(|&(t, _)| t != past), "one lepton past is outside: {hit:?}");
+}
+
+#[test]
+fn order_inside_a_ring_is_row_then_column_and_low_id_in_a_cell() {
+    // (11,9) precedes (9,10) in the same ring because its row is earlier;
+    // two units in one cell go by id.
+    let others = [
+        (11, 10, OWNER_ENEMY),
+        (10, 9, OWNER_ENEMY),
+        (11, 11, OWNER_ENEMY),
+        (11, 11, OWNER_ENEMY),
+    ];
+    let (_s, _a, primary, ids, events) = volley("", &others);
+    let hit: Vec<u32> = splits(&events).into_iter().map(|(t, _)| t).collect();
+    assert_eq!(hit, vec![primary, ids[1], ids[0], ids[2], ids[3]], "{hit:?}");
+}
+
+#[test]
+fn a_structure_is_measured_from_its_nearest_cell_not_its_middle() {
+    let (mut sim, rules) = configured("");
+    let comet = spec(&rules, "Comet");
+    let (ids, _) = spawn_typed(&mut sim, &[(10, 10, OWNER_ENEMY, None, Loco::Track, 1)]);
+    sim.step(&[Command::PlaceBuilding {
+        kind: 1,
+        x: 12,
+        y: 9,
+        w: 3,
+        h: 3,
+        hp: 1000,
+        armor: 0,
+        power: 0,
+        owner: OWNER_ENEMY,
+        role: Role::Combat,
+    }]);
+    sim.drain_events();
+    let building = sim.buildings()[0].id;
+    let (shooter, mut events) =
+        spawn_typed(&mut sim, &[(5, 10, OWNER_PLAYER, Some(comet), Loco::Track, 1)]);
+    sim.step(&[Command::Attack {
+        id: shooter[0],
+        target: ids[0],
+    }]);
+    events.extend(sim.drain_events());
+    assert!(
+        splits(&events).iter().any(|&(t, _)| t == building),
+        "the nearest cell is in range though the middle is not: {events:?}"
+    );
+    assert_eq!(sim.buildings()[0].hp, 970);
+}
+
+#[test]
+fn a_target_killed_by_the_hit_still_splits() {
+    let (mut sim, rules) = configured("");
+    let comet = spec(&rules, "Comet");
+    let (ids, _) = spawn_typed(
+        &mut sim,
+        &[
+            (10, 10, OWNER_ENEMY, None, Loco::Track, 1),
+            (11, 10, OWNER_ENEMY, None, Loco::Track, 1),
+        ],
+    );
+    sim.step(&[Command::SetMapUnitHealth {
+        id: ids[0],
+        health: 1,
+    }]);
+    sim.drain_events();
+    let (shooter, mut events) =
+        spawn_typed(&mut sim, &[(5, 10, OWNER_PLAYER, Some(comet), Loco::Track, 1)]);
+    sim.step(&[Command::Attack {
+        id: shooter[0],
+        target: ids[0],
+    }]);
+    events.extend(sim.drain_events());
+    assert_eq!(
+        splits(&events).len(),
+        5,
+        "the killing hit still splits from that cell: {events:?}"
+    );
+    assert_eq!(hp(&sim, ids[1]), 970);
+}
+
+#[test]
+fn every_blocking_flag_stops_a_split_and_direct_rocker_only_stops_vehicles() {
+    for flag in [
+        "MindControl=yes",
+        "IvanBomb=yes",
+        "BombDisarm=yes",
+        "ElectricAssault=yes",
+        "DirectRocker=yes",
+        "Parasite=yes",
+        "Temporal=yes",
+        "IsLocomotor=yes",
+        "Airstrike=yes",
+        "MakesDisguise=yes",
+        "NukeMaker=yes",
+    ] {
+        let extra = format!("[BlockedWH]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n{flag}\n[Comet]\nWarhead=BlockedWH\n");
+        let (_s, _a, _p, _i, events) = volley(&extra, &[(11, 10, OWNER_ENEMY)]);
+        assert!(splits(&events).is_empty(), "{flag} on a vehicle: {events:?}");
+    }
+    // The same warhead against infantry splits: DirectRocker is vehicles only.
+    let extra = "[RockWH]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\nDirectRocker=yes\n[Comet]\nWarhead=RockWH\n";
+    let (mut sim, rules) = configured(extra);
+    let comet = spec(&rules, "Comet");
+    let (ids, mut events) = spawn_typed(
+        &mut sim,
+        &[
+            (5, 10, OWNER_PLAYER, Some(comet), Loco::Track, 1),
+            (10, 10, OWNER_ENEMY, None, Loco::Foot, 1),
+            (11, 10, OWNER_ENEMY, None, Loco::Track, 1),
+        ],
+    );
+    sim.step(&[Command::Attack {
+        id: ids[0],
+        target: ids[1],
+    }]);
+    events.extend(sim.drain_events());
+    assert_eq!(splits(&events).len(), 5, "infantry ignores DirectRocker: {events:?}");
+}
+
+#[test]
+fn negative_count_uses_the_larger_of_the_two_axis_distances() {
+    let extra = "[LargeCometP]\nShrapnelCount=-11\n";
+    // Firer at (5,6), impact at (10,10): axes 5 and 4, larger 5, so 6
+    // shots remain. The smaller distance or the straight line give 5 or 7.
+    let (mut sim, rules) = configured(extra);
+    let comet = spec(&rules, "Comet");
+    let mut units = vec![
+        (5, 6, OWNER_PLAYER, Some(comet)),
+        (10, 10, OWNER_ENEMY, None),
+    ];
+    units.extend(
+        [(11, 9), (11, 10), (11, 11), (10, 11), (12, 10), (12, 11)]
+            .iter()
+            .map(|&(x, y)| (x, y, OWNER_ENEMY, None)),
+    );
+    let (ids, mut events) = spawn(&mut sim, &units);
+    sim.step(&[Command::Attack {
+        id: ids[0],
+        target: ids[1],
+    }]);
+    events.extend(sim.drain_events());
+    assert_eq!(splits(&events).len(), 6, "{events:?}");
+}
+
+#[test]
+fn left_over_cells_are_not_always_the_middle_one() {
+    let (_s, _a, _p, _i, events) = volley("", &[(11, 10, OWNER_ENEMY)]);
+    let mut cells = std::collections::BTreeSet::new();
+    for e in &events {
+        if let Event::SplitImpact { target: 0, x, y, .. } = *e {
+            cells.insert((x.to_int_floor(), y.to_int_floor()));
+        }
+    }
+    assert!(cells.len() > 1, "drawn cells vary: {cells:?}");
+}
+
+#[test]
+fn the_second_generation_starts_at_the_first_split_target() {
+    let (mut sim, rules) = configured("");
+    let super_comet = spec(&rules, "SuperComet");
+    // Primary at (12,10). One enemy east at (16,10) is a first generation
+    // target; one more at (19,10) is three cells from it but seven from
+    // the impact, so only the second generation can reach it.
+    let (ids, mut events) = spawn_typed(
+        &mut sim,
+        &[
+            (5, 10, OWNER_PLAYER, Some(super_comet), Loco::Track, 1),
+            (12, 10, OWNER_ENEMY, None, Loco::Track, 1),
+            (16, 10, OWNER_ENEMY, None, Loco::Track, 1),
+            (19, 10, OWNER_ENEMY, None, Loco::Track, 1),
+        ],
+    );
+    sim.step(&[Command::Attack {
+        id: ids[0],
+        target: ids[1],
+    }]);
+    events.extend(sim.drain_events());
+    assert_eq!(hp(&sim, ids[2]), 1000 - 50 - 30, "first generation, then its own: {events:?}");
+    assert_eq!(hp(&sim, ids[3]), 1000 - 30, "second generation from (16,10): {events:?}");
+}
+
+#[test]
+fn alternating_splits_stop_at_the_generation_cap() {
+    let extra = "\
+[Dummy]
+Secondary=Ping
+[Ping]
+Damage=10
+ROF=100
+Range=10
+Projectile=PingP
+Warhead=CometWH
+IsLaser=true
+[Pong]
+Damage=20
+ROF=100
+Range=10
+Projectile=PongP
+Warhead=CometWH
+IsLaser=true
+[PingP]
+Inviso=yes
+ShrapnelWeapon=Pong
+ShrapnelCount=2
+[PongP]
+Inviso=yes
+ShrapnelWeapon=Ping
+ShrapnelCount=2
+";
+    let (mut sim, rules) = configured(extra);
+    let ping = spec(&rules, "Ping");
+    let mut units = vec![(5, 10, OWNER_PLAYER, Some(ping)), (10, 10, OWNER_ENEMY, None)];
+    for x in 8..=12 {
+        for y in 8..=12 {
+            if (x, y) != (10, 10) {
+                units.push((x, y, OWNER_ENEMY, None));
+            }
+        }
+    }
+    let (ids, mut events) = spawn(&mut sim, &units);
+    sim.step(&[Command::Attack {
+        id: ids[0],
+        target: ids[1],
+    }]);
+    events.extend(sim.drain_events());
+    // Four generations of two: 2 + 4 + 8 + 16, then the cap stops it.
+    assert_eq!(splits(&events).len(), 30, "{events:?}");
+}
+
+#[test]
+fn both_firing_phases_share_one_tick_cap() {
+    let extra = format!("{SLOW}[LargeCometP]\nShrapnelCount=100\n[SlowCometP]\nShrapnelCount=100\n");
+    let (mut sim, rules) = configured(&extra);
+    let slow = spec(&rules, "CometSlow");
+    let comet = spec(&rules, "Comet");
+    // The slow shot leaves on the spawn tick and needs eight moves; the
+    // horde spawns six steps later so it fires on the landing tick.
+    let (pair, _) = spawn_typed(
+        &mut sim,
+        &[
+            (30, 10, OWNER_ENEMY, None, Loco::Track, 1),
+            (25, 10, OWNER_PLAYER, Some(slow), Loco::Track, 1),
+        ],
+    );
+    let _ = pair;
+    for _ in 0..6 {
+        sim.step(&[]);
+        sim.drain_events();
+    }
+    assert_eq!(sim.projectiles().len(), 1, "the slow shot is still flying");
+    sim.set_terrain(TerrainGrid::new(0, 0, 220, 24));
+    let mut units = Vec::new();
+    for i in 0..30 {
+        units.push((2 + i * 7, 10, OWNER_PLAYER, Some(comet), Loco::Track, 1));
+        units.push((5 + i * 7, 10, OWNER_ENEMY, None, Loco::Track, 1));
+    }
+    let (_ids, events) = spawn_typed(&mut sim, &units);
+    assert_eq!(splits(&events).len(), 1024, "one cap for the whole tick: {}", splits(&events).len());
+}
+
+#[test]
+fn a_shielded_building_is_chosen_but_not_hurt() {
+    let extra = "\
+[BuildingTypes]
+0=Lab
+1=House
+2=Plant
+[Lab]
+SuperWeapon=Shield
+[Shield]
+Type=ForceShield
+RechargeTime=1
+IsPowered=true
+[General]
+ForceShieldRadius=2
+ForceShieldDuration=30
+ForceShieldBlackoutDuration=4
+";
+    let (mut sim, rules) = configured(extra);
+    let kinds3: Vec<String> = ["Lab", "House", "Plant"].into_iter().map(str::to_string).collect();
+    sim.configure_force_shield(&kinds3, &rules);
+    let place = |kind: u16, x: u16, y: u16, hp: i64, power: i64, owner: u8| Command::PlaceBuilding {
+        kind,
+        x,
+        y,
+        w: 1,
+        h: 1,
+        hp,
+        armor: 0,
+        power,
+        owner,
+        role: Role::Combat,
+    };
+    sim.step(&[
+        place(2, 3, 3, 1000, 100, OWNER_ENEMY),
+        place(0, 4, 4, 400, -50, OWNER_ENEMY),
+        place(1, 12, 10, 1000, 0, OWNER_ENEMY),
+    ]);
+    sim.drain_events();
+    let house = sim.buildings()[2].id;
+    for _ in 0..900 {
+        if sim.force_shield_ready(OWNER_ENEMY) {
+            break;
+        }
+        sim.step(&[]);
+    }
+    assert!(sim.force_shield_ready(OWNER_ENEMY));
+    sim.step(&[Command::FireForceShield {
+        owner: OWNER_ENEMY,
+        x: 12,
+        y: 10,
+    }]);
+    sim.drain_events();
+    let comet = spec(&rules, "Comet");
+    let (ids, mut events) = spawn_typed(
+        &mut sim,
+        &[
+            (14, 10, OWNER_ENEMY, None, Loco::Track, 1),
+            (20, 10, OWNER_PLAYER, Some(comet), Loco::Track, 1),
+        ],
+    );
+    sim.step(&[Command::Attack {
+        id: ids[1],
+        target: ids[0],
+    }]);
+    events.extend(sim.drain_events());
+    assert!(
+        splits(&events).iter().any(|&(t, _)| t == house),
+        "the shielded house was chosen: {events:?}"
+    );
+    assert_eq!(sim.buildings()[2].hp, 1000, "the shield took the split");
 }
