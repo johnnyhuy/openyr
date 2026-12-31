@@ -287,3 +287,21 @@ fn resume_retains_credit_stalls_and_low_power_speed() {
         "resume retains low-power speed"
     );
 }
+
+#[test]
+fn a_refund_stays_within_what_a_save_can_hold() {
+    let mut sim = fixture();
+    sim.step(&[]);
+    sim.step(&[hold(1, true)]);
+    // Nothing else spends on the tick of the refund.
+    let economy = sim.economies.get_mut(&OWNER_PLAYER).unwrap();
+    economy.production.truncate(1);
+    assert!(economy.production[0].paid > 0);
+    economy.credits = crate::save::MAX_STAT;
+    sim.step(&[Command::CancelProduce {
+        factory: Factory::Vehicle,
+        kind: 1,
+    }]);
+    assert_eq!(sim.credits(), crate::save::MAX_STAT);
+    sim.save_bytes().unwrap();
+}

@@ -58,6 +58,19 @@ fn a_finished_defence_with_nowhere_to_go_is_given_up_and_paid_back() {
 }
 
 #[test]
+fn money_paid_back_stays_within_what_a_save_can_hold() {
+    let mut s = guns_only();
+    until_ordered(&mut s, PILL..=PILL);
+    wall(&mut s, 1, true);
+    run(&mut s, 900);
+    s.set_credits_of(E, MAX_STAT - 100);
+    run(&mut s, 2100);
+    assert!(s.production_of(E).is_empty());
+    assert_eq!(s.credits_of(E), MAX_STAT);
+    s.save_bytes().unwrap();
+}
+
+#[test]
 fn a_spot_lost_for_a_short_while_delays_the_same_defence() {
     let mut s = guns_only();
     until_ordered(&mut s, PILL..=PILL);
