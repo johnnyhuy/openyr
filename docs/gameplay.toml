@@ -2020,7 +2020,7 @@ target = "yr-sim --lib"
 test = "a_hostile_save_is_refused"
 
 [[scenario]]
-scope = "An installed Allied or Soviet computer plans every listed defence that can fire, and a Yuri computer plans none"
+scope = "An installed computer plans every defence on its side's list that can fire, which for Yuri is the Gattling Cannon alone"
 state = "approximate"
 issue = 1813
 evidence = "docs/formats/ai.md"
@@ -2063,7 +2063,7 @@ target = "yr-app --lib"
 test = "the_newest_older_matches_keep_every_byte_and_no_plan"
 
 [[scenario]]
-scope = "Yuri computers building base defences, which waits for the ones on their list to fire"
+scope = "Yuri computers building Psychic Towers and Tank Bunkers, which cannot fire yet"
 state = "missing"
 issue = 1813
 groups = ["combat"]

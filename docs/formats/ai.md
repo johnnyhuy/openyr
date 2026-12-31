@@ -158,8 +158,9 @@ how far apart they stand or how it pays for them.
 
 A match has no difficulty setting, so every computer uses the middle number.
 A defence is planned only if it can fire in OpenYR and has a value against
-something. None on the third list can fire yet, so a Yuri computer plans
-nothing. A computer without a plan is offered nothing it did not build before.
+something. On the third list only the Gattling Cannon can fire yet (#1808), so
+a Yuri computer plans up to 22 of those and nothing else. A computer without a
+plan is offered nothing it did not build before.
 
 The other choices are constants in `ai/defences.rs` and `ai/defences/sites.rs`.
 
@@ -220,9 +221,10 @@ Only weighing the enemy for a new choice draws from the match's random
 numbers. The three estimates take one each, or none when the fudge is 0. The
 choice takes one more if a defence that can be built now answers that force.
 If none does, nothing is chosen and the enemy is weighed again after 300
-ticks. The computer does not keep to a type's build limit. Limits hold rules that ask for hundreds of defences or for negative and
-huge values. One decision looks for one place at most, among no more than
-4,096 cells.
+ticks. One decision looks for one place at most, among no more than 4,096
+cells. Rules that ask for hundreds of defences, or for negative or huge
+values, are cut to what a plan can hold. A type's own build limit is not
+looked at here, and no installed defence on these lists has one.
 
 ### What was measured
 
@@ -240,7 +242,7 @@ guard post.
 | Units | 13.7 | 13.7 | 12.9 | 12.7 |
 | Attack waves | 3.0 | 3.0 | 2.1 | 2.1 |
 
-A Yuri computer played the same match as before. No miner stopped for good.
+No miner stopped for good.
 A Soviet miner took 1,292 ticks a trip against 1,285, so in some matches its
 last load came in just after the 20 minutes.
 
@@ -252,6 +254,15 @@ and lost 24, which is no more than chance.
 In another set 12 tanks attacked together at ten minutes. The Soviet computer
 destroyed all 12 in 116 matches of 120, against 103. The Allied computer did
 so in 44 of 220, against 45.
+
+A Yuri computer was measured later, when the Gattling Cannon could fire. It
+built no defence before. On the same six maps with ten seeds it had 1.1
+cannons after 20 minutes from a mobile start and 4.1 from a built one. It was
+never short of power, and from the built start its army was a little smaller,
+at 10.3 units against 11.0. The cannons made no difference to what it kept.
+With four tanks every two minutes it still had its yard in all 120 matches,
+before and after. With 12 tanks at ten minutes it destroyed them all in 99 of
+120, before and after.
 
 One start gives almost the same match for every seed. The computer's prebuilt
 base has a miner that nobody sends to work, which was so before #1813, so it
@@ -272,7 +283,7 @@ refineries with four miners at the far side of the map.
 
 - Walls in place of a gun (`AIPickWallDefensePercent`).
 - Sending units home to answer an attack.
-- The third side's list, once those defences work (#1808).
+- The Psychic Tower and the Tank Bunker on the third list, once they work.
 - A difficulty setting, which would choose the other two counts.
 
 ```sh

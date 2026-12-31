@@ -3686,8 +3686,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       come first. Older saves stay as they were. When it builds, where and
       how it pays are OpenYR choices that have not been compared with the
       original (`docs/formats/ai.md`).
-- [ ] Give a Yuri computer base defences once the ones on its list can fire
-      (#1808).
+- [ ] Give a Yuri computer the Psychic Tower and the Tank Bunker once they
+      work. It builds Gattling Cannons for now (#1813).
 - [ ] Let a computer build walls in place of a gun and send units home to
       answer an attack (#1813).
 - [x] Compare an authored command stream across independent simulation runs
