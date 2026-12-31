@@ -562,6 +562,91 @@ EliteAbilities=FIREPOWER,ROF
     }
 }
 
+#[test]
+fn unit_reload_reports_rank_bonus_and_elite_weapon_without_changing_saves() {
+    let extra = "\
+[General]
+VeteranCombat=1.1
+VeteranROF=0.6
+[SREF]
+VeteranAbilities=FIREPOWER
+EliteAbilities=FIREPOWER,ROF
+";
+    let (rules, kinds) = rules_with(extra);
+    let mut sim = configured(extra);
+    sim.configure_rank_bonuses(&kinds, &rules);
+    spawn_all(
+        &mut sim,
+        &[Unit {
+            kind: SREF,
+            x: 5,
+            y: 5,
+            owner: OWNER_PLAYER,
+            hp: 150,
+        }],
+    );
+    for (rank, reload) in [(Rank::Rookie, 100), (Rank::Veteran, 100), (Rank::Elite, 60)] {
+        sim.units[0].experience = match rank {
+            Rank::Rookie => 0,
+            Rank::Veteran => sim.veterancy.limit(SREF) / 2 + 1,
+            Rank::Elite => sim.veterancy.limit(SREF),
+        };
+        assert_eq!(sim.rank(&sim.units[0]), rank);
+        assert_eq!(sim.unit_reload(&sim.units[0]), Some(reload), "{rank:?}");
+    }
+    let hash = sim.state_hash();
+    let saved = sim.save_bytes().unwrap();
+    let _ = sim.unit_reload(&sim.units[0]);
+    assert_eq!(sim.state_hash(), hash);
+    assert_eq!(sim.save_bytes().unwrap(), saved);
+
+    let elite_extra = "[SuperComet]\nROF=70\n";
+    let (elite_rules, elite_kinds) = rules_with(elite_extra);
+    let mut elite = configured(elite_extra);
+    elite.configure_rank_bonuses(&elite_kinds, &elite_rules);
+    spawn_all(
+        &mut elite,
+        &[Unit {
+            kind: SREF,
+            x: 5,
+            y: 5,
+            owner: OWNER_PLAYER,
+            hp: 150,
+        }],
+    );
+    elite.units[0].experience = elite.veterancy.limit(SREF);
+    assert_eq!(elite.rank(&elite.units[0]), Rank::Elite);
+    assert_eq!(elite.unit_weapon(&elite.units[0]).unwrap().rof_ticks, 70);
+    assert_eq!(elite.unit_reload(&elite.units[0]), Some(70));
+
+    let mut promoted = configured(extra);
+    promoted.configure_rank_bonuses(&kinds, &rules);
+    let (ids, _) = spawn_all(
+        &mut promoted,
+        &[
+            Unit {
+                kind: SREF,
+                x: 5,
+                y: 5,
+                owner: OWNER_PLAYER,
+                hp: 150,
+            },
+            Unit {
+                kind: TARGET,
+                x: 12,
+                y: 5,
+                owner: OWNER_ENEMY,
+                hp: 100,
+            },
+        ],
+    );
+    let index = promoted.units.iter().position(|u| u.id == ids[0]).unwrap();
+    assert_eq!(promoted.rank(&promoted.units[index]), Rank::Elite);
+    assert_eq!(promoted.units[index].cooldown, 100);
+    assert_eq!(promoted.unit_reload(&promoted.units[index]), Some(60));
+    assert_eq!(hp(&promoted, ids[0]), 150);
+}
+
 /// No installed type is like any of these. A gunner already chooses among the
 /// numbered weapons, and buildings and infantry have weapons of their own.
 #[test]
