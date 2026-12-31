@@ -322,6 +322,31 @@ impl WeaponType {
             (hash ^ u64::from(byte.to_ascii_uppercase())).wrapping_mul(0x0000_0100_0000_01b3)
         })
     }
+
+    /// A distinct identity for the elite payload of a missile weapon. The
+    /// ordinary id above stays unchanged for every existing weapon.
+    pub fn elite_source_id(&self) -> u64 {
+        let mut hash = self.source_id();
+        for byte in b"\0ELITE" {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        hash
+    }
+
+    pub fn source_id_for(&self, elite: bool) -> u64 {
+        if elite && self.has_elite_missile() {
+            self.elite_source_id()
+        } else {
+            self.source_id()
+        }
+    }
+
+    pub fn has_elite_missile(&self) -> bool {
+        self.missile
+            .as_ref()
+            .is_some_and(|m| m.elite_damage.is_some() || m.elite_warhead.is_some())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -842,6 +867,11 @@ impl Rules {
                 .iter()
                 .filter_map(|w| Some(w.missile.as_ref()?.warhead.clone())),
         );
+        warhead_ids.extend(
+            out.weapons
+                .iter()
+                .filter_map(|w| w.missile.as_ref()?.elite_warhead.clone()),
+        );
         for (index, id) in warhead_ids.into_iter().enumerate() {
             check_rule_batch(index, cancelled)?;
             if !out.warheads.contains(&id) {
@@ -952,6 +982,30 @@ impl Rules {
     }
 
     /// Look a techno up in any of the four registries.
+    /// Resolve a presentation source id to its weapon and whether it names
+    /// the elite missile payload. Ambiguous ids yield no weapon.
+    pub fn weapon_for_source(&self, source: u64) -> Option<(&WeaponType, bool)> {
+        let mut found = None;
+        for w in self.weapons.iter() {
+            let elite = if w.source_id() == source {
+                false
+            } else if w.has_elite_missile() && w.elite_source_id() == source {
+                true
+            } else {
+                continue;
+            };
+            if found.is_some() {
+                return None;
+            }
+            found = Some((w, elite));
+        }
+        found
+    }
+
+    pub fn unique_source(&self, source: u64) -> bool {
+        self.weapon_for_source(source).is_some()
+    }
+
     pub fn techno(&self, id: &str) -> Option<&TechnoType> {
         TechnoKind::ALL
             .iter()
