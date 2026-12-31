@@ -378,11 +378,8 @@ impl Sim {
                 return false;
             }
             let visible = self.exploration.is_none()
-                || self.cell_knowledge(
-                    owner,
-                    u.x.to_int_floor() as u16,
-                    u.y.to_int_floor() as u16,
-                ) == Some(CellKnowledge::Visible);
+                || self.cell_knowledge(owner, u.x.to_int_floor() as u16, u.y.to_int_floor() as u16)
+                    == Some(CellKnowledge::Visible);
             if !visible {
                 return false;
             }

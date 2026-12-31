@@ -1063,7 +1063,10 @@ fn hostile_gattling_cannon_state_is_refused() {
             .unwrap()
             .remove("spin");
     });
-    assert!(ordinary.is_err(), "an ordinary gun cannot hit with a primary");
+    assert!(
+        ordinary.is_err(),
+        "an ordinary gun cannot hit with a primary"
+    );
     // A timer on a battery whose gun is not a gattling is refused.
     let mut plain = cannon_sim("");
     plain.defences.guns.get_mut(&0).unwrap().gattling = false;
@@ -1151,7 +1154,8 @@ fn the_stage_table_gains_a_structure_only_with_its_gun() {
 #[test]
 fn a_gattling_cannon_fires_when_one_armour_takes_no_damage_yet() {
     // Stage 1 takes 0 percent of concrete, the later stages 25 percent.
-    let patch = "[G1]\nDamage=25\nWarhead=H1\n[G2]\nDamage=25\nWarhead=H2\n[G3]\nDamage=25\nWarhead=H3\n\
+    let patch =
+        "[G1]\nDamage=25\nWarhead=H1\n[G2]\nDamage=25\nWarhead=H2\n[G3]\nDamage=25\nWarhead=H3\n\
         [H1]\nBullets=yes\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,0%,100%,100%\n\
         [H2]\nBullets=yes\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,25%,100%,100%\n\
         [H3]\nBullets=yes\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,25%,100%,100%";
@@ -1179,7 +1183,10 @@ fn a_gattling_cannon_fires_when_one_armour_takes_no_damage_yet() {
         );
         id
     };
-    assert_eq!(cannon_damage(&mut s, target, 9), [0, 0, 0, 6, 6, 6, 6, 6, 6]);
+    assert_eq!(
+        cannon_damage(&mut s, target, 9),
+        [0, 0, 0, 6, 6, 6, 6, 6, 6]
+    );
     assert_eq!(cannon_dial(&s), Some((9, 3)), "it spun up on zero damage");
 }
 
@@ -1214,7 +1221,9 @@ fn a_gattling_cannon_prefers_a_nearer_aircraft_to_a_farther_ground_target() {
     );
     let fired_at = |events: &[Event]| {
         events.iter().find_map(|e| match *e {
-            Event::Fired { shooter: 1, target, .. } => Some(target),
+            Event::Fired {
+                shooter: 1, target, ..
+            } => Some(target),
             _ => None,
         })
     };
@@ -1237,7 +1246,10 @@ fn losing_power_during_a_reload_stops_a_gattling_cannon_and_lets_its_timer_fall(
     cannon_step(&mut s, &[site(1, 2, OWNER_PLAYER, 100)]);
     // The restoring tick fired stage 1 and started the reload. The timer
     // kept rising through it, so the next round is a stage 3 round.
-    assert_eq!(cannon_damage(&mut s, target, 9), [0, 0, 0, 0, 0, 0, 0, 3, 0]);
+    assert_eq!(
+        cannon_damage(&mut s, target, 9),
+        [0, 0, 0, 0, 0, 0, 0, 3, 0]
+    );
 }
 
 #[test]
@@ -1260,7 +1272,13 @@ fn a_dead_order_does_not_cost_a_reloading_gattling_cannon_its_speed() {
             },
         ],
     );
-    cannon_step(&mut s, &[Command::Attack { id: 1, target: first }]);
+    cannon_step(
+        &mut s,
+        &[Command::Attack {
+            id: 1,
+            target: first,
+        }],
+    );
     assert_eq!(s.defence_attack_order(1), Some(first));
     // The first shot left on the order tick. Kill the ordered target now,
     // eight reload ticks follow, and the timer must not fall.
@@ -1324,7 +1342,10 @@ fn a_gattling_cannon_blast_uses_the_slot_that_fired() {
             break;
         }
     }
-    assert!(cannon_hp(&s, neighbour) < before, "the blast reached the neighbour");
+    assert!(
+        cannon_hp(&s, neighbour) < before,
+        "the blast reached the neighbour"
+    );
 }
 
 #[test]
@@ -1430,16 +1451,25 @@ fn an_older_match_with_gattling_tanks_keeps_its_hash_and_bytes() {
     let stripped = {
         let bytes = full.save_bytes().unwrap();
         let mut json: serde_json::Value = serde_json::from_slice(&bytes[12..]).unwrap();
-        json["defences"]["guns"].as_object_mut().unwrap().remove("0");
+        json["defences"]["guns"]
+            .as_object_mut()
+            .unwrap()
+            .remove("0");
         json["gattlings"].as_object_mut().unwrap().remove("0");
-        json["defences"]["active"].as_object_mut().unwrap().remove("1");
+        json["defences"]["active"]
+            .as_object_mut()
+            .unwrap()
+            .remove("1");
         let mut out = bytes[..12].to_vec();
         out.extend(serde_json::to_vec(&json).unwrap());
         out
     };
     let mut loaded = Sim::from_save_bytes(&stripped).unwrap();
     assert_eq!(loaded.state_hash(), reference.state_hash());
-    assert_eq!(loaded.save_bytes().unwrap(), reference.save_bytes().unwrap());
+    assert_eq!(
+        loaded.save_bytes().unwrap(),
+        reference.save_bytes().unwrap()
+    );
     // The tank still spins up in the loaded match, and the cannon stays
     // silent, exactly as in the reference.
     let target_hp = |s: &Sim| s.units().iter().find(|u| u.id == 4).unwrap().hp;
@@ -1458,7 +1488,8 @@ fn an_older_match_with_gattling_tanks_keeps_its_hash_and_bytes() {
 
 #[test]
 fn a_pending_round_from_the_wrong_kind_of_weapon_is_refused() {
-    let burst = "[Cannon]\nWeapon1=B1\nWeapon2=C1\nWeapon3=B2\nWeapon4=C2\nWeapon5=B3\nWeapon6=C3\n\
+    let burst =
+        "[Cannon]\nWeapon1=B1\nWeapon2=C1\nWeapon3=B2\nWeapon4=C2\nWeapon5=B3\nWeapon6=C3\n\
         [B1]\nDamage=1\nROF=8\nBurst=3\nRange=6\nSpeed=100\nProjectile=Dart\nWarhead=Hit\n\
         [B2]\nDamage=2\nROF=8\nBurst=3\nRange=6\nSpeed=100\nProjectile=Dart\nWarhead=Hit\n\
         [B3]\nDamage=3\nROF=8\nBurst=3\nRange=6\nSpeed=100\nProjectile=Dart\nWarhead=Hit\n\

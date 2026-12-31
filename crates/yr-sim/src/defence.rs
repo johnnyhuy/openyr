@@ -65,8 +65,7 @@ fn blocked_defence_weapon(rules: &Rules, id: &str, weapon: WeaponSpec) -> bool {
         None => true,
         Some(w) => {
             w.missile.is_some()
-                || (weapon.projectile_speed == crate::Fix::ZERO
-                    && instant_fire(rules, w).is_none())
+                || (weapon.projectile_speed == crate::Fix::ZERO && instant_fire(rules, w).is_none())
         }
     }
 }
@@ -295,9 +294,9 @@ impl Sim {
                         travelling
                             && state.remaining == pending_rof
                             && valid(p.target())
-                            && self.target_info(p.target()).is_some_and(|target| {
-                                (p.slot() % 2 == 1) == target.air
-                            })
+                            && self
+                                .target_info(p.target())
+                                .is_some_and(|target| (p.slot() % 2 == 1) == target.air)
                             && state.order.is_none_or(|target| target == p.target())
                     })
                     && if gun.gattling {
@@ -413,9 +412,8 @@ impl Sim {
         let Some(pair) = self.defence_pair(b.kind, spin.unwrap_or_default()) else {
             return false;
         };
-        let weapons = pair.map(|entry| {
-            entry.map(|(slot, w)| (w, self.minimum_ranges.numbered(b.kind, slot)))
-        });
+        let weapons = pair
+            .map(|entry| entry.map(|(slot, w)| (w, self.minimum_ranges.numbered(b.kind, slot))));
         self.site_any(b, b.owner, weapons)
     }
 

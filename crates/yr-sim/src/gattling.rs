@@ -101,15 +101,17 @@ impl Gattling {
         let Some(slot) = stage.slot.checked_add(u8::from(air)) else {
             return false;
         };
-        self.weapons.get(&slot).is_some_and(|w| {
-            Profile::select(profile, Some(slot), false, w, air).is_some()
-        })
+        self.weapons
+            .get(&slot)
+            .is_some_and(|w| Profile::select(profile, Some(slot), false, w, air).is_some())
     }
 
     /// Whether some stage can hit this kind of target. The stages before a
     /// stage stand in for it, so the union over every stage is the answer.
     pub(crate) fn can_hit(&self, profile: Option<&Profile>, air: bool) -> bool {
-        self.stages.iter().any(|s| self.slot_can_hit(s, profile, air))
+        self.stages
+            .iter()
+            .any(|s| self.slot_can_hit(s, profile, air))
     }
 
     /// Whether the first stage itself can hit either kind of target. A
@@ -118,7 +120,9 @@ impl Gattling {
         let Some(first) = self.stages.first() else {
             return false;
         };
-        [false, true].into_iter().any(|air| self.slot_can_hit(first, profile, air))
+        [false, true]
+            .into_iter()
+            .any(|air| self.slot_can_hit(first, profile, air))
     }
 
     pub(crate) fn load(t: &TechnoType, rules: &Rules) -> Option<Self> {

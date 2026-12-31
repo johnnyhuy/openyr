@@ -589,11 +589,16 @@ fn a_cannon_burst_round_keeps_its_launch_mode_across_a_save() {
     let mut follow_up = false;
     for _ in 0..10 {
         s.step(&[]);
-        if s.sim
-            .events()
-            .iter()
-            .any(|e| matches!(e, Event::Fired { shooter: 1, follow_up: true, .. }))
-        {
+        if s.sim.events().iter().any(|e| {
+            matches!(
+                e,
+                Event::Fired {
+                    shooter: 1,
+                    follow_up: true,
+                    ..
+                }
+            )
+        }) {
             follow_up = true;
             break;
         }

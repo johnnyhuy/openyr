@@ -3689,12 +3689,19 @@ pub(crate) mod save_tests {
         let json: serde_json::Value = serde_json::from_slice(&bytes[12..]).unwrap();
         let stages = json["gattlings"].as_object().unwrap();
         let key = |name: &str| {
-            older.kinds.iter().position(|k| k == name).unwrap().to_string()
+            older
+                .kinds
+                .iter()
+                .position(|k| k == name)
+                .unwrap()
+                .to_string()
         };
         assert!(stages.contains_key(&key("YTNK")), "{stages:?}");
         assert!(!stages.contains_key(&key("YAGGUN")), "{stages:?}");
-        let path = std::env::temp_dir()
-            .join(format!("openyr-cannon-older-{}.oyrsave", std::process::id()));
+        let path = std::env::temp_dir().join(format!(
+            "openyr-cannon-older-{}.oyrsave",
+            std::process::id()
+        ));
         crate::snapshot::save(&older, &path).unwrap();
         let loaded = crate::snapshot::load(root, "XMP29U2.MAP", &path).unwrap();
         let mode = loaded.restart_mode();
