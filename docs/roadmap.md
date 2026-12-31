@@ -3566,8 +3566,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       and tints covered buildings with the `[ColorAdd]` entry while the
       simulation covers them, including after save/load, capture and packing
       into a unit. The player hears the start sound, fade sound at 75 frames
-      left and both side-specific EVA lines, while sight applies and other
-      owners stay silent. Computer player use remains open
+      left and both side-specific EVA lines, while sight applies. Another
+      owner's shield is silent, which is an assumption. Computer player use
+      and a comparison with the original look and sound remain open
       (`docs/formats/rules.md`, `docs/formats/cursors.md`,
       `docs/formats/effects.md`, `docs/formats/audio.md`).
 - [x] Read retail task forces, scripts, teams and triggers from `AIMD.INI`

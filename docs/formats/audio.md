@@ -978,8 +978,8 @@ events to `sforceon` and `sforceof` at 90 percent volume. `EVAMD.INI` maps
 Allied, Russian and Yuri voices.
 
 OpenYR resolves these names from merged rules without hard-coding the
-superweapon or sound event names. Only the player's own Force Shield produces
-audio cues; another owner's shield stays silent and does not speak.
+superweapon or sound event names. Only the player's own Force Shield makes a
+sound. That another owner's shield stays silent is an assumption.
 `EVA_ForceShieldReady` queues once when the player's shield finishes charging
 and does not replay when loading a match whose shield is already ready.
 Firing queues `EVA_ForceShieldActivated` once and plays `StartSound` once

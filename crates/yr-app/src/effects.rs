@@ -14,9 +14,6 @@ use yr_sim::{Event, Fix};
 const MAX_EFFECTS: usize = 256;
 const MAX_TRAILS: usize = 512;
 const MAX_SMOKE: usize = 128;
-/// Vertical lift in native pixels for the Force Shield invoke animation.
-/// The Ares Force Shield page notes `SW.AnimationHeight=5` above the target cell.
-const FORCE_SHIELD_INVOKE_OFFSET: (f32, f32) = (0.0, -5.0);
 
 pub struct DamageSmoke {
     pub emitter: u32,
@@ -510,13 +507,8 @@ impl EffectScene {
                 );
             }
         }
-        if self.last_force_shield_tick != Some(tick) {
-            let mut saw_shot = false;
-            for shot in &session.force_shield_shots {
-                if shot.tick != tick {
-                    continue;
-                }
-                saw_shot = true;
+        if self.last_force_shield_tick.replace(tick) != Some(tick) {
+            for shot in session.sim.force_shield_shots() {
                 if !session
                     .sight()
                     .cell(i32::from(shot.cell.0), i32::from(shot.cell.1))
@@ -554,7 +546,7 @@ impl EffectScene {
                     Effect {
                         shooter: None,
                         impact_target: None,
-                        offset: FORCE_SHIELD_INVOKE_OFFSET,
+                        offset: (0.0, 0.0),
                         window: None,
                         name,
                         x: cx,
@@ -563,9 +555,6 @@ impl EffectScene {
                         foundation,
                     },
                 );
-            }
-            if saw_shot {
-                self.last_force_shield_tick = Some(tick);
             }
         }
     }

@@ -1770,18 +1770,19 @@ decoded with `ANIM.PAL` at straight alpha 191 (`255 * 75 / 100`). At
 and expires at age 44.
 
 The [Ares Force Shield page](https://ares-developers.github.io/Ares-docs/new/superweapons/types/protect.html)
-notes that the invoke animation plays at a height of 5 above the target cell.
-OpenYR places the one-shot clip at the target cell centre with a five-pixel
-upward offset in native pixels and inherits the targeted building's foundation
-so world painter order draws it above the targeted building while foreground
-neighbours still occlude it. The clip is transient presentation state, never
+gives the animation a height of 5 and no unit. The installed rules measure
+`PrismSupportHeight` and the missile altitudes in leptons, and in leptons a
+height of 5 is about one pixel. That is a guess, so OpenYR draws the clip once
+at the centre of the target cell with no offset. It inherits the targeted building's foundation, so world painter order
+draws it above the targeted building while foreground neighbours still occlude
+it. The clip is transient presentation state, never
 saved, and spawns only when the target cell is in local sight.
 
 While the simulation covers a building (`building_shield_ticks > 0`), OpenYR
 expands the validated `[ColorAdd]` RGB565 entry (`HighBlue` becomes additive
 RGB `[0, 0, 197]`) and adds it with saturation to every opaque body pixel of
-the building's sprite layers and to fallback building markers. Ground bibs,
-shadows and units stay untinted. Because the tint reads live simulation cover
+the building's sprite layers. Ground bibs, shadows, units and the plain
+markers drawn for missing artwork stay untinted. Because the tint reads live simulation cover
 directly, it stays accurate on the first and last covered ticks, immediately
 after loading a save, after an engineer capture and when a covered building
 packs into a vehicle. Unseen enemy buildings and neutral exteriors outside

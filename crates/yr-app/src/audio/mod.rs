@@ -164,6 +164,7 @@ pub struct AudioScene {
     credits: i64,
     radar_enabled: bool,
     low_power: bool,
+    force_shield: yr_rules::ForceShieldAudio,
     force_shield_ready: bool,
     last_force_shield_tick: Option<u64>,
     production_shortfall: bool,
@@ -265,6 +266,7 @@ impl AudioScene {
         scene.credits = session.displayed_credits();
         scene.radar_enabled = session.radar.enabled();
         scene.low_power = session.sim.low_power();
+        scene.force_shield = yr_rules::force_shield_audio(&scene.bank.rules, &session.kinds);
         scene.force_shield_ready = session.sim.force_shield_ready(OWNER_PLAYER);
         scene.remember(session, true, &[], &|_| 0.0);
         scene
@@ -409,6 +411,7 @@ impl AudioScene {
             credits: 0,
             radar_enabled: false,
             low_power: false,
+            force_shield: Default::default(),
             force_shield_ready: false,
             last_force_shield_tick: None,
             production_shortfall: false,
@@ -510,8 +513,6 @@ impl AudioScene {
                 }
             }
         }
-        let fs_audio = (!initial && sim.force_shield_enabled())
-            .then(|| yr_rules::force_shield_audio(&self.bank.rules, &session.kinds));
         let mut fade_pan = None;
         for b in sim.buildings() {
             let Some(kind) = session.kinds.get(usize::from(b.kind)) else {
@@ -540,7 +541,7 @@ impl AudioScene {
                 continue;
             }
             if b.owner == OWNER_PLAYER && fade_pan.is_none() {
-                if let Some(fade_time) = fs_audio.as_ref().and_then(|a| a.fade_time) {
+                if let Some(fade_time) = self.force_shield.fade_time {
                     let before = previous.as_ref().map_or(0, |e| e.shield_ticks);
                     // Ares Force Shield page: SpecialSound plays
                     // ForceShieldPlayFadeSoundTime frames before cover ends.
@@ -578,11 +579,8 @@ impl AudioScene {
                 _ => {}
             }
         }
-        if let (Some(balance), Some(name)) = (
-            fade_pan,
-            fs_audio.as_ref().and_then(|a| a.fade_sound.as_deref()),
-        ) {
-            self.spatial_effect(sim.tick(), name, balance);
+        if let (Some(balance), Some(name)) = (fade_pan, self.force_shield.fade_sound.clone()) {
+            self.spatial_effect(sim.tick(), &name, balance);
         }
     }
 
@@ -1038,38 +1036,16 @@ impl AudioScene {
             self.event(tick, "EVA_LowPower", Bus::Eva, 60);
         }
         self.low_power = low_power;
-        if self.last_force_shield_tick != Some(tick) {
-            let mut saw_shot = false;
-            let mut start_sound = None;
-            for shot in &session.force_shield_shots {
-                if shot.tick != tick {
-                    continue;
-                }
-                saw_shot = true;
-                if shot.owner != OWNER_PLAYER {
-                    continue;
-                }
-                if start_sound.is_none() {
-                    start_sound = Some(
-                        yr_rules::force_shield_audio(&self.bank.rules, &session.kinds).start_sound,
-                    );
-                }
-                if session
-                    .sight()
-                    .cell(i32::from(shot.cell.0), i32::from(shot.cell.1))
-                {
-                    if let Some(name) = start_sound.as_ref().and_then(Option::as_deref) {
-                        let cx = yr_sim::Fix::from_int(i32::from(shot.cell.0))
-                            + yr_sim::Fix::from_raw(128);
-                        let cy = yr_sim::Fix::from_int(i32::from(shot.cell.1))
-                            + yr_sim::Fix::from_raw(128);
-                        self.spatial_effect(tick, name, impact_pan(0, cx, cy));
-                    }
+        if self.last_force_shield_tick.replace(tick) != Some(tick) {
+            let mut shots = session.sim.force_shield_shots().iter();
+            if let Some(shot) = shots.find(|shot| shot.owner == OWNER_PLAYER) {
+                let (x, y) = shot.cell;
+                let seen = session.sight().cell(x.into(), y.into());
+                if let Some(name) = self.force_shield.start_sound.clone().filter(|_| seen) {
+                    let centre = |n: u16| yr_sim::Fix::from_raw(i32::from(n) * 256 + 128);
+                    self.spatial_effect(tick, &name, impact_pan(0, centre(x), centre(y)));
                 }
                 self.event(tick, "EVA_ForceShieldActivated", Bus::Eva, 0);
-            }
-            if saw_shot {
-                self.last_force_shield_tick = Some(tick);
             }
         }
         let force_shield_ready = session.sim.force_shield_ready(OWNER_PLAYER);

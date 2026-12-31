@@ -1211,7 +1211,7 @@ fn force_shield_invoke_animation_plays_once_at_target_order_and_expiry() {
             Fix::from_int(20) + Fix::from_raw(128)
         )
     );
-    assert_eq!(anim.offset, (0.0, -5.0));
+    assert_eq!(anim.offset, (0.0, 0.0));
     assert_eq!(
         anim.foundation,
         Some(yr_app::effects::Foundation {
@@ -1228,8 +1228,8 @@ fn force_shield_invoke_animation_plays_once_at_target_order_and_expiry() {
     assert_eq!(app.effects.active.len(), 1);
 
     // On the firing tick, the invoke animation blends at 25% translucency
-    // (alpha 191) over the tinted target building at height offset (0, -5).
-    let at_lifted_centre = pixel_at_cell(&app, (22.5, 20.5), (0, -5));
+    // (alpha 191) over the tinted target building.
+    let at_centre = pixel_at_cell(&app, (22.5, 20.5), (0, 0));
     let tinted_house = [
         untinted_house[0],
         untinted_house[1],
@@ -1243,15 +1243,15 @@ fn force_shield_invoke_animation_plays_once_at_target_order_and_expiry() {
         255,
     ];
     assert_eq!(
-        at_lifted_centre, blended,
-        "invoke animation blends above the tinted target at height 5"
+        at_centre, blended,
+        "invoke animation blends above the tinted target"
     );
-    // A point above the lifted dome (dome covers dy -15..+5, building -37..+7)
+    // A point above the dome (dome covers dy -10..+10, building -37..+7)
     // shows the tinted target building itself.
     assert_eq!(
         pixel_at_cell(&app, (22.5, 20.5), (0, -25)),
         tinted_house,
-        "lifted dome leaves the upper target pixels tinted without blending"
+        "the dome leaves the upper target pixels tinted without blending"
     );
     // At (+9, -5) both the target's dome and the foreground GAWEAP at (23, 20)
     // overlap: painter order puts GAWEAP in front of the target's animation.

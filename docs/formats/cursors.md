@@ -410,8 +410,9 @@ building target check between hover and click: an owned building shows
 the Force Shield cursor and everywhere else on the map shows the refused
 cursor. Over the sidebar and radar the pointer stays neutral, and ending
 targeting restores ordinary world cursors. Both states use hotspot
-(27, 21) and the measured 15 changes per second tick rhythm (1, 1, 2 and
-4 ticks per frame across Slow, Normal, Fast and Very Fast). A 450-frame
+(27, 21). They borrow the 15 changes per second measured on the movement
+and building cursors, which is 1, 1, 2 and 4 ticks per frame across Slow,
+Normal, Fast and Very Fast. A 450-frame
 RA2 `MOUSE.SHP` lacks these rows and safely falls back to the system
 pointer. Direct original-game recordings of the Force Shield cursor look,
 hotspot and cadence have not been compared yet.

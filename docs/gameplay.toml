@@ -3480,7 +3480,15 @@ target = "yr-app --bin openyr"
 test = "force_shield_cursor_shows_valid_over_own_building_refused_elsewhere_and_clears_on_end"
 
 [[scenario]]
-scope = "Force Shield invoke animation plays once at the target cell lifted by 5 pixels above the target foundation in painter order and expires after its clip. Original height units and blending are unmeasured"
+scope = "Each step reports the Force Shield shots it accepted, for one step, outside saves and hashes"
+state = "implemented"
+issue = 687
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "each_step_reports_the_shots_it_accepted"
+
+[[scenario]]
+scope = "Force Shield invoke animation plays once at the target cell, in front of the target building, and expires after its clip. The original height and blending are unmeasured"
 state = "implemented"
 issue = 687
 groups = ["animation", "rendering"]
@@ -3512,7 +3520,7 @@ target = "yr-app --bin openyr"
 test = "force_shield_presentation_preserves_simulation_hashes_and_saves"
 
 [[scenario]]
-scope = "Force Shield start sound, fade sound at 75 frames left and side-specific EVA lines play once at exact ticks for the player, never replay ready on load, keep other owners silent and handle missing files"
+scope = "Force Shield start sound, fade sound at 75 frames left and side-specific EVA lines play once at exact ticks for the player, never replay ready on load and handle missing files. Keeping other owners silent is an assumption"
 state = "implemented"
 issue = 687
 groups = ["audio", "save-load"]
