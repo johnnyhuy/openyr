@@ -893,6 +893,7 @@ pub struct SetupMode {
     gattlings: bool,
     defence_gattlings: bool,
     defence_turns: bool,
+    vehicle_aim: bool,
     build_limits: bool,
     split_shots: bool,
     base_defences: bool,
@@ -920,6 +921,7 @@ impl From<MatchRules> for SetupMode {
             gattlings: true,
             defence_gattlings: true,
             defence_turns: true,
+            vehicle_aim: true,
             build_limits: true,
             split_shots: true,
             base_defences: true,
@@ -1002,6 +1004,7 @@ pub(crate) fn load_with_setup(
         gattlings: mode.gattlings,
         defence_gattlings: mode.defence_gattlings,
         defence_turns: mode.defence_turns,
+        vehicle_aim: mode.vehicle_aim,
         build_limits: mode.build_limits,
         split_shots: mode.split_shots,
         base_defences: mode.base_defences,
@@ -1191,6 +1194,7 @@ pub fn setup(
             gattlings: true,
             defence_gattlings: true,
             defence_turns: true,
+            vehicle_aim: true,
             build_limits: true,
             split_shots: true,
             base_defences: true,
@@ -1299,6 +1303,7 @@ struct MatchSetup<'a> {
     gattlings: bool,
     defence_gattlings: bool,
     defence_turns: bool,
+    vehicle_aim: bool,
     build_limits: bool,
     split_shots: bool,
     base_defences: bool,
@@ -1338,6 +1343,7 @@ fn setup_profile(
         gattlings,
         defence_gattlings,
         defence_turns,
+        vehicle_aim,
         build_limits,
         split_shots,
         base_defences,
@@ -1763,6 +1769,10 @@ fn setup_profile(
                 }
                 sim.enable_yard_turns(openings.iter().map(|opening| opening.vehicle_id));
                 sim.configure_turrets(&kinds, rules);
+                // Vehicles of older matches point their guns at once.
+                if vehicle_aim {
+                    sim.configure_vehicle_aim(rules);
+                }
             }
         } else {
             sim.set_calibrated_vehicle_timing(rates);
@@ -2811,6 +2821,7 @@ impl Session {
                 gattlings: self.sim.spins_gattlings(),
                 defence_gattlings: self.sim.spins_defence_gattlings(),
                 defence_turns: self.sim.turns_defences(),
+                vehicle_aim: self.sim.aims_vehicles(),
                 build_limits: self.sim.enforces_build_limits(),
                 split_shots: self.sim.splits_shots(),
                 base_defences: self.sim.plans_base_defences(),
@@ -3831,6 +3842,29 @@ pub(crate) mod save_tests {
     }
 
     #[test]
+    fn restarting_keeps_vehicles_that_point_at_once() {
+        assert!(SetupMode::from(MatchRules::Current).vehicle_aim);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse("[VehicleTypes]\n0=GI\n[GI]\nPrimary=Gun\nROT=5\n[Gun]\n"),
+            &Default::default(),
+        );
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session.sim.configure_vehicle_aim(&rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.aims_vehicles(), current);
+            assert_eq!(restored.restart_mode().vehicle_aim, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
     fn restarting_an_older_match_does_not_add_the_gun_turns() {
         let directory = crate::retail_directory();
         if !directory.is_dir() {
@@ -3875,6 +3909,40 @@ pub(crate) mod save_tests {
         assert_eq!(restarted.sim.state_hash(), older.sim.state_hash());
         assert_eq!(restarted.sim.save_bytes().unwrap(), bytes);
         assert_ne!(start(current).sim.state_hash(), older.sim.state_hash());
+    }
+
+    #[test]
+    fn restarting_an_older_match_does_not_add_the_vehicle_aim() {
+        let directory = crate::retail_directory();
+        if !directory.is_dir() {
+            eprintln!("skip: retail install not present");
+            return;
+        }
+        let root = directory.to_str().unwrap();
+        let start = |mode| {
+            let (options, config) = (StartOptions::default(), MatchConfig::default());
+            load_with_map_and_rules(root, "XMP29U2.MAP", 7, options, config, mode, &|| false)
+                .unwrap()
+                .session
+        };
+        let current = SetupMode::from(MatchRules::Current);
+        let older = start(SetupMode {
+            vehicle_aim: false,
+            ..current
+        });
+        assert!(!older.sim.aims_vehicles() && older.sim.turns_defences());
+        let bytes = older.sim.save_bytes().unwrap();
+        let name = format!("openyr-aim-older-{}.oyrsave", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        crate::snapshot::save(&older, &path).unwrap();
+        let mode = (crate::snapshot::load(root, "XMP29U2.MAP", &path).unwrap()).restart_mode();
+        std::fs::remove_file(&path).unwrap();
+        assert!(!mode.vehicle_aim && mode.defence_turns);
+        assert_eq!(start(mode).sim.save_bytes().unwrap(), bytes);
+        let current = start(current);
+        assert!(current.sim.aims_vehicles());
+        // Older saves are matched to their setup by this key.
+        assert_eq!(current.setup_hash, older.setup_hash);
     }
 
     #[test]

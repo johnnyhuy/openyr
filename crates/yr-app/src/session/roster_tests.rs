@@ -316,6 +316,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             gattlings: true,
             defence_gattlings: true,
             defence_turns: true,
+            vehicle_aim: true,
             build_limits: false,
             split_shots: false,
             base_defences: false,

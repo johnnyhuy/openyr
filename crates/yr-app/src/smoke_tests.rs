@@ -65,10 +65,17 @@ fn retail_damage_smoke_follows_health_movement_and_shared_composition() {
         spawn(i32::from(cx) - 2, Some(weapon)),
     ]);
     let shooter = session.sim.units()[1].id;
-    session.step(&[Command::AssignOwner {
-        id: shooter,
-        owner: yr_sim::OWNER_PLAYER,
-    }]);
+    session.step(&[
+        Command::AssignOwner {
+            id: shooter,
+            owner: yr_sim::OWNER_PLAYER,
+        },
+        // It points at the target, so it fires on the tick of the order.
+        Command::SetMapUnitFacing {
+            id: shooter,
+            facing: 64,
+        },
+    ]);
     app.session = Some(session);
     app.view.zoom = 4.0;
     app.center_world_at(

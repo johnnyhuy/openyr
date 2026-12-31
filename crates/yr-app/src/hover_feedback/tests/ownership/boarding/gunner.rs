@@ -123,6 +123,7 @@ fn retail_gunner_uses_the_loaded_weapon_and_report() {
                     id,
                     owner: OWNER_PLAYER,
                 },
+                Command::SetMapUnitFacing { id, facing: 64 },
             ]);
         }
         let id = garrison::spawn(&mut s, passenger, x - 3, y, Loco::Foot);

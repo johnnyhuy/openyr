@@ -300,6 +300,11 @@ fn retail_line_trails_follow_actual_flight_and_resume_after_load() {
             id: shooter,
             owner: yr_sim::OWNER_PLAYER,
         },
+        // It points at the target, so it launches on the tick of the order.
+        Command::SetMapUnitFacing {
+            id: shooter,
+            facing: 96,
+        },
         spawn(i32::from(cx) + 2, i32::from(cy) + 2, None),
         Command::AssignOwner {
             id: target,

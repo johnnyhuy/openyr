@@ -138,6 +138,11 @@ fn retail_carrier_loss_after_a_saved_projectile_hit() {
                     verses: [yr_rules::Decimal::ONE; 11],
                 }),
             },
+            // The gun already points at the carrier.
+            Command::SetMapUnitFacing {
+                id: shooter,
+                facing: 192,
+            },
             Command::Attack {
                 id: shooter,
                 target: carrier,

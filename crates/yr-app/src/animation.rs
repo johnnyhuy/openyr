@@ -480,7 +480,19 @@ impl UnitAnimations {
         if aim == u.facing && state.weapon_from == state.from.1 {
             return None;
         }
-        Some(blend_heading(state.weapon_from, aim, phase))
+        Some(sweep_heading(state.weapon_from, aim, phase))
+    }
+
+    /// The headings a vehicle is drawn at. Each pair of hull and gun has its
+    /// own picture, so a hull that turns under a gun moves in steps as well.
+    pub fn drawn_headings(&self, u: &yr_sim::Unit) -> (u8, Option<u8>) {
+        let turret = self.turret_pose(u);
+        let moving = self.phase.zip(self.units.get(&u.id));
+        let hull = match moving.filter(|_| turret.is_some()) {
+            Some((phase, state)) => sweep_heading(state.from.1, u.facing, phase),
+            None => self.pose(u).1,
+        };
+        (hull, turret)
     }
 
     pub fn cell(&self, u: &yr_sim::Unit) -> (i32, i32) {

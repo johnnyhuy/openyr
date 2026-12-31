@@ -5,6 +5,7 @@ mod motor;
 mod release;
 mod rocking;
 mod steering;
+mod sweep;
 
 fn battery(turret: &str, rocket: bool) -> (App, u32) {
     let (mut app, id, kind, weapon) = battery_scene(turret, rocket);
@@ -34,6 +35,23 @@ fn battery(turret: &str, rocket: bool) -> (App, u32) {
             },
         ]);
     }
+    (app, id)
+}
+
+/// The battery in a match from before vehicles turned their guns. The set up
+/// is the one such a match had.
+fn older_battery(turret: &str) -> (App, u32) {
+    let (mut app, id) = battery(turret, false);
+    let s = app.session.as_mut().unwrap();
+    let rates = s.sim.vehicle_turn_rates().unwrap().to_vec();
+    s.sim.set_field_timing(rates);
+    s.sim.enable_measured_steering();
+    s.sim.enable_nearest_refinery();
+    s.sim.enable_yard_turns([]);
+    let rules = format!("[VehicleTypes]\n0=MTNK\n[MTNK]\nTurret={turret}\n");
+    let rules = yr_rules::Rules::load(&IniFile::parse(&rules), &IniFile::default());
+    s.sim.configure_turrets(&s.kinds, &rules);
+    assert!(!s.sim.aims_vehicles());
     (app, id)
 }
 
@@ -138,8 +156,8 @@ mod diagonal;
 #[test]
 fn stationary_turret_keeps_drive_heading() {
     for mode in ["yes", "no"] {
-        let (mut app, id) = battery(mode, false);
-        let mut restored = battery(mode, false).0;
+        let (mut app, id) = older_battery(mode);
+        let mut restored = older_battery(mode).0;
         restored.pending.clear();
         let aimed = mode == "yes";
         let mut first_motion = None;
@@ -224,7 +242,7 @@ fn stationary_turret_keeps_drive_heading() {
 
 #[test]
 fn stationary_turret_tracks_between_releases_and_on_the_display_clock() {
-    let (mut app, id) = battery("yes", false);
+    let (mut app, id) = older_battery("yes");
     app.tick_session();
     let s = app.session.as_mut().unwrap();
     s.step(&[Command::Attack { id, target: id + 3 }]);
@@ -264,12 +282,20 @@ fn stationary_turret_tracks_between_releases_and_on_the_display_clock() {
 fn stationary_turret_keeps_its_bearing_through_a_rocket_hit() {
     let (mut app, id) = battery("yes", true);
     app.pending.extend([
-        Command::Attack { id, target: id + 1 },
-        Command::Attack {
+        Command::SetMapUnitFacing {
             id: id + 3,
-            target: id,
+            facing: 64,
         },
+        Command::Attack { id, target: id + 1 },
     ]);
+    // The turret comes round from 32 before the other vehicle shoots.
+    for _ in 0..7 {
+        app.tick_session();
+    }
+    app.pending.push(Command::Attack {
+        id: id + 3,
+        target: id,
+    });
     let mut tilted = 0;
     let mut hit = None;
     for tick in 0..64 {
@@ -302,7 +328,7 @@ fn stationary_turret_keeps_its_bearing_through_a_rocket_hit() {
 #[test]
 fn opposite_targets_turn_clockwise_between_releases() {
     let turn = |mode, target| {
-        let (mut app, id) = battery(mode, false);
+        let (mut app, id) = older_battery(mode);
         app.tick_session();
         let s = app.session.as_mut().unwrap();
         s.step(&[Command::Attack { id, target: id + 3 }]);

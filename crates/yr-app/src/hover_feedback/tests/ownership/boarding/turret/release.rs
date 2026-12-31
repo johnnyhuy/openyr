@@ -1,12 +1,27 @@
 use super::*;
 use yr_sim::Event;
 
+/// From 200 to a target due east takes 24 steps of 5.
+const TURN: u64 = 24;
+
+/// Every launch happens on tick `TURN + 2`. A gun that starts on target gets
+/// its order then, the others have to turn first.
 fn launch(mode: &str, facing: u8) -> (App, u32) {
     let (mut app, id) = battery(mode, true);
     app.pending.push(Command::SetMapUnitFacing { id, facing });
     app.tick_session();
     let s = app.session.as_mut().unwrap();
-    s.step(&[Command::Attack { id, target: id + 1 }]);
+    s.sim.drain_events();
+    let order = if facing == 64 { TURN } else { 1 };
+    for step in 1..=TURN {
+        assert_eq!(s.sim.drain_events(), [], "step {step}");
+        let attack = Command::Attack { id, target: id + 1 };
+        s.step(if step == order {
+            std::slice::from_ref(&attack)
+        } else {
+            &[]
+        });
+    }
     let events = s.sim.drain_events();
     let [Event::Fired {
         shooter, target, ..
@@ -20,7 +35,7 @@ fn launch(mode: &str, facing: u8) -> (App, u32) {
 
 #[test]
 fn fixed_gun_faces_the_shot_from_the_first_display_sample() {
-    let (mut app, id) = launch("no", 192);
+    let (mut app, id) = launch("no", 200);
     let (mut aligned, _) = launch("no", 64);
     let saved = snapshot::encode(app.session.as_ref().unwrap()).unwrap();
     let mut errors = Vec::new();
@@ -102,7 +117,7 @@ fn release_keeps_the_turret_independent_and_damage_on_the_contact_tick() {
 }
 
 fn check_flight(mode: &str) {
-    let (mut app, id) = launch(mode, 192);
+    let (mut app, id) = launch(mode, 200);
     let (mut restored, _) = battery(mode, true);
     restored.pending.clear();
     let s = app.session.as_mut().unwrap();
@@ -112,17 +127,19 @@ fn check_flight(mode: &str) {
         for phase in [0., 0.25, 0.5, 0.75, 1.] {
             s.present_motion(phase);
             let u = s.sim.units().iter().find(|u| u.id == id).unwrap();
-            assert_eq!(s.animations.pose(u).1, 192);
+            assert_eq!(s.animations.pose(u).1, 200);
             assert_eq!(s.animations.turret_pose(u), Some(64));
         }
     }
     // Five cells at 18 * 4 leptons per tick take 18 steps including release.
+    let launched = s.sim.tick();
+    assert_eq!(launched, TURN + 2);
     for tick in 4..=21 {
         let s = app.session.as_mut().unwrap();
         let copy = restored.session.as_mut().unwrap();
         s.step(&[]);
         copy.step(&[]);
-        assert_eq!(s.sim.tick(), tick);
+        assert_eq!(s.sim.tick(), launched + tick - 3);
         let events = s.sim.drain_events();
         assert_eq!(events, copy.sim.drain_events());
         assert!(snapshot::encode(s).unwrap() == snapshot::encode(copy).unwrap());
