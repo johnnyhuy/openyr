@@ -922,10 +922,24 @@ the installed structures use them and no installed fixture establishes their
 frame count or facing order. They are skipped at load time so the base
 structure still draws.
 
-Part 1 is drawing only and leaves `yr-sim`, saves and state hashes
-unchanged. Defence turrets therefore jump directly to the firing direction
-on each shot (`Sim::defence_facing`, defaulting to 0 before the first shot)
-instead of turning at `ROT` before firing; turning is deferred to part 2.
+The drawing leaves saves and state hashes unchanged. The heading comes from
+`Sim::defence_facing`, which is 0 before the first target. In a new match the
+gun [turns at `ROT`](rules.md#structure-guns-that-turn-before-they-fire)
+before it fires. In an older match, and on a structure without a rate, it
+jumps to the firing direction on each shot.
+
+A turning gun is drawn at a heading between the last two ticks, along the
+shorter arc, with an exact half turn clockwise as for a vehicle. On the tick a
+shot leaves, the barrel is drawn at the firing heading at once, because the
+flash and the shot start there. The flash stays at that heading while the gun
+goes on turning.
+
+Each heading of 256 has its own picture in the cache above, so a sweep builds
+a picture once and then finds it again. In a release build a new one took
+between 19 us (`YAREFN`) and 515 us (`GTGCAN`), and a kept one 1 us or less.
+All 256 headings of one gun take between 0.9 and 5.4 MB. A cache of 512
+pictures cannot hold every heading of many guns at once, so a large base in a
+fight builds some again. `retail_gun_sweep_cost` prints these numbers.
 
 The following items have not been compared against recordings of the
 original game: initial rest facing before the first shot, whether idle

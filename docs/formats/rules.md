@@ -2272,5 +2272,77 @@ In the installed `RULESMD.INI`, eight structures carry a valid spec:
 `CAEAST02`, `CAOUTP`, `GTGCAN`, `NAFLAK`, `NALASR`, `NASAM`, `YAGGUN`, and
 `YAREFN`, all with `TurretAnimIsVoxel=true`. `ATESLA` and `TESLA` set
 `Turret=no` and `TurretAnimZAdjust=-100` without `TurretAnim`, so they
-resolve to `None`. These fields are presentation-only and do not alter
+resolve to `None`. The `TurretAnim` fields are presentation-only and do not alter
 simulation hashes or saves. See [structure turrets](vxl.md#structure-turrets-1818).
+
+### Structure guns that turn before they fire
+
+In a new match a structure's gun turns towards its target and holds its fire
+until it points there. [ModEnc on `ROT`](https://modenc.renegadeprojects.com/ROT)
+says the value is the rate of turn of the object and its turret, that
+buildings turn at once at `ROT=0`, and that 0 is the default.
+[ModEnc on `Turret`](https://modenc.renegadeprojects.com/Turret) says it
+defaults to yes on structures. So a structure's gun turns when `Turret` is not
+`no` and `ROT` is above zero.
+
+The guns share the clock of the hulls in [vehicle movement](#vehicle-movement-885-to-888),
+the measured variant of new matches included. Only its value at `ROT=5` was
+ever timed, on a vehicle. The others are the older estimate of four fifths.
+
+| Structure | `Turret` | `ROT` | Units a tick | Ticks to the first shot after a quarter turn |
+| --- | --- | ---: | ---: | ---: |
+| `NALASR`, `YAGGUN` | yes | 10 | 8 | 8 |
+| `GAPILL` | not given | 10 | 8 | 8 |
+| `NASAM`, `NAFLAK` | yes | 8 | 6 | 10 |
+| `GTGCAN` | yes | 1 | 1 | 60 |
+| `CAEAST02` | yes | 3 | 2 | silent in OpenYR |
+| `CAOUTP`, `YAREFN` | yes | not given | at once | 1 |
+| `TESLA`, `ATESLA` | no | not given | at once | 1 |
+
+The Pillbox waits for a gun that is not drawn. The pages say so and nobody has
+watched for it in the original game.
+
+The pages do not say how the turn and the fire control fit together. These
+are choices, and none has been compared with the original game.
+
+- A gun may fire from 4 units or less off its target, which is 5.6 degrees.
+  A target that keeps crossing can stay a few units ahead of a slow gun, so
+  a small miss is allowed. It is kept small because the drawn barrel points
+  where the simulation does.
+- The turn and the shot can share a tick, so a turn of one unit or none
+  delays nothing. An exact half turn goes clockwise, as a hull does.
+- The reload goes on while the gun turns, and the gun follows its next
+  target through the reload.
+- A burst that has begun goes on without another check. The gun keeps
+  turning between its rounds.
+- When the target dies, leaves the range or joins the owner, the gun starts
+  on the next one from where it is. Without a target, or without the power it
+  needs, it stays where it points.
+- The choice of target is the same as before. A gun does not prefer one it
+  already points at.
+- A captured gun keeps its heading. It loses its orders and its reload, as
+  it did before.
+- The timer of a gattling rises while a target is in range, so also while the
+  gun turns.
+- A target exactly on top of the gun has no bearing. The gun fires at it
+  without turning.
+
+The Grand Cannon is the slowest gun. A vehicle drives past south of an
+installed cannon that starts out pointing north, and then drives back. Speed
+10 is the fastest vehicle in the rules. The cannon reloads for 120 ticks.
+
+| Speed | Closest, in cells | Shots, first pass | Shots, way back |
+| ---: | ---: | ---: | ---: |
+| 7 | 4 | 2 | 3 |
+| 7 | 12 | 1 | 2 |
+| 10 | 4 | 1 | 2 |
+| 10 | 12 | 0 | 1 |
+
+The turn rate decides these counts and the tolerance hardly does. Limits of 0,
+1, 2, 4 and 8 units all gave this table, and 16 added one shot in the last
+row. The cannon misses the first pass there because the vehicle has left its
+range before it comes round.
+
+The rate is part of the match. An older match has no rates in its gun table,
+so it keeps its bytes and hash, its guns point at once, and a restart does not
+add any. `TurretRotateSound` on the cannon is not played.

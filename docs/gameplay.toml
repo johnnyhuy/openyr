@@ -5059,10 +5059,159 @@ target = "yr-app --bin openyr"
 test = "building_turret_under_shroud_draws_exposed_copy_and_clips_at_black_edge"
 
 [[scenario]]
-scope = "Armed structure turrets turn smoothly at ROT before firing instead of jumping on shot"
-state = "missing"
+scope = "A structure's gun turns at ROT and fires on the tick it points at the target. The tolerance of 4 of 256 is an uncompared choice"
+state = "approximate"
 issue = 1818
-groups = ["combat", "rendering"]
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_gun_fires_on_the_tick_it_points_at_the_target"
+
+[[scenario]]
+scope = "The installed structure guns wait for a quarter turn at their own rates, and a Grand Cannon gets up to three shots at a vehicle that drives past"
+state = "approximate"
+issue = 1818
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --test retail"
+test = "the_installed_defences_turn_before_they_fire"
+
+[[scenario]]
+scope = "The reload goes on while a structure's gun turns, and the gun follows its next target through it. Uncompared choice"
+state = "approximate"
+issue = 1818
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "the_reload_goes_on_while_the_gun_turns"
+
+[[scenario]]
+scope = "A structure's gun follows a target that moves during the turn"
+state = "approximate"
+issue = 1818
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_gun_follows_a_target_that_moves_during_the_turn"
+
+[[scenario]]
+scope = "A structure's gun stays where it points when its target dies, leaves or changes sides. Uncompared choice"
+state = "approximate"
+issue = 1818
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_gun_stays_where_it_was_when_its_target_goes"
+
+[[scenario]]
+scope = "Losing power stops a structure's gun in the middle of a turn"
+state = "approximate"
+issue = 1818
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "losing_power_stops_the_gun_where_it_is"
+
+[[scenario]]
+scope = "A captured structure's gun keeps its heading and turns for the new owner"
+state = "approximate"
+issue = 1818
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_captured_gun_keeps_its_heading_and_turns_for_the_new_owner"
+
+[[scenario]]
+scope = "A burst that has begun goes on while a structure's gun turns. Uncompared choice"
+state = "approximate"
+issue = 1818
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_burst_goes_on_once_it_has_begun"
+
+[[scenario]]
+scope = "A burst goes on when its target gets out of the tolerance of a slow structure gun. Uncompared choice"
+state = "approximate"
+issue = 1818
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_burst_does_not_wait_for_a_gun_that_falls_behind"
+
+[[scenario]]
+scope = "A captured structure's gun loses its orders and its reload"
+state = "approximate"
+issue = 1818
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_captured_gun_loses_its_orders_and_reload"
+
+[[scenario]]
+scope = "The gattling timer of a structure rises while its gun turns"
+state = "approximate"
+issue = 1818
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "the_stages_rise_while_the_gun_turns"
+
+[[scenario]]
+scope = "A match saved before structure guns turned keeps its hash and size, and its guns point at once"
+state = "implemented"
+issue = 1818
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "an_older_match_has_no_rates_and_points_at_once"
+
+[[scenario]]
+scope = "Hostile turn rates and headings of structure guns are refused"
+state = "implemented"
+issue = 1818
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "hostile_turn_rates_and_headings_are_refused"
+
+[[scenario]]
+scope = "Restarting a restored match keeps structure guns that jump if that is how it was saved"
+state = "implemented"
+issue = 1818
+groups = ["combat", "save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_the_guns_that_jump"
+
+[[scenario]]
+scope = "Restarting an installed older match does not add turn rates to its structure guns"
+state = "implemented"
+issue = 1818
+groups = ["combat", "save-load"]
+target = "yr-app --lib"
+test = "restarting_an_older_match_does_not_add_the_gun_turns"
+
+[[scenario]]
+scope = "A structure's gun is drawn between two ticks along the shorter arc and meets its shot"
+state = "implemented"
+issue = 1818
+groups = ["animation", "rendering"]
+target = "yr-app --lib"
+test = "a_structures_gun_sweeps_between_ticks_and_meets_its_shot"
+
+[[scenario]]
+scope = "The flash of a structure's gun stays at the heading the shot left at while the gun turns on"
+state = "implemented"
+issue = 1818
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "the_flash_of_a_turning_gun_stays_where_the_shot_left"
+
+[[scenario]]
+scope = "A sweeping structure gun builds the picture of each heading once"
+state = "implemented"
+issue = 1818
+groups = ["rendering"]
+target = "yr-render --lib"
+test = "a_turning_gun_builds_the_picture_of_each_heading_once"
 
 [[scenario]]
 scope = "Sheet-based structure turrets with TurretAnimIsVoxel=no"
