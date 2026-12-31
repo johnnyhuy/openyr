@@ -430,7 +430,9 @@ fn two_vehicles_reaching_one_victim_leave_a_single_death() {
 
 #[test]
 fn a_moving_or_firing_victim_stops_acting_on_contact() {
-    let gun = WeaponSpec::from_rules(&rules(), "Gun");
+    // A shot every tick would include the tick of contact.
+    let mut gun = WeaponSpec::from_rules(&rules(), "Gun").unwrap();
+    gun.rof_ticks = 1;
     for (name, order) in [
         ("towards", go(2, 1, ROAD)),
         ("away", go(2, 18, ROAD)),
@@ -438,12 +440,13 @@ fn a_moving_or_firing_victim_stops_acting_on_contact() {
         ("firing", Command::Attack { id: 2, target: 1 }),
     ] {
         let mut soldier = at(RIFLE, OWNER_ENEMY, 6, ROAD);
-        soldier.weapon = gun;
+        soldier.weapon = Some(gun);
         let mut sim = setup(true, &[at(TANK, OWNER_PLAYER, 1, ROAD), soldier]);
         sim.units[0].hp = 1000;
         sim.units[0].max_hp = 1000;
         sim.step(&[go(1, 18, ROAD), order]);
         let mut contact = None;
+        let mut shots = 0;
         for tick in 0..260 {
             let events = sim.drain_events();
             if !crushed(&events).is_empty() {
@@ -451,17 +454,16 @@ fn a_moving_or_firing_victim_stops_acting_on_contact() {
                 contact = Some(tick);
                 assert!(unit(&sim, 2).is_none());
             }
-            if contact.is_some() {
-                assert!(
-                    !events
-                        .iter()
-                        .any(|e| matches!(e, Event::Fired { shooter: 2, .. })),
-                    "{name}"
-                );
-            }
+            let fired = events
+                .iter()
+                .filter(|e| matches!(e, Event::Fired { shooter: 2, .. }))
+                .count();
+            shots += fired;
+            assert!(contact.is_none() || fired == 0, "{name}, tick {tick}");
             sim.step(&[]);
         }
         println!("{name}: contact {contact:?}, hull at {:?}", pose(&sim, 1));
+        assert!(shots > 0 || name != "firing");
         // Walking off the road is an escape. The other cases are caught.
         assert_eq!(contact.is_none(), name == "across", "{name}");
         assert_eq!(pose(&sim, 1).1, centre(18), "{name}");
