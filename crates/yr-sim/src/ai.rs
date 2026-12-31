@@ -171,6 +171,8 @@ impl Sim {
 
 impl SkirmishAi {
     pub(crate) fn project_legacy_setup(&mut self) {
+        // A setup an older build wrote has no idle miner flag.
+        self.idle_miners = false;
         for build in &mut self.builds {
             build.factory = build.factory.setup_host();
             build.product = build.product.without_weapon_source();

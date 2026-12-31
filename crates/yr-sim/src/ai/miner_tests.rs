@@ -383,4 +383,3 @@ fn ore_runs_out_delivers_the_partial_load_then_waits_for_more() {
     }
     assert!(sim.credits_of(E) > settled, "regrown ore is harvested");
 }
-

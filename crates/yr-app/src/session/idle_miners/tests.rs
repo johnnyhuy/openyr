@@ -408,7 +408,7 @@ fn measure_the_miner_look_on_a_large_map() {
     let mut worst = 0u128;
     let mut total = 0u128;
     while sim.tick() < 3000 {
-        let look = sim.tick() % 150 == 0;
+        let look = sim.tick().is_multiple_of(150);
         let began = Instant::now();
         sim.step(&[]);
         if look {
