@@ -381,6 +381,9 @@ game.
   does not have yet.
 - Progress past a threshold is kept, so one valuable victim can give both
   ranks at once. Counting stops when the highest rank is reached.
+- A shot pays nobody if its vehicle deploys or packs up before it lands,
+  because the new form has a new id. The deployed Slave Miner is the only
+  installed type this could reach, and its gun hits at once.
 - A promotion inside a building or transport applies at once. ModEnc says
   a garrisoned soldier is promoted [on leaving](https://modenc.renegadeprojects.com/Trainable).
 

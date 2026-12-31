@@ -915,6 +915,30 @@ fn the_table_follows_the_rules_and_rejects_impossible_saves() {
 }
 
 #[test]
+fn a_cheaper_structure_keeps_the_total_its_vehicle_brought() {
+    let mut sim = field(true);
+    sim.configure_veterancy(&names(), &rules_with("[Camp]\nCost=10\n"));
+    let miner = place(&mut sim, MINER, OWNER_PLAYER, 10, 10);
+    assert_eq!(feed(&mut sim, miner, CRATE, 13, 10), (100, Rookie));
+    step(&mut sim, &[camp(miner)[0]]);
+    // The structure is elite at 40, far less than it already has.
+    assert_eq!(sim.veterancy.limit(CAMP), 40);
+    let id = sim.buildings()[0].id;
+    sim.credit_kill(id, CRATE, OWNER_ENEMY);
+    assert_eq!(sim.buildings()[0].experience, 100);
+    step(&mut sim, &[camp(id)[1]]);
+    assert_eq!(record(&sim, sim.units()[0].id), (100, Rookie));
+}
+
+#[test]
+fn a_match_on_the_old_kernels_cannot_hold_ranks() {
+    let mut old = Sim::new_with_legacy_kernels(42);
+    old.configure_veterancy(&names(), &rules_with(""));
+    assert!(old.promotes_units());
+    assert!(old.save_bytes().is_err());
+}
+
+#[test]
 fn packing_into_a_cheaper_vehicle_stays_within_its_limit() {
     let mut sim = field(true);
     let miner = place(&mut sim, MINER, OWNER_PLAYER, 10, 10);

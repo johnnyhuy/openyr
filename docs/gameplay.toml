@@ -799,6 +799,14 @@ target = "yr-sim --lib"
 test = "a_blast_credits_everything_it_kills_on_other_sides"
 
 [[scenario]]
+scope = "A deployed structure keeps the total its vehicle brought when it earns more"
+state = "implemented"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_cheaper_structure_keeps_the_total_its_vehicle_brought"
+
+[[scenario]]
 scope = "An explosion on death pays nobody. The original is unmeasured"
 state = "approximate"
 issue = 1785
