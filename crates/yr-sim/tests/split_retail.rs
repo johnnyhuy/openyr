@@ -235,5 +235,8 @@ fn a_retail_prism_hit_splits_and_an_elite_one_splits_twice() {
         })
         .collect();
     assert_eq!(splits.len(), 2, "two TeslaFragment shots: {events:?}");
-    assert!(splits.iter().all(|&d| d == 30), "TeslaFragment damage: {splits:?}");
+    assert!(
+        splits.iter().all(|&d| d == 30),
+        "TeslaFragment damage: {splits:?}"
+    );
 }

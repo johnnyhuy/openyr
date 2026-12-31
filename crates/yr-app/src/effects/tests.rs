@@ -1593,7 +1593,12 @@ fn split_targets_explode_with_the_split_weapons_art() {
         .iter()
         .filter(|e| e.name == "TSTIMPCT")
         .collect();
-    assert_eq!(hits.len(), 1, "{:?}", scene.active.iter().map(|e| &e.name).collect::<Vec<_>>());
+    assert_eq!(
+        hits.len(),
+        1,
+        "{:?}",
+        scene.active.iter().map(|e| &e.name).collect::<Vec<_>>()
+    );
     assert_eq!(
         (hits[0].x, hits[0].y),
         (Fix::from_int(15), Fix::from_int(15)),

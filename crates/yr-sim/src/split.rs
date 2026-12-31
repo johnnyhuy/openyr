@@ -96,10 +96,7 @@ impl Splits {
             crate::save::weapon(p.weapon)?;
             require(p.weapon.damage > 0, "invalid split weapon")?;
             require(p.weapon.source.is_some(), "split weapon without an id")?;
-            require(
-                p.count.unsigned_abs() <= COUNT_LIMIT,
-                "invalid split count",
-            )?;
+            require(p.count.unsigned_abs() <= COUNT_LIMIT, "invalid split count")?;
             // The generations must be the chain length in this table, so
             // a save cannot invent a longer chain than the rules make.
             let mut generations: u8 = 0;
