@@ -700,6 +700,8 @@ fn an_extra_plant_finished_with_a_defence_still_keeps_the_lanes_clear() {
 fn one_decision_looks_for_one_place_at_most() {
     let mut s = based(LIST, &BASE);
     army(&mut s, TANK, 4);
+    // Money for a gun on the decision that also places a plant.
+    finished(&mut s, PLANT);
     let mut most = 0;
     for _ in 0..12_000 {
         sites::SEARCHES.set(0);
@@ -1163,6 +1165,10 @@ fn hostile_rules_leave_a_bounded_plan_or_none() {
     // Unknown, repeated and unarmed names, and one the yard cannot make.
     let mixed = LIST.replace("Pill,Coil,Sam", "Nope,sam,SAM,Tank,Dud,Yard,Pill,Pill");
     assert_eq!(kinds(&load(&mixed).unwrap()), [SAM, PILL]);
+    // One that could fire, but that the yard does not build as a defence.
+    let dome = LIST.replace("Pill,Coil,Sam", "Dome,Pill");
+    let dome = load(&(dome + "[Dome]\nPrimary=Round\nAntiArmorValue=9\n"));
+    assert_eq!(kinds(&dome.unwrap()), [PILL]);
     let many = format!("{}Pill", "Nope,Pill,".repeat(700));
     assert_eq!(
         kinds(&load(&LIST.replace("Pill,Coil,Sam", &many)).unwrap()),

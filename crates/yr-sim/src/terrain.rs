@@ -585,6 +585,23 @@ mod tests {
     }
 
     #[test]
+    fn the_nearest_ore_is_found_for_several_cells_at_once() {
+        let mut g = TerrainGrid::new(0, 0, 30, 30);
+        for (x, y) in [(2, 3), (20, 4), (4, 20), (20, 24)] {
+            g.set_resource(x, y, Overlay::Ore, 1);
+        }
+        let from = [(0, 0), (29, 0), (12, 12), (0, 29), (29, 29)];
+        let found: Vec<_> = (g.nearest_resources(&from).into_iter())
+            .map(|at| at.map(|(x, y, _)| (x, y)))
+            .collect();
+        assert_eq!(
+            found,
+            [(2, 3), (20, 4), (20, 4), (4, 20), (20, 24)].map(Some)
+        );
+        assert!(g.nearest_resources(&[]).is_empty());
+    }
+
+    #[test]
     fn sparse_saves_preserve_holes_and_reject_state_hidden_inside_them() {
         let mut sim = crate::Sim::new(42);
         sim.set_terrain(TerrainGrid::from_tiles(
