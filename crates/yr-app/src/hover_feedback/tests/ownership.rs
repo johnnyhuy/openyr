@@ -869,6 +869,7 @@ fn preferences_modal_capture(app: &mut App, name: &str) {
     .unwrap();
 }
 
+mod force_shield;
 mod placement;
 
 mod new_match_saves;

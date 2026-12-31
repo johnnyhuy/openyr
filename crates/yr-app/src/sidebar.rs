@@ -154,6 +154,39 @@ pub fn slot_origin(width: u32, index: usize) -> (i32, i32) {
     )
 }
 
+/// The shield button shows while the player owns a standing lab. It
+/// takes the first cameo slot, ahead of the production slots on every
+/// page, and the production slots keep their own ids one place later.
+pub fn force_shield_visible(session: &Session) -> bool {
+    session.sim.force_shield_enabled() && session.sim.has_force_shield_lab(yr_sim::OWNER_PLAYER)
+}
+
+pub fn force_shield_origin(width: u32) -> (i32, i32) {
+    slot_origin(width, 0)
+}
+
+pub fn force_shield_at(width: u32, session: &Session, pos: (f64, f64)) -> bool {
+    force_shield_visible(session) && contains(force_shield_origin(width), (SLOT_W, SLOT_H), pos)
+}
+
+/// A white border marks the button while the player is targeting.
+pub fn draw_force_shield_target(frame: &mut [u8], width: u32, height: u32, session: &Session) {
+    if !force_shield_visible(session) {
+        return;
+    }
+    let mut canvas = Canvas {
+        frame,
+        width,
+        height,
+        face: Typeface(session.sidebar_art.font.as_ref()),
+    };
+    let (sx, sy) = force_shield_origin(width);
+    canvas.rect((sx, sy), (SLOT_W, 1), TEXT);
+    canvas.rect((sx, sy + SLOT_H - 1), (SLOT_W, 1), TEXT);
+    canvas.rect((sx, sy), (1, SLOT_H), TEXT);
+    canvas.rect((sx + SLOT_W - 1, sy), (1, SLOT_H), TEXT);
+}
+
 pub fn tab_origin(width: u32, category: Category) -> (i32, i32) {
     let (x, y, _, _) = Layout::ALLIED.tab(width, category);
     (x, y)
@@ -194,10 +227,11 @@ pub fn slot_at(
     if !contains((0, 0), (width as i32, height as i32), pos) {
         return None;
     }
+    let shift = usize::from(force_shield_visible(session));
     view.into()
         .visible_slots(session, height)
         .find_map(|(i, slot)| {
-            let origin = slot_origin(width, i);
+            let origin = slot_origin(width, i + shift);
             contains(origin, (SLOT_W, SLOT_H), pos).then_some(slot)
         })
 }
@@ -299,9 +333,61 @@ pub fn draw(
             }
         }
     }
+    let shift = usize::from(force_shield_visible(session));
+    if shift == 1 {
+        let (sx, sy) = force_shield_origin(width);
+        if let Some((w, h, pixels)) = &session.force_shield_cameo {
+            for y in 0..(*h).min(SLOT_H as u32) {
+                for x in 0..(*w).min(SLOT_W as u32) {
+                    let at = ((y * w + x) * 4) as usize;
+                    if pixels[at + 3] != 0 {
+                        canvas.pixel(
+                            sx + x as i32,
+                            sy + y as i32,
+                            [pixels[at], pixels[at + 1], pixels[at + 2], 255],
+                        );
+                    }
+                }
+            }
+        } else {
+            // Authored fallback, so the button reads without installed art.
+            canvas.rect((sx, sy), (SLOT_W, SLOT_H), [36, 64, 96, 255]);
+            canvas.rect((sx, sy), (SLOT_W, 1), GOLD);
+            canvas.rect((sx, sy + SLOT_H - 1), (SLOT_W, 1), GOLD);
+            canvas.rect((sx, sy), (1, SLOT_H), GOLD);
+            canvas.rect((sx + SLOT_W - 1, sy), (1, SLOT_H), GOLD);
+            canvas.text((sx + 22, sy + 20), "FS", GOLD, 2);
+        }
+        let (charged, recharge) = session.sim.force_shield_charge(yr_sim::OWNER_PLAYER);
+        if session.sim.force_shield_ready(yr_sim::OWNER_PLAYER) {
+            let label = "Ready";
+            let w = canvas.face.width(label);
+            let x = sx + (SLOT_W - w) / 2;
+            let h = canvas.face.line_height() + 2;
+            canvas.label_background((x - 2).max(sx), sy, (w + 5).min(SLOT_W), h);
+            canvas.text((x, sy + 1), label, art.layout.text, 7);
+        } else if recharge > 0 {
+            // The production clock covers the cameo while it charges.
+            let phase = clock_phase(i64::from(charged), i64::from(recharge), art.clock.len());
+            if let (Some(indices), Some(palette)) = (art.clock.get(phase), &art.clock_palette) {
+                for (p, &index) in indices.iter().enumerate() {
+                    if index != 0 {
+                        canvas.blend(
+                            sx + p as i32 % SLOT_W,
+                            sy + p as i32 / SLOT_W,
+                            palette.rgba(index),
+                        );
+                    }
+                }
+            } else {
+                let filled = i64::from(SLOT_W) * i64::from(charged) / i64::from(recharge);
+                canvas.rect((sx, sy + SLOT_H - 4), (filled as i32, 3), GOLD);
+            }
+        }
+    }
     for (i, slot) in view.visible_slots(session, height) {
         let buildable = &session.buildables[slot];
-        let (sx, sy) = slot_origin(width, i);
+        let (sx, sy) = slot_origin(width, i + shift);
         if let Some((w, h, pixels)) = &buildable.cameo {
             for y in 0..(*h).min(SLOT_H as u32) {
                 for x in 0..(*w).min(SLOT_W as u32) {
@@ -399,6 +485,13 @@ pub fn draw_tooltip(
         for line in power::tooltip(session.sim.power()) {
             add_lines(&line);
         }
+    } else if force_shield_at(width, session, cursor) {
+        add_lines("Force Shield");
+        add_lines(if session.sim.force_shield_ready(yr_sim::OWNER_PLAYER) {
+            "Ready"
+        } else {
+            "Charging"
+        });
     } else if let Some(slot) = slot_at(width, height, session, view, cursor) {
         let buildable = &session.buildables[slot];
         add_lines(&buildable.name);

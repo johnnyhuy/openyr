@@ -23,6 +23,7 @@ pub(super) enum Click {
     Release((f64, f64)),
     Service((f64, f64), crate::ServiceMode),
     Place((f64, f64), usize),
+    Shield((f64, f64)),
 }
 
 pub(super) enum ClickCheck {

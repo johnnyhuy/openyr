@@ -23,7 +23,9 @@ impl Press {
             Click::Release(_) => None,
             // With no report at all, keep the draw that was current
             // at button down. A newer redraw cannot redirect this order.
-            Click::Service(..) | Click::Place(..) => self.candidates.len().checked_sub(1),
+            Click::Service(..) | Click::Place(..) | Click::Shield(..) => {
+                self.candidates.len().checked_sub(1)
+            }
         })
     }
 
@@ -112,7 +114,7 @@ impl Frame {
                     .placement_origin(slot, cell(ground_at(point)?))
                     .map(GroundTarget::Site);
             }
-            Click::Release(point) => ground_at(point)?,
+            Click::Release(point) | Click::Shield(point) => ground_at(point)?,
         };
         let sight = session.sight();
         let positions = super::UnitPositions::Drawn(&self.anchors);

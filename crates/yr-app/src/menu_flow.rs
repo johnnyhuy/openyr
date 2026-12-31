@@ -65,6 +65,8 @@ impl App {
         self.control = false;
         if self.service_mode != ServiceMode::None {
             self.service_mode = ServiceMode::None;
+        } else if self.force_shield_targeting {
+            self.force_shield_targeting = false;
         } else if self.placing.take().is_some() {
         } else if self.attack_move {
             self.attack_move = false;
@@ -92,6 +94,7 @@ impl App {
         self.control = false;
         self.attack_move = false;
         self.placing = None;
+        self.force_shield_targeting = false;
         self.service_mode = ServiceMode::None;
     }
     pub(super) fn open_menu(&mut self, page: Page) {

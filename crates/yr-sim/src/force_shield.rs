@@ -166,6 +166,10 @@ impl Sim {
         (charged, self.force_shield.recharge)
     }
 
+    pub fn has_force_shield_lab(&self, owner: u8) -> bool {
+        self.owns_force_shield_lab(owner)
+    }
+
     pub fn force_shield_ready(&self, owner: u8) -> bool {
         let (charged, recharge) = self.force_shield_charge(owner);
         recharge > 0 && charged >= recharge && self.owns_force_shield_lab(owner)
