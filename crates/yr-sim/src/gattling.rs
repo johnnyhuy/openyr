@@ -61,10 +61,12 @@ impl Spin {
         h.write_u64(self.stage.into());
     }
 
+    #[cfg(test)]
     pub(crate) fn timer(self) -> i32 {
         self.timer
     }
 
+    #[cfg(test)]
     pub(crate) fn stage(self) -> u8 {
         self.stage
     }
