@@ -203,3 +203,144 @@ fn an_older_save_keeps_its_bytes_and_its_standing_miner() {
     assert_eq!(now, Some(start), "the older match plays on as it did");
     std::fs::remove_file(&path).ok();
 }
+
+#[test]
+#[ignore = "measurement harness, run by hand in a release build"]
+fn measure_idle_miners_matrix() {
+    use std::time::Instant;
+    let Some(directory) = installed() else {
+        return;
+    };
+    for map in ["INVASION.MMX", "EB2.MMX", "EB5.MMX"] {
+        for mobile in [false, true] {
+            for country in [Country::America, Country::Russia, Country::Yuri] {
+                for on in [false, true] {
+                    let mode = SetupMode {
+                        idle_miners: on,
+                        ..MatchRules::Current.into()
+                    };
+                    let mut config = MatchConfig {
+                        mobile_start: mobile,
+                        ..MatchConfig::default()
+                    };
+                    config.players[1].country = country;
+                    let mut session = load_with_setup(
+                        || AssetFs::open(&directory).map_err(|e| e.to_string()),
+                        map,
+                        7,
+                        StartOptions::default(),
+                        config,
+                        mode,
+                        &|| false,
+                    )
+                    .unwrap()
+                    .session;
+                    let tank = session.kinds.iter().position(|k| k == "MTNK").unwrap() as u16;
+                    let start_credits = session.sim.credits_of(OWNER_ENEMY);
+                    let start_buildings = session
+                        .sim
+                        .buildings()
+                        .iter()
+                        .filter(|b| b.owner == OWNER_ENEMY)
+                        .count();
+                    let mut earned = 0i64;
+                    let mut slowest = 0u128;
+                    for tick in 0..18_000u64 {
+                        let mut cmds = Vec::new();
+                        if tick > 0 && tick % 3600 == 0 {
+                            if let Some(yard) = session
+                                .sim
+                                .buildings()
+                                .iter()
+                                .find(|b| {
+                                    b.owner == OWNER_ENEMY && b.role == Role::ConstructionYard
+                                })
+                                .map(|b| b.centre())
+                            {
+                                let base = session
+                                    .sim
+                                    .buildings()
+                                    .iter()
+                                    .find(|b| {
+                                        b.owner == yr_sim::OWNER_PLAYER
+                                            && b.role == Role::ConstructionYard
+                                    })
+                                    .map(|b| b.cell)
+                                    .unwrap_or((5, 5));
+                                for n in 0..4 {
+                                    let id = session.sim.next_id_peek();
+                                    let cell = (base.0 + 3 + n as u16, base.1 + 3);
+                                    cmds.push(yr_sim::Command::Spawn {
+                                        kind: tank,
+                                        x: yr_sim::Fix::from_int(i32::from(cell.0))
+                                            + yr_sim::Fix::from_raw(128),
+                                        y: yr_sim::Fix::from_int(i32::from(cell.1))
+                                            + yr_sim::Fix::from_raw(128),
+                                        loco: yr_sim::terrain::Loco::Track,
+                                        speed: yr_sim::Fix::from_raw(128),
+                                        hp: 400,
+                                        armor: 0,
+                                        weapon: Some(yr_sim::WeaponSpec {
+                                            source: None,
+                                            damage: 60,
+                                            rof_ticks: 30,
+                                            range: yr_sim::Fix::from_int(6),
+                                            projectile_speed: yr_sim::Fix::ZERO,
+                                            verses: [yr_rules::Decimal::ONE; 11],
+                                        }),
+                                    });
+                                    cmds.push(yr_sim::Command::AssignOwner {
+                                        id,
+                                        owner: yr_sim::OWNER_PLAYER,
+                                    });
+                                    cmds.push(yr_sim::Command::AttackMove {
+                                        id,
+                                        x: yard.0,
+                                        y: yard.1,
+                                    });
+                                }
+                            }
+                        }
+                        let began = Instant::now();
+                        session.step(&cmds);
+                        slowest = slowest.max(began.elapsed().as_micros());
+                        for event in session.sim.drain_events() {
+                            if let yr_sim::Event::Unloaded { id, value, .. } = event {
+                                let owner = session
+                                    .sim
+                                    .units()
+                                    .iter()
+                                    .find(|u| u.id == id)
+                                    .map(|u| u.owner);
+                                if owner == Some(OWNER_ENEMY) {
+                                    earned += value;
+                                }
+                            }
+                        }
+                    }
+                    let buildings = session
+                        .sim
+                        .buildings()
+                        .iter()
+                        .filter(|b| b.owner == OWNER_ENEMY)
+                        .count();
+                    let units = session
+                        .sim
+                        .units()
+                        .iter()
+                        .filter(|u| u.owner == OWNER_ENEMY)
+                        .count();
+                    let yard = session
+                        .sim
+                        .buildings()
+                        .iter()
+                        .any(|b| b.owner == OWNER_ENEMY && b.role == Role::ConstructionYard);
+                    println!(
+                        "MEASURE map={map} mobile={mobile} side={country:?} on={on} earned={earned} credits={} start_credits={start_credits} buildings={buildings} start_buildings={start_buildings} units={units} yard={yard} slowest_us={slowest}",
+                        session.sim.credits_of(OWNER_ENEMY)
+                    );
+                }
+            }
+        }
+    }
+}

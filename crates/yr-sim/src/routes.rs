@@ -100,9 +100,7 @@ impl Routes<'_> {
                     )
             })
             && view.passable(unit.loco, x, y)
-            && (start == goal
-                || path::find_path_until(view, unit.loco, start, goal, &[], |p| p == goal)
-                    .is_some())
+            && (start == goal || self.moves.can_reach(view, unit.loco, start, goal))
     }
 
     pub fn can_move_to(&self, id: u32, tx: Fix, ty: Fix) -> bool {
