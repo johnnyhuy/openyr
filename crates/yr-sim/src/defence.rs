@@ -294,9 +294,10 @@ impl Sim {
                         travelling
                             && state.remaining == pending_rof
                             && valid(p.target())
-                            && self
-                                .target_info(p.target())
-                                .is_some_and(|target| (p.slot() % 2 == 1) == target.air)
+                            && (!gun.gattling
+                                || self
+                                    .target_info(p.target())
+                                    .is_some_and(|target| (p.slot() % 2 == 1) == target.air))
                             && state.order.is_none_or(|target| target == p.target())
                     })
                     && if gun.gattling {
