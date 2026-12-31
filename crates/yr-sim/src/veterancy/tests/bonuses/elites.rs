@@ -944,11 +944,13 @@ fn digest(mut sim: Sim) -> (u64, u64) {
 }
 
 /// Measured with this same loop at commit c6ae0acd, before elite weapons.
+/// The byte digest was measured again after #1804, when every shot began
+/// carrying its firer's house; the state hash did not move.
 #[test]
 fn a_match_from_part_two_keeps_every_hash_and_byte() {
     let (sim, _) = melee(Match::Current);
     assert!(sim.grants_rank_bonuses() && !sim.arms_elites());
-    assert_eq!(digest(sim), (10364626931518563313, 9104365998542201167));
+    assert_eq!(digest(sim), (10364626931518563313, 11692252077160098098));
 }
 
 #[test]

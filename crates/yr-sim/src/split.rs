@@ -68,6 +68,10 @@ impl Splits {
         self.0.get(&source).copied()
     }
 
+    pub(crate) fn has_plan(&self, source: u64) -> bool {
+        self.0.contains_key(&source)
+    }
+
     pub(crate) fn hash(&self, h: &mut Hasher) {
         if self.empty() {
             return;

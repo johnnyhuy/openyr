@@ -345,12 +345,14 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
         h.write_u64(u64::from(p.target));
         h.write_i64(p.damage);
         h.write_i64(i64::from(p.speed.raw()));
-        // In a match with split shots the weapon and house a flying shot
-        // carries decide what it splits into, so both decide the hash.
-        // Matches without the table keep the earlier hash exactly.
-        if !sim.splits.empty() {
-            h.write_u64(p.origin.and_then(|o| o.weapon).unwrap_or(0));
-            h.write_u64(u64::from(p.house.unwrap_or(u8::MAX)));
+        // A flying shot whose weapon can split decides future play
+        // through the source and house it carries, so both are hashed.
+        // Any other shot keeps the earlier hash exactly.
+        if let Some(source) = p.origin.and_then(|o| o.weapon) {
+            if sim.splits.has_plan(source) {
+                h.write_u64(source);
+                h.write_u64(u64::from(p.house.unwrap_or(u8::MAX)));
+            }
         }
         if let Some(key) = p.blast {
             key.hash(&mut h);
