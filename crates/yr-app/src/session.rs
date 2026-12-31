@@ -2701,7 +2701,6 @@ impl Session {
             MatchRules::UnscaledTurns
         };
         let mut mode: SetupMode = rules.into();
-        mode.charge_turrets = self.sim.arms_charge_turrets();
         mode.force_shield = self.sim.force_shield_enabled();
         mode
     }
