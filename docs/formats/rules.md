@@ -2000,7 +2000,7 @@ rendering, caps and uncalibrated choices live in
 `TechnoType.build_limit` parses `BuildLimit=` as an optional signed integer.
 Missing and unparseable values stay `None` (unlimited). In the installed
 `RULESMD.INI`, nine buildings (`NAIRON`, `GACSPH`, `GAWEAT`, `NAMISL`,
-`NACLON`, `GAOREP`, `NAINDP`, `YAGNTC`, `YAPPPT`) and three infantry
+`NACLON`, `GAOREP`, `NAINDP`, `YAGNTC`, `YAPPET`) and three infantry
 (`YURIPR`, `TANY`, `BORIS`) set `BuildLimit=1`.
 
 The simulation resolves `BuildLimit=` for each defined kind in a new match
