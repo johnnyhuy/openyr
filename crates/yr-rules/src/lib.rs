@@ -336,6 +336,16 @@ pub struct WarheadType {
     pub mind_control: Option<bool>,
     pub temporal: Option<bool>,
     pub wall: Option<bool>,
+    /// Warheads carrying any of these never let a hit split (#1804).
+    pub ivan_bomb: Option<bool>,
+    pub bomb_disarm: Option<bool>,
+    pub electric_assault: Option<bool>,
+    pub direct_rocker: Option<bool>,
+    pub parasite: Option<bool>,
+    pub is_locomotor: Option<bool>,
+    pub airstrike: Option<bool>,
+    pub makes_disguise: Option<bool>,
+    pub nuke_maker: Option<bool>,
 }
 
 impl WarheadType {
@@ -509,6 +519,10 @@ pub struct ProjectileType {
     pub anti_air: Option<bool>,
     pub anti_ground: Option<bool>,
     pub image: Option<String>,
+    /// `ShrapnelWeapon=`: weapon fired from the point of impact (#1804).
+    pub shrapnel_weapon: Option<String>,
+    /// `ShrapnelCount=`: how many split shots leave the impact.
+    pub shrapnel_count: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -854,6 +868,36 @@ impl Rules {
                 }
                 out.projectiles.insert(&id, p);
             }
+        }
+
+        // Split weapons (#1804) are referenced by projectiles rather than
+        // technos, so follow the chain until every fragment is registered.
+        let mut queue: Vec<String> = out
+            .projectiles
+            .iter()
+            .filter_map(|p| p.shrapnel_weapon.clone())
+            .collect();
+        while let Some(id) = queue.pop() {
+            if out.weapons.contains(&id) {
+                continue;
+            }
+            let weapon = load_weapon(rules, &id);
+            if let Some(wid) = &weapon.warhead {
+                if !out.warheads.contains(wid) {
+                    let wh = load_warhead(rules, wid, &mut out.issues);
+                    out.warheads.insert(wid, wh);
+                }
+            }
+            if let Some(pid) = &weapon.projectile {
+                if !out.projectiles.contains(pid) {
+                    let p = load_projectile(rules, pid);
+                    if let Some(next) = &p.shrapnel_weapon {
+                        queue.push(next.clone());
+                    }
+                    out.projectiles.insert(pid, p);
+                }
+            }
+            out.weapons.insert(&id, weapon);
         }
 
         // Superweapons: the [SuperWeaponTypes] list, then any granted by
@@ -1370,6 +1414,15 @@ fn load_warhead(rules: &IniFile, id: &str, issues: &mut Vec<Issue>) -> WarheadTy
         mind_control: sec.and_then(|s| s.get_bool("MindControl")),
         temporal: sec.and_then(|s| s.get_bool("Temporal")),
         wall: sec.and_then(|s| s.get_bool("Wall")),
+        ivan_bomb: sec.and_then(|s| s.get_bool("IvanBomb")),
+        bomb_disarm: sec.and_then(|s| s.get_bool("BombDisarm")),
+        electric_assault: sec.and_then(|s| s.get_bool("ElectricAssault")),
+        direct_rocker: sec.and_then(|s| s.get_bool("DirectRocker")),
+        parasite: sec.and_then(|s| s.get_bool("Parasite")),
+        is_locomotor: sec.and_then(|s| s.get_bool("IsLocomotor")),
+        airstrike: sec.and_then(|s| s.get_bool("Airstrike")),
+        makes_disguise: sec.and_then(|s| s.get_bool("MakesDisguise")),
+        nuke_maker: sec.and_then(|s| s.get_bool("NukeMaker")),
     }
 }
 
@@ -1385,6 +1438,8 @@ fn load_projectile(rules: &IniFile, id: &str) -> ProjectileType {
         anti_air: flag("AA"),
         anti_ground: flag("AG"),
         image: reference(sec, "Image"),
+        shrapnel_weapon: reference(sec, "ShrapnelWeapon"),
+        shrapnel_count: int(sec, "ShrapnelCount"),
     }
 }
 

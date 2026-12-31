@@ -422,6 +422,7 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     sim.gattlings.hash(&mut h);
     sim.force_shield.hash(&mut h);
     sim.build_limits.hash(&mut h);
+    sim.splits.hash(&mut h);
     h.finish()
 }
 

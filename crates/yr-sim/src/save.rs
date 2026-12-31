@@ -613,6 +613,7 @@ impl Sim {
         self.charge_turrets.validate()?;
         self.validate_force_shield()?;
         self.validate_build_limits()?;
+        self.validate_splits()?;
         for (&id, job) in &self.repairs {
             let b = self.buildings.iter().find(|b| {
                 b.id == id && b.owner == crate::OWNER_PLAYER && b.hp > 0 && b.hp < b.max_hp
