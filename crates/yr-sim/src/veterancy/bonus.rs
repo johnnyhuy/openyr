@@ -148,11 +148,19 @@ impl Veterancy {
         [ticks, own]
     }
 
-    /// The same weapon in the hands of a rank with `FIREPOWER`, if the kind
-    /// ever gets it.
+    /// Whether a rank of this kind has `FIREPOWER`. An elite keeps what a
+    /// veteran has.
+    pub(crate) fn boosts(&self, kind: u16) -> bool {
+        self.bonuses
+            .as_ref()
+            .and_then(|b| b.kinds.get(&kind))
+            .is_some_and(|&[_, elite]| elite & FIREPOWER != 0)
+    }
+
+    /// The same weapon in the hands of that rank.
     pub(crate) fn boosted(&self, kind: u16, w: WeaponSpec) -> Option<WeaponSpec> {
-        let b = self.bonuses.as_ref()?;
-        (b.kinds.get(&kind)?[1] & FIREPOWER != 0).then(|| WeaponSpec {
+        let b = self.bonuses.as_ref().filter(|_| self.boosts(kind))?;
+        Some(WeaponSpec {
             damage: scaled(w.damage, b.combat, Decimal::ONE),
             ..w
         })

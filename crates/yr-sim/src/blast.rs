@@ -5,6 +5,7 @@ use crate::{
     hash::Hasher,
     save::{require, SaveError, MAX_PROJECTILE_DAMAGE},
     terrain::Loco,
+    veterancy::Veterancy,
     Building, Fix, ShotOrigin, Sim, WeaponSpec, LEPTONS_PER_CELL,
 };
 use serde::{Deserialize, Serialize};
@@ -237,7 +238,15 @@ impl Blasts {
         secondary: bool,
         weapon: WeaponSpec,
     ) -> Option<Key> {
-        let slot = slot(mode, secondary);
+        self.matching(kind, slot(mode, secondary), weapon)
+    }
+
+    pub(crate) fn occupant(&self, kind: u16, weapon: WeaponSpec) -> Option<Key> {
+        self.matching(kind, OCCUPANT, weapon)
+    }
+
+    /// The profile with this weapon's damage, from a rank or from the type.
+    fn matching(&self, kind: u16, slot: u8, weapon: WeaponSpec) -> Option<Key> {
         [Key(kind, slot), Key(kind, slot | BOOSTED)]
             .into_iter()
             .find(|&key| self.fits(key, weapon))
@@ -252,26 +261,28 @@ impl Blasts {
         })
     }
 
-    pub(crate) fn occupant(&self, kind: u16, weapon: WeaponSpec) -> Option<Key> {
-        let boosted = Key(kind, OCCUPANT | BOOSTED);
-        if self.fits(boosted, weapon) {
-            return Some(boosted);
-        }
-        let key = Key(kind, OCCUPANT);
-        self.get(key).map(|_| key)
-    }
-
     pub(crate) fn empty(&self) -> bool {
         self.0.is_empty()
     }
 
-    pub(crate) fn validate(&self) -> Result<(), SaveError> {
+    /// Each profile of a kind that can gain `FIREPOWER` has a ranked one
+    /// beside it that differs only in damage. No other kind has any.
+    pub(crate) fn validate(&self, ranks: &Veterancy) -> Result<(), SaveError> {
         require(
-            self.0.values().all(|slots| {
+            self.0.iter().all(|(&kind, slots)| {
+                let boosts = ranks.boosts(kind);
                 !slots.is_empty()
                     && slots.iter().all(|(&slot, p)| {
-                        slot & !BOOSTED <= OCCUPANT
-                            && slots.contains_key(&(slot & !BOOSTED))
+                        let paired = match slots.get(&(slot ^ BOOSTED)) {
+                            Some(other) => {
+                                boosts
+                                    && (other.airburst, other.radius, other.edge)
+                                        == (p.airburst, p.radius, p.edge)
+                            }
+                            None => !boosts && slot & BOOSTED == 0,
+                        };
+                        paired
+                            && slot & !BOOSTED <= OCCUPANT
                             && (1..=MAX_RADIUS).contains(&p.radius)
                             && (0..=SCALE).contains(&p.edge)
                             && p.damage.iter().all(|n| {

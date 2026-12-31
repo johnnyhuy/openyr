@@ -597,7 +597,7 @@ impl Sim {
         self.launchers.validate()?;
         self.minimum_ranges.validate()?;
         self.bursts.validate()?;
-        self.blasts.validate()?;
+        self.blasts.validate(&self.veterancy)?;
         self.target_rules.validate()?;
         self.validate_defences()?;
         self.validate_crushing()?;

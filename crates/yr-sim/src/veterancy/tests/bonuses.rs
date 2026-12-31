@@ -445,11 +445,16 @@ fn an_elite_heals_one_point_every_repair_step() {
     let tank = put(&mut sim, TANK, OWNER_PLAYER, (5, 5), false);
     give(&mut sim, tank, Elite);
     find(&mut sim, tank).hp = 9_998;
+    let mut healed = Vec::new();
     for _ in 0..60 {
+        let before = hp(&sim, tank);
         step(&mut sim, &[]);
-        assert!(hp(&sim, tank) <= 10_000);
+        if hp(&sim, tank) != before {
+            healed.push(sim.tick());
+        }
     }
     assert_eq!(hp(&sim, tank), 10_000);
+    assert_eq!(healed, [15, 30], "every unit heals on the match clock");
 }
 
 #[test]
@@ -648,6 +653,78 @@ fn a_soldier_at_a_window_uses_their_own_rank() {
     assert_eq!(run(Rookie), (vec![17, 17], 16));
     assert_eq!(run(Veteran), (vec![10, 10], 17));
     assert_eq!(run(Elite), (vec![10, 10], 17));
+}
+
+const AREA_WINDOW: &str = "[Rifle]\nOccupyWeapon=Lob\n";
+
+#[test]
+fn a_soldier_at_a_window_fires_an_area_round_with_their_rank() {
+    // OccupyDamageMultiplier makes 55 into 66 and a rank makes that 72.
+    for (fired, later, expected) in [
+        (Rookie, Rookie, 66),
+        (Rookie, Elite, 66),
+        (Veteran, Veteran, 72),
+        (Elite, Rookie, 72),
+    ] {
+        let mut sim = arena_with(AREA_WINDOW, Match::Current);
+        let building = site(&mut sim, OFFICE, OWNER_NEUTRAL, 10, 10);
+        let id = put(&mut sim, RIFLE, OWNER_PLAYER, (9, 10), true);
+        give(&mut sim, id, fired);
+        step(&mut sim, &[Command::EnterBuilding { id, building }]);
+        run_until(&mut sim, "entry", |s| !s.occupants(building).is_empty());
+        let near = [(14, 11), (14, 12)].map(|at| put(&mut sim, DUMMY, OWNER_ENEMY, at, false));
+        run_until(&mut sim, "launch", |s| !s.projectiles().is_empty());
+        find(&mut sim, id).cooldown = 900;
+        give(&mut sim, id, later);
+        let aim = |e: &Event| matches!(e, Event::GarrisonFired { shooter, .. } if *shooter == id);
+        assert!(sim.events().iter().any(aim), "{fired:?}");
+        assert_eq!(landed(sim, near), area(expected), "{fired:?} {later:?}");
+    }
+}
+
+#[test]
+fn area_profiles_must_match_the_ranks_beside_them() {
+    let sim = arena_with(AREA_WINDOW, Match::Current);
+    let table = serde_json::to_value(&sim.blasts).unwrap();
+    // The first weapon of a kind is slot 64 and a window is 66. Adding 128
+    // gives the damage of a rank with FIREPOWER.
+    let slots = |kind: &str| -> Vec<&String> { table[kind].as_object().unwrap().keys().collect() };
+    assert_eq!(slots("1"), ["194", "66"]);
+    assert_eq!(slots("2"), ["192", "64"]);
+    assert!(sim.save_bytes().is_ok());
+
+    type Edit = fn(&mut serde_json::Value);
+    let edits: [(&str, Edit); 7] = [
+        ("a window without its ranked profile", |t| {
+            t["1"].as_object_mut().unwrap().remove("194");
+        }),
+        ("a weapon without its ranked profile", |t| {
+            t["2"].as_object_mut().unwrap().remove("192");
+        }),
+        ("a ranked profile alone", |t| {
+            t["1"].as_object_mut().unwrap().remove("66");
+        }),
+        ("another radius", |t| t["1"]["194"]["radius"] = 256.into()),
+        ("another falloff", |t| t["1"]["194"]["edge"] = 0.into()),
+        ("another layer", |t| {
+            t["1"]["194"]["airburst"] = true.into();
+        }),
+        ("a kind without FIREPOWER", |t| t["8"] = t["2"].clone()),
+    ];
+    for (name, edit) in edits {
+        let (mut changed, mut table) = (sim.clone(), table.clone());
+        edit(&mut table);
+        changed.blasts = serde_json::from_value(table).unwrap();
+        assert!(changed.save_bytes().is_err(), "{name}");
+    }
+    let mut plain = sim.clone();
+    plain.veterancy.bonuses = None;
+    assert!(plain.save_bytes().is_err(), "ranked profiles without ranks");
+    // A match from before the bonuses has only the plain ones.
+    let older = arena_with(AREA_WINDOW, Match::Marker);
+    let table = serde_json::to_value(&older.blasts).unwrap();
+    assert_eq!(table["1"].as_object().unwrap().len(), 1);
+    assert!(older.save_bytes().is_ok());
 }
 
 /// A van with this passenger, at these ranks.
@@ -1025,6 +1102,9 @@ fn extreme_factors_round_down_but_never_to_nothing() {
     (nothing.damage, nothing.rof_ticks) = (0, 0);
     let armed = sim.veterancy.armed(&u, nothing);
     assert_eq!((armed.damage, armed.rof_ticks), (0, 0));
+    // Repair is negative damage, and a small one must not start to hurt.
+    nothing.damage = -50;
+    assert_eq!(sim.veterancy.armed(&u, nothing).damage, -1);
 
     // The other end stays within what a save accepts.
     let extreme =

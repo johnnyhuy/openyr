@@ -1015,6 +1015,14 @@ target = "yr-sim --lib"
 test = "a_soldier_at_a_window_uses_their_own_rank"
 
 [[scenario]]
+scope = "An area round from a soldier at a window keeps the damage of the rank it left with, at the target and beside it"
+state = "implemented"
+issue = 1785
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_soldier_at_a_window_fires_an_area_round_with_their_rank"
+
+[[scenario]]
 scope = "A gunner vehicle fires and repairs with its own rank, not its passenger's"
 state = "implemented"
 issue = 1785
@@ -1045,6 +1053,14 @@ issue = 1785
 groups = ["combat", "save-load", "determinism"]
 target = "yr-sim --lib"
 test = "a_ranked_match_saves_and_resumes_on_every_tick"
+
+[[scenario]]
+scope = "A save pairs each area profile of a kind that can gain FIREPOWER with a ranked one, and no other kind has one"
+state = "implemented"
+issue = 1785
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "area_profiles_must_match_the_ranks_beside_them"
 
 [[scenario]]
 scope = "Saves from before ranks and from before their bonuses keep their numbers and bytes"

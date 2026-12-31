@@ -562,7 +562,8 @@ Nothing else is stored for a bonus. Checks on a firing unit allow for it.
   two rounds is still waiting out the first.
 - An area profile with 128 added to its slot has the damage of a rank with
   `FIREPOWER`. The slot saved with a round in the air names the profile it
-  was fired with. Such a profile needs the plain one beside it.
+  was fired with. Every profile of a kind that can gain `FIREPOWER` has such
+  a partner, with the same radius, falloff and layer. No other kind may.
 - A missile in the air must have the launcher's own damage or the damage
   with `FIREPOWER`, and the area profile that goes with it.
 
