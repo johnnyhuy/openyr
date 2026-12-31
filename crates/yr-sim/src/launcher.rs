@@ -260,6 +260,14 @@ impl Launchers {
     pub(crate) fn kinds(&self) -> impl Iterator<Item = &u16> {
         self.0.keys()
     }
+
+    pub(crate) fn has_kind(&self, kind: u16) -> bool {
+        self.0.contains_key(&kind)
+    }
+
+    pub(crate) fn secondary(&self, kind: u16) -> Option<bool> {
+        self.0.get(&kind).map(|entry| entry.secondary)
+    }
 }
 
 #[cfg(test)]

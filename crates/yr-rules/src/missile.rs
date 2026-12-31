@@ -93,6 +93,29 @@ impl Rules {
     }
 }
 
+// Match the simulation save domains so a bad elite part falls back to the
+// ordinary value instead of dropping the launcher.
+const MAX_ELITE_DAMAGE: i64 = i32::MAX as i64;
+const MAX_ELITE_VERSE_UNITS: i64 = 1_000_000_000;
+
+fn elite_warhead_ok(ini: &IniFile, name: &str) -> bool {
+    let Some(section) = ini.section(name) else {
+        return false;
+    };
+    let Some(text) = section.get("Verses") else {
+        return true;
+    };
+    let mut count = 0usize;
+    let mut valid = true;
+    for part in text.split(',') {
+        count += 1;
+        valid = valid
+            && Decimal::parse(part)
+                .is_some_and(|v| v.units().unsigned_abs() <= MAX_ELITE_VERSE_UNITS as u64);
+    }
+    count == 11 && valid
+}
+
 impl Missile {
     fn read(ini: &IniFile, body: &super::TechnoType) -> Option<Self> {
         let general = ini.section("General")?;
@@ -117,7 +140,7 @@ impl Missile {
         };
         let warhead = warhead_key("Warhead")?;
         ini.section(&warhead)?;
-        let elite_warhead = warhead_key("EliteWarhead").filter(|name| ini.section(name).is_some());
+        let elite_warhead = warhead_key("EliteWarhead").filter(|name| elite_warhead_ok(ini, name));
         let ticks = |suffix: &str| match general.get(&format!("{key}{suffix}")) {
             None => Some(0),
             Some(s) => s.parse::<u16>().ok().filter(|n| *n <= 4096),
@@ -135,7 +158,7 @@ impl Missile {
                 .filter(|n| *n > 0)?,
             elite_damage: general
                 .get_i64(&format!("{key}EliteDamage"))
-                .filter(|n| *n > 0),
+                .filter(|n| (1..=MAX_ELITE_DAMAGE).contains(n)),
             elite_warhead,
             speed: body.speed.filter(|v| *v > 0)?,
             acceleration: super::dec(Some(general), &format!("{key}Acceleration"))
@@ -397,6 +420,42 @@ CMislEliteWarhead=CMISLEWH
             "LaunchV3",
         );
         assert_eq!(w.impact_warhead_for(true), Some("OtherEWH"));
+    }
+
+    #[test]
+    fn elite_values_outside_the_sim_domain_fall_back_to_ordinary() {
+        for (value, expected) in [
+            ("-1", None),
+            ("0", None),
+            ("2147483647", Some(2_147_483_647)),
+            ("2147483648", None),
+            ("9223372036854775807", None),
+        ] {
+            let text = ELITE.replace(
+                "V3RocketEliteDamage=400",
+                &format!("V3RocketEliteDamage={value}"),
+            );
+            let w = load_named(&text, "LaunchV3");
+            let m = w.missile.as_ref().unwrap();
+            assert_eq!(m.elite_damage, expected, "{value}");
+            assert_eq!(w.damage_for(true), expected.or(Some(200)), "{value}");
+        }
+        for verses in [
+            "99999999%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%",
+            "100%,100%",
+            "bad,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%",
+        ] {
+            let text = ELITE.replace(
+                "[V3EWH]",
+                &format!("[V3EWH]\nCellSpread=2\nPercentAtMax=.5\nVerses={verses}"),
+            );
+            let w = load_named(&text, "LaunchV3");
+            let m = w.missile.as_ref().unwrap();
+            assert_eq!(m.elite_warhead, None, "{verses}");
+            assert_eq!(w.impact_warhead_for(true), Some("V3WH"), "{verses}");
+            assert_eq!(w.damage_for(true), Some(400), "{verses}");
+            assert!(w.has_elite_missile(), "{verses}");
+        }
     }
 
     #[test]

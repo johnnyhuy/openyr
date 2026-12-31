@@ -1995,7 +1995,7 @@ target = "yr-sim --lib"
 test = "partial_or_hostile_rule_keys_fall_back_for_that_part_only"
 
 [[scenario]]
-scope = "Older matches keep ordinary missiles and BSUB's elite torpedo, even when elite weapons already exist"
+scope = "Older matches keep ordinary missiles at elite launchers while BSUB's elite primary torpedo still fires at water"
 state = "implemented"
 issue = 1803
 groups = ["combat", "save-load"]
@@ -2035,7 +2035,7 @@ target = "yr-app --lib"
 test = "retail_payloads_and_destruction_sources_use_their_own_warheads"
 
 [[scenario]]
-scope = "Restarting keeps the ordinary missile choice when a save predates elite missiles"
+scope = "Restarting keeps the ordinary missile source and choice when a save predates elite missiles"
 state = "implemented"
 issue = 1803
 groups = ["combat", "save-load"]
@@ -2049,6 +2049,22 @@ issue = 1803
 groups = ["save-load", "determinism"]
 target = "yr-app --lib"
 test = "a_save_from_before_elite_missiles_keeps_every_byte"
+
+[[scenario]]
+scope = "With elite weapons off and elite missiles on, only missile payloads arm the elite table and BSUB's primary stays ordinary"
+state = "implemented"
+issue = 1803
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "elite_missiles_alone_arm_the_table_and_leave_elite_weapon_names_off"
+
+[[scenario]]
+scope = "Crafted elite tables without a projectile, without the ordinary launcher or with an elite secondary weapon are refused"
+state = "implemented"
+issue = 1803
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "crafted_elite_tables_are_refused_without_a_projectile"
 
 [[scenario]]
 scope = "Elite missile source ids draw the same projectile body as the ordinary missile"

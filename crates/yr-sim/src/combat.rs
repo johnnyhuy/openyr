@@ -162,19 +162,8 @@ impl WeaponSpec {
                 }
             }
         };
-        let source = if payload && elite && w.has_elite_missile() {
-            let id = w.elite_source_id();
-            rules.unique_source(id).then_some(id)
-        } else {
-            let id = w.source_id();
-            (rules
-                .weapons
-                .iter()
-                .filter(|entry| entry.source_id() == id)
-                .count()
-                == 1)
-                .then_some(id)
-        };
+        let id = w.source_id_for(payload && elite);
+        let source = rules.unique_source(id).then_some(id);
         let damage = if payload {
             w.damage_for(elite)?
         } else {
@@ -293,6 +282,36 @@ mod tests {
             );
         }
         assert_eq!(sim.units()[0].hp, 935);
+    }
+
+    #[test]
+    fn source_uniqueness_checks_ordinary_and_elite_ids_alike() {
+        let ini = yr_formats::IniFile::parse(
+            "[VehicleTypes]\n0=Tank\n1=Other\n[AircraftTypes]\n0=Missile\n\
+             [Tank]\nPrimary=A\nSecondary=W\nSpawns=Missile\n\
+             [Other]\nPrimary=W\0ELITE\n\
+             [A]\nDamage=10\nROF=10\nRange=5\nProjectile=Shot\nWarhead=WH\n\
+             [W]\nSpawner=yes\nDamage=1\nROF=10\nRange=10\nProjectile=Order\nWarhead=Special\n\
+             [W\0ELITE]\nDamage=10\nROF=10\nRange=5\nProjectile=Shot\nWarhead=WH\n\
+             [Missile]\nMissileSpawn=yes\nSpeed=10\n\
+             [Shot]\nImage=DOT\n[Order]\nInviso=yes\n\
+             [General]\nWType=Missile\nWDamage=20\nWEliteDamage=40\n\
+             [CombatDamage]\nWWarhead=WH\nWEliteWarhead=EWH\n[WH]\n[EWH]\n[Special]\n",
+        );
+        let rules = Rules::load(&ini, &yr_formats::IniFile::default());
+        let w = rules.weapons.get("W").unwrap();
+        let clash = rules.weapons.get("W\0ELITE").unwrap();
+        assert_eq!(w.elite_source_id(), clash.source_id());
+        assert_eq!(
+            WeaponSpec::from_rules(&rules, "W\0ELITE").unwrap().source,
+            None
+        );
+        assert_eq!(
+            WeaponSpec::from_rules_for(&rules, "W", true)
+                .unwrap()
+                .source,
+            None
+        );
     }
 
     #[test]

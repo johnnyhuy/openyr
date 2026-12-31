@@ -512,28 +512,33 @@ when the launcher is elite.
 `V3EWH` also changes `Verses` against two armours (from 90% to 80% and from
 100% to 75%), and all three elite warheads use `AnimList=MININUKE`. With
 the installed `FIREPOWER` factor 1.1 an elite `V3` does 440 at the centre
-and 220 at the 2-cell edge, from a raw 400. Its firing interval and the
-400-tick spawn regeneration are unchanged. `BSUB` keeps its elite primary
-torpedo `BoomerTorpedoE`; only its second weapon gets the elite `CMISL`
-payload (#1803).
+and 220 at the 2-cell edge, from a raw 400. The launcher's `ROF=150` drops
+to 90 ticks for a veteran and an elite through `VeteranROF=0.6`, while the
+400-tick `SpawnRegenRate` still sets the pace between missiles. `BSUB` keeps
+its elite primary torpedo `BoomerTorpedoE`; only its second weapon gets the
+elite `CMISL` payload (#1803).
 
 OpenYR takes the launcher's rank when the shot leaves and stores the damage,
 warhead and area with the missile. Promoting or destroying the launcher in
 flight does not change it. This has not been compared with the original
-game. A map can override only one elite key: a missing, non-positive or
-unparseable elite damage falls back to the ordinary damage, and a missing or
-undefined elite warhead falls back to the ordinary warhead, independently.
-Area damage reaches every ground unit of any owner inside the circle,
-including the launcher's own side, and each building is tested once at its
-nearest cell centre. The computer keeps the same launcher range and target
-choice; the elite payload changes neither. No interception of a missile in
-flight is modelled; destroying its target removes the missile without a
-blast. Scorch marks are not drawn.
+game. A map can override only one elite key: a missing, non-positive,
+out-of-range or unparseable elite damage falls back to the ordinary damage,
+and a missing, undefined or invalid `Verses` elite warhead falls back to the
+ordinary warhead, independently. Area damage reaches every ground unit of
+any owner inside the circle, including the launcher's own side, and each
+building is tested once at its nearest cell centre. The computer keeps the
+same launcher range and target choice; the elite payload changes neither.
+No interception of a missile in flight is modelled; destroying its target
+removes the missile without a blast. Scorch marks are not drawn. A type with
+only a secondary missile launcher is not supported.
 
-New matches store the elite missile tables separately from the elite weapon
-tables. A save from before this change omits them, keeps every byte and
-hash, and fires ordinary missiles even when it already has elite weapon
-tables such as `BSUB`'s torpedo. Restart keeps that choice.
+New matches put the elite missile entries in the elite weapon table and mark
+it as including missiles. If elite weapons are off and missiles are on, only
+the missile payloads are included; elite weapon names such as `BSUB`'s
+`BoomerTorpedoE` are not applied. A save from before this change omits the
+marker, keeps every byte and hash, and fires ordinary missiles even when it
+already has elite weapon entries such as `BSUB`'s torpedo. Restart keeps
+that choice.
 
 None of this has been compared with the original game. These are the
 choices OpenYR makes where the installed files do not decide.

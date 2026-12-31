@@ -613,11 +613,14 @@ A save from before elite weapons omits the object. Its elites keep their
 ordinary weapons, and it re-encodes byte for byte with the same state hash.
 Restart keeps it that way. Older builds can reject a save containing it.
 
-New matches also save an `elite_missiles` object in the same shape for kinds
-whose missile rules give an elite damage or warhead (#1803). It has its own
-state hash tag. A save from before it omits the object, keeps every byte and
-hash, and fires ordinary missiles even if it already has `elites`. Restart
-keeps that choice.
+New matches that include elite missile payloads set `missiles: true` on the
+`elites` object and add their entries to its weapon and table maps (#1803).
+The flag is omitted when false and hashed when present. A save from before
+it omits the flag, keeps every byte and hash, and fires ordinary missiles
+even if it already has elite weapon entries. Restart keeps that choice.
+Loading refuses an elite launcher without an ordinary launcher, a primary
+launcher with an elite secondary weapon and an elite missile kind without
+its weapon table.
 
 ## Building occupants
 

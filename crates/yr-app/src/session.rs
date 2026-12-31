@@ -3795,7 +3795,9 @@ pub(crate) mod save_tests {
         let mut session = fresh("GI", 200, None);
         session.sim.set_field_timing(vec![5]);
         session.sim.enable_yard_turns([]);
+        session.sim.configure_launchers(&["GI".into()], &rules);
         session.sim.configure_veterancy(&["GI".into()], &rules);
+        let launch = rules.weapons.get("Launch").unwrap();
         for current in [false, true] {
             session.sim.configure_elite_weapons(&["GI".into()], &rules);
             if current {
@@ -3808,6 +3810,12 @@ pub(crate) mod save_tests {
             assert_eq!(restored.sim.arms_elite_missiles(), current);
             assert!(restored.restart_mode().elite_weapons);
             assert_eq!(restored.restart_mode().elite_missiles, current);
+            let expected = if current {
+                launch.source_id_for(true)
+            } else {
+                launch.source_id()
+            };
+            assert_eq!(restored.sim.missile_source(0, true, true), Some(expected));
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }
@@ -3850,6 +3858,10 @@ pub(crate) mod save_tests {
         assert!(!restored.sim.arms_elite_missiles());
         assert!(restored.restart_mode().elite_weapons);
         assert!(!restored.restart_mode().elite_missiles);
+        assert_eq!(
+            restored.sim.missile_source(0, true, true),
+            Some(rules.weapons.get("Launch").unwrap().source_id())
+        );
         assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
     }
 

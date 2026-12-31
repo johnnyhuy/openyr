@@ -803,9 +803,6 @@ pub struct Sim {
     /// Saves without this table keep the ordinary weapons at every rank.
     #[serde(default, skip_serializing_if = "elite::Elites::empty")]
     elites: elite::Elites,
-    /// Saves without this table keep ordinary missile payloads at elite rank.
-    #[serde(default, skip_serializing_if = "elite::Elites::empty")]
-    elite_missiles: elite::Elites,
     /// Saves without this table leave numbered-only vehicles unarmed.
     #[serde(default, skip_serializing_if = "charge::ChargeTurrets::empty")]
     charge_turrets: charge::ChargeTurrets,
@@ -912,7 +909,6 @@ impl Sim {
             explosions: Default::default(),
             veterancy: Default::default(),
             elites: Default::default(),
-            elite_missiles: Default::default(),
             charge_turrets: Default::default(),
             gattlings: Default::default(),
             force_shield: Default::default(),

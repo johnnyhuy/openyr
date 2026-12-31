@@ -92,7 +92,6 @@ impl Sim {
         setup.explosions = Default::default();
         setup.veterancy = Default::default();
         setup.elites = Default::default();
-        setup.elite_missiles = Default::default();
         setup.charge_turrets = Default::default();
         setup.gattlings = Default::default();
         for building in &mut setup.buildings {

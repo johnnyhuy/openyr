@@ -162,12 +162,7 @@ impl Sim {
 
     fn blast_profile(&self, key: Key) -> Option<&Profile> {
         if key.elite() {
-            let key = Key(key.0, key.1 & !ELITE);
-            if self.elite_missiles.tables.blasts.contains_kind(key.0) {
-                self.elite_missiles.tables.blasts.get(key)
-            } else {
-                self.elites.tables.blasts.get(key)
-            }
+            self.elites.tables.blasts.get(Key(key.0, key.1 & !ELITE))
         } else {
             self.blasts.get(key)
         }
@@ -269,10 +264,6 @@ impl Blasts {
 
     fn get(&self, Key(kind, slot): Key) -> Option<&Profile> {
         self.0.get(&kind)?.get(&u8::try_from(slot).ok()?)
-    }
-
-    fn contains_kind(&self, kind: u16) -> bool {
-        self.0.contains_key(&kind)
     }
 
     pub(crate) fn kinds(&self) -> impl Iterator<Item = &u16> {

@@ -11,7 +11,7 @@ const VLAD: u16 = 2;
 const BSUB: u16 = 3;
 const TARGET: u16 = 4;
 const ALLY: u16 = 5;
-const KINDS: [&str; 6] = ["V3", "DRED", "VLAD", "BSUB", "Target", "Ally"];
+const KINDS: [&str; 7] = ["V3", "DRED", "VLAD", "BSUB", "Target", "Ally", "Tank"];
 
 /// The installed missile keys and warhead values in compact form. Every
 /// expected number in these tests is worked out from these lines.
@@ -49,6 +49,7 @@ CMislEliteWarhead=CMISLEWH
 3=BSUB
 4=Target
 5=Ally
+6=Tank
 [AircraftTypes]
 0=V3ROCKET
 1=DMISL
@@ -83,6 +84,9 @@ EliteAbilities=STRONGER,FIREPOWER,ROF
 Cost=100
 Speed=0
 [Ally]
+Cost=100
+Speed=0
+[Tank]
 Cost=100
 Speed=0
 [V3Launcher]
@@ -195,6 +199,22 @@ fn arena_with(text: &str, elite_missiles: bool) -> (Sim, Rules) {
 
 fn arena() -> (Sim, Rules) {
     arena_with(MISSILES, true)
+}
+
+fn missiles_only(text: &str) -> (Sim, Rules) {
+    let rules = Rules::load(&IniFile::parse(text), &IniFile::default());
+    let kinds: Vec<String> = KINDS.iter().map(|s| s.to_string()).collect();
+    let mut sim = Sim::new(7);
+    sim.set_terrain(TerrainGrid::new(0, 0, 64, 32));
+    sim.configure_launchers(&kinds, &rules);
+    sim.configure_minimum_ranges(&kinds, &rules);
+    sim.configure_bursts(&kinds, &rules);
+    sim.configure_target_rules(&kinds, &rules);
+    sim.configure_veterancy(&kinds, &rules);
+    sim.configure_rank_bonuses(&kinds, &rules);
+    sim.configure_blasts(&kinds, &rules);
+    sim.configure_elite_missiles(&kinds, &rules);
+    (sim, rules)
 }
 
 fn centre(cell: u16) -> Fix {
@@ -559,6 +579,45 @@ fn old_matches_keep_ordinary_missiles_and_bsub_elite_torpedoes() {
     wait_for_flight(&mut sim);
     assert_eq!(unit_hp(&sim, target), 1_000_000 - 220);
 
+    // BSUB's elite primary torpedo still fires at a water target.
+    let (mut sim, rules) = arena_with(MISSILES, false);
+    sim.terrain.as_mut().unwrap().cell_mut(8, 4).unwrap().ground = crate::terrain::Ground::Water;
+    let boat = place(
+        &mut sim,
+        BSUB,
+        (centre(4), centre(4)),
+        OWNER_PLAYER,
+        1_000,
+        0,
+    );
+    arm(&mut sim, &rules, boat, BSUB, Rank::Elite);
+    let water_target = place(
+        &mut sim,
+        TARGET,
+        (centre(8), centre(4)),
+        OWNER_ENEMY,
+        1_000_000,
+        0,
+    );
+    sim.step(&[Command::Attack {
+        id: boat,
+        target: water_target,
+    }]);
+    assert_eq!(unit_hp(&sim, water_target), 1_000_000 - 66);
+    let events = sim.drain_events();
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            Event::Fired {
+                shooter,
+                secondary: false,
+                elite: true,
+                ..
+            } if *shooter == boat
+        )),
+        "{events:?}"
+    );
+
     // V3 has no elite weapon table in an old match, so it fires the ordinary
     // missile even when its launcher is elite.
     let (mut sim, rules) = arena_with(MISSILES, false);
@@ -655,12 +714,222 @@ fn elite_missiles_keep_the_computers_target_choice() {
 }
 
 #[test]
+fn elite_launchers_fall_back_instead_of_dropping_on_bad_parts() {
+    for (value, expected_damage) in [("-1", 200), ("0", 200), ("2147483648", 200)] {
+        let text = MISSILES.replace(
+            "V3RocketEliteDamage=400",
+            &format!("V3RocketEliteDamage={value}"),
+        );
+        let rules = Rules::load(&IniFile::parse(&text), &IniFile::default());
+        let spec = WeaponSpec::from_rules_for(&rules, "V3Launcher", true).unwrap();
+        assert_eq!(spec.damage, expected_damage, "{value}");
+    }
+    for (value, direct, edge) in [
+        ("-1", 220, 110),
+        ("0", 220, 110),
+        ("2147483648", 220, 110),
+        ("9223372036854775807", 220, 110),
+    ] {
+        let text = MISSILES.replace(
+            "V3RocketEliteDamage=400",
+            &format!("V3RocketEliteDamage={value}"),
+        );
+        let (mut sim, rules) = arena_with(&text, true);
+        assert!(sim.missile_source(V3, false, true).is_some(), "{value}");
+        let (shooter, target, ally) = place_shot(&mut sim, &rules, V3, true, 512);
+        let (origin, launch_elite) = fire_and_destroy(&mut sim, shooter, target);
+        assert_eq!(origin.damage, direct, "{value}");
+        assert!(launch_elite, "{value}");
+        let ally_before = unit_hp(&sim, ally);
+        wait_for_flight(&mut sim);
+        assert_eq!(unit_hp(&sim, target), 1_000_000 - direct, "{value}");
+        assert_eq!(ally_before - unit_hp(&sim, ally), edge, "{value}");
+    }
+    let max = i64::from(i32::MAX);
+    let text = MISSILES.replace(
+        "V3RocketEliteDamage=400",
+        &format!("V3RocketEliteDamage={max}"),
+    );
+    let rules = Rules::load(&IniFile::parse(&text), &IniFile::default());
+    assert_eq!(
+        WeaponSpec::from_rules_for(&rules, "V3Launcher", true)
+            .unwrap()
+            .damage,
+        max
+    );
+    let (sim, _) = arena_with(&text, true);
+    assert!(sim.missile_source(V3, false, true).is_some());
+    assert!(sim.save_bytes().is_ok());
+
+    for (combat, offset, edge) in [
+        (
+            "Verses=99999999%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%",
+            256,
+            110,
+        ),
+        ("Verses=100%,100%", 512, 0),
+        ("Verses=bad", 256, 110),
+    ] {
+        let text = MISSILES.replace(
+            "[V3EWH]\nCellSpread=2\nPercentAtMax=.5\nRocker=yes\nVerses=100%,90%,80%,80%,70%,70%,100%,75%,50%,80%,0%",
+            &format!("[V3EWH]\nCellSpread=2\nPercentAtMax=.5\nRocker=yes\n{combat}"),
+        );
+        let rules = Rules::load(&IniFile::parse(&text), &IniFile::default());
+        let spec = WeaponSpec::from_rules_for(&rules, "V3Launcher", true).unwrap();
+        assert_eq!(spec.damage, 400, "{combat}");
+        let (mut sim, rules) = arena_with(&text, true);
+        let (shooter, target, ally) = place_shot(&mut sim, &rules, V3, true, offset);
+        fire_and_destroy(&mut sim, shooter, target);
+        let ally_before = unit_hp(&sim, ally);
+        wait_for_flight(&mut sim);
+        assert_eq!(unit_hp(&sim, target), 1_000_000 - 440, "{combat}");
+        assert_eq!(ally_before - unit_hp(&sim, ally), edge, "{combat}");
+    }
+    for text in [
+        MISSILES.replace("V3EliteWarhead=V3EWH", "V3EliteWarhead=Missing"),
+        MISSILES.replace("CMislEliteWarhead=CMISLEWH", "CMislEliteWarhead=Missing"),
+    ] {
+        let rules = Rules::load(&IniFile::parse(&text), &IniFile::default());
+        let weapon = if text.contains("CMislEliteWarhead=Missing") {
+            "CruiseLauncher"
+        } else {
+            "V3Launcher"
+        };
+        let spec = WeaponSpec::from_rules_for(&rules, weapon, true).unwrap();
+        assert!(spec.damage > 1, "{weapon}");
+    }
+}
+
+#[test]
+fn new_matches_store_one_elite_table_with_the_missile_flag() {
+    let (sim, _) = arena();
+    let bytes = sim.save_bytes().unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&bytes[12..]).unwrap();
+    assert!(json.get("elite_missiles").is_none());
+    assert_eq!(json["elites"]["missiles"], true);
+    let (old, _) = arena_with(MISSILES, false);
+    let bytes = old.save_bytes().unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&bytes[12..]).unwrap();
+    assert!(json["elites"].get("missiles").is_none());
+}
+
+#[test]
+fn elite_missiles_alone_arm_the_table_and_leave_elite_weapon_names_off() {
+    let (mut sim, rules) = missiles_only(MISSILES);
+    assert!(sim.arms_elite_missiles());
+    assert!(sim.arms_elites());
+    assert!(sim.missile_source(V3, false, true).is_some());
+    let boat = place(
+        &mut sim,
+        BSUB,
+        (centre(4), centre(4)),
+        OWNER_PLAYER,
+        1_000,
+        0,
+    );
+    arm(&mut sim, &rules, boat, BSUB, Rank::Elite);
+    let u = sim.units.iter().find(|u| u.id == boat).unwrap();
+    assert_eq!(
+        sim.unit_weapon(u),
+        WeaponSpec::trigger(&rules, "BoomerTorpedo")
+    );
+}
+
+#[test]
+fn elite_missile_table_hashes_its_flag_and_entries() {
+    let (sim, _) = arena();
+    let hash = sim.state_hash();
+    let mut flag = sim.clone();
+    flag.elites.missiles = false;
+    assert_ne!(hash, flag.state_hash());
+    let mut table = serde_json::to_value(&sim.elites).unwrap();
+    table["tables"]["blasts"]["0"]["64"]["radius"] = 513.into();
+    let mut changed = sim.clone();
+    changed.elites = serde_json::from_value(table).unwrap();
+    assert_ne!(hash, changed.state_hash());
+}
+
+#[test]
+fn elite_missile_table_is_not_part_of_the_setup_fingerprint() {
+    let (with, _) = arena();
+    let (without, _) = arena_with(MISSILES, false);
+    assert!(with.arms_elite_missiles() && !without.arms_elite_missiles());
+    assert_eq!(
+        with.setup_fingerprint_bytes().unwrap(),
+        without.setup_fingerprint_bytes().unwrap()
+    );
+}
+
+fn savable(sim: &Sim) -> Vec<u8> {
+    sim.save_bytes().unwrap()
+}
+
+fn load_crafted(base: &[u8], edit: impl FnOnce(&mut serde_json::Value)) -> Result<Sim, String> {
+    let mut json: serde_json::Value = serde_json::from_slice(&base[12..]).unwrap();
+    edit(&mut json);
+    let mut bytes = base[..12].to_vec();
+    bytes.extend(serde_json::to_vec(&json).unwrap());
+    Sim::from_save_bytes(&bytes).map_err(|error| error.to_string())
+}
+
+#[test]
+fn crafted_elite_tables_are_refused_without_a_projectile() {
+    let (sim, _) = arena();
+    let bytes = savable(&sim);
+    assert!(load_crafted(&bytes, |_| {}).is_ok());
+    let refused = |name: &str, edit: &dyn Fn(&mut serde_json::Value)| {
+        let error = load_crafted(&bytes, edit).expect_err(name);
+        assert!(!error.is_empty(), "{name}");
+    };
+    refused("tank in the missile table", &|json| {
+        let table = &mut json["elites"];
+        table["weapons"]["6"] = table["weapons"]["0"].clone();
+        table["tables"]["launchers"]["6"] = table["tables"]["launchers"]["0"].clone();
+    });
+    refused("tank in the weapons only", &|json| {
+        json["elites"]["weapons"]["6"] = json["elites"]["weapons"]["0"].clone();
+    });
+    refused("V3 missing from the launchers", &|json| {
+        json["elites"]["tables"]["launchers"]
+            .as_object_mut()
+            .unwrap()
+            .remove("0");
+    });
+    refused("an extra second weapon on V3", &|json| {
+        let slots = json["elites"]["weapons"]["0"].as_object_mut().unwrap();
+        slots.insert("65".into(), slots["64"].clone());
+    });
+}
+
+#[test]
+fn forged_elite_blast_is_refused_when_the_elite_warhead_has_no_area() {
+    let text = MISSILES.replace(
+        "[CMISLEWH]\nCellSpread=3\nPercentAtMax=.5\n",
+        "[CMISLEWH]\nPercentAtMax=.5\n",
+    );
+    let (mut sim, _) = arena_with(&text, true);
+    let forged = serde_json::from_value(serde_json::json!([BSUB, 65 | 128 | 256])).unwrap();
+    sim.projectiles.push(crate::Projectile {
+        blast: Some(forged),
+        launch: None,
+        origin: None,
+        x: Fix::ONE,
+        y: Fix::ONE,
+        owner: 999,
+        target: 0,
+        damage: 220,
+        speed: Fix::ONE,
+    });
+    assert!(sim.save_bytes().is_err());
+}
+
+#[test]
 fn damaged_elite_missiles_and_tables_are_refused_by_saves() {
     let (mut sim, rules) = arena();
     let (shooter, target, _) = place_shot(&mut sim, &rules, V3, true, 512);
     fire_and_destroy(&mut sim, shooter, target);
     assert!(sim.save_bytes().is_ok());
-    assert!(!sim.elite_missiles.empty());
+    assert!(sim.arms_elite_missiles());
     let mut bad = sim.clone();
     bad.projectiles[0].origin.as_mut().unwrap().damage = 220;
     assert!(bad.save_bytes().is_err(), "rookie damage on elite shot");
@@ -675,12 +944,12 @@ fn damaged_elite_missiles_and_tables_are_refused_by_saves() {
     bad.projectiles[0].blast = None;
     assert!(bad.save_bytes().is_err(), "elite shot without its area");
     let mut bad = sim.clone();
-    bad.elite_missiles = Default::default();
+    bad.elites = Default::default();
     assert!(bad.save_bytes().is_err(), "elite shot without the table");
-    let mut table = serde_json::to_value(&sim.elite_missiles).unwrap();
+    let mut table = serde_json::to_value(&sim.elites).unwrap();
     table["tables"]["launchers"]["0"]["weapon"]["damage"] = 0.into();
     let mut bad = sim.clone();
-    bad.elite_missiles = serde_json::from_value(table).unwrap();
+    bad.elites = serde_json::from_value(table).unwrap();
     assert!(bad.save_bytes().is_err(), "damaged elite launcher");
 }
 
