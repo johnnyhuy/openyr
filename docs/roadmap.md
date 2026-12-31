@@ -3536,6 +3536,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [ ] `parity-digest`: state-hash comparison vs Wine oracle runs
 - [ ] Issue one original AI attack, then superweapons and chronosphere-style
       teleports (#688, #687).
+- [x] Charge and fire the Force Shield in the simulation (#687). A battle
+      lab charges one shield. Firing covers the owner's buildings in
+      radius, and the owner loses power for the blackout. Older saves keep
+      unshielded buildings. The sidebar, art and computer player use are
+      still open.
 - [x] Read retail task forces, scripts, teams and triggers from `AIMD.INI`
       (#797, #688). Allied Bombard - E1 keeps its two prism tanks, six
       verbatim script steps and the trigger row that names the team.

@@ -877,6 +877,7 @@ pub struct SetupMode {
     nearest_refinery: bool,
     explosions: bool,
     veterancy: bool,
+    force_shield: bool,
     walk_out: bool,
     roll_out: bool,
 }
@@ -891,6 +892,7 @@ impl From<MatchRules> for SetupMode {
             nearest_refinery: true,
             explosions: true,
             veterancy: true,
+            force_shield: true,
             walk_out: true,
             roll_out: true,
         }
@@ -951,6 +953,7 @@ pub(crate) fn load_with_setup(
         nearest_refinery: mode.nearest_refinery,
         explosions: mode.explosions,
         veterancy: mode.veterancy,
+        force_shield: mode.force_shield,
         walk_out: mode.walk_out,
         roll_out: mode.roll_out,
         legacy_auto_starts: false,
@@ -1127,6 +1130,7 @@ pub fn setup(
             nearest_refinery: true,
             explosions: true,
             veterancy: true,
+            force_shield: true,
             walk_out: true,
             roll_out: true,
             legacy_auto_starts: false,
@@ -1222,6 +1226,7 @@ struct MatchSetup<'a> {
     nearest_refinery: bool,
     explosions: bool,
     veterancy: bool,
+    force_shield: bool,
     walk_out: bool,
     roll_out: bool,
     legacy_auto_starts: bool,
@@ -1248,6 +1253,7 @@ fn setup_profile(
         nearest_refinery,
         explosions,
         veterancy,
+        force_shield,
         walk_out,
         roll_out,
         legacy_auto_starts,
@@ -1639,6 +1645,9 @@ fn setup_profile(
         }
         if veterancy {
             sim.configure_veterancy(&kinds, rules);
+        }
+        if force_shield {
+            sim.configure_force_shield(&kinds, rules);
         }
     }
     if use_turn_rates {
@@ -2586,6 +2595,7 @@ impl Session {
                 nearest_refinery: self.sim.uses_nearest_refinery(),
                 explosions: self.sim.explodes_on_death(),
                 veterancy: self.sim.promotes_units(),
+                force_shield: self.sim.force_shield_enabled(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
                 roll_out: self
                     .sim
@@ -3436,6 +3446,36 @@ pub(crate) mod save_tests {
             crate::snapshot::restore(&mut restored, &saved).unwrap();
             assert_eq!(restored.sim.explodes_on_death(), current);
             assert_eq!(restored.restart_mode().explosions, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_force_shield_profile() {
+        assert!(SetupMode::from(MatchRules::Current).force_shield);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[BuildingTypes]\n0=GATECH\n[GATECH]\nSuperWeapon=ForceShieldSpecial\n\
+                 [ForceShieldSpecial]\nType=ForceShield\nRechargeTime=5\nIsPowered=true\n\
+                 [General]\nForceShieldRadius=4\nForceShieldDuration=500\n\
+                 ForceShieldBlackoutDuration=1000\n",
+            ),
+            &Default::default(),
+        );
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session
+                    .sim
+                    .configure_force_shield(&["GATECH".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.force_shield_enabled(), current);
+            assert_eq!(restored.restart_mode().force_shield, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }

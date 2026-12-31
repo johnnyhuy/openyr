@@ -76,13 +76,10 @@ impl<'a> BuildingAnimations<'a> {
         let mut owners: BTreeMap<u8, BuildingOwner> = BTreeMap::new();
         let mut unloading = BTreeMap::new();
         for b in sim.buildings() {
-            let owner = owners.entry(b.owner).or_default();
-            let power = b.effective_power();
-            if power >= 0 {
-                owner.power.0 += power;
-            } else {
-                owner.power.1 -= power;
-            }
+            let owner = owners.entry(b.owner).or_insert_with(|| BuildingOwner {
+                power: sim.power_of(b.owner),
+                ..Default::default()
+            });
             if b.role == yr_sim::Role::Refinery {
                 if let Some(elapsed) = sim.refinery_unloading(b.id) {
                     unloading.insert(b.id, u64::from(elapsed));

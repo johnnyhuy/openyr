@@ -36,6 +36,7 @@ use deployment::YardOrder;
 mod blast;
 mod burst;
 mod explode;
+mod force_shield;
 mod native;
 pub mod path;
 mod primary;
@@ -284,6 +285,14 @@ pub enum Command {
     },
     Remove {
         id: u32,
+    },
+    /// Fire a charged Force Shield at a map cell. The simulation refuses
+    /// the order unless that owner is ready, a lab still stands and the
+    /// cell is on the map. A refused order keeps the charge.
+    FireForceShield {
+        owner: u8,
+        x: u16,
+        y: u16,
     },
 }
 
@@ -756,6 +765,9 @@ pub struct Sim {
     /// Saves without this table never promote a unit.
     #[serde(default, skip_serializing_if = "veterancy::Veterancy::empty")]
     veterancy: veterancy::Veterancy,
+    /// Saves without this table leave buildings unshielded.
+    #[serde(default, skip_serializing_if = "force_shield::ForceShield::empty")]
+    force_shield: force_shield::ForceShield,
     events: Vec<Event>,
     economies: std::collections::BTreeMap<u8, Economy>,
     ai: Option<ai::ComputerPlayers>,
@@ -846,6 +858,7 @@ impl Sim {
             crushing: Default::default(),
             explosions: Default::default(),
             veterancy: Default::default(),
+            force_shield: Default::default(),
             events: Vec::new(),
             economies: std::collections::BTreeMap::new(),
             ai: None,
@@ -922,6 +935,7 @@ impl Sim {
     /// Apply the scenario's sight policy even on ticks without new orders.
     pub fn step_with_player_sight(&mut self, commands: &[Command], sight: PlayerSight) {
         let legacy = self.rng.is_legacy();
+        self.force_shield_begin();
         for u in &mut self.units {
             u.advance_stance();
         }
@@ -1219,6 +1233,9 @@ impl Sim {
                     self.forget_refinery(id);
                     self.units.retain(|u| u.id != id);
                 }
+                Command::FireForceShield { owner, x, y } => {
+                    self.fire_force_shield(owner, (x, y));
+                }
                 Command::Produce { .. }
                 | Command::HoldProduce { .. }
                 | Command::CancelProduce { .. } => {
@@ -1356,6 +1373,7 @@ impl Sim {
         self.projectile_phase();
         self.evacuate_damaged_garrisons();
         self.resolve_death_explosions();
+        self.force_shield_phase();
         self.refresh_exploration();
         self.tick += 1;
     }
@@ -2226,8 +2244,10 @@ impl Sim {
         }
         if let Some(u) = self.units.iter_mut().find(|x| x.id == target) {
             Self::hit_unit(&mut self.events, u, damage, origin);
-        } else if let Some(b) = self.buildings.iter_mut().find(|b| b.id == target) {
-            Self::hit_building(&mut self.events, b, damage, origin);
+        } else if !self.force_shield.blocks(target) {
+            if let Some(b) = self.buildings.iter_mut().find(|b| b.id == target) {
+                Self::hit_building(&mut self.events, b, damage, origin);
+            }
         }
         centre
     }
@@ -2341,6 +2361,9 @@ impl Sim {
             } else {
                 drained -= power;
             }
+        }
+        if self.force_shield_blacked_out(owner) {
+            produced = 0;
         }
         (produced, drained)
     }

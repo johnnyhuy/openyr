@@ -94,6 +94,7 @@ impl Sim {
         for building in &mut setup.buildings {
             building.experience = 0;
         }
+        setup.force_shield = Default::default();
         for unit in &mut setup.units {
             unit.rack = None;
             unit.burst = None;
@@ -601,6 +602,7 @@ impl Sim {
         self.validate_crushing()?;
         self.validate_explosions()?;
         self.validate_veterancy()?;
+        self.validate_force_shield()?;
         for (&id, job) in &self.repairs {
             let b = self.buildings.iter().find(|b| {
                 b.id == id && b.owner == crate::OWNER_PLAYER && b.hp > 0 && b.hp < b.max_hp
