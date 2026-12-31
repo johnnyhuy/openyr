@@ -1934,9 +1934,11 @@ groups = ["rendering"]
 
 [[scenario]]
 scope = "The split shots of Electricbounce and SuperCometP"
-state = "missing"
+state = "implemented"
 issue = 1804
 groups = ["combat"]
+target = "yr-sim --lib"
+test = "prism_hit_splits_to_five_others_once_each_in_fixed_order"
 
 [[scenario]]
 scope = "The gattling stages of elite weapons"

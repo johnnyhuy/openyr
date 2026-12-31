@@ -1001,8 +1001,9 @@ Johnny on 2026-10-31.
 - [x] Draw laser beams, woven Tesla electric bolts and radiation or temporal
       sine waves from muzzle to impact point with sight clipping, painter
       depth, deterministic per-tick variation and zero simulation or save
-      impact (#1805). Magnetron beams, Dolphin waves, split shots (#1804) and
-      original-game visual calibration remain open
+      impact (#1805). Magnetron beams, Dolphin waves and
+      original-game visual calibration remain open. Split beams land with
+      the split shots (#1804)
       (`docs/formats/rules.md`, `docs/formats/effects.md`).
 
 ## M4: Simulation v1
@@ -1161,7 +1162,7 @@ Johnny on 2026-10-31.
       from chasing a target (`CanApproachTarget=no`). It looks like a tank
       to everyone today. OpenYR also draws its turret model, although the
       rules say `Turret=no` (#1814).
-- [ ] Split the bolts of an elite Tesla Tank (#1804). The Tank Destroyer,
+- [x] Split the bolts of an elite Tesla Tank (#1804). The Tank Destroyer,
       the Gattling Tank and the construction vehicles have no known gap of
       their own.
 - [ ] Let the computer build the added vehicles (#1814). It queues its
@@ -1246,7 +1247,7 @@ Johnny on 2026-10-31.
       attack-move, a team, elite promotion, minimum range, area, saves on
       every tick, reports, muzzle point and hit effect. `CometWH` has no
       spread, so there is no area or friendly fire. The original firing
-      wait is unmeasured, and split shrapnel (#1804) is missing.
+      wait is unmeasured, and split shrapnel (#1804) now lands.
 - [ ] Step a Prism Tank through its four turret models after each shot
       (#1807, part 2).
 - [x] Apply travelling projectile blast damage once per nearby ground unit
