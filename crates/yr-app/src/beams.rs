@@ -210,6 +210,27 @@ fn apply_light(map: &RenderedMap, color: [u8; 3]) -> [u8; 3] {
     [rgba[0], rgba[1], rgba[2]]
 }
 
+/// The columns of one pixel row that can lie within `radius` of a line. `row`
+/// is how far the row's centre is below `a`, and `d` is the line's direction.
+/// Without this a long diagonal beam tests every pixel of its bounding box.
+/// A spare column on each side absorbs rounding.
+fn row_span(
+    columns: std::ops::Range<u32>,
+    a: (f64, f64),
+    d: (f64, f64),
+    row: f64,
+    radius: f64,
+) -> std::ops::Range<u32> {
+    if d.1.abs() < 1e-6 {
+        return columns;
+    }
+    let middle = a.0 + row * d.0 / d.1;
+    let reach = radius * d.0.hypot(d.1) / d.1.abs() + 1.5;
+    let start = (middle - reach).floor().max(f64::from(columns.start)) as u32;
+    let end = (middle + reach).ceil().max(0.0) as u32;
+    start..end.min(columns.end)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn raster_laser(
     frame: &mut [u8],
@@ -233,8 +254,9 @@ fn raster_laser(
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let length2 = dx * dx + dy * dy;
     for y in top..bottom {
-        for x in left..right {
-            let (px, py) = (f64::from(x) + 0.5 - a.0, f64::from(y) + 0.5 - a.1);
+        let py = f64::from(y) + 0.5 - a.1;
+        for x in row_span(left..right, a, (dx, dy), py, outer_r) {
+            let px = f64::from(x) + 0.5 - a.0;
             let t = if length2 > 0.0 {
                 ((px * dx + py * dy) / length2).clamp(0.0, 1.0)
             } else {
@@ -278,8 +300,9 @@ fn raster_polyline(
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);
         let length2 = dx * dx + dy * dy;
         for y in top..bottom {
-            for x in left..right {
-                let (px, py) = (f64::from(x) + 0.5 - a.0, f64::from(y) + 0.5 - a.1);
+            let py = f64::from(y) + 0.5 - a.1;
+            for x in row_span(left..right, a, (dx, dy), py, radius) {
+                let px = f64::from(x) + 0.5 - a.0;
                 let u = if length2 > 0.0 {
                     ((px * dx + py * dy) / length2).clamp(0.0, 1.0)
                 } else {
@@ -372,6 +395,36 @@ mod tests {
             .iter()
             .filter(|px| px[0] > 0 || px[1] > 0 || px[2] > 0)
             .count()
+    }
+
+    #[test]
+    fn row_spans_keep_every_pixel_near_the_line_and_skip_the_rest() {
+        let a = (40.3, 30.7);
+        let (mut kept, mut near) = (0, 0);
+        for step in 0..360 {
+            let angle = f64::from(step).to_radians();
+            for (length, radius) in [(0.0, 1.75), (0.4, 0.75), (37.0, 1.75), (90.0, 6.0)] {
+                let d = (length * angle.cos(), length * angle.sin());
+                for y in 0..60u32 {
+                    let row = f64::from(y) + 0.5 - a.1;
+                    let span = row_span(0..80, a, d, row, radius);
+                    kept += span.len();
+                    for x in 0..80u32 {
+                        let px = f64::from(x) + 0.5 - a.0;
+                        let t = if length > 0.0 {
+                            ((px * d.0 + row * d.1) / (length * length)).clamp(0.0, 1.0)
+                        } else {
+                            0.0
+                        };
+                        if (px - t * d.0).hypot(row - t * d.1) <= radius {
+                            near += 1;
+                            assert!(span.contains(&x), "angle {step} length {length} {x},{y}");
+                        }
+                    }
+                }
+            }
+        }
+        assert!(near > 0 && kept < 360 * 4 * 60 * 80 / 2, "{near} {kept}");
     }
 
     #[test]

@@ -264,7 +264,7 @@ ChronoBeamColor=128,200,255
         assert_eq!(
             default_laser,
             BeamStyle::Laser {
-                duration: DEFAULT_LASER_DURATION,
+                duration: 10,
                 color: LaserColor::House,
                 outer_spread: [0, 0, 0],
             }
@@ -303,7 +303,7 @@ ChronoBeamColor=128,200,255
             Some(BeamStyle::ElectricBolt {
                 primary: [81, 81, 255],
                 core: [255, 255, 255],
-                duration: ELECTRIC_BOLT_DURATION,
+                duration: 15,
             })
         );
         assert_eq!(
@@ -311,14 +311,14 @@ ChronoBeamColor=128,200,255
             Some(BeamStyle::ElectricBolt {
                 primary: [255, 255, 85],
                 core: [255, 255, 255],
-                duration: ELECTRIC_BOLT_DURATION,
+                duration: 15,
             })
         );
         assert_eq!(
             resolve(text, "RadGun", Some(&pal)),
             Some(BeamStyle::RadBeam {
                 color: [0, 255, 0],
-                duration: RAD_BEAM_DURATION,
+                duration: 15,
                 amplitude: RAD_BEAM_AMPLITUDE_LEPTONS,
             })
         );
@@ -326,7 +326,7 @@ ChronoBeamColor=128,200,255
             resolve(text, "ChronoGun", Some(&pal)),
             Some(BeamStyle::RadBeam {
                 color: [128, 200, 255],
-                duration: RAD_BEAM_DURATION,
+                duration: 15,
                 amplitude: RAD_BEAM_AMPLITUDE_LEPTONS,
             })
         );
@@ -442,7 +442,7 @@ ChronoBeamColor=128,200,255
                 BeamStyle::ElectricBolt {
                     primary: [81, 81, 255],
                     core: [255, 255, 255],
-                    duration: ELECTRIC_BOLT_DURATION,
+                    duration: 15,
                 },
             ),
             (
@@ -451,7 +451,7 @@ ChronoBeamColor=128,200,255
                 BeamStyle::ElectricBolt {
                     primary: [255, 255, 85],
                     core: [255, 255, 255],
-                    duration: ELECTRIC_BOLT_DURATION,
+                    duration: 15,
                 },
             ),
             (
@@ -460,7 +460,7 @@ ChronoBeamColor=128,200,255
                 BeamStyle::ElectricBolt {
                     primary: [81, 81, 255],
                     core: [255, 255, 255],
-                    duration: ELECTRIC_BOLT_DURATION,
+                    duration: 15,
                 },
             ),
             (
@@ -505,7 +505,7 @@ ChronoBeamColor=128,200,255
                 BeamStyle::ElectricBolt {
                     primary: [81, 81, 255],
                     core: [255, 255, 255],
-                    duration: ELECTRIC_BOLT_DURATION,
+                    duration: 15,
                 },
             ),
             (
@@ -514,7 +514,7 @@ ChronoBeamColor=128,200,255
                 BeamStyle::ElectricBolt {
                     primary: [81, 81, 255],
                     core: [255, 255, 255],
-                    duration: ELECTRIC_BOLT_DURATION,
+                    duration: 15,
                 },
             ),
             (
@@ -541,7 +541,7 @@ ChronoBeamColor=128,200,255
                 BeamStyle::ElectricBolt {
                     primary: [81, 81, 255],
                     core: [255, 255, 255],
-                    duration: ELECTRIC_BOLT_DURATION,
+                    duration: 15,
                 },
             ),
             (
@@ -580,7 +580,7 @@ ChronoBeamColor=128,200,255
                 BeamStyle::ElectricBolt {
                     primary: [81, 81, 255],
                     core: [255, 255, 255],
-                    duration: ELECTRIC_BOLT_DURATION,
+                    duration: 15,
                 },
             ),
             (
@@ -589,7 +589,7 @@ ChronoBeamColor=128,200,255
                 BeamStyle::ElectricBolt {
                     primary: [255, 255, 85],
                     core: [255, 255, 255],
-                    duration: ELECTRIC_BOLT_DURATION,
+                    duration: 15,
                 },
             ),
             (

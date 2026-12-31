@@ -1121,8 +1121,8 @@ gets no splash yet, the same as for other bullets that hit at once. The electroc
 `InfDeath=5` already follows the lethal weapon, so a fatal `CoilBolt`
 hit uses it through the existing route.
 
-Drawing the beam itself is separate work in #1805. A Tesla Coil does
-not yet gain `OPCoilBolt` from charging Tesla Troopers, and a Prism
+Each shot draws its beam, as "Weapon beams" below describes. A Tesla Coil
+does not yet gain `OPCoilBolt` from charging Tesla Troopers, and a Prism
 Tower does not yet lend its shot to a neighbour through `PrismSupport`.
 Both are later parts of #1806.
 
@@ -1855,10 +1855,9 @@ rules and `PALETTE.PAL`, following ModEnc documentation for `IsLaser`,
 Missing, unparseable or out-of-range values (including durations outside
 `1..=600`, invalid RGB triples, missing warheads or a missing `PALETTE.PAL` for
 electric bolts) resolve to `None` and draw nothing. `IsMagBeam` (Magnetron),
-`IsSonic` (Dolphin), split shots (#1804) and Prism Tower or Tesla Coil firing
-(#1806) stay separate. No installed unit fires a laser until #1806 and #1807
-are done, apart from the IFV weapon (`CowShot`). Building shooters are already
-supported through `EffectScene` and `Muzzles` so #1806 can reuse the same path.
+`IsSonic` (Dolphin) and split shots (#1804) stay separate. The Prism Tank
+draws nothing because it cannot fire yet (#1807). Prism Towers and Tesla Coils
+draw one beam for each shot.
 
 `EffectScene` records active beams from `Event::Fired`, `Event::GarrisonFired`
 and instant `Event::Impact` events, preserving the impact point and pre-step
@@ -1868,15 +1867,23 @@ beams. Randomness for electric bolt vertices and `LaserOuterSpread` comes from
 a pure hash of the draw tick and shooter ID, never the simulation RNG, so
 redraws on the same tick match and drawing never alters state hashes or saves.
 
-Sight is checked per cell along the beam at creation and for every drawn pixel,
-so hidden shooters do not reveal their position and partly hidden beams show
-only their visible cells. Beams join `yr_render::depth::painter_order` at their
-midpoint (promoted to a shooter or target building foundation when the midpoint
-falls inside that building), so buildings in front cover rear beams.
+Sight is checked per cell along the straight line from shooter to target, at
+creation and for every drawn pixel, so hidden shooters do not reveal their
+position and partly hidden beams show only their visible cells. The curve of a
+bolt or wave can reach a few pixels past the edge of a visible cell. A beam
+joins `yr_render::depth::painter_order` once, at its midpoint (promoted to a
+shooter or target building foundation when the midpoint falls inside that
+building). A building in front of the midpoint covers the whole beam, and one
+that a long beam crosses elsewhere can be drawn on the wrong side of it.
+
+Both ends stay where they were on the firing tick, so a beam does not follow a
+unit that drives on. A beam at an aircraft ends at the ground beneath it.
+`Lunarlaser` is the only installed beam weapon that may hit aircraft.
 
 These presentation choices have not been compared with the original game yet:
-laser line thickness, outer glow width and linear fade cadence; electric bolt
-duration (15 frames), three-strand geometry and per-frame change rate;
+laser line thickness, outer glow width, the outer glow at half the house
+colour and linear fade cadence; electric bolt duration (15 frames) without a
+fade, three-strand geometry and per-frame change rate;
 radiation wave cycle count, endpoint taper and phase step; and the exact
 drawing order of beams relative to overlapping sprites.
 

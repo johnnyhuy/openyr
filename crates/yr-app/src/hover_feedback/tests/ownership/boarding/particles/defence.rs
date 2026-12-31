@@ -102,6 +102,16 @@ fn check_site(name: &str, loco: Loco, report: &str, travelling: bool) {
         }),
         "{name} {events:?}"
     );
+    // The two beam guns draw one beam from the building to what they hit.
+    let mut effects = yr_app::effects::EffectScene::default();
+    effects.update_with_bank(&s, &events, None);
+    let beams: Vec<_> = effects.beams.iter().map(|b| (b.shooter, b.to)).collect();
+    let hit = (Fix::from_int(x + 3), Fix::from_int(y));
+    if matches!(name, "TESLA" | "ATESLA") {
+        assert_eq!(beams, [(shooter, hit)], "{name}");
+    } else {
+        assert!(beams.is_empty(), "{name} {beams:?}");
+    }
     let (bodies, trails) = s.flight_layer();
     if travelling {
         let trail = trails.iter().find(|t| t.shooter == Some(shooter)).unwrap();

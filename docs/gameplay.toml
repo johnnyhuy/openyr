@@ -3600,7 +3600,7 @@ target = "yr-sim --test retail"
 test = "retail_instant_defences_distinguish_conventional_fire_from_special_abilities"
 
 [[scenario]]
-scope = "Tesla and Prism defences play their installed reports with no flight body or trail. Drawing the beam itself is missing"
+scope = "Installed base guns that hit at once play one report with no flight body or trail, and only the Tesla Coil and Prism Tower draw a beam, from the building to the target"
 state = "implemented"
 issue = 1806
 groups = ["combat", "audio"]
@@ -3634,7 +3634,7 @@ target = "yr-app --bin openyr"
 test = "beam_survives_same_tick_death_supports_buildings_windows_cap_and_hostile_rules"
 
 [[scenario]]
-scope = "Beam sight masks unseen ends and foreground buildings cover rear beams in painter depth order"
+scope = "Beam sight masks unseen ends, and a building in front of a beam's midpoint covers it"
 state = "approximate"
 issue = 1805
 evidence = "docs/formats/effects.md"
