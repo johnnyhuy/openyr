@@ -1182,6 +1182,14 @@ Johnny on 2026-10-31.
       Check simultaneous muzzle and impact cues, power and reload. Apply
       flak spread to aircraft for both buildings and mobile secondaries.
       Special tower abilities and random scatter remain unverified.
+- [x] Fire Tesla Coil and Prism Tower beams from owned buildings
+      (#1806, part 1). Check damage, reload, range, power, sight, manual
+      orders, captured and computer owned sites, and saves on every tick.
+      Neither fires at aircraft. Civilian monument beams stay silent.
+      The original game's monument behaviour has not been measured.
+- [ ] Prism Towers help each other through `PrismSupport` (#1806, part 2).
+- [ ] Tesla Troopers charge a Tesla Coil (#1806, part 3).
+- [ ] Draw Tesla and Prism beams (#1805).
 - [x] Apply travelling projectile blast damage once per nearby ground unit
       or building, including spawned payloads and occupied firing slots (#1441).
 - [ ] Measure the distance curve, rounding and building footprint rules (#19).
