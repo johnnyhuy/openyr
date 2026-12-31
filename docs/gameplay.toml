@@ -637,6 +637,100 @@ target = "yr-app --bin openyr"
 test = "a_van_drives_through_a_squad_and_leaves_nothing_to_select"
 
 [[scenario]]
+scope = "A barrel damages units in range and leaves those out of range alone"
+state = "implemented"
+issue = 1788
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_barrel_damages_units_in_range_and_leaves_the_rest_alone"
+
+[[scenario]]
+scope = "A row of barrels goes off from one shot. Chain timing in the original is unmeasured"
+state = "approximate"
+issue = 1788
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_row_of_barrels_goes_off_from_one_shot"
+
+[[scenario]]
+scope = "Two barrels that would set each other off each explode once"
+state = "implemented"
+issue = 1788
+groups = ["combat", "determinism"]
+target = "yr-sim --lib"
+test = "two_barrels_that_would_set_each_other_off_each_explode_once"
+
+[[scenario]]
+scope = "Selling or capturing a building does not explode"
+state = "implemented"
+issue = 1788
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "selling_or_capturing_a_building_does_not_explode"
+
+[[scenario]]
+scope = "Death damage falls off as the warhead says"
+state = "implemented"
+issue = 1788
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "death_damage_falls_off_as_the_warhead_says"
+
+[[scenario]]
+scope = "DeathWeaponDamageModifier scales the death weapon"
+state = "implemented"
+issue = 1788
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "the_death_weapon_damage_modifier_is_applied"
+
+[[scenario]]
+scope = "A crushed explosive infantry still explodes after movement. The original crush-death timing is unmeasured"
+state = "approximate"
+issue = 1788
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "a_crushed_explosive_infantry_still_explodes_after_movement"
+
+[[scenario]]
+scope = "Save and reload in the middle of a chain reaches the same state and bytes"
+state = "implemented"
+issue = 1788
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "save_and_reload_in_the_middle_of_a_chain"
+
+[[scenario]]
+scope = "A save without the explosion table keeps silent deaths and encodes the same bytes"
+state = "implemented"
+issue = 1788
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "an_older_save_keeps_silent_deaths_and_the_same_bytes"
+
+[[scenario]]
+scope = "Restarting a restored match keeps the explosion profile it was saved with"
+state = "implemented"
+issue = 1788
+groups = ["combat", "save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_the_saved_explosion_profile"
+
+[[scenario]]
+scope = "A barrel still plays its type explosion once. The weapon animation is not added on top"
+state = "approximate"
+issue = 1788
+groups = ["combat", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_row_of_barrels_beside_a_rifle_shows_the_chain"
+
+[[scenario]]
+scope = "Explodes without a DeathWeapon, and DeathWeapon without Explodes"
+state = "missing"
+issue = 1788
+groups = ["combat"]
+
+[[scenario]]
 scope = "OmniCrusher against vehicles, crushable walls and computer players choosing to crush"
 state = "missing"
 issue = 1792
