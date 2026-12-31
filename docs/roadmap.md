@@ -1104,6 +1104,9 @@ Johnny on 2026-10-31.
       distance is unmeasured.
 - [ ] Add OmniCrusher against vehicles, crushable walls, computer players
       choosing to crush and infantry scattering out of the way (#1792).
+- [x] Send a loaded harvester to the nearest refinery it can reach in new
+      matches (#1789). Older saves keep the refinery built first. Nearest
+      first has not been compared with the original.
 - [x] Preserve the length of a diagonal step across tile centres (#1594).
       Check the five-tile reversal at three refresh rates and compare
       the moving hull and click target with equal steps on each axis.

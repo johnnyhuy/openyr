@@ -2370,6 +2370,22 @@ target = "yr-sim --lib"
 test = "busy_chosen_refinery_keeps_queueing_without_switching"
 
 [[scenario]]
+scope = "A refinery cut off by terrain, before or during the trip, gives way to the nearest one with a route"
+state = "approximate"
+issue = 1789
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "a_refinery_that_cannot_be_reached_gives_way_to_one_that_can"
+
+[[scenario]]
+scope = "Orders and packing up the chosen refinery, on the way or while unloading, leave a match that saves and reloads"
+state = "implemented"
+issue = 1789
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "orders_and_packing_up_leave_a_match_that_can_be_saved"
+
+[[scenario]]
 scope = "One refinery and slave miners keep their previous delivery paths with nearest-refinery enabled"
 state = "implemented"
 issue = 1789

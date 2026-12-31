@@ -1470,7 +1470,7 @@ impl Sim {
     }
 
     /// Harvester state machine (runs before movement): pick ore, drive,
-    /// load bails, return to the first refinery, unload into credits.
+    /// load bails, return to a refinery, unload into credits.
     fn harvest_phase(&mut self, grid: &mut TerrainGrid) {
         for i in 0..self.units.len() {
             if self.units[i].hp <= 0
@@ -1814,6 +1814,34 @@ impl Sim {
         Some(cell)
     }
 
+    /// A river or a wall can cut off the chosen refinery. Change to the
+    /// nearest one with a route. Units in the way do not count, so a busy
+    /// refinery keeps its queue.
+    fn leave_cut_off_refinery(&mut self, i: usize, grid: &TerrainGrid, start: (u16, u16)) {
+        let u = &self.units[i];
+        let Some(chosen) = u.refinery else {
+            return;
+        };
+        let mut hosts: Vec<_> = self
+            .buildings
+            .iter()
+            .filter(|b| b.owner == u.owner && b.role == Role::Refinery && b.hp > 0)
+            .collect();
+        hosts.sort_by_key(|b| {
+            let (x, y) = b.centre();
+            (b.id != chosen, dist2(x - u.x, y - u.y), b.id)
+        });
+        let open = hosts.iter().find(|b| {
+            let beside = |cell| beside_footprint(b.cell, b.size, cell);
+            let dock = Self::building_cell(b.cell, b.size);
+            path::find_path_until(grid.into(), u.loco, start, dock, &[], beside).is_some()
+        });
+        if let Some(id) = open.map(|b| b.id).filter(|&id| id != chosen) {
+            self.units[i].refinery = Some(id);
+            self.units[i].blocked = 0;
+        }
+    }
+
     pub(crate) fn forget_refinery(&mut self, id: u32) {
         for unit in &mut self.units {
             if unit.refinery == Some(id) {
@@ -1855,6 +1883,7 @@ impl Sim {
             if self.units[i].path.is_empty() {
                 self.units[i].target = None;
                 self.units[i].blocked = BLOCKED_REPLAN_TICKS - 1;
+                self.leave_cut_off_refinery(i, grid, start);
                 return;
             }
         }

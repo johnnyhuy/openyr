@@ -1,5 +1,5 @@
 use crate::{
-    terrain::{Loco, Overlay},
+    terrain::{Ground, Loco, Overlay},
     *,
 };
 
@@ -547,6 +547,130 @@ fn busy_chosen_refinery_keeps_queueing_without_switching() {
     assert_eq!(sim.credits(), 500);
 }
 
+fn cliff(sim: &mut Sim, x: u16, ground: Ground) {
+    for y in 0..12 {
+        let grid = sim.terrain.as_mut().unwrap();
+        grid.cell_mut(x, y).unwrap().ground = ground;
+    }
+}
+
+#[test]
+fn a_refinery_that_cannot_be_reached_gives_way_to_one_that_can() {
+    // The nearer refinery is cut off from the start, or only on the way.
+    for late in [false, true] {
+        let (mut sim, first, second, _) = two_refinery_sim(true);
+        if !late {
+            cliff(&mut sim, 13, Ground::Cliff);
+        }
+        let mut chosen = Vec::new();
+        for _ in 0..400 {
+            sim.step(&[]);
+            sim = reload(&sim);
+            assert_eq!(sim.refinery_unloading(second), None);
+            let choice = sim.units[0].chosen_refinery();
+            if chosen.last() != Some(&choice) {
+                chosen.push(choice);
+            }
+            if late && choice == Some(second) {
+                cliff(&mut sim, 13, Ground::Cliff);
+            }
+            if sim.credits() == 500 {
+                break;
+            }
+        }
+        assert_eq!(sim.credits(), 500);
+        assert_eq!(chosen, [None, Some(second), Some(first), None]);
+    }
+}
+
+#[test]
+fn a_harvester_with_no_way_home_waits_for_its_choice() {
+    let (mut sim, _, second, _) = two_refinery_sim(true);
+    cliff(&mut sim, 7, Ground::Cliff);
+    cliff(&mut sim, 13, Ground::Cliff);
+    for _ in 0..60 {
+        sim.step(&[]);
+    }
+    let mut sim = reload(&sim);
+    for _ in 0..60 {
+        sim.step(&[]);
+        assert_eq!(sim.units[0].chosen_refinery(), Some(second));
+        assert_eq!(sim.credits(), 0);
+    }
+    cliff(&mut sim, 13, Ground::Clear);
+    for _ in 0..200 {
+        sim.step(&[]);
+        if sim.credits() == 500 {
+            return;
+        }
+    }
+    panic!("the harvester never delivered");
+}
+
+#[test]
+fn orders_and_packing_up_leave_a_match_that_can_be_saved() {
+    let vehicle = UnitSpec {
+        loco: Loco::Track,
+        speed: Fix::from_raw(64),
+        hp: 1000,
+        armor: 0,
+        weapon: None,
+        role: Role::Harvester,
+    };
+    for unloading in [false, true] {
+        let (mut start, _, second, id) = two_refinery_sim(true);
+        for _ in 0..300 {
+            start.step(&[]);
+            let u = &start.units[0];
+            if u.chosen_refinery().is_some()
+                && (start.refinery_unloading(second).is_some()) == unloading
+            {
+                break;
+            }
+        }
+        assert_eq!(start.units[0].chosen_refinery(), Some(second));
+        assert_eq!(start.refinery_unloading(second).is_some(), unloading);
+        let (x, y) = crate::garrison::centre((11, 9));
+        let pack = |packing_ticks| Command::Undeploy {
+            id: second,
+            building_kind: 0,
+            vehicle_kind: 0,
+            vehicle,
+            packing_ticks,
+            destination: None,
+        };
+        for (order, keeps) in [
+            (Command::Stop { id }, false),
+            (Command::Move { id, x, y }, false),
+            (Command::Harvest { id }, true),
+            (Command::HarvestAt { id, cell: (11, 5) }, true),
+            (pack(0), true),
+            (pack(6), true),
+        ] {
+            let mut sim = start.clone();
+            sim.step(&[order]);
+            let gone = matches!(
+                order,
+                Command::Undeploy {
+                    packing_ticks: 0,
+                    ..
+                }
+            );
+            assert!(
+                !gone || sim.buildings().iter().all(|b| b.id != second),
+                "{order:?}"
+            );
+            for tick in 0..60 {
+                sim = reload(&sim);
+                let chosen = sim.units.iter().find(|u| u.id == id).unwrap().refinery;
+                assert!(keeps || chosen.is_none(), "{order:?} tick {tick}");
+                assert!(!gone || chosen != Some(second), "{order:?} tick {tick}");
+                sim.step(&[]);
+            }
+        }
+    }
+}
+
 #[test]
 fn one_refinery_and_slave_miners_behave_unchanged_with_nearest_refinery() {
     // 1. One refinery gives the exact same motion, unloading ticks and credits.
@@ -774,87 +898,28 @@ fn old_save_keeps_first_built_choice_and_rejects_hostile_refinery_choices() {
 }
 
 #[test]
-fn nearest_refinery_before_and_after_trace() {
-    let run = |nearest: bool| {
-        let (mut sim, first, second, harvester) = two_refinery_sim(nearest);
-        let mut rows = Vec::new();
-        for _ in 0..320 {
+fn the_nearer_refinery_pays_sooner() {
+    // Prints every position, which draws the map in the pull request.
+    let paid = |label: &str, nearest: bool, cut_off: bool| {
+        let (mut sim, ..) = two_refinery_sim(nearest);
+        if cut_off {
+            cliff(&mut sim, 13, Ground::Cliff);
+        }
+        for _ in 0..400 {
             sim.step(&[]);
-            let u = sim.units().iter().find(|u| u.id == harvester).unwrap();
-            let tick = sim.tick();
-            if tick >= 22 {
-                rows.push((
-                    tick,
-                    (u.x.raw(), u.y.raw()),
-                    (u.x.to_int_floor(), u.y.to_int_floor()),
-                    u.chosen_refinery(),
-                    sim.refinery_unloading(first),
-                    sim.refinery_unloading(second),
-                    sim.credits(),
-                ));
-            }
-            if sim.credits() >= 500 {
-                break;
+            let (u, tick) = (&sim.units[0], sim.tick());
+            println!("{label},{tick},{},{}", u.x.raw(), u.y.raw());
+            if sim.credits() == 500 {
+                return tick;
             }
         }
-        (first, second, rows, sim.credits())
+        panic!("{label} never delivered");
     };
-
-    let (first, second, before_rows, before_credits) = run(false);
-    let (_, _, after_rows, after_credits) = run(true);
-    assert_eq!(before_credits, 500);
-    assert_eq!(after_credits, 500);
-    let before_end = before_rows.last().unwrap().0;
-    let after_end = after_rows.last().unwrap().0;
-    assert!(
-        after_end < before_end,
-        "nearer refinery delivers sooner: after={after_end} before={before_end}"
-    );
-    assert!(before_rows.iter().any(|r| r.4.is_some()));
-    assert!(before_rows.iter().all(|r| r.5.is_none()));
-    assert!(after_rows.iter().any(|r| r.5.is_some()));
-    assert!(after_rows.iter().all(|r| r.4.is_none()));
-
-    println!("Authored fixture: seed 42, 22x12 grid, ore at (11,5), first refinery id={first} at (1,4) 4x3, second refinery id={second} at (15,4) 4x3, harvester id=3 starting at (11,5) with 19/20 bails.");
-    println!();
-    println!("| tick | before cell (leptons) | before chosen | before unload(r1/r2) | before credits | after cell (leptons) | after chosen | after unload(r1/r2) | after credits |");
-    println!("| ---: | --- | --- | --- | ---: | --- | --- | --- | ---: |");
-    let len = before_rows.len().max(after_rows.len());
-    let fmt_opt = |v: Option<u32>| v.map_or_else(|| "-".to_string(), |n| n.to_string());
-    for i in 0..len {
-        let tick = before_rows.get(i).or_else(|| after_rows.get(i)).unwrap().0;
-        let b = before_rows.get(i).map_or_else(
-            || "done | - | -/- | 500".to_string(),
-            |r| {
-                format!(
-                    "({},{}) ({},{}) | {} | {}/{} | {}",
-                    r.2 .0,
-                    r.2 .1,
-                    r.1 .0,
-                    r.1 .1,
-                    fmt_opt(r.3),
-                    fmt_opt(r.4),
-                    fmt_opt(r.5),
-                    r.6
-                )
-            },
-        );
-        let a = after_rows.get(i).map_or_else(
-            || "done | - | -/- | 500".to_string(),
-            |r| {
-                format!(
-                    "({},{}) ({},{}) | {} | {}/{} | {}",
-                    r.2 .0,
-                    r.2 .1,
-                    r.1 .0,
-                    r.1 .1,
-                    fmt_opt(r.3),
-                    fmt_opt(r.4),
-                    fmt_opt(r.5),
-                    r.6
-                )
-            },
-        );
-        println!("| {tick} | {b} | {a} |");
-    }
+    let before = paid("first built", false, false);
+    let after = paid("nearest", true, false);
+    let cut_off = paid("nearest is cut off", true, true);
+    println!("paid on ticks {before}, {after} and {cut_off}");
+    assert!(after < before);
+    // Finding out that there is no way costs a tick or two.
+    assert!((before..=before + 2).contains(&cut_off));
 }

@@ -1368,9 +1368,10 @@ In new matches, a loaded ordinary harvester picks the live owned refinery
 nearest to it by squared lepton distance to the footprint centre, with ties
 going to the lower building ID (#1789). It makes that choice once when
 turning for home and keeps it until unloading finishes, choosing again only
-if that refinery is destroyed, sold or no longer owned. If the chosen
-refinery is busy, the harvester keeps the existing perimeter queueing
-rather than switching away. Slave miners still return only to their own
+if that refinery is destroyed, sold or no longer owned, or if a river or
+wall leaves no way to it. It then takes the nearest one with a route. Units
+in the way do not count, so a busy refinery keeps the existing perimeter
+queueing. With no way to any refinery, the harvester waits. Slave miners still return only to their own
 structure, and older saves keep the first-built refinery choice. Picking
 the nearest refinery first is an engine assumption and has not been
 compared with the original game.
