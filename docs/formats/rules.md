@@ -612,12 +612,18 @@ Older saves have no such table and keep their unarmed `SREF` units. Their
 bytes, hash and setup fingerprint do not change. Restarting an older match keeps it
 without the table. A Prism Tank built later in an older match also stays
 unarmed, so the match keeps one rule set throughout. This is an OpenYR
-choice where the original game has not been observed. The four turret
-models stepping over the reload (#1807, part 2) are still missing.
+choice where the original game has not been observed.
+
+The turret models stepping over the reload are drawing only and are
+described in [charge turret models](vxl.md#charge-turret-models-1807).
+`Sim::unit_reload` exposes the current weapon's reload length with rank
+bonuses and an elite weapon applied, without changing saves, hashes or
+events. An older match without the table has no reload for drawing, so
+its vehicles keep the plain turret.
 
 None of this has been compared with the original game for firing timing,
-beam visuals or turret stepping. The values above come from the
-installed rules and art files.
+beam visuals, turret stepping or the step boundaries. The values above
+come from the installed rules and art files.
 
 ### Split shots
 

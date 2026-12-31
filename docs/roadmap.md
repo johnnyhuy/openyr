@@ -1250,8 +1250,11 @@ Johnny on 2026-10-31.
       every tick, reports, muzzle point and hit effect. `CometWH` has no
       spread, so there is no area or friendly fire. The original firing
       wait is unmeasured, and split shrapnel (#1804) now lands.
-- [ ] Step a Prism Tank through its four turret models after each shot
-      (#1807, part 2).
+- [x] Step a Prism Tank through its four turret models after each shot
+      (#1807, part 2). Drawing only: the rank-adjusted reload and its length
+      pick the model, missing numbered art falls back to the plain turret,
+      and older unarmed matches keep their model. The original game's step
+      boundaries and timing are unmeasured.
 - [x] Apply travelling projectile blast damage once per nearby ground unit
       or building, including spawned payloads and occupied firing slots (#1441).
 - [ ] Measure the distance curve, rounding and building footprint rules (#19).

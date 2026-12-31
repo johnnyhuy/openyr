@@ -14,6 +14,9 @@ use yr_rules::{Rules, TechnoKind};
 
 #[cfg(test)]
 mod cache_tests;
+mod charge;
+#[cfg(test)]
+mod charge_tests;
 mod decoded_cache;
 mod model_cache;
 mod passenger;
@@ -379,6 +382,13 @@ pub struct MapStructure {
     pub idle_extent: (u32, u32),
 }
 
+/// Reload ticks left and the reload length for a charge turret's models.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ChargeReload {
+    pub left: u32,
+    pub reload: u32,
+}
+
 /// Visible unit type and the first passenger already inside it.
 #[derive(Clone, Copy)]
 pub struct UnitAppearance<'a> {
@@ -389,6 +399,8 @@ pub struct UnitAppearance<'a> {
     pub tilt: [i8; 2],
     /// Absolute bearing for separate turret and barrel parts.
     pub turret: Option<u8>,
+    /// Present when the simulation has a reload for this unit.
+    pub charge: Option<ChargeReload>,
 }
 
 /// Lazily decoded sprites for one map's theater.
@@ -405,6 +417,7 @@ pub struct SpriteBank {
     cache: DecodedCache<SpriteKey>,
     voxels: model_cache::ModelCache,
     passenger_art: passenger::PassengerArt,
+    charge_art: charge::ChargeArt,
     buildings: HashMap<String, Option<BuildingArt>>,
     building_order: VecDeque<String>,
     map_structures: HashMap<(String, u16, u16), MapStructure>,
@@ -495,6 +508,7 @@ impl SpriteBank {
         check_render_cancel(cancelled)?;
         Ok(SpriteBank {
             passenger_art: passenger::PassengerArt::load(&rules, &rules_ini, cancelled)?,
+            charge_art: charge::ChargeArt::load(&rules, &rules_ini, cancelled)?,
             vfs,
             rules,
             houses: crate::colours::HouseRamps::from_rules(&rules_ini),
@@ -1221,6 +1235,7 @@ impl SpriteBank {
                 empty_rack: false,
                 tilt: [0; 2],
                 turret: None,
+                charge: None,
             },
             facing,
             remap,
@@ -1259,8 +1274,12 @@ impl SpriteBank {
         let techno = self.rules.techno(&id);
         let level = cell.and_then(|cell| self.lights.vehicle_level(techno?.kind, cell));
         if let Some(t) = techno.filter(|t| t.art.as_ref().is_some_and(|a| a.voxel)) {
+            let turret = self
+                .charge_art
+                .variant(&id, unit.charge)
+                .unwrap_or_else(|| self.passenger_art.variant(&id, unit.passenger));
             let variant = model_cache::ModelVariant {
-                turret: self.passenger_art.variant(&id, unit.passenger),
+                turret,
                 empty_rack: t.no_spawn_alt && unit.empty_rack,
                 building_turret: false,
             };

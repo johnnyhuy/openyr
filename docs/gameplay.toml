@@ -4525,10 +4525,28 @@ target = "yr-app --lib"
 test = "retail_prism_tank_shot_uses_comet_warhead_impact_art"
 
 [[scenario]]
-scope = "The four Prism Tank turret models stepping over the reload after each shot"
-state = "missing"
+scope = "A Prism Tank's four turret models step in reverse over the reload and return to ready, with nondivisible reloads, missing art and hostile counts falling back safely"
+state = "implemented"
 issue = 1807
 groups = ["rendering", "combat"]
+target = "yr-render --lib"
+test = "charge_turret_steps_through_numbered_models_in_reverse_over_its_reload"
+
+[[scenario]]
+scope = "A charge turret's reload step survives a save loaded half way and older unarmed matches stay on the plain turret"
+state = "implemented"
+issue = 1807
+groups = ["rendering", "save-load"]
+target = "yr-render --lib"
+test = "charge_turret_reload_accessor_step_survives_save_and_older_matches_stay_plain"
+
+[[scenario]]
+scope = "A charge turret's read-only reload accessor applies rank bonuses and elite weapons without changing saves or hashes"
+state = "implemented"
+issue = 1807
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "unit_reload_reports_rank_bonus_and_elite_weapon_without_changing_saves"
 
 [[scenario]]
 scope = "Positive unit build limit blocks queued, building, held, and standing orders and reopens on cancel or loss"

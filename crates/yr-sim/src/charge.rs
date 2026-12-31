@@ -7,7 +7,7 @@ use crate::{
     combat::{types, Types},
     hash::Hasher,
     save::{require, SaveError},
-    Sim, WeaponSpec,
+    Sim, Unit, WeaponSpec,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -57,6 +57,14 @@ impl Sim {
 
     pub fn arms_charge_turrets(&self) -> bool {
         !self.charge_turrets.empty()
+    }
+
+    /// The unit's current reload in ticks, including its rank bonus and
+    /// elite weapon. Read-only: it leaves saves, hashes and events alone.
+    pub fn unit_reload(&self, u: &Unit) -> Option<u32> {
+        self.unit_weapon(u)
+            .map(|w| self.veterancy.armed(u, w).rof_ticks)
+            .filter(|&r| r > 0)
     }
 }
 
