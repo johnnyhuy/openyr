@@ -909,4 +909,101 @@ mod tests {
             println!("{speed:?} displays {estimate} for 441 production ticks.");
         }
     }
+
+    #[test]
+    fn build_limit_dims_icon_blocks_click_and_hides_zero_or_exhausted_negative_slots() {
+        let (width, height) = (640, 480);
+        let cameo = Some((
+            SLOT_W as u32,
+            SLOT_H as u32,
+            vec![240u8; (SLOT_W * SLOT_H * 4) as usize],
+        ));
+        let make = |limit: &str| {
+            let mut s = crate::session::save_tests::fresh("Hero", 200, cameo.clone());
+            s.sim.set_terrain(yr_sim::TerrainGrid::new(0, 0, 16, 16));
+            s.sim.set_credits(10_000);
+            s.sim.step(&[yr_sim::Command::PlaceBuilding {
+                kind: 99,
+                x: 4,
+                y: 4,
+                w: 3,
+                h: 2,
+                hp: 500,
+                armor: 0,
+                power: 500,
+                owner: yr_sim::OWNER_PLAYER,
+                role: yr_sim::Role::Barracks,
+            }]);
+            let rules = yr_rules::Rules::load(
+                &yr_formats::IniFile::parse(&format!(
+                    "[InfantryTypes]\n0=E1\n[E1]\nCost=200\nBuildLimit={limit}\n"
+                )),
+                &Default::default(),
+            );
+            s.sim.configure_build_limits(&s.kinds, &rules);
+            s
+        };
+        let centre_pixel = |s: &Session| {
+            let mut frame = vec![0u8; (width * height * 4) as usize];
+            draw(&mut frame, width, height, s, Category::Infantry, None);
+            let (sx, sy) = slot_origin(width, 0);
+            let at = (((sy + SLOT_H / 2) as u32 * width + (sx + SLOT_W / 2) as u32) * 4) as usize;
+            frame[at]
+        };
+
+        // Positive limit 1: bright before, dark and unclickable while standing, bright after loss.
+        let mut s = make("1");
+        assert!(s.slot_visible(0));
+        assert!(s.slot_available(0));
+        assert_eq!(centre_pixel(&s), 240);
+        let first = s.production_click(0, false, &[]).expect("first click queues");
+        assert!(
+            s.production_click(0, false, &[first]).is_none(),
+            "second click in same tick refused"
+        );
+        s.step(&[first]);
+        for _ in 0..12 {
+            s.step(&[]);
+        }
+        let hero_id = s
+            .sim
+            .units()
+            .iter()
+            .find(|u| u.owner == yr_sim::OWNER_PLAYER && u.kind == 0)
+            .expect("hero spawned")
+            .id;
+        assert!(s.slot_visible(0), "positive limit keeps icon visible");
+        assert!(!s.slot_available(0), "positive limit dims icon");
+        assert_eq!(centre_pixel(&s), 80, "icon pixels shaded dark at limit");
+        assert!(s.produce(0).is_none());
+        assert!(s.production_click(0, false, &[]).is_none());
+
+        s.step(&[yr_sim::Command::Destroy { id: hero_id }]);
+        assert!(s.slot_available(0));
+        assert_eq!(centre_pixel(&s), 240, "icon brightens when lost");
+        assert!(s.production_click(0, false, &[]).is_some());
+
+        // Zero limit: never shown and cannot be hit or ordered.
+        let zero = make("0");
+        let (sx, sy) = slot_origin(width, 0);
+        let pos = (f64::from(sx + 10), f64::from(sy + 10));
+        assert!(!zero.slot_visible(0));
+        assert_eq!(slot_at(width, height, &zero, Category::Infantry, pos), None);
+        assert!(zero.produce(0).is_none());
+
+        // Negative limit -1: visible until built, then disappears permanently.
+        let mut neg = make("-1");
+        assert!(neg.slot_visible(0));
+        let cmd = neg.production_click(0, false, &[]).unwrap();
+        neg.step(&[cmd]);
+        assert!(neg.slot_visible(0), "stays visible while building");
+        for _ in 0..12 {
+            neg.step(&[]);
+        }
+        assert!(!neg.slot_visible(0), "disappears once match cap is built");
+        assert_eq!(slot_at(width, height, &neg, Category::Infantry, pos), None);
+        let id = neg.sim.units()[0].id;
+        neg.step(&[yr_sim::Command::Destroy { id }]);
+        assert!(!neg.slot_visible(0), "stays hidden after loss");
+    }
 }

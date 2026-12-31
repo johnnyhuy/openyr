@@ -1956,3 +1956,83 @@ fn retail_force_shield_presentation_matches_every_installed_table_entry() {
         }
     }
 }
+
+#[test]
+fn refused_build_limit_order_does_not_play_accepted_sound() {
+    use yr_formats::audio::{encode_wav, Pcm};
+    let wav = encode_wav(&Pcm {
+        sample_rate: 22050,
+        channels: 1,
+        samples: vec![1200; 128],
+    })
+    .unwrap();
+    let make_fs = || {
+        AssetFs::from_files(vec![
+            (
+                "EVAMD.INI".into(),
+                b"[DialogList]\n0=EVA_Training\n[EVA_Training]\nAllied=train\n".to_vec(),
+            ),
+            ("train.wav".into(), wav.clone()),
+        ])
+    };
+    let mut session = crate::session::save_tests::fresh("Hero", 200, None);
+    session.sim.set_terrain(yr_sim::TerrainGrid::new(0, 0, 16, 16));
+    session.sim.set_credits(10_000);
+    session.sim.step(&[yr_sim::Command::PlaceBuilding {
+        kind: 99,
+        x: 4,
+        y: 4,
+        w: 3,
+        h: 2,
+        hp: 500,
+        armor: 0,
+        power: 500,
+        owner: OWNER_PLAYER,
+        role: yr_sim::Role::Barracks,
+    }]);
+    let rules = yr_rules::Rules::load(
+        &yr_formats::IniFile::parse("[InfantryTypes]\n0=E1\n[E1]\nCost=200\nBuildLimit=1\n"),
+        &Default::default(),
+    );
+    session.sim.configure_build_limits(&session.kinds, &rules);
+    let order = session.produce(0).expect("first order allowed");
+
+    // Accepted first order plays EVA_Training; duplicate in same tick only plays once.
+    let dir1 = CaptureDir::new();
+    let bank1 = SoundBank::new(make_fs(), "", Side::Allied);
+    let mut scene1 = AudioScene::for_match(
+        bank1,
+        &session,
+        Output::Capture(Recorder::new(&dir1.0).unwrap()),
+    );
+    scene1.commands(&session, &[order, order]);
+    scene1.finish().unwrap();
+    let cues1 = std::fs::read_to_string(dir1.0.join("audio-cues.tsv")).unwrap();
+    assert_eq!(
+        cues1.matches("\tEva\tEVA_Training\t").count(),
+        1,
+        "only the accepted order plays EVA_Training: {cues1}"
+    );
+
+    // Step until the hero stands; a new Produce command plays nothing.
+    session.step(&[order]);
+    for _ in 0..12 {
+        session.step(&[]);
+    }
+    assert!(session.produce(0).is_none());
+    let dir2 = CaptureDir::new();
+    let bank2 = SoundBank::new(make_fs(), "", Side::Allied);
+    let mut scene2 = AudioScene::for_match(
+        bank2,
+        &session,
+        Output::Capture(Recorder::new(&dir2.0).unwrap()),
+    );
+    scene2.commands(&session, &[order]);
+    scene2.finish().unwrap();
+    let cues2 = std::fs::read_to_string(dir2.0.join("audio-cues.tsv")).unwrap();
+    assert_eq!(
+        cues2.matches("\tEva\tEVA_Training\t").count(),
+        0,
+        "refused order at build limit must not play EVA_Training: {cues2}"
+    );
+}
