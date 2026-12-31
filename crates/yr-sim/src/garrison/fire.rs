@@ -272,12 +272,27 @@ impl Sim {
         order: Option<u32>,
         permits: impl Fn(bool) -> bool,
     ) -> Option<(u32, u8)> {
-        self.site_target_scored(b, owner, w, minimum, order, permits)
-            .map(|(_, id, armor, _)| (id, armor))
+        self.site_target_zero(b, owner, w, minimum, order, permits, false)
     }
 
-    /// The same choice with its distance and whether the target flies, so a
-    /// site with a weapon for each kind can compare the two choices.
+    /// A staged weapon still fires at an armour it cannot hurt yet, because
+    /// a later stage may hurt it. That is what a vehicle does.
+    pub(crate) fn site_target_zero(
+        &self,
+        b: &Building,
+        owner: u8,
+        w: &WeaponSpec,
+        minimum: i64,
+        order: Option<u32>,
+        permits: impl Fn(bool) -> bool,
+        zero: bool,
+    ) -> Option<(u32, u8)> {
+        self.site_target_scored(b, owner, w, minimum, order, permits, zero)
+            .map(|(_, id, armor)| (id, armor))
+    }
+
+    /// The same choice with its distance, so a site with a weapon for each
+    /// kind can compare the two choices.
     pub(crate) fn site_target_scored(
         &self,
         b: &Building,
@@ -286,13 +301,14 @@ impl Sim {
         minimum: i64,
         order: Option<u32>,
         permits: impl Fn(bool) -> bool,
-    ) -> Option<(i64, u32, u8, bool)> {
+        zero: bool,
+    ) -> Option<(i64, u32, u8)> {
         let candidate = |id, side, x: Fix, y: Fix, armor, air| {
             if !permits(air)
                 || side == owner
                 || side == OWNER_NEUTRAL
                 || order.is_some_and(|t| t != id)
-                || w.damage_against(armor) <= 0
+                || (!zero && w.damage_against(armor) <= 0)
             {
                 return None;
             }
@@ -316,7 +332,7 @@ impl Sim {
             let distance = dx * dx + dy * dy;
             (minimum.pow(2)..=i64::from(w.range.raw()).pow(2))
                 .contains(&distance)
-                .then_some((distance, id, armor, air))
+                .then_some((distance, id, armor))
         };
         if let Some(id) = order {
             if let Ok(i) = self.buildings.binary_search_by_key(&id, |b| b.id) {
@@ -337,6 +353,46 @@ impl Sim {
             .filter(|u| u.hp > 0)
             .filter_map(|u| candidate(u.id, u.owner, u.x, u.y, u.armor, u.loco == Loco::Fly))
             .min()
+    }
+
+    /// Whether anything at all is in reach of one of the two weapons, ground
+    /// first in the array. One pass stops at the first match, so a gun that
+    /// only needs to know it is engaged does not rank every target.
+    pub(crate) fn site_any(
+        &self,
+        b: &Building,
+        owner: u8,
+        weapons: [Option<(&WeaponSpec, i64)>; 2],
+    ) -> bool {
+        let gap = |pos: Fix, min: u16, len: u16| {
+            let start = i64::from(min) * 256;
+            let end = start + i64::from(len) * 256;
+            let p = i64::from(pos.raw());
+            (p - p.clamp(start, end)).abs()
+        };
+        self.units.iter().filter(|u| u.hp > 0).any(|u| {
+            let Some((w, minimum)) = weapons[usize::from(u.loco == Loco::Fly)] else {
+                return false;
+            };
+            if u.owner == owner || u.owner == OWNER_NEUTRAL {
+                return false;
+            }
+            let visible = self.exploration.is_none()
+                || self.cell_knowledge(
+                    owner,
+                    u.x.to_int_floor() as u16,
+                    u.y.to_int_floor() as u16,
+                ) == Some(CellKnowledge::Visible);
+            if !visible {
+                return false;
+            }
+            let range = i64::from(w.range.raw());
+            let dx = gap(u.x, b.cell.0, b.size.0);
+            let dy = gap(u.y, b.cell.1, b.size.1);
+            dx <= range
+                && dy <= range
+                && (minimum.pow(2)..=range.pow(2)).contains(&(dx * dx + dy * dy))
+        })
     }
 
     pub(crate) fn garrison_fire_phase(&mut self, shots: &mut Shots) {

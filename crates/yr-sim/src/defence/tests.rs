@@ -553,9 +553,9 @@ fn cannon_sim(patch: &str) -> Sim {
     s.configure_target_rules(&kinds, &rules);
     s.configure_minimum_ranges(&kinds, &rules);
     s.configure_bursts(&kinds, &rules);
+    s.configure_gattlings(&kinds, &rules);
     s.configure_defences(&kinds, &rules);
     s.configure_defence_gattlings(&kinds, &rules);
-    s.configure_gattlings(&kinds, &rules);
     s.configure_blasts(&kinds, &rules);
     s.configure_engineers(&kinds, &rules);
     s.step(&[site(0, 8, OWNER_PLAYER, -50), site(1, 2, OWNER_PLAYER, 50)]);
@@ -822,9 +822,9 @@ fn a_captured_gattling_cannon_loses_its_timer_and_fires_for_its_new_owner() {
     s.configure_target_rules(&kinds, &rules);
     s.configure_minimum_ranges(&kinds, &rules);
     s.configure_bursts(&kinds, &rules);
+    s.configure_gattlings(&kinds, &rules);
     s.configure_defences(&kinds, &rules);
     s.configure_defence_gattlings(&kinds, &rules);
-    s.configure_gattlings(&kinds, &rules);
     s.configure_blasts(&kinds, &rules);
     s.configure_engineers(&kinds, &rules);
     let _ = &rules;
@@ -899,9 +899,9 @@ fn a_gattling_cannon_under_a_force_shield_waits_out_the_blackout() {
     s.configure_target_rules(&kinds, &rules);
     s.configure_minimum_ranges(&kinds, &rules);
     s.configure_bursts(&kinds, &rules);
+    s.configure_gattlings(&kinds, &rules);
     s.configure_defences(&kinds, &rules);
     s.configure_defence_gattlings(&kinds, &rules);
-    s.configure_gattlings(&kinds, &rules);
     s.configure_blasts(&kinds, &rules);
     s.configure_force_shield(&kinds, &rules);
     cannon_step(
@@ -1040,11 +1040,30 @@ fn hostile_gattling_cannon_state_is_refused() {
         ("/defences/active/1/spin/stage", json!(3)),
         ("/defences/active/1/spin", json!({"timer": 0, "stage": 0})),
         ("/defences/guns/0/weapon/damage", json!(0)),
+        // A weapon that is not the first stage weapon of the table.
+        ("/defences/guns/0/weapon/damage", json!(7)),
+        // A reload longer than any weapon the gun can pick.
+        ("/defences/active/1/remaining", json!(99)),
+        // A stage slot that does not exist would overflow unchecked maths.
+        ("/gattlings/0/stages/0/slot", json!(255)),
+        ("/gattlings/0/stages/0/slot", json!(254)),
     ] {
         let shown = value.clone();
         let set = load(&|json| *json.pointer_mut(path).unwrap() = value.clone());
         assert!(set.is_err(), "{path} {shown}");
     }
+    let no_table = load(&|json| {
+        json.as_object_mut().unwrap().remove("gattlings");
+    });
+    assert!(no_table.is_err(), "a gattling gun without its stage table");
+    let ordinary = load(&|json| {
+        json["defences"]["guns"]["0"]["gattling"] = json!(false);
+        json["defences"]["active"]["1"]
+            .as_object_mut()
+            .unwrap()
+            .remove("spin");
+    });
+    assert!(ordinary.is_err(), "an ordinary gun cannot hit with a primary");
     // A timer on a battery whose gun is not a gattling is refused.
     let mut plain = cannon_sim("");
     plain.defences.guns.get_mut(&0).unwrap().gattling = false;
@@ -1109,4 +1128,360 @@ fn a_gattling_cannon_skips_a_stage_without_an_end_and_resets_at_rate_down_zero()
     assert_eq!(cannon_dial(&s), Some((6, 3)));
     cannon_step(&mut s, &[Command::Destroy { id: target }]);
     assert_eq!(cannon_dial(&s), None, "a rate down of zero resets at once");
+}
+
+#[test]
+fn the_stage_table_gains_a_structure_only_with_its_gun() {
+    let rules = Rules::load(&IniFile::parse(CANNON_RULES), &IniFile::default());
+    let kinds = ["Cannon", "Plant", "Target", "Worker"].map(str::to_owned);
+    let mut s = Sim::new(31);
+    s.set_terrain(TerrainGrid::new(0, 0, 32, 32));
+    s.configure_target_rules(&kinds, &rules);
+    s.configure_gattlings(&kinds, &rules);
+    assert!(
+        s.gattlings.table(0).is_none(),
+        "vehicles only, so an older match restarts unchanged"
+    );
+    s.configure_defences(&kinds, &rules);
+    s.configure_defence_gattlings(&kinds, &rules);
+    assert!(s.gattlings.table(0).is_some());
+    assert!(s.spins_defence_gattlings());
+}
+
+#[test]
+fn a_gattling_cannon_fires_when_one_armour_takes_no_damage_yet() {
+    // Stage 1 takes 0 percent of concrete, the later stages 25 percent.
+    let patch = "[G1]\nDamage=25\nWarhead=H1\n[G2]\nDamage=25\nWarhead=H2\n[G3]\nDamage=25\nWarhead=H3\n\
+        [H1]\nBullets=yes\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,0%,100%,100%\n\
+        [H2]\nBullets=yes\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,25%,100%,100%\n\
+        [H3]\nBullets=yes\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,25%,100%,100%";
+    let mut s = cannon_sim(patch);
+    let target = {
+        let id = s.next_id_peek();
+        cannon_step(
+            &mut s,
+            &[
+                Command::Spawn {
+                    kind: 2,
+                    x: Fix::from_raw(14 * 256),
+                    y: Fix::from_int(9),
+                    loco: Loco::Track,
+                    speed: Fix::ZERO,
+                    hp: 1_000_000,
+                    armor: 8,
+                    weapon: None,
+                },
+                Command::AssignOwner {
+                    id,
+                    owner: crate::OWNER_NEUTRAL,
+                },
+            ],
+        );
+        id
+    };
+    assert_eq!(cannon_damage(&mut s, target, 9), [0, 0, 0, 6, 6, 6, 6, 6, 6]);
+    assert_eq!(cannon_dial(&s), Some((9, 3)), "it spun up on zero damage");
+}
+
+#[test]
+fn a_gattling_cannon_respects_the_minimum_range_of_each_weapon() {
+    let close = "[G1]\nMinimumRange=3\n[G2]\nMinimumRange=3\n[G3]\nMinimumRange=3\n\
+        [A1]\nMinimumRange=3\n[A2]\nMinimumRange=3\n[A3]\nMinimumRange=3";
+    let mut s = cannon_sim(close);
+    let target = cannon_target(&mut s, 12 * 256, Loco::Track);
+    assert_eq!(cannon_damage(&mut s, target, 4), [0, 0, 0, 0]);
+    assert_eq!(cannon_dial(&s), None);
+    assert!(!s.can_order_defence_attack(1, target));
+}
+
+#[test]
+fn a_gattling_cannon_prefers_a_nearer_aircraft_to_a_farther_ground_target() {
+    let mut s = cannon_sim("");
+    let ground = cannon_target(&mut s, 16 * 256, Loco::Track);
+    let air = cannon_target(&mut s, 13 * 256, Loco::Fly);
+    let activate = [Command::AssignOwner {
+        id: ground,
+        owner: OWNER_ENEMY,
+    }];
+    let events = cannon_step(&mut s, &activate);
+    let _ = events;
+    cannon_step(
+        &mut s,
+        &[Command::AssignOwner {
+            id: air,
+            owner: OWNER_ENEMY,
+        }],
+    );
+    let fired_at = |events: &[Event]| {
+        events.iter().find_map(|e| match *e {
+            Event::Fired { shooter: 1, target, .. } => Some(target),
+            _ => None,
+        })
+    };
+    // Both were activated by now; the nearer aircraft is the automatic pick.
+    let events = cannon_step(&mut s, &[]);
+    assert_eq!(fired_at(&events), Some(air));
+}
+
+#[test]
+fn losing_power_during_a_reload_stops_a_gattling_cannon_and_lets_its_timer_fall() {
+    let slow = "[G1]\nROF=8\n[G2]\nROF=8\n[G3]\nROF=8\n[A1]\nROF=8\n[A2]\nROF=8\n[A3]\nROF=8";
+    let mut s = cannon_sim(slow);
+    let target = cannon_target(&mut s, 14 * 256, Loco::Track);
+    assert_eq!(cannon_damage(&mut s, target, 1), [1]);
+    assert_eq!(cannon_dial(&s), Some((1, 1)));
+    cannon_step(&mut s, &[Command::Destroy { id: 2 }]);
+    // The destroying tick is a reload tick without power.
+    assert_eq!(cannon_dial(&s), None);
+    assert_eq!(cannon_damage(&mut s, target, 8), [0; 8]);
+    cannon_step(&mut s, &[site(1, 2, OWNER_PLAYER, 100)]);
+    // The restoring tick fired stage 1 and started the reload. The timer
+    // kept rising through it, so the next round is a stage 3 round.
+    assert_eq!(cannon_damage(&mut s, target, 9), [0, 0, 0, 0, 0, 0, 0, 3, 0]);
+}
+
+#[test]
+fn a_dead_order_does_not_cost_a_reloading_gattling_cannon_its_speed() {
+    let slow = "[Cannon]\nStage1=30\nStage2=60\nStage3=90\n\
+        [G1]\nROF=8\n[G2]\nROF=8\n[G3]\nROF=8\n[A1]\nROF=8\n[A2]\nROF=8\n[A3]\nROF=8";
+    let mut s = cannon_sim(slow);
+    let first = cannon_target(&mut s, 14 * 256, Loco::Track);
+    let second = cannon_target(&mut s, 15 * 256, Loco::Track);
+    cannon_step(
+        &mut s,
+        &[
+            Command::AssignOwner {
+                id: first,
+                owner: OWNER_ENEMY,
+            },
+            Command::AssignOwner {
+                id: second,
+                owner: OWNER_ENEMY,
+            },
+        ],
+    );
+    cannon_step(&mut s, &[Command::Attack { id: 1, target: first }]);
+    assert_eq!(s.defence_attack_order(1), Some(first));
+    // The first shot left on the order tick. Kill the ordered target now,
+    // eight reload ticks follow, and the timer must not fall.
+    cannon_step(&mut s, &[Command::Destroy { id: first }]);
+    assert_eq!(s.defence_attack_order(1), None, "a dead order goes at once");
+    for _ in 0..7 {
+        cannon_step(&mut s, &[]);
+    }
+    // The reload finished inside those ticks and the gun fired at the
+    // second target without losing a single tick of timer.
+    assert_eq!(cannon_dial(&s), Some((10, 1)));
+    assert!(cannon_hp(&s, second) < 1_000_000);
+}
+
+#[test]
+fn a_beam_monument_gets_no_gattling_gun() {
+    let beams = "[Cannon]\nTechLevel=-1\nWeapon1=Beam\nWeapon2=Beam\nWeapon3=Beam\n\
+        Weapon4=Beam\nWeapon5=Beam\nWeapon6=Beam\n\
+        [Beam]\nDamage=5\nROF=1\nRange=6\nIsLaser=yes\nProjectile=Low\nWarhead=Hit";
+    let mut s = cannon_sim(beams);
+    assert!(!s.spins_defence_gattlings());
+    let target = cannon_target(&mut s, 14 * 256, Loco::Track);
+    assert_eq!(cannon_damage(&mut s, target, 3), [0, 0, 0]);
+}
+
+#[test]
+fn a_gattling_cannon_with_no_weapon_in_its_first_stage_gets_no_gun() {
+    let mut s = cannon_sim("[Cannon]\nWeapon1=\nWeapon2=");
+    assert!(!s.spins_defence_gattlings());
+    let target = cannon_target(&mut s, 14 * 256, Loco::Track);
+    assert_eq!(cannon_damage(&mut s, target, 4), [0, 0, 0, 0]);
+}
+
+#[test]
+fn a_gattling_cannon_blast_uses_the_slot_that_fired() {
+    let blast = "[Cannon]\nWeapon1=B1\nWeapon2=C1\nWeapon3=B2\nWeapon4=C2\nWeapon5=B3\nWeapon6=C3\n\
+        [B1]\nDamage=10\nROF=8\nRange=6\nSpeed=100\nProjectile=Dart\nWarhead=Boom\n\
+        [B2]\nDamage=10\nROF=8\nRange=6\nSpeed=100\nProjectile=Dart\nWarhead=Boom\n\
+        [B3]\nDamage=10\nROF=8\nRange=6\nSpeed=100\nProjectile=Dart\nWarhead=Boom\n\
+        [C1]\nDamage=10\nROF=8\nRange=9\nSpeed=100\nProjectile=Dart\nWarhead=Boom\n\
+        [C2]\nDamage=10\nROF=8\nRange=9\nSpeed=100\nProjectile=Dart\nWarhead=Boom\n\
+        [C3]\nDamage=10\nROF=8\nRange=9\nSpeed=100\nProjectile=Dart\nWarhead=Boom\n\
+        [Dart]\nImage=Dart\nAA=yes\n\
+        [Boom]\nCellSpread=1\nPercentAtMax=1\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%";
+    let mut s = cannon_sim(blast);
+    let target = cannon_target(&mut s, 15 * 256, Loco::Track);
+    let neighbour = cannon_target(&mut s, 16 * 256, Loco::Track);
+    let before = cannon_hp(&s, neighbour);
+    for id in [target, neighbour] {
+        cannon_step(
+            &mut s,
+            &[Command::AssignOwner {
+                id,
+                owner: OWNER_ENEMY,
+            }],
+        );
+    }
+    for _ in 0..10 {
+        cannon_step(&mut s, &[]);
+        if cannon_hp(&s, neighbour) < before {
+            break;
+        }
+    }
+    assert!(cannon_hp(&s, neighbour) < before, "the blast reached the neighbour");
+}
+
+#[test]
+fn the_gattling_tag_counts_towards_the_hash() {
+    let mut a = cannon_sim("");
+    let mut b = cannon_sim("");
+    b.defences.guns.get_mut(&0).unwrap().gattling = false;
+    assert_ne!(a.state_hash(), b.state_hash());
+    let target = cannon_target(&mut a, 14 * 256, Loco::Track);
+    let _ = target;
+    assert_ne!(a.state_hash(), b.state_hash());
+}
+
+const TANK_AND_CANNON_RULES: &str = "[BuildingTypes]\n0=Cannon\n1=Plant\n\
+    [VehicleTypes]\n0=Van\n[InfantryTypes]\n0=Worker\n[Worker]\nEngineer=yes\n\
+    [Cannon]\nPowered=yes\nCapturable=yes\nIsGattling=yes\nWeaponCount=6\n\
+    Weapon1=G1\nWeapon2=A1\nWeapon3=G2\nWeapon4=A2\nWeapon5=G3\nWeapon6=A3\n\
+    WeaponStages=3\nStage1=3\nStage2=6\nStage3=9\nRateUp=1\nRateDown=2\n\
+    [Van]\nIsGattling=yes\nWeaponCount=6\n\
+    Weapon1=G1\nWeapon2=A1\nWeapon3=G2\nWeapon4=A2\nWeapon5=G3\nWeapon6=A3\n\
+    WeaponStages=3\nStage1=3\nStage2=6\nStage3=9\nRateUp=1\nRateDown=2\n\
+    [Plant]\n\
+    [G1]\nDamage=1\nROF=1\nRange=6\nProjectile=Low\nWarhead=Hit\n\
+    [G2]\nDamage=2\nROF=1\nRange=6\nProjectile=Low\nWarhead=Hit\n\
+    [G3]\nDamage=3\nROF=1\nRange=6\nProjectile=Low\nWarhead=Hit\n\
+    [A1]\nDamage=11\nROF=1\nRange=9\nProjectile=High\nWarhead=Hit\n\
+    [A2]\nDamage=12\nROF=1\nRange=9\nProjectile=High\nWarhead=Hit\n\
+    [A3]\nDamage=13\nROF=1\nRange=9\nProjectile=High\nWarhead=Hit\n\
+    [Low]\nInviso=yes\n[High]\nInviso=yes\nAA=yes\nAG=no\n\
+    [Hit]\nBullets=yes\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%";
+
+fn tank_and_cannon_sim(defence_gattlings: bool) -> Sim {
+    let rules = Rules::load(&IniFile::parse(TANK_AND_CANNON_RULES), &IniFile::default());
+    let kinds = ["Cannon", "Plant", "Van", "Target"].map(str::to_owned);
+    let mut s = Sim::new(31);
+    s.set_terrain(TerrainGrid::new(0, 0, 32, 32));
+    s.configure_target_rules(&kinds, &rules);
+    s.configure_minimum_ranges(&kinds, &rules);
+    s.configure_bursts(&kinds, &rules);
+    s.configure_gattlings(&kinds, &rules);
+    s.configure_defences(&kinds, &rules);
+    if defence_gattlings {
+        s.configure_defence_gattlings(&kinds, &rules);
+    }
+    s.configure_blasts(&kinds, &rules);
+    // The cannon stands out of range, so the two matches play the same
+    // history and differ only in their tables.
+    s.step(&[
+        site(0, 24, OWNER_PLAYER, -50),
+        site(1, 2, OWNER_PLAYER, 50),
+        Command::Spawn {
+            kind: 2,
+            x: Fix::from_int(12),
+            y: Fix::from_int(9),
+            loco: Loco::Track,
+            speed: Fix::ZERO,
+            hp: 1_000_000,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: 3,
+            owner: OWNER_PLAYER,
+        },
+        Command::Spawn {
+            kind: 3,
+            x: Fix::from_raw(14 * 256),
+            y: Fix::from_int(9),
+            loco: Loco::Track,
+            speed: Fix::ZERO,
+            hp: 1_000_000,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: 4,
+            owner: crate::OWNER_NEUTRAL,
+        },
+    ]);
+    s.step(&[
+        Command::AssignOwner {
+            id: 4,
+            owner: OWNER_ENEMY,
+        },
+        Command::Attack { id: 3, target: 4 },
+    ]);
+    for _ in 0..5 {
+        s.step(&[]);
+    }
+    s.drain_events();
+    s
+}
+
+#[test]
+fn an_older_match_with_gattling_tanks_keeps_its_hash_and_bytes() {
+    let reference = tank_and_cannon_sim(false);
+    let full = tank_and_cannon_sim(true);
+    assert!(reference.spins_gattlings());
+    assert!(!reference.spins_defence_gattlings());
+    assert!(full.spins_defence_gattlings());
+    // The shape of the full match as the older code wrote it: no cannon
+    // gun, no cannon in the stage table, and no cannon battery.
+    let stripped = {
+        let bytes = full.save_bytes().unwrap();
+        let mut json: serde_json::Value = serde_json::from_slice(&bytes[12..]).unwrap();
+        json["defences"]["guns"].as_object_mut().unwrap().remove("0");
+        json["gattlings"].as_object_mut().unwrap().remove("0");
+        json["defences"]["active"].as_object_mut().unwrap().remove("1");
+        let mut out = bytes[..12].to_vec();
+        out.extend(serde_json::to_vec(&json).unwrap());
+        out
+    };
+    let mut loaded = Sim::from_save_bytes(&stripped).unwrap();
+    assert_eq!(loaded.state_hash(), reference.state_hash());
+    assert_eq!(loaded.save_bytes().unwrap(), reference.save_bytes().unwrap());
+    // The tank still spins up in the loaded match, and the cannon stays
+    // silent, exactly as in the reference.
+    let target_hp = |s: &Sim| s.units().iter().find(|u| u.id == 4).unwrap().hp;
+    let mut reference = reference;
+    for _ in 0..6 {
+        reference.step(&[]);
+        loaded.step(&[]);
+    }
+    assert_eq!(loaded.state_hash(), reference.state_hash());
+    assert!(target_hp(&loaded) < 1_000_000, "the tank kept firing");
+    assert!(loaded
+        .drain_events()
+        .iter()
+        .all(|e| !matches!(e, Event::Fired { shooter: 1, .. })));
+}
+
+#[test]
+fn a_pending_round_from_the_wrong_kind_of_weapon_is_refused() {
+    let burst = "[Cannon]\nWeapon1=B1\nWeapon2=C1\nWeapon3=B2\nWeapon4=C2\nWeapon5=B3\nWeapon6=C3\n\
+        [B1]\nDamage=1\nROF=8\nBurst=3\nRange=6\nSpeed=100\nProjectile=Dart\nWarhead=Hit\n\
+        [B2]\nDamage=2\nROF=8\nBurst=3\nRange=6\nSpeed=100\nProjectile=Dart\nWarhead=Hit\n\
+        [B3]\nDamage=3\nROF=8\nBurst=3\nRange=6\nSpeed=100\nProjectile=Dart\nWarhead=Hit\n\
+        [C1]\nDamage=11\nROF=8\nBurst=3\nRange=9\nSpeed=100\nProjectile=Dart\nWarhead=Hit\n\
+        [C2]\nDamage=12\nROF=8\nBurst=3\nRange=9\nSpeed=100\nProjectile=Dart\nWarhead=Hit\n\
+        [C3]\nDamage=13\nROF=8\nBurst=3\nRange=9\nSpeed=100\nProjectile=Dart\nWarhead=Hit\n\
+        [Dart]\nImage=Dart\nAA=yes\n";
+    let mut s = cannon_sim(burst);
+    let target = cannon_target(&mut s, 14 * 256, Loco::Track);
+    // One round of the ground burst, so a second is pending at the ground target.
+    cannon_damage(&mut s, target, 1);
+    assert!(s.defences.active[&1].pending.is_some());
+    let bytes = s.save_bytes().unwrap();
+    assert!(Sim::from_save_bytes(&bytes).is_ok());
+    let swapped = {
+        let mut json: serde_json::Value = serde_json::from_slice(&bytes[12..]).unwrap();
+        json["defences"]["active"]["1"]["pending"]["slot"] = serde_json::json!(1);
+        let mut out = bytes[..12].to_vec();
+        out.extend(serde_json::to_vec(&json).unwrap());
+        out
+    };
+    assert!(
+        Sim::from_save_bytes(&swapped).is_err(),
+        "an air weapon cannot be pending at a ground target"
+    );
 }
