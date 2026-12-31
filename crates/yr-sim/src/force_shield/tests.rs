@@ -1,5 +1,5 @@
 use super::*;
-use crate::{terrain::Loco, Command, Role, OWNER_ENEMY, OWNER_PLAYER};
+use crate::{terrain::Loco, Command, Role, OWNER_ENEMY, OWNER_NEUTRAL, OWNER_PLAYER};
 use yr_formats::IniFile;
 use yr_rules::Decimal;
 
@@ -155,18 +155,102 @@ fn low_power_pauses_the_charge_without_losing_progress() {
 }
 
 #[test]
-fn a_refused_fire_keeps_the_charge() {
+fn a_refused_fire_leaves_the_match_as_it_was() {
+    let refused = |sim: &Sim, order: Command| {
+        let (mut fired, mut idle) = (sim.clone(), sim.clone());
+        fired.step(&[order]);
+        idle.step(&[]);
+        assert_eq!(fired.save_bytes().unwrap(), idle.save_bytes().unwrap());
+        fired
+    };
     let (mut sim, lab_id, _) = ready_base();
-    let before = sim.save_bytes().unwrap();
-    sim.step(&[fire(OWNER_PLAYER, 40, 4)]);
-    assert!(sim.force_shield_ready(OWNER_PLAYER));
-    sim.step(&[fire(OWNER_ENEMY, 4, 4)]);
-    assert!(sim.force_shield_ready(OWNER_PLAYER));
+    let kept = refused(&sim, fire(OWNER_PLAYER, 40, 4));
+    assert!(kept.force_shield_ready(OWNER_PLAYER));
+    for owner in [OWNER_ENEMY, 9, OWNER_NEUTRAL] {
+        let kept = refused(&sim, fire(owner, 4, 4));
+        assert!(kept.force_shield_ready(OWNER_PLAYER));
+    }
+    // The lab is gone and the shield has not charged.
     sim.step(&[Command::Destroy { id: lab_id }]);
-    sim.step(&[fire(OWNER_PLAYER, 4, 4)]);
-    assert!(!sim.force_shield_ready(OWNER_PLAYER));
-    assert_eq!(sim.force_shield_charge(OWNER_PLAYER).0, 0);
-    let _ = before;
+    refused(&sim, fire(OWNER_PLAYER, 4, 4));
+    sim.step(&[lab(4, 4, OWNER_PLAYER)]);
+    refused(&sim, fire(OWNER_PLAYER, 4, 4));
+}
+
+#[test]
+fn any_cell_of_a_building_in_the_radius_covers_all_of_it() {
+    let (mut sim, _, _) = ready_base();
+    sim.step(&[
+        place(HOUSE, (8, 4), (2, 2), 200, 0, OWNER_PLAYER),
+        house(8, 7, OWNER_PLAYER),
+        place(HOUSE, (13, 2), (2, 2), 200, 0, OWNER_PLAYER),
+    ]);
+    let [wide, near, corner] = [3, 4, 5].map(|i| sim.buildings()[i].id);
+    // Only the right column of the wide house is within two cells.
+    sim.step(&[fire(OWNER_PLAYER, 11, 5)]);
+    assert_eq!(sim.building_shield_ticks(wide), 3);
+    assert_eq!(sim.building_shield_ticks(near), 0);
+    assert_eq!(sim.building_shield_ticks(corner), 3);
+}
+
+#[test]
+fn a_shielded_building_that_leaves_takes_its_shield_with_it() {
+    for (name, sell, same_tick) in [
+        ("sold", true, false),
+        ("destroyed", false, false),
+        ("sold as it fires", true, true),
+        ("destroyed as it fires", false, true),
+    ] {
+        let (mut sim, _, id) = ready_base();
+        let leave = if sell {
+            Command::Sell {
+                id,
+                cost: 100,
+                percent: Decimal::ONE,
+            }
+        } else {
+            Command::Destroy { id }
+        };
+        if same_tick {
+            sim.step(&[fire(OWNER_PLAYER, 6, 4), leave]);
+        } else {
+            sim.step(&[fire(OWNER_PLAYER, 6, 4)]);
+            assert!(sim.building_shield_ticks(id) > 0);
+            sim.step(&[leave]);
+        }
+        assert!(hp(&sim, id).is_none(), "{name}");
+        assert_eq!(sim.building_shield_ticks(id), 0, "{name}");
+        let bytes = sim.save_bytes().expect(name);
+        assert_eq!(
+            Sim::from_save_bytes(&bytes).unwrap().save_bytes().unwrap(),
+            bytes
+        );
+    }
+}
+
+#[test]
+fn every_field_changes_the_state_hash() {
+    let (mut sim, _, house_id) = ready_base();
+    sim.step(&[fire(OWNER_PLAYER, 6, 4)]);
+    let hash = sim.state_hash();
+    let edits: [fn(&mut ForceShield, u32); 9] = [
+        |t, _| {
+            t.labs.insert(HOUSE);
+        },
+        |t, _| t.recharge += 1,
+        |t, _| t.powered = false,
+        |t, _| t.radius += 1,
+        |t, _| t.duration += 1,
+        |t, _| t.blackout += 1,
+        |t, _| t.owners.get_mut(&OWNER_PLAYER).unwrap().charged += 1,
+        |t, _| t.owners.get_mut(&OWNER_PLAYER).unwrap().blackout -= 1,
+        |t, id| *t.shielded.get_mut(&id).unwrap() -= 1,
+    ];
+    for (n, edit) in edits.into_iter().enumerate() {
+        let mut changed = sim.clone();
+        edit(&mut changed.force_shield, house_id);
+        assert_ne!(changed.state_hash(), hash, "field {n}");
+    }
 }
 
 #[test]
@@ -293,37 +377,63 @@ fn sell_capture_repair_and_destroy_still_work_on_a_shielded_building() {
 }
 
 #[test]
-fn capture_keeps_the_remaining_shield_ticks() {
+fn an_engineer_captures_a_shielded_building_with_its_shield() {
+    let mut names = KINDS.map(String::from).to_vec();
+    names.push("Worker".into());
+    let text = RULES.replace("ForceShieldDuration=3", "ForceShieldDuration=40");
+    let text = format!("{text}[InfantryTypes]\n0=Worker\n[Worker]\nEngineer=yes\n");
+    let rules = Rules::load(&IniFile::parse(&text), &IniFile::default());
     let mut sim = setup(true);
-    sim.configure_engineers(
-        &["Lab".into(), "House".into(), "Plant".into(), "Worker".into()],
-        &Rules::load(
-            &IniFile::parse(&format!(
-                "{RULES}[InfantryTypes]\n0=Worker\n[Worker]\nEngineer=yes\n[House]\nCapturable=yes\n"
-            )),
-            &IniFile::default(),
-        ),
-    );
+    sim.configure_force_shield(&names, &rules);
+    sim.configure_engineers(&names, &rules);
     sim.step(&[
-        plant(OWNER_PLAYER),
-        lab(4, 4, OWNER_PLAYER),
-        house(6, 4, OWNER_ENEMY),
-        lab(10, 8, OWNER_ENEMY),
         plant(OWNER_ENEMY),
+        lab(10, 8, OWNER_ENEMY),
+        house(6, 4, OWNER_ENEMY),
     ]);
     let house_id = sim.buildings()[2].id;
     charge_ready(&mut sim, OWNER_ENEMY);
-    sim.step(&[fire(OWNER_ENEMY, 6, 4)]);
-    let left = sim.building_shield_ticks(house_id);
-    assert!(left > 0);
-    sim.buildings
-        .iter_mut()
-        .find(|b| b.id == house_id)
-        .unwrap()
-        .owner = OWNER_PLAYER;
-    assert_eq!(sim.building_shield_ticks(house_id), left);
+    let id = sim.next_id_peek();
+    let centre = |v| crate::Fix::from_int(v) + crate::Fix::from_raw(128);
+    sim.step(&[
+        Command::Spawn {
+            kind: 4,
+            x: centre(4),
+            y: centre(4),
+            loco: Loco::Foot,
+            speed: crate::Fix::from_raw(128),
+            hp: 90,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id,
+            owner: OWNER_PLAYER,
+        },
+    ]);
+    sim.step(&[
+        fire(OWNER_ENEMY, 6, 4),
+        Command::Engineer {
+            id,
+            building: house_id,
+            action: crate::EngineerAction::Capture,
+        },
+    ]);
+    let owner = |sim: &Sim| sim.buildings()[2].owner;
+    for left in (1..=40).rev() {
+        assert_eq!(sim.building_shield_ticks(house_id), left);
+        let bytes = sim.save_bytes().unwrap();
+        assert_eq!(
+            Sim::from_save_bytes(&bytes).unwrap().save_bytes().unwrap(),
+            bytes
+        );
+        sim.apply_impact(house_id, 30, None, None);
+        assert_eq!(hp(&sim, house_id), Some(200));
+        sim.step(&[]);
+    }
+    assert_eq!(owner(&sim), OWNER_PLAYER);
     sim.apply_impact(house_id, 30, None, None);
-    assert_eq!(hp(&sim, house_id), Some(200));
+    assert_eq!(hp(&sim, house_id), Some(170));
 }
 
 #[test]
@@ -377,9 +487,17 @@ fn two_owners_charge_and_fire_their_own_labs() {
     assert_eq!(hp(&sim, own), Some(200));
     assert_eq!(hp(&sim, other), Some(180));
     assert!(sim.force_shield_ready(OWNER_ENEMY));
+    // Each owner loses only their own power.
+    assert_eq!(sim.power_of(OWNER_PLAYER).0, 0);
+    assert_eq!(sim.power_of(OWNER_ENEMY).0, 200);
+    while sim.force_shield_blackout_ticks(OWNER_PLAYER) > 0 {
+        sim.step(&[]);
+    }
     sim.step(&[fire(OWNER_ENEMY, 15, 8)]);
     sim.apply_impact(other, 20, None, None);
     assert_eq!(hp(&sim, other), Some(180));
+    assert_eq!(sim.power_of(OWNER_PLAYER).0, 200);
+    assert_eq!(sim.power_of(OWNER_ENEMY).0, 0);
 }
 
 #[test]

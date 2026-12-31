@@ -115,6 +115,42 @@ fn shared_building_state_matches_independent_queries_through_host_churn() {
 }
 
 #[test]
+fn shared_building_state_follows_a_force_shield_blackout() {
+    let rules = yr_rules::Rules::load(
+        &yr_formats::IniFile::parse(
+            "[BuildingTypes]\n0=Lab\n[Lab]\nSuperWeapon=Shield\n\
+             [Shield]\nType=ForceShield\nRechargeTime=.01\nIsPowered=true\n\
+             [General]\nForceShieldRadius=2\nForceShieldDuration=3\nForceShieldBlackoutDuration=4\n",
+        ),
+        &yr_formats::IniFile::default(),
+    );
+    let mut sim = Sim::new(5);
+    sim.set_terrain(yr_sim::TerrainGrid::new(0, 0, 8, 8));
+    sim.configure_force_shield(&["Lab".into()], &rules);
+    let owner = yr_sim::OWNER_PLAYER;
+    sim.step(&[place(1, owner, Role::Combat, 100)]);
+    while !sim.force_shield_ready(owner) {
+        sim.step(&[]);
+    }
+    let powered = |sim: &Sim| {
+        compare(sim);
+        BuildingAnimations::new(sim)
+            .get(&sim.buildings()[0])
+            .powered
+    };
+    // A base with no drain keeps its power at zero produced, so add some.
+    sim.step(&[place(3, owner, Role::Combat, -50)]);
+    assert!(powered(&sim));
+    sim.step(&[Command::FireForceShield { owner, x: 1, y: 0 }]);
+    assert!(!powered(&sim));
+    while sim.force_shield_blackout_ticks(owner) > 0 {
+        assert!(!powered(&sim));
+        sim.step(&[]);
+    }
+    assert!(powered(&sim));
+}
+
+#[test]
 fn shared_building_state_tracks_unloading_at_a_second_refinery() {
     let mut sim = Sim::new(11);
     let mut grid = yr_sim::TerrainGrid::new(0, 0, 16, 10);
