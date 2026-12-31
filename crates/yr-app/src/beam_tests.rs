@@ -349,7 +349,7 @@ fn authored_app(session: Session) -> App {
     let mut app = new_app(String::new(), String::new(), 1);
     app.frame_size = (640, 400);
     let mut rgba = vec![0u8; 1600 * 1200 * 4];
-    for px in rgba.chunks_exact_mut(4) {
+    for px in rgba.as_chunks_mut::<4>().0 {
         px[3] = 255;
     }
     app.map = Some(yr_render::RenderedMap {
@@ -471,7 +471,10 @@ fn authored_beam_weapons_draw_lasers_bolts_rad_and_chrono_waves_with_proof_frame
     assert!(diff.iter().any(|(_, _, rgb)| *rgb == [40, 120, 240]));
     // Muzzle endpoint and midpoint are both lit.
     let mid_px = pixel_at(&app, &first, (10.5, 10.5), (0.0, -2.0));
-    assert!(mid_px[2] > mid_px[0], "player laser should be blue: {mid_px:?}");
+    assert!(
+        mid_px[2] > mid_px[0],
+        "player laser should be blue: {mid_px:?}"
+    );
 
     // Advance to middle (age 5) for proof frame, then last frame (age 9), then expired (age 10).
     for _ in 0..5 {
@@ -545,7 +548,10 @@ fn authored_beam_weapons_draw_lasers_bolts_rad_and_chrono_waves_with_proof_frame
     let baseline = compose_sized(&app);
     let s = app.session.as_ref().unwrap();
     let tick = s.sim.tick();
-    let target_pos = (Fix::from_int(13) + Fix::from_raw(128), Fix::from_int(10) + Fix::from_raw(128));
+    let target_pos = (
+        Fix::from_int(13) + Fix::from_raw(128),
+        Fix::from_int(10) + Fix::from_raw(128),
+    );
     let events = [
         Event::Fired {
             shooter: 1,
@@ -663,7 +669,11 @@ fn authored_beam_weapons_draw_lasers_bolts_rad_and_chrono_waves_with_proof_frame
         if let Some(dir) = &proof_dir {
             std::fs::write(
                 dir.join(proof_name),
-                yr_render::png::encode_rgba(app.frame_size.0, app.frame_size.1, &compose_sized(&app)),
+                yr_render::png::encode_rgba(
+                    app.frame_size.0,
+                    app.frame_size.1,
+                    &compose_sized(&app),
+                ),
             )
             .unwrap();
         }
@@ -717,7 +727,11 @@ fn authored_beam_weapons_draw_lasers_bolts_rad_and_chrono_waves_with_proof_frame
         if let Some(dir) = &proof_dir {
             std::fs::write(
                 dir.join(proof_name),
-                yr_render::png::encode_rgba(app.frame_size.0, app.frame_size.1, &compose_sized(&app)),
+                yr_render::png::encode_rgba(
+                    app.frame_size.0,
+                    app.frame_size.1,
+                    &compose_sized(&app),
+                ),
             )
             .unwrap();
         }
@@ -777,15 +791,25 @@ fn beam_survives_same_tick_death_supports_buildings_windows_cap_and_hostile_rule
     assert_eq!(app.effects.beams.len(), 1);
     assert_eq!(
         app.effects.beams[0].to,
-        (Fix::from_int(12) + Fix::from_raw(128), Fix::from_int(10) + Fix::from_raw(128))
+        (
+            Fix::from_int(12) + Fix::from_raw(128),
+            Fix::from_int(10) + Fix::from_raw(128)
+        )
     );
     // Keep drawing the beam after both shooter and target are gone.
     let frame = compose_sized(&app);
-    assert!(frame.chunks_exact(4).any(|p| p[..3] == [40, 120, 240]));
+    assert!(frame
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .any(|p| p[..3] == [40, 120, 240]));
 
     // Building shooter (#1806 readiness), garrison window (ordinary and elite), and hostile weapon.
     let s = app.session.as_ref().unwrap();
-    let ground_hit = (Fix::from_int(14) + Fix::from_raw(128), Fix::from_int(13) + Fix::from_raw(128));
+    let ground_hit = (
+        Fix::from_int(14) + Fix::from_raw(128),
+        Fix::from_int(13) + Fix::from_raw(128),
+    );
     let events = [
         Event::Fired {
             shooter: 3, // TOWER building

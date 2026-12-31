@@ -92,17 +92,7 @@ pub fn draw(
             if inner == [0, 0, 0] && outer == [0, 0, 0] {
                 return;
             }
-            raster_laser(
-                frame,
-                size,
-                clip_w,
-                a,
-                b,
-                scale,
-                inner,
-                outer,
-                &visible_at,
-            );
+            raster_laser(frame, size, clip_w, a, b, scale, inner, outer, &visible_at);
         }
         BeamStyle::ElectricBolt { primary, core, .. } => {
             let primary = light(primary);
@@ -137,14 +127,10 @@ pub fn draw(
                     let t = ts[i];
                     let taper = (std::f64::consts::PI * t).sin();
                     let salt = strand * 32 + i as u64;
-                    let unit = (beam_hash(tick, beam.shooter, salt) as f64 / u64::MAX as f64)
-                        * 2.0
-                        - 1.0;
+                    let unit =
+                        (beam_hash(tick, beam.shooter, salt) as f64 / u64::MAX as f64) * 2.0 - 1.0;
                     let shift = unit * amp_limit * taper;
-                    pts[i] = (
-                        a.0 + dx * t + perp.0 * shift,
-                        a.1 + dy * t + perp.1 * shift,
-                    );
+                    pts[i] = (a.0 + dx * t + perp.0 * shift, a.1 + dy * t + perp.1 * shift);
                 }
                 raster_polyline(
                     &mut pixels,
@@ -381,7 +367,9 @@ mod tests {
 
     fn lit_pixels(frame: &[u8]) -> usize {
         frame
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|px| px[0] > 0 || px[1] > 0 || px[2] > 0)
             .count()
     }
@@ -509,9 +497,20 @@ mod tests {
         assert_ne!(f0, f1, "bolt shape must change between consecutive frames");
         assert!(lit_pixels(&f_last) > 0);
         assert_eq!(lit_pixels(&f_dead), 0);
-        let has_primary = f0.chunks_exact(4).any(|p| p[..3] == [81, 81, 255]);
-        let has_core = f0.chunks_exact(4).any(|p| p[..3] == [255, 255, 255]);
-        assert!(has_primary && has_core, "bolt must draw both palette entries");
+        let has_primary = f0
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| p[..3] == [81, 81, 255]);
+        let has_core = f0
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| p[..3] == [255, 255, 255]);
+        assert!(
+            has_primary && has_core,
+            "bolt must draw both palette entries"
+        );
     }
 
     #[test]

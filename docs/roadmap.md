@@ -978,6 +978,13 @@ Johnny on 2026-10-31.
       the scene at its expected age. Restore three saved flights through trailer
       expiry and verify the refinery overlay during ore delivery
       (`docs/formats/shp.md`, `docs/formats/effects.md`).
+- [x] Draw laser beams, woven Tesla electric bolts and radiation or temporal
+      sine waves from muzzle to impact point with sight clipping, painter
+      depth, deterministic per-tick variation and zero simulation or save
+      impact (#1805). Magnetron beams, Dolphin waves, split shots (#1804) and
+      original-game visual calibration remain open; no installed unit fires a
+      laser until #1806 and #1807 are done, apart from the IFV weapon
+      (`docs/formats/rules.md`, `docs/formats/effects.md`).
 
 ## M4: Simulation v1
 

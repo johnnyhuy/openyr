@@ -765,10 +765,7 @@ impl EffectScene {
                         secondary,
                         elite,
                     };
-                    let Some(source) = session
-                        .particle_sources
-                        .muzzles
-                        .source(entity.kind_id, gun)
+                    let Some(source) = session.particle_sources.muzzles.source(entity.kind_id, gun)
                     else {
                         continue;
                     };
@@ -817,10 +814,7 @@ impl EffectScene {
                     let Some(host) = entities.get(&building) else {
                         continue;
                     };
-                    let Some(source) = session
-                        .particle_sources
-                        .muzzles
-                        .window_source(kind, elite)
+                    let Some(source) = session.particle_sources.muzzles.window_source(kind, elite)
                     else {
                         continue;
                     };

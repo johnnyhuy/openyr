@@ -168,9 +168,7 @@ impl Sources {
                 }
             }
         }
-        let palette = fs
-            .read("PALETTE.PAL")
-            .and_then(yr_formats::Palette::parse);
+        let palette = fs.read("PALETTE.PAL").and_then(yr_formats::Palette::parse);
         let mut seen = BTreeSet::new();
         for (i, w) in rules.weapons.iter().enumerate() {
             if i.is_multiple_of(64) && cancelled() {

@@ -3606,3 +3606,46 @@ issue = 1806
 groups = ["combat", "audio"]
 target = "yr-app --bin openyr"
 test = "retail_instant_defences_play_one_report_at_the_site_without_a_flight"
+
+[[scenario]]
+scope = "Every buildable retail beam weapon resolves its colours and duration from rules and PALETTE.PAL"
+state = "approximate"
+issue = 1805
+evidence = "docs/formats/effects.md"
+groups = ["rendering", "combat"]
+target = "yr-render --lib"
+test = "retail_buildable_beam_weapons_resolve_colours_and_durations"
+
+[[scenario]]
+scope = "Authored laser, electric bolt and radiation beams draw with expected colours, durations, bolt variation, elite and gunner slots"
+state = "approximate"
+issue = 1805
+evidence = "docs/formats/effects.md"
+groups = ["rendering", "combat"]
+target = "yr-app --bin openyr"
+test = "authored_beam_weapons_draw_lasers_bolts_rad_and_chrono_waves_with_proof_frames"
+
+[[scenario]]
+scope = "Beams survive same-tick shooter or target death, support buildings and garrison windows, cap active beams and reject hostile rules"
+state = "implemented"
+issue = 1805
+groups = ["rendering", "combat"]
+target = "yr-app --bin openyr"
+test = "beam_survives_same_tick_death_supports_buildings_windows_cap_and_hostile_rules"
+
+[[scenario]]
+scope = "Beam sight masks unseen ends and foreground buildings cover rear beams in painter depth order"
+state = "approximate"
+issue = 1805
+evidence = "docs/formats/effects.md"
+groups = ["rendering", "combat"]
+target = "yr-app --bin openyr"
+test = "beam_sight_masks_hidden_ends_and_depth_orders_behind_foreground_building"
+
+[[scenario]]
+scope = "Drawing weapon beams preserves simulation hashes and saves on every tick and loaded matches start with no beams"
+state = "implemented"
+issue = 1805
+groups = ["rendering", "save-load", "determinism"]
+target = "yr-app --bin openyr"
+test = "beam_drawing_preserves_state_hash_and_save_and_loaded_match_starts_without_beams"

@@ -1831,3 +1831,57 @@ The exact vertical unit of height 5, the blending curve of the invoke dome,
 RGB565 versus 8-bit additive rounding and whether ground bibs or lighting
 interact with the tint in the original game have not been compared against
 original-game captures.
+
+## Weapon beams (#1805)
+
+`yr-render::BeamStyle` resolves three instant-hit beam classes from merged
+rules and `PALETTE.PAL`, following ModEnc documentation for `IsLaser`,
+`LaserDuration`, `LaserOuterSpread`, `IsHouseColor`, `IsElectricBolt` and
+`IsRadBeam`.
+
+- `IsLaser=yes` draws a core and outer halo for `LaserDuration` frames (10 when
+  omitted, 15 in every installed laser weapon). `IsHouseColor=yes` uses the
+  owner's remap colour; otherwise `LaserInnerColor`, `LaserOuterColor` and
+  `LaserOuterSpread` supply the colours.
+- `IsElectricBolt=yes` draws three woven lightning strands using entries 10 and
+  15 of `PALETTE.PAL` (`[81, 81, 255]` and `[255, 255, 255]` in the retail
+  install), or entries 5 and 15 (`[255, 255, 85]` and `[255, 255, 255]`) when
+  `IsAlternateColor=yes`.
+- `IsRadBeam=yes` draws a sine wave for 15 frames with an amplitude of 40
+  leptons. The colour comes from `[Radiation] RadColor` (`[0, 255, 0]`), or
+  from `[AudioVisual] ChronoBeamColor` (`[128, 200, 255]`) when the weapon's
+  warhead sets `Temporal=yes`.
+
+Missing, unparseable or out-of-range values (including durations outside
+`1..=600`, invalid RGB triples, missing warheads or a missing `PALETTE.PAL` for
+electric bolts) resolve to `None` and draw nothing. `IsMagBeam` (Magnetron),
+`IsSonic` (Dolphin), split shots (#1804) and Prism Tower or Tesla Coil firing
+(#1806) stay separate. No installed unit fires a laser until #1806 and #1807
+are done, apart from the IFV weapon (`CowShot`). Building shooters are already
+supported through `EffectScene` and `Muzzles` so #1806 can reuse the same path.
+
+`EffectScene` records active beams from `Event::Fired`, `Event::GarrisonFired`
+and instant `Event::Impact` events, preserving the impact point and pre-step
+poses when a shooter or target dies on the firing tick. At most 256 beams stay
+alive at once, evicting the oldest when full. A loaded match starts with no
+beams. Randomness for electric bolt vertices and `LaserOuterSpread` comes from
+a pure hash of the draw tick and shooter ID, never the simulation RNG, so
+redraws on the same tick match and drawing never alters state hashes or saves.
+
+Sight is checked per cell along the beam at creation and for every drawn pixel,
+so hidden shooters do not reveal their position and partly hidden beams show
+only their visible cells. Beams join `yr_render::depth::painter_order` at their
+midpoint (promoted to a shooter or target building foundation when the midpoint
+falls inside that building), so buildings in front cover rear beams.
+
+These presentation choices have not been compared with the original game yet:
+laser line thickness, outer glow width and linear fade cadence; electric bolt
+duration (15 frames), three-strand geometry and per-frame change rate;
+radiation wave cycle count, endpoint taper and phase step; and the exact
+drawing order of beams relative to overlapping sprites.
+
+Run `cargo test -p yr-render --lib -- beams::` for the rule and retail
+buildable beam table checks, and `cargo test -p yr-app --bin openyr --
+beam_tests::` for authored end-to-end tests. Setting
+`OPENYR_WORLD_FEEDBACK_PROOF` writes authored mid-life proof PNGs for house
+and fixed lasers, normal and alternate bolts, and radiation and temporal waves.
