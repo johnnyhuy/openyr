@@ -346,9 +346,9 @@ offer, and goes out after the replacement stands.
 
 When the chosen patch finally runs out, the ordinary loop chooses the
 nearest ore again, which can be the one that cannot be reached. The
-miner then stands beside it in its trip to ore and repeats a movement
-search every tick. That repeated search is #1828 and is not fixed here.
-It was seen again while this was built.
+miner then waits for it for good, and counts as busy, so the look skips
+it. A miner fresh from the factory does the same, on either side. The
+fault is in the harvester loop and not in this look, and it is #1830.
 
 The reach check shares the flood search that move previews use, through
 `Routes::can_harvest_at`. It used to run a full path search for every
@@ -394,9 +394,9 @@ Four player tanks attacked the computer's yard every 3,600 ticks.
 
 The Allied and Soviet computers spent the new income as it went,
 ending with 15 to 21 buildings against 10 to 12 before, and the same
-number of units. Every
-computer kept its yard under the raids before and after, so the raids
-show no change either way. Mobile starts were unchanged in every row,
+number of units. These raids were too weak to tell the two apart. The
+30 maps under "Base defences" above are the better test, and there an
+Allied computer kept its yard in 13 matches against 4. Mobile starts were unchanged in every row,
 because a mobile miner already harvests. Yuri rows were unchanged in
 every row. The slowest single tick in a run sat between 0.2 ms and
 33 ms on both sides on this shared machine, with spikes on both sides,
