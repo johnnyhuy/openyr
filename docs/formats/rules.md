@@ -2005,8 +2005,8 @@ Missing and unparseable values stay `None` (unlimited). In the installed
 
 The simulation resolves `BuildLimit=` for each defined kind in a new match
 after the setup fingerprint, clamping signed values to `-i32::MAX..=i32::MAX`.
-Enforcement belongs to `yr-sim`, so clicks, hotkeys, and repeated commands in
-the same tick meet the same check. Computer players are not held to build
+Enforcement belongs to `yr-sim`, so clicks and repeated commands in the same
+tick meet the same check. Computer players are not held to build
 limits, so their production choices stay unchanged.
 
 The rules follow [ModEnc BuildLimit](https://modenc.renegadeprojects.com/BuildLimit)
