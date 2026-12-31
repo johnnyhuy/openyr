@@ -395,6 +395,73 @@ variants, shadows and eviction. The app test uses an authored delivery van
 to check the clickable silhouette, loading a save and driving with either
 passenger. Independent rotation of the upper part remains unverified.
 
+## Charge turret models (#1807)
+
+ModEnc's [`IsChargeTurret`](https://modenc.renegadeprojects.com/IsChargeTurret)
+says the object cycles its turrets before each shot and uses only `Weapon1`
+and `EliteWeapon1`. [`TurretCount`](https://modenc.renegadeprojects.com/TurretCount)
+says the numbered turret files are used for those systems. OpenYR draws the
+cycle after a shot over the reload the simulation already holds.
+
+The installed `SREF` has `TurretCount=4` and `IsChargeTurret=true`. The
+private install has `SREF.VXL` and `SREF.HVA`, the plain `SREFTUR.VXL` and
+`SREFTUR.HVA`, and numbered `SREFTUR1`, `SREFTUR2` and `SREFTUR3` with their
+HVA files. It has no `SREFTUR4`, no `SREFBARL` and no numbered `SREFBARL`
+file. The plain turret is 5,482 bytes and the three numbered models are
+5,569, 5,809 and 6,008 bytes, so all four are distinct art. The installed
+`FV` also has numbered turrets for its gunners, but it does not set
+`IsChargeTurret`, so its passenger appearance is unchanged.
+
+The renderer reads `TurretCount` from the rules section of a vehicle with
+`IsChargeTurret=yes` and no `Gunner=yes`. Visual index 0 is the plain turret
+drawn today, and indices 1 to `TurretCount - 1` are the numbered files, the
+same index scheme the passenger gunners use. A count that is zero, negative,
+missing or too large for a byte keeps the plain turret. A count of one also
+keeps it, since there is no second model. A missing or broken numbered
+turret file falls back to the plain turret without a gap. A numbered barrel
+`BARL<n>` is used with `TUR<n>` when it exists, otherwise the plain `BARL`
+goes with that turret.
+
+Drawing uses the remaining reload `left` and a read-only reload length
+`reload` from the simulation. `Sim::unit_reload` applies the unit's rank
+bonus and elite weapon to the weapon it holds now. The step choices are
+OpenYR choices where the pages are silent:
+
+- With no shot yet, `left == 0`, no reload or no usable count, the plain
+  ready turret shows. Older matches without a charge turret table have no
+  reload, so they keep the turret they showed before.
+- On the tick of the shot, `left == reload`, so the last numbered model
+  shows. The step is otherwise `floor((elapsed * count) / reload)`, where
+  `elapsed = reload - min(left, reload)`, and the model is the reverse
+  index `count - 1 - step`. Thus a 100 tick reload with count 4 shows
+  index 3 for 25 ticks, then 2, then 1, then plain for the last 25 ticks.
+- When the reload does not divide by the count, integer floor division
+  spreads the ticks across the slices. A 10 tick reload with count 4 shows
+  index 3 for 3 ticks, then 2 for 2, then 1 for 3, then plain for 2.
+- On the last tick before the next shot, `left == 1`, the plain ready
+  turret shows whenever the reload is at least the count. When the reload
+  is shorter than the count some steps are skipped, and a one tick reload
+  stays on the shot model because the shot tick and last tick coincide.
+- A save loaded half way through has no history beyond the saved cooldown
+  and the current rank, so it computes the same step from those values.
+- A promotion can shorten the current reload below the wait the shot had.
+  The first step is then held, clamping `left` to `reload`, until the
+  remaining wait fits the current reload; the cycle then runs over the
+  current reload. The original game's choice for that case is unmeasured.
+
+The model key includes the turret variant, so a charge turret keeps one
+model per variant, each with the body part repeated. The picture cache
+includes the variant too. For `SREF` this means three extra models and
+three extra decoded pictures per facing, tilt, remap, light and pose beside
+the plain one. Repeated redraws within one step reuse them; eviction and
+byte limits are unchanged. Shots, beams, muzzle flashes, selection,
+colour, tilt, the sidebar image and wrecks read their existing inputs. The
+ground shadow comes from the same body model returned for the current
+variant.
+
+Nothing here was compared with the original game. The files and counts
+come from the private install, and the step boundaries are OpenYR choices.
+
 ## Retained unit models (#437)
 
 Live unit model history keys each model by type and visual index.
