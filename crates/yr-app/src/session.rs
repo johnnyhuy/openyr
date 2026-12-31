@@ -3630,7 +3630,7 @@ pub(crate) mod save_tests {
                  Weapon1=Gun\nWeapon2=GunA\nWeaponStages=1\nStage1=9\nRateUp=1\n\
                  [Gun]\nDamage=8\nROF=20\nRange=4\nProjectile=Low\nWarhead=AP\n\
                  [GunA]\nDamage=8\nROF=20\nRange=4\nProjectile=High\nWarhead=AP\n\
-                 [Low]\nInviso=yes\n[High]\nInviso=yes\nAA=yes\nAG=no\n[AP]\n",
+                 [Low]\nInviso=yes\n[High]\nInviso=yes\nAA=yes\nAG=no\n[AP]\nBullets=yes\n",
             ),
             &Default::default(),
         );
