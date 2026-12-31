@@ -600,7 +600,7 @@ ShrapnelCount=4
     }]);
     events.extend(sim.drain_events());
     let n = splits(&events).len();
-    assert!(n > 0 && n <= MAX_PER_SHOT as usize, "bounded, got {n}");
+    assert!(n > 0 && n <= 64, "bounded by the per-shot cap, got {n}");
 }
 
 #[test]
@@ -614,7 +614,7 @@ fn a_huge_count_is_bounded() {
     }
     let (_s, _a, _p, _i, events) = volley(extra, &others);
     let n = splits(&events).len();
-    assert!(n <= MAX_PER_SHOT as usize, "bounded, got {n}");
+    assert!(n <= 64, "bounded by the per-shot cap, got {n}");
 }
 
 #[test]
@@ -644,7 +644,7 @@ fn hostile_split_rules_resolve_to_no_split() {
         }]);
         events.extend(sim.drain_events());
         assert!(
-            splits(&events).len() <= MAX_PER_SHOT as usize,
+            splits(&events).len() <= 64,
             "no unbounded split for {extra}: {events:?}"
         );
     }
@@ -959,7 +959,7 @@ fn the_per_tick_bound_holds_across_many_shooters() {
         .collect();
     sim.step(&attacks);
     events.extend(sim.drain_events());
-    assert_eq!(splits(&events).len(), MAX_PER_TICK as usize);
+    assert_eq!(splits(&events).len(), 1024);
 }
 
 #[test]

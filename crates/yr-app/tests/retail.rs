@@ -809,7 +809,10 @@ fn eb1_builds_allied_bombard_prism_tanks() {
     // rest land on random cells, because no other unit stands close.
     assert_eq!(beams.len(), 6);
     assert_eq!(beams[0].1, (x + yr_sim::Fix::from_int(5), y));
-    assert_eq!(beams[1].1, beams[0].1, "the first split takes the target again");
+    assert_eq!(
+        beams[1].1, beams[0].1,
+        "the first split takes the target again"
+    );
     assert!(beams[1..].iter().all(|beam| beam.0 == beams[0].1));
     assert_eq!(
         session
