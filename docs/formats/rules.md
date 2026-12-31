@@ -531,8 +531,7 @@ choices OpenYR makes where the installed files do not decide.
 
 `SHK` and `TTNK` use the `Electricbounce` projectile as elites, which names
 a `ShrapnelWeapon` for its neighbours. OpenYR has no shrapnel, so the shot is
-a plain hit on one target (#1804). The later gattling stages of `YTNK` and
-their elite versions are not modelled either (#1808).
+a plain hit on one target (#1804).
 
 ### Charge turret weapons
 
@@ -577,13 +576,120 @@ bytes, hash and setup fingerprint do not change. Restarting an older match keeps
 without the table. A Prism Tank built later in an older match also stays
 unarmed, so the match keeps one rule set throughout. This is an OpenYR
 choice where the original game has not been observed. The four turret
-models stepping over the reload (#1807, part 2), the split shrapnel of
-`LargeCometP` and `SuperCometP` (#1804) and the gattling stages (#1808) are
-missing.
+models stepping over the reload (#1807, part 2) and the split shrapnel of
+`LargeCometP` and `SuperCometP` (#1804) are missing.
 
 None of this has been compared with the original game for firing timing,
 beam visuals, turret stepping or shrapnel. The values above come from the
 installed rules and art files.
+
+### Gattling stages
+
+In a new match a vehicle with `IsGattling=yes` speeds up while it fires and
+slows down when it stops. `YTNK` is the only installed one. The Gattling
+Cannon `YAGGUN` has the same keys and still does not fire at all, because
+structures do not read numbered weapons yet (#1808).
+
+`WeaponStages` says how many stages there are. Each has two numbered
+weapons. The odd one is for the ground and the even one for aircraft. A
+timer decides which stage is in use.
+
+| `YTNK` | Up to veteran | Elite |
+| --- | --- | --- |
+| Stage 1 ends | `Stage1=200` | `EliteStage1=100` |
+| Stage 2 ends | `Stage2=400` | `EliteStage2=200` |
+| Timer stops | `Stage3=600` | `EliteStage3=300` |
+| Ground, by stage | 25 every 16 ticks, warheads `GattWH`, `SA`, `SSA` | the same |
+| Air, by stage | 25 every 16, 30 every 8, 40 every 4 | 25 every 16, 8, 4 |
+
+On the ground only the warhead changes. A heavily armoured target takes 10,
+25 and 40 percent. Each of the 12 weapons has `Burst=2`, but OpenYR fires one
+round at a time from a weapon that hits at once.
+
+ModEnc's [system page](https://modenc.renegadeprojects.com/Gattling_Weapon_System)
+and its pages for [IsGattling](https://modenc.renegadeprojects.com/IsGattling),
+[WeaponStages](https://modenc.renegadeprojects.com/WeaponStages),
+[StageX](https://modenc.renegadeprojects.com/StageX),
+[EliteStageX](https://modenc.renegadeprojects.com/EliteStageX),
+[RateUp](https://modenc.renegadeprojects.com/RateUp) and
+[RateDown](https://modenc.renegadeprojects.com/RateDown) give these rules,
+read on 31 December 2026. The comments beside `YTNK` in `rulesmd.ini` agree
+where they overlap.
+
+- The timer rises by `RateUp` on each frame of firing and falls by
+  `RateDown` on each other frame. `RateDown=0` resets it at once.
+- `StageN` is the timer value at which stage N ends, not its length. The end
+  of the last stage is as high as the timer goes. The gap above the stage
+  before it is a grace period once the firing stops.
+- The first shot after a rest is always from the first stage.
+- When the weapon of the stage cannot attack the target, the stage before it
+  is used. An odd weapon never gives way to an even one.
+- A stage without a `StageN` is never used.
+- Ends can be out of order. With 400, 200 and 600 the timer leaves stage 1
+  for stage 3 on the way up, and stage 3 for stage 1 on the way down. A tick
+  exactly on 400 or 200 belongs to stage 2.
+
+The pages do not say what a frame of firing is. OpenYR counts every tick on
+which the vehicle has a target that the weapon of its stage can hit and that
+is in range, including the ticks spent reloading. Counting only the ticks on
+which a shot leaves cannot be right for the installed values. The timer would
+rise by 1 and lose 50 on each of the 15 ticks between two shots, and never
+leave stage 1. The `StageX` page also speaks of a number of frames that
+elapse.
+
+So `YTNK` uses stage 1 for its first 200 ticks on a target, stage 2 from
+tick 201 and stage 3 from tick 401. The reload in progress finishes first, so
+the first shot of stage 2 leaves on tick 209. An elite changes over at ticks
+101 and 201. From a full timer the usual tank is back in stage 2 after 4 ticks
+without a target, in stage 1 after 8 and at rest after 12. An elite takes 2, 4
+and 6.
+
+None of this has been compared with the original game. These are the choices
+OpenYR makes where the pages and the installed files do not decide.
+
+- The page has the stage change both on reaching an end and on passing it.
+  OpenYR changes it on the tick the timer reaches the end, in both
+  directions.
+- A new target in range keeps the timer rising, on the ground or in the air.
+  So does the next target after a kill, which is found before the timer is
+  looked at again.
+- Driving after a target that is out of range counts as not firing, and so
+  does an order to move or stop. At 50 a tick a short chase costs a stage.
+  A Force Shield on the target changes nothing, because the tank goes on
+  firing at it.
+- A change of stage never cuts a reload short. The next shot has the damage,
+  warhead, range and reload of the new stage.
+- A burst of travelling rounds finishes with the weapon that began it. The
+  timer goes on and the stage follows after the last round. No installed
+  gattling weapon has one.
+- A promotion keeps the timer and the stage. The elite ends apply from that
+  tick, so a tank at 350 is in stage 3 a tick later and one at 600 drops to
+  300. The elite weapon applies at once.
+- An elite end that is missing uses the usual one. An end below zero or above
+  2147483647 counts as missing.
+- A weapon cannot attack a target if it does not resolve, does no damage or
+  has a projectile without the matching `AG` or `AA`. An armour that takes 0
+  percent and a target out of range do not count. ModEnc disagrees with
+  itself about the first. One page builds on it and the other says that it
+  needs Phobos.
+- Negative rates turn the timer round, as the page says. OpenYR never lets it
+  leave the range from zero to the last stage, which the page says a negative
+  `RateDown` can do. The page also has every unit open with stage 1. A
+  vehicle that spun up while idle does not.
+- No more than six stages are read, the limit ModEnc gives.
+- `Gunner=yes` with `IsGattling=yes` leaves the choice to the passenger.
+
+The report, muzzle flash and impact follow the weapon that fires. OpenYR does
+not play `DownReport`, which is commented out in the installed file, and does
+not turn the barrels. Both the timer and the stages are saved and count
+towards the state hash. A save from before this has neither, keeps every byte
+and hash, and restarts with the first weapon only.
+
+The computer picks targets with the same check for air, ground and range as
+the tank itself. The installed stages of each kind share a range, so its
+choices stay the same. Neither side can build the tank yet. The vehicles a
+faction offers are a fixed list without `YTNK`, so it only appears where a
+map places it or an add-on offers it.
 
 ## Infantry group moves (#1116)
 

@@ -1343,6 +1343,106 @@ target = "yr-app --lib"
 test = "restarting_keeps_the_saved_elite_weapons"
 
 [[scenario]]
+scope = "A gattling vehicle changes stage on the tick after its timer reaches the end of one, on the ground and in the air. Every tick with a target in range counts, which is an unmeasured reading of ModEnc"
+state = "approximate"
+issue = 1808
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "each_stage_starts_on_the_tick_after_its_timer_is_reached"
+
+[[scenario]]
+scope = "A gattling vehicle that stops firing falls back through its stages at RateDown. The tick each stage gives way is unmeasured"
+state = "approximate"
+issue = 1808
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_rest_falls_back_at_the_rate_down"
+
+[[scenario]]
+scope = "The reload in progress keeps its length when a gattling changes stage. No retail trial has timed it"
+state = "approximate"
+issue = 1808
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "the_reload_runs_the_timer_and_finishes_with_the_weapon_that_began_it"
+
+[[scenario]]
+scope = "A gattling stage whose weapon cannot attack the target on the ground or in the air uses the stage before it"
+state = "implemented"
+issue = 1808
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_stage_that_cannot_hit_the_target_uses_the_one_before_it"
+
+[[scenario]]
+scope = "A promotion midway keeps a gattling's timer and applies the elite ends and weapons. What the original does is unmeasured"
+state = "approximate"
+issue = 1808
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_promotion_midway_applies_the_elite_ends_to_the_same_timer"
+
+[[scenario]]
+scope = "Matches saved before gattling stages keep every byte and hash and fire the first weapon only"
+state = "implemented"
+issue = 1808
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_save_from_before_the_stages_keeps_every_byte_and_its_first_weapon"
+
+[[scenario]]
+scope = "Saves with a broken gattling table, stage or timer are refused"
+state = "implemented"
+issue = 1808
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_save_with_a_broken_table_or_timer_is_refused"
+
+[[scenario]]
+scope = "Restarting a restored match keeps a gattling at its first weapon if that is how it was saved"
+state = "implemented"
+issue = 1808
+groups = ["combat", "save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_a_gattling_that_never_spins_up"
+
+[[scenario]]
+scope = "The report of a gattling shot follows the stage that fired it"
+state = "implemented"
+issue = 1808
+groups = ["combat", "audio"]
+target = "yr-app --lib"
+test = "a_gattling_plays_the_report_of_the_stage_that_fired"
+
+[[scenario]]
+scope = "The installed Gattling Tank steps through its stages with the damage, reload and first shot worked out from the rules, up to veteran and as an elite"
+state = "approximate"
+issue = 1808
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --test retail"
+test = "the_installed_gattling_tank_steps_through_its_stages"
+
+[[scenario]]
+scope = "An installed match plays the three Gattling Tank reports in order on the ground and in the air and resumes at either change of stage"
+state = "approximate"
+issue = 1808
+evidence = "docs/formats/rules.md"
+groups = ["combat", "audio", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_gattling_tank_changes_its_report_with_the_stage"
+
+[[scenario]]
+scope = "The Gattling Cannon, which has the same stages and does not fire yet"
+state = "missing"
+issue = 1808
+groups = ["combat"]
+
+[[scenario]]
 scope = "The split shots of Electricbounce and SuperCometP"
 state = "missing"
 issue = 1804

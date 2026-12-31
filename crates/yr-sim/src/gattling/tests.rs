@@ -350,6 +350,47 @@ fn a_target_out_of_reach_lets_the_timer_fall_and_a_new_owner_does_not() {
 }
 
 #[test]
+fn a_force_shield_on_the_target_leaves_the_timer_rising() {
+    let shield = "[BuildingTypes]\n0=Lab\n[Lab]\nSuperWeapon=Shield\n\
+                  [Shield]\nType=ForceShield\nRechargeTime=.01\n[General]\n\
+                  ForceShieldRadius=2\nForceShieldDuration=60\nForceShieldBlackoutDuration=4\n";
+    let (mut sim, rules, mut kinds) = bare(shield);
+    kinds.push("Lab".into());
+    sim.set_terrain(crate::TerrainGrid::new(0, 0, 48, 12));
+    sim.configure_force_shield(&kinds, &rules);
+    sim.configure_gattlings(&kinds, &rules);
+    people(&mut sim, &rules);
+    let lab = sim.next_id_peek();
+    let place = Command::PlaceBuilding {
+        kind: 2,
+        x: 6,
+        y: 6,
+        w: 1,
+        h: 1,
+        hp: 1_000,
+        armor: 0,
+        power: 10,
+        owner: OWNER_ENEMY,
+        role: crate::Role::Combat,
+    };
+    step(&mut sim, &[place, Command::Stop { id: VAN }]);
+    // The van fires at the enemy building by itself until the shield is up.
+    while !sim.force_shield_ready(OWNER_ENEMY) {
+        step(&mut sim, &[]);
+        assert!(sim.tick() < 100);
+    }
+    let owner = OWNER_ENEMY;
+    step(&mut sim, &[Command::FireForceShield { owner, x: 6, y: 6 }]);
+    let hp = |sim: &Sim| sim.buildings().iter().find(|b| b.id == lab).unwrap().hp;
+    let (before, health) = (dial(&sim).0, hp(&sim));
+    for _ in 0..5 {
+        step(&mut sim, &[]);
+    }
+    assert!(sim.building_shield_ticks(lab) > 0);
+    assert_eq!((dial(&sim).0, hp(&sim)), (before + 5, health));
+}
+
+#[test]
 fn the_next_target_leaves_no_gap_after_a_kill() {
     let mut sim = range("");
     for id in [GROUND, FAR] {
