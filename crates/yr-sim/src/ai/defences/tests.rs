@@ -1,0 +1,748 @@
+use super::*;
+use crate::{
+    terrain::{Loco, Overlay},
+    Command, Fix, TerrainGrid, OWNER_ENEMY as E, OWNER_PLAYER as P,
+};
+use yr_formats::IniFile;
+
+const KINDS: [&str; 15] = [
+    "Yard", "Plant", "Mill", "Works", "Hut", "Dome", "Pill", "Coil", "Sam", "Bunker", "Dud",
+    "Tank", "Man", "Jet", "Rocket",
+];
+const PLANT: u16 = 1;
+const PILL: u16 = 6;
+const COIL: u16 = 7;
+const SAM: u16 = 8;
+const BUNKER: u16 = 9;
+const TANK: u16 = 11;
+const MAN: u16 = 12;
+const JET: u16 = 13;
+
+const TYPES: &str = "[BuildingTypes]\n0=Yard\n1=Plant\n2=Mill\n3=Works\n4=Hut\n5=Dome\n6=Pill\n\
+    7=Coil\n8=Sam\n9=Bunker\n10=Dud\n[VehicleTypes]\n0=Tank\n1=Rocket\n[InfantryTypes]\n0=Man\n1=Jet\n\
+    [Tank]\nCost=700\nPrimary=Round\n[Man]\nCost=100\nPrimary=Round\nOccupier=yes\n\
+    [Jet]\nCost=600\nPrimary=Round\nConsideredAircraft=yes\n[Rocket]\nCost=800\nPrimary=Lob\n\
+    [Pill]\nPrimary=Round\nAntiInfantryValue=25\nAntiArmorValue=10\n\
+    [Coil]\nPrimary=Round\nPowered=yes\nAntiInfantryValue=25\nAntiArmorValue=25\n\
+    [Sam]\nPrimary=Flak\nPowered=yes\nAntiAirValue=25\n\
+    [Bunker]\nCanBeOccupied=yes\nCanOccupyFire=yes\nMaxNumberOccupants=2\nAntiInfantryValue=25\n\
+    [Dud]\nWeapon1=Round\nAntiInfantryValue=25\nAntiArmorValue=25\nAntiAirValue=25\n\
+    [Round]\nDamage=20\nROF=15\nRange=6\nSpeed=60\nProjectile=Shell\nWarhead=AP\n\
+    [Flak]\nDamage=20\nROF=15\nRange=8\nSpeed=60\nProjectile=Sky\nWarhead=AP\n\
+    [Shell]\nAG=yes\n[Sky]\nAA=yes\nAG=no\n\
+    [AP]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n";
+const LIST: &str = "[AI]\nAlliedBaseDefenses=Pill,Coil,Sam\nAIForcePredictionFudge=0,0,0\n\
+    PowerSurplus=50\n[General]\nAlliedBaseDefenseCounts=12,6,2\n";
+
+/// Width, height, power, cost, reach, what it needs and its part in the base.
+fn structure(kind: u16) -> (u16, u16, i64, i64, u8, &'static [u16], Role) {
+    match kind {
+        0 => (3, 3, 0, 3000, 2, &[], Role::ConstructionYard),
+        1 => (2, 2, 200, 800, 2, &[0], Role::Combat),
+        2 => (4, 3, -50, 2000, 2, &[0, 1], Role::Refinery),
+        3 => (5, 3, -25, 2000, 2, &[0, 2], Role::WarFactory),
+        4 => (3, 2, -10, 500, 2, &[0, 1], Role::Barracks),
+        5 => (2, 2, -50, 1000, 2, &[0, 2], Role::Combat),
+        6 => (1, 1, 0, 500, 4, &[0, 4], Role::Combat),
+        7 => (1, 1, -75, 1500, 2, &[0, 5], Role::Combat),
+        8 => (1, 1, -50, 1000, 4, &[0, 4], Role::Combat),
+        9 => (2, 2, 0, 500, 2, &[0], Role::Combat),
+        _ => (1, 1, 0, 100, 4, &[0], Role::Combat),
+    }
+}
+
+fn build(kind: u16) -> AiBuild {
+    let (w, h, power, cost, adjacent, needs, role) = structure(kind);
+    AiBuild {
+        factory: if kind >= PILL {
+            Factory::Defence
+        } else {
+            Factory::Building
+        },
+        kind,
+        product: Product::Building(BuildingSpec {
+            w,
+            h,
+            hp: 400,
+            armor: 0,
+            power,
+            role,
+            adjacent,
+            base_normal: kind < PILL,
+            free_unit: None,
+            slaves: None,
+        }),
+        cost,
+        ticks: 60,
+        prerequisites: needs.iter().map(|&n| vec![n]).collect(),
+        unit_prerequisites: BTreeMap::new(),
+    }
+}
+
+fn place(kind: u16, x: u16, y: u16, owner: u8) -> Command {
+    let (w, h, power, _, _, _, role) = structure(kind);
+    Command::PlaceBuilding {
+        kind,
+        x,
+        y,
+        w,
+        h,
+        hp: 400,
+        armor: 0,
+        power,
+        owner,
+        role,
+    }
+}
+
+fn names() -> Vec<String> {
+    KINDS.map(str::to_owned).to_vec()
+}
+
+fn rules(extra: &str) -> Rules {
+    Rules::load(
+        &IniFile::parse(&format!("{TYPES}{extra}")),
+        &IniFile::default(),
+    )
+}
+
+fn configured(rules: &Rules, side: u16) -> Sim {
+    let mut s = Sim::new(5);
+    s.set_terrain(TerrainGrid::new(0, 0, side.into(), 64));
+    s.configure_garrisons(
+        KINDS
+            .iter()
+            .map(|&k| match k {
+                "Man" => GarrisonType::Infantry,
+                "Bunker" => GarrisonType::Bunker(2),
+                _ => GarrisonType::Ineligible,
+            })
+            .collect(),
+    );
+    s.configure_target_rules(&names(), rules);
+    s.configure_defences(&names(), rules);
+    s.configure_garrison_fire(&names(), rules);
+    s
+}
+
+/// A standing base with room around it, a computer that builds structures
+/// but no units, and an enemy yard far to the east.
+fn based(extra: &str, base: &[(u16, u16, u16)]) -> Sim {
+    let rules = rules(extra);
+    let mut s = configured(&rules, 120);
+    let mut start: Vec<_> = base.iter().map(|&(k, x, y)| place(k, x, y, E)).collect();
+    start.push(place(0, 100, 30, P));
+    // A miner of its own, so no stand-in income moves the credits.
+    let id = s.next_id_peek() + start.len() as u32;
+    start.extend([
+        Command::Spawn {
+            kind: 14,
+            x: Fix::from_int(1),
+            y: Fix::from_int(1),
+            loco: Loco::Track,
+            speed: Fix::ZERO,
+            hp: 100,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner { id, owner: E },
+        Command::AssignRole {
+            id,
+            role: Role::Harvester,
+        },
+    ]);
+    s.step(&start);
+    s.set_credits_of(E, 50_000);
+    s.set_ai(Some(controller(&s, &rules, E)));
+    s
+}
+
+fn controller(s: &Sim, rules: &Rules, owner: u8) -> SkirmishAi {
+    let mut ai = SkirmishAi::new(owner, P, (1..=10).map(build).collect());
+    let side = &rules.globals.base_defences.allied;
+    ai.set_base_plan(BasePlan::load(s, &ai, &names(), rules, side, 1));
+    ai
+}
+
+const BASE: [(u16, u16, u16); 6] = [
+    (0, 30, 30),
+    (1, 34, 30),
+    (2, 29, 25),
+    (3, 24, 34),
+    (4, 36, 34),
+    (5, 26, 30),
+];
+
+fn run(s: &mut Sim, ticks: u64) {
+    for _ in 0..ticks {
+        s.step(&[]);
+    }
+}
+
+fn posts(s: &Sim, owner: u8) -> Vec<(u16, (u16, u16))> {
+    let defends = |b: &&crate::Building| b.owner == owner && b.kind >= PILL;
+    (s.buildings.iter().filter(defends))
+        .map(|b| (b.kind, b.cell))
+        .collect()
+}
+
+fn plan(s: &Sim) -> &BasePlan {
+    s.ai().unwrap().base_plan().unwrap()
+}
+
+/// Ground units far from the base and out of the fight.
+fn army(s: &mut Sim, kind: u16, count: i32) {
+    for i in 0..count {
+        let id = s.next_id_peek();
+        s.step(&[
+            Command::Spawn {
+                kind,
+                x: Fix::from_int(100 + i % 8),
+                y: Fix::from_int(50 + i / 8),
+                loco: if kind == JET { Loco::Fly } else { Loco::Track },
+                speed: Fix::ZERO,
+                hp: 100,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner { id, owner: P },
+        ]);
+    }
+}
+
+fn gap(a: (u16, u16), b: (u16, u16)) -> u16 {
+    a.0.abs_diff(b.0).max(a.1.abs_diff(b.1))
+}
+
+#[test]
+fn a_base_gains_defences_up_to_the_count_for_its_level_and_keeps_its_power_on() {
+    let mut s = based(LIST, &BASE);
+    army(&mut s, TANK, 4);
+    let mut seen = 0;
+    for _ in 0..12_000 {
+        s.step(&[]);
+        let n = posts(&s, E).len();
+        assert!(n <= 6, "{n}");
+        assert!(n == seen || n == seen + 1);
+        seen = n;
+    }
+    assert_eq!(seen, 6);
+    assert!(posts(&s, E).iter().any(|p| p.0 == COIL));
+    let (supply, load) = s.power_of(E);
+    assert!(supply >= load + 50, "{supply}/{load}");
+    assert_eq!(plan(&s).count(), 6);
+}
+
+#[test]
+fn a_small_base_plans_fewer_than_the_count() {
+    let extra = LIST.replace("12,6,2", "90,90,90");
+    let mut s = based(&extra, &BASE);
+    s.set_credits_of(E, 500_000);
+    run(&mut s, 30_000);
+    let (guns, rest): (Vec<_>, Vec<_>) =
+        (s.buildings.iter().filter(|b| b.owner == E)).partition(|b| b.kind >= PILL);
+    assert!(rest.len() >= BASE.len());
+    assert_eq!(guns.len(), PER_BUILDING * rest.len());
+}
+
+#[test]
+fn the_economy_comes_before_the_first_defence() {
+    let mut s = based(LIST, &[(0, 30, 30)]);
+    let mut first = None;
+    for _ in 0..4000 {
+        s.step(&[]);
+        let defended = s
+            .production_of(E)
+            .iter()
+            .any(|o| o.factory == Factory::Defence);
+        if defended && first.is_none() {
+            first = Some(s.tick());
+            for role in [Role::Refinery, Role::WarFactory, Role::Barracks] {
+                assert!(s.buildings.iter().any(|b| b.owner == E && b.role == role));
+            }
+        }
+    }
+    assert!(first.is_some());
+}
+
+#[test]
+fn a_lost_refinery_is_paid_for_before_another_defence() {
+    let mut s = based(LIST, &BASE);
+    run(&mut s, 31);
+    let id = s.buildings.iter().find(|b| b.kind == 2).unwrap().id;
+    let started = s.production_of(E).len();
+    s.step(&[Command::Destroy { id }]);
+    let mut rebuilt = None;
+    for _ in 0..600 {
+        s.step(&[]);
+        if rebuilt.is_none() && s.buildings.iter().any(|b| b.owner == E && b.kind == 2) {
+            rebuilt = Some(s.tick());
+        }
+        if rebuilt.is_none() {
+            assert!(posts(&s, E).len() <= started);
+        }
+    }
+    assert!(rebuilt.is_some());
+}
+
+/// What a plan picks against one army, over many draws.
+fn picks(extra: &str, forces: &[(u16, i32)], draws: usize) -> BTreeMap<u16, usize> {
+    let mut s = based(extra, &BASE);
+    let mut ai = s.ai().unwrap().clone();
+    s.set_ai(None);
+    s.step(&[place(PLANT, 40, 30, E)]);
+    for &(kind, count) in forces {
+        army(&mut s, kind, count);
+    }
+    let plan = ai.base_plan.take().unwrap();
+    let mut found = BTreeMap::new();
+    for _ in 0..draws {
+        if let Some(kind) = plan.pick(&mut s, &ai, &|o| o == P) {
+            *found.entry(kind).or_default() += 1;
+        }
+    }
+    found
+}
+
+#[test]
+fn the_choice_follows_what_the_enemy_has_spent_most_on() {
+    // Seven hundred credits of tank against six hundred of soldiers.
+    let armour = picks(LIST, &[(TANK, 1), (MAN, 6)], 3500);
+    assert_eq!(armour.keys().copied().collect::<Vec<_>>(), [PILL, COIL]);
+    // Ten against twenty five.
+    assert!((850..1150).contains(&armour[&PILL]), "{armour:?}");
+    let infantry = picks(LIST, &[(TANK, 1), (MAN, 8)], 2000);
+    assert_eq!(infantry.keys().copied().collect::<Vec<_>>(), [PILL, COIL]);
+    assert!((850..1150).contains(&infantry[&PILL]), "{infantry:?}");
+    // A soldier with a jet pack is an aircraft here.
+    let air = picks(LIST, &[(TANK, 1), (JET, 2)], 200);
+    assert_eq!(air.into_iter().collect::<Vec<_>>(), [(SAM, 200)]);
+    // Nothing in the field is answered as armour.
+    assert!(!picks(LIST, &[], 200).contains_key(&SAM));
+}
+
+#[test]
+fn a_blurred_estimate_can_answer_the_smaller_force() {
+    let forces = [(TANK, 7), (JET, 7)];
+    let blur = |percent: &str| {
+        let extra = LIST.replace("Fudge=0,0,0", &format!("Fudge=0,{percent},0"));
+        picks(&extra, &forces, 1000).get(&SAM).copied().unwrap_or(0)
+    };
+    assert_eq!(blur("0"), 0);
+    // Seven hundred less five percent still beats six hundred and five more.
+    assert_eq!(blur("5"), 0);
+    let quarter = blur("25");
+    let wide = blur("80");
+    assert!((150..450).contains(&quarter), "{quarter}");
+    assert!(wide > quarter && wide < 500, "{wide}");
+}
+
+#[test]
+fn only_a_decision_draws_from_the_match() {
+    let quiet = |s: &mut Sim, ticks| {
+        let before = s.clone().next_random();
+        run(s, ticks);
+        s.clone().next_random() == before
+    };
+    // Nothing that can be afforded, then a full set.
+    let mut poor = based(LIST, &BASE);
+    poor.set_credits_of(E, RESERVE + 499);
+    assert!(quiet(&mut poor, 900));
+    assert!(poor.production_of(E).is_empty() && posts(&poor, E).is_empty());
+    let mut s = based(LIST, &BASE);
+    run(&mut s, 12_000);
+    assert_eq!(posts(&s, E).len(), 6);
+    assert!(quiet(&mut s, 900));
+    // A controller without a plan never draws or defends.
+    let mut old = based(LIST, &BASE);
+    let mut ai = old.ai().unwrap().clone();
+    ai.set_base_plan(None);
+    ai.builds.retain(|b| b.kind < PILL);
+    old.set_ai(Some(ai));
+    assert!(quiet(&mut old, 3000));
+    assert!(posts(&old, E).is_empty() && !old.plans_base_defences());
+    let saved = String::from_utf8(old.save_bytes().unwrap()[12..].to_vec()).unwrap();
+    assert!(!saved.contains("base_plan"));
+}
+
+#[test]
+fn a_shortage_of_power_is_answered_with_a_plant_before_anything_that_drains() {
+    let mut s = based(LIST, &BASE);
+    army(&mut s, MAN, 4);
+    run(&mut s, 12_000);
+    let before = posts(&s, E);
+    assert!(before.iter().any(|p| p.0 == COIL));
+    let plants: Vec<_> = (s.buildings.iter())
+        .filter(|b| b.owner == E && b.kind == PLANT)
+        .map(|b| Command::Destroy { id: b.id })
+        .collect();
+    assert!(plants.len() > 1, "one plant cannot feed them");
+    s.step(&plants);
+    let coil = s.buildings.iter().find(|b| b.kind == COIL).unwrap().id;
+    let online = |s: &Sim| s.power_of(E).0 >= s.power_of(E).1;
+    assert!(!online(&s));
+    // Room for another, which must wait for the power.
+    s.step(&[Command::Destroy { id: coil }]);
+    let mut ticks = 0;
+    while !online(&s) {
+        s.step(&[]);
+        ticks += 1;
+        assert!(ticks < 2000, "{:?}", s.power_of(E));
+        for o in s.production_of(E) {
+            assert!([PLANT, PILL].contains(&o.kind), "{o:?}");
+        }
+    }
+    run(&mut s, 3000);
+    assert_eq!(posts(&s, E).len(), before.len());
+    let (supply, load) = s.power_of(E);
+    assert!(supply >= load + 50, "{supply}/{load}");
+}
+
+#[test]
+fn a_poor_computer_leaves_its_last_credits_to_the_army() {
+    for (credits, orders) in [(0, 0), (RESERVE, 0), (RESERVE + 499, 0), (RESERVE + 500, 1)] {
+        let mut s = based(LIST, &BASE);
+        s.set_credits_of(E, credits);
+        run(&mut s, 31);
+        assert_eq!(s.production_of(E).len(), orders, "{credits}");
+    }
+}
+
+#[test]
+fn defences_are_spread_out_and_leave_room_to_drive_round_them() {
+    let extra = LIST.replace("12,6,2", "9,9,9");
+    let mut s = based(&extra, &BASE);
+    let ore = [(40, 20), (41, 20), (40, 21)];
+    let mut g = s.terrain().unwrap().clone();
+    for (x, y) in ore {
+        g.set_resource(x, y, Overlay::Ore, 9);
+    }
+    s.set_terrain(g);
+    run(&mut s, 15_000);
+    let guns = posts(&s, E);
+    assert_eq!(guns.len(), 9);
+    let grid = s.terrain().unwrap();
+    for (i, &(kind, at)) in guns.iter().enumerate() {
+        for dy in -1..=1i32 {
+            for dx in -1..=1i32 {
+                let cell = ((i32::from(at.0) + dx) as u16, (i32::from(at.1) + dy) as u16);
+                assert!(cell == at || grid.passable(Loco::Track, cell.0, cell.1));
+                assert!(!ore.contains(&cell));
+            }
+        }
+        for &(_, other) in &guns[i + 1..] {
+            assert!(gap(at, other) >= 3, "{kind} at {at:?} beside {other:?}");
+        }
+        // The lanes from the works and the hut.
+        assert!(
+            !((29..32).contains(&at.0) && (33..38).contains(&at.1)),
+            "{at:?}"
+        );
+        assert!(
+            !((35..40).contains(&at.0) && (36..39).contains(&at.1)),
+            "{at:?}"
+        );
+    }
+    // The enemy is to the east.
+    assert!(guns[0].1 .0 > 36, "{guns:?}");
+    assert!(guns.iter().any(|g| g.1 .0 < 30), "{guns:?}");
+}
+
+#[test]
+fn nothing_is_ordered_when_no_site_is_free() {
+    let mut s = based(LIST, &BASE);
+    // One open cell at a time, so nothing can be driven round.
+    let mut g = s.terrain().unwrap().clone();
+    for y in (0..64).step_by(2) {
+        for x in 0..120 {
+            if !g.cell(x, y).unwrap().building {
+                g.set_overlay(x, y, Overlay::Wall);
+            }
+        }
+    }
+    s.set_terrain(g);
+    run(&mut s, 2000);
+    assert!(s.production_of(E).is_empty());
+    assert_eq!(s.credits_of(E), 50_000);
+}
+
+#[test]
+fn a_lost_defence_is_built_again_somewhere_else_first() {
+    let extra = LIST.replace("12,6,2", "3,3,3");
+    let mut s = based(&extra, &BASE);
+    run(&mut s, 5000);
+    let before = posts(&s, E);
+    assert_eq!(before.len(), 3);
+    let lost = before[0].1;
+    let id = s.buildings.iter().find(|b| b.cell == lost).unwrap().id;
+    s.step(&[Command::Destroy { id }]);
+    let since = s.tick();
+    run(&mut s, 1500);
+    let after = posts(&s, E);
+    assert_eq!(after.len(), 3);
+    let new = after.iter().find(|p| !before.contains(p)).unwrap().1;
+    assert!(gap(new, lost) > sites::DEAD, "{new:?} beside {lost:?}");
+    // The spot is only out of use for a while.
+    assert_eq!(plan(&s).losses.len(), 1);
+    assert!(plan(&s).losses[0].until <= since + AVOID + 30);
+    run(&mut s, AVOID);
+    assert!(plan(&s).losses.is_empty());
+}
+
+#[test]
+fn many_losses_do_not_pile_up() {
+    let mut s = based(LIST, &BASE);
+    let mut ai = s.ai().unwrap().clone();
+    s.set_ai(None);
+    let mut plan = ai.base_plan.take().unwrap();
+    for n in 0..60 {
+        plan.posts.insert(9000 + n, (n as u16, 7));
+    }
+    plan.observe(&s, E);
+    assert_eq!(plan.losses.len(), MOST_LOSSES);
+    assert_eq!(plan.losses.last().unwrap().cell, (59, 7));
+    assert!(plan.posts.is_empty());
+}
+
+#[test]
+fn a_computer_without_a_yard_plans_nothing() {
+    let mut s = based(LIST, &BASE);
+    run(&mut s, 31);
+    assert!(!s.production_of(E).is_empty());
+    let id = s.buildings.iter().find(|b| b.kind == 0).unwrap().id;
+    s.step(&[Command::Destroy { id }]);
+    let queue = s.production_of(E).to_vec();
+    run(&mut s, 3000);
+    assert_eq!(s.production_of(E), queue);
+    assert!(posts(&s, E).is_empty());
+}
+
+#[test]
+fn a_bunker_waits_for_soldiers_before_the_next_one() {
+    let extra = LIST.replace("Pill,Coil,Sam", "Bunker");
+    let mut s = based(&extra, &BASE);
+    army(&mut s, MAN, 2);
+    assert_eq!(s.defence_needs_crew(BUNKER), Some(true));
+    run(&mut s, 3000);
+    assert_eq!(posts(&s, E).len(), 1);
+    let (_, (x, y)) = posts(&s, E)[0];
+    for dx in 0..2 {
+        let id = s.next_id_peek();
+        s.step(&[
+            Command::Spawn {
+                kind: MAN,
+                x: Fix::from_int(i32::from(x + dx)) + Fix::from_raw(128),
+                y: Fix::from_int(i32::from(y) + 3) + Fix::from_raw(128),
+                loco: Loco::Foot,
+                speed: Fix::from_raw(32),
+                hp: 100,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner { id, owner: E },
+        ]);
+    }
+    let bunker = s.buildings.iter().find(|b| b.kind == BUNKER).unwrap().clone();
+    let host = bunker.id;
+    for i in 0..s.units.len() {
+        if s.units[i].owner == E && s.units[i].kind == MAN {
+            let path = s.entry_path(&s.units[i], &bunker).unwrap();
+            s.start_entry(i, host, path);
+        }
+    }
+    run(&mut s, 1500);
+    assert_eq!(s.occupants(host).len(), 2);
+    assert_eq!(posts(&s, E).len(), 2);
+}
+
+#[test]
+fn two_computers_plan_their_own_bases() {
+    const X: u8 = 3;
+    let rules = rules(LIST);
+    let mut s = configured(&rules, 120);
+    let mut start: Vec<_> = BASE.iter().map(|&(k, x, y)| place(k, x, y, E)).collect();
+    start.extend(BASE.iter().map(|&(k, x, y)| place(k, x + 40, y, X)));
+    start.push(place(0, 110, 5, P));
+    s.step(&start);
+    for owner in [E, X] {
+        s.set_credits_of(owner, 50_000);
+    }
+    s.set_free_for_all_ai([controller(&s, &rules, X), controller(&s, &rules, E)])
+        .unwrap();
+    let mut twin = Sim::from_save_bytes(&s.save_bytes().unwrap()).unwrap();
+    for _ in 0..12_000 {
+        s.step(&[]);
+        twin.step(&[]);
+    }
+    assert_eq!(s.state_hash(), twin.state_hash());
+    assert_eq!((posts(&s, E).len(), posts(&s, X).len()), (6, 6));
+    let near = |x: u16| move |p: &(u16, (u16, u16))| p.1 .0.abs_diff(x) < 25;
+    assert!(posts(&s, E).iter().all(near(32)) && posts(&s, X).iter().all(near(72)));
+}
+
+#[test]
+fn a_plan_carries_on_from_a_save_and_changes_the_hash() {
+    let mut s = based(&LIST.replace("Fudge=0,0,0", "Fudge=0,25,0"), &BASE);
+    army(&mut s, TANK, 3);
+    for ticks in [40, 700, 2500] {
+        run(&mut s, ticks);
+        let saved = s.save_bytes().unwrap();
+        let mut back = Sim::from_save_bytes(&saved).unwrap();
+        assert_eq!(back.save_bytes().unwrap(), saved);
+        assert_eq!(back.state_hash(), s.state_hash());
+        assert!(back.plans_base_defences());
+        run(&mut back, 900);
+        run(&mut s, 900);
+        assert_eq!(back.save_bytes().unwrap(), s.save_bytes().unwrap());
+    }
+    let ai = s.ai().unwrap().clone();
+    let hash = s.state_hash();
+    let changes: [fn(&mut BasePlan); 9] = [
+        |p| p.choices[0].values[0] += 1,
+        |p| p.choices[0].crewed = true,
+        |p| p.count += 1,
+        |p| p.fudge += 1,
+        |p| p.surplus += 1,
+        |p| p.worth.get_mut(&TANK).unwrap().cost += 1,
+        |p| *p.posts.values_mut().next().unwrap() = (1, 1),
+        |p| p.next += 1,
+        |p| {
+            p.losses.push(Loss {
+                cell: (1, 1),
+                until: 1,
+            })
+        },
+    ];
+    for (i, change) in changes.into_iter().enumerate() {
+        let mut other = ai.clone();
+        change(other.base_plan.as_mut().unwrap());
+        s.set_ai(Some(other));
+        assert_ne!(s.state_hash(), hash, "{i}");
+    }
+}
+
+#[test]
+fn a_hostile_save_is_refused() {
+    let mut s = based(LIST, &BASE);
+    run(&mut s, 700);
+    let ai = s.ai().unwrap().clone();
+    let changes: [fn(&mut BasePlan); 11] = [
+        |p| p.choices.clear(),
+        |p| p.choices = vec![p.choices[0].clone(); 2],
+        |p| p.choices[0].values[1] = MOST_VALUE as u32 + 1,
+        |p| p.count = 0,
+        |p| p.count = MOST_DEFENCES as u16 + 1,
+        |p| p.fudge = 101,
+        |p| p.surplus = -1,
+        |p| p.worth.get_mut(&TANK).unwrap().cost = -1,
+        |p| p.next = u64::MAX,
+        |p| {
+            p.losses = vec![
+                Loss {
+                    cell: (1, 1),
+                    until: 1
+                };
+                MOST_LOSSES + 1
+            ]
+        },
+        |p| {
+            p.losses = vec![Loss {
+                cell: (1, 1),
+                until: u64::MAX,
+            }]
+        },
+    ];
+    for (i, change) in changes.into_iter().enumerate() {
+        let mut other = ai.clone();
+        change(other.base_plan.as_mut().unwrap());
+        s.set_ai(Some(other));
+        assert!(s.save_bytes().is_err(), "{i}");
+    }
+}
+
+#[test]
+fn hostile_rules_leave_a_bounded_plan_or_none() {
+    let load = |extra: &str| {
+        let rules = rules(extra);
+        let s = configured(&rules, 64);
+        controller(&s, &rules, E).base_plan.map(|p| *p)
+    };
+    let kinds = |p: &BasePlan| p.kinds().collect::<Vec<_>>();
+    let usual = load(LIST).unwrap();
+    assert_eq!(kinds(&usual), [PILL, COIL, SAM]);
+    // Unknown, repeated and unarmed names, and one the yard cannot make.
+    let mixed = LIST.replace("Pill,Coil,Sam", "Nope,sam,SAM,Tank,Dud,Yard,Pill,Pill");
+    assert_eq!(kinds(&load(&mixed).unwrap()), [SAM, PILL]);
+    let many = format!("{}Pill", "Nope,Pill,".repeat(700));
+    assert_eq!(
+        kinds(&load(&LIST.replace("Pill,Coil,Sam", &many)).unwrap()),
+        [PILL]
+    );
+    for none in [
+        String::new(),
+        LIST.replace("Pill,Coil,Sam", "Dud"),
+        LIST.replace("12,6,2", "12,-6,2"),
+        LIST.replace("12,6,2", "12,0,2"),
+        LIST.replace("12,6,2", "12"),
+        format!("{LIST}[Pill]\nAntiInfantryValue=-5\nAntiArmorValue=0\n")
+            .replace("Pill,Coil,Sam", "Pill"),
+    ] {
+        assert_eq!(load(&none), None, "{none}");
+    }
+    let huge = LIST
+        .replace("12,6,2", "1,9223372036854775807,1")
+        .replace("Fudge=0,0,0", "Fudge=0,9223372036854775807,0")
+        .replace("PowerSurplus=50", "PowerSurplus=9223372036854775807");
+    let huge = load(&format!(
+        "{huge}[Coil]\nAntiArmorValue=9223372036854775807\n"
+    ))
+    .unwrap();
+    assert_eq!(i64::from(huge.count), MOST_DEFENCES);
+    assert_eq!((huge.fudge, huge.surplus), (100, MOST_SURPLUS));
+    assert_eq!(i64::from(huge.choices[1].values[0]), MOST_VALUE);
+    let low = LIST
+        .replace("Fudge=0,0,0", "Fudge=0,-9,0")
+        .replace("PowerSurplus=50", "PowerSurplus=-50");
+    let low = load(&low).unwrap();
+    assert_eq!((low.fudge, low.surplus), (0, 0));
+}
+
+#[test]
+fn an_enormous_reach_does_not_widen_the_search() {
+    let mut s = based(LIST, &BASE);
+    let mut spec = structure_spec(PILL);
+    spec.adjacent = u8::MAX;
+    let mut more = Vec::new();
+    for i in 0..60u16 {
+        more.push(place(PLANT, 2 + (i % 20) * 3, 45 + (i / 20) * 4, E));
+    }
+    s.step(&more);
+    let plan = plan(&s).clone();
+    let searched = plan.candidates(&s, E, &spec);
+    assert!(searched.len() <= sites::MOST_SITES, "{}", searched.len());
+    assert!(!searched.is_empty());
+}
+
+fn structure_spec(kind: u16) -> BuildingSpec {
+    match build(kind).product {
+        Product::Building(spec) => spec,
+        Product::Unit(_) => unreachable!(),
+    }
+}
+
+#[test]
+fn a_missile_launcher_counts_as_an_aircraft() {
+    // The comment beside the installed fudge names the V3 with the blimps.
+    let extra = format!(
+        "{LIST}[Lob]\nSpawner=yes\nWarhead=AP\n[Rocket]\nSpawns=Pod\n[AircraftTypes]\n\
+         0=Pod\n[Pod]\nMissileSpawn=yes\nSpeed=17\n[General]\nPodRocketType=Pod\n\
+         PodRocketDamage=120\nPodRocketTiltFrames=15\n[CombatDamage]\nPodWarhead=AP\n"
+    );
+    let table = worths(&names(), &rules(&extra));
+    assert_eq!(table[&14].force, Force::Air);
+    assert_eq!(table[&TANK].force, Force::Armour);
+    assert_eq!(table[&MAN].force, Force::Infantry);
+    assert_eq!(table[&JET].force, Force::Air);
+    assert_eq!((table[&TANK].cost, table[&JET].cost), (700, 600));
+    assert!(!table.contains_key(&PILL));
+}

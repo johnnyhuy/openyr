@@ -11,6 +11,9 @@ use crate::{hash::Hasher, Factory, Product, Role, Sim, OWNER_NEUTRAL, OWNER_PLAY
 use std::collections::BTreeMap;
 use yr_rules::Decimal;
 
+mod defences;
+pub use defences::BasePlan;
+
 /// One rules-resolved choice. Every prerequisite group needs one owned kind.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -42,6 +45,9 @@ pub struct SkirmishAi {
     attack_team: Option<Box<AttackTeam>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     opening: Option<Box<crate::YardOrder>>,
+    /// Defences to build around the base. Absent on older saves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    base_plan: Option<Box<BasePlan>>,
 }
 
 // A single controller keeps the existing JSON object shape. A local free-for-all
@@ -166,6 +172,9 @@ impl SkirmishAi {
         if let Some(team) = &self.attack_team {
             team.validate()?;
         }
+        if let Some(plan) = &self.base_plan {
+            plan.validate()?;
+        }
         for b in &self.builds {
             require(
                 b.unit_prerequisites
@@ -198,6 +207,7 @@ impl SkirmishAi {
             attackers: Vec::new(),
             attack_team: None,
             opening: None,
+            base_plan: None,
         }
     }
 
@@ -293,7 +303,8 @@ impl SkirmishAi {
             return;
         }
         self.advance_attack_team(sim, other_rival);
-        let is_rival = |owner| owner == self.opponent || other_rival == Some(owner);
+        let opponent = self.opponent;
+        let is_rival = |owner| owner == opponent || other_rival == Some(owner);
         let targets: Vec<_> = sim
             .buildings
             .iter()
@@ -335,7 +346,15 @@ impl SkirmishAi {
             sim.set_credits_of(self.owner, sim.credits_of(self.owner).saturating_add(150));
         }
         if base_alive {
-            self.build(sim);
+            let mut plan = self.base_plan.take();
+            if let Some(plan) = &mut plan {
+                plan.before(sim, self, is_rival);
+            }
+            self.build(sim, plan.is_some());
+            if let Some(plan) = &mut plan {
+                plan.after(sim, self, is_rival);
+            }
+            self.base_plan = plan;
             self.garrison_nearby(sim);
         }
         self.attackers
@@ -468,9 +487,14 @@ impl SkirmishAi {
         }
     }
 
-    fn build(&self, sim: &mut Sim) {
+    /// A computer with a plan leaves its whole defence queue to that.
+    fn build(&self, sim: &mut Sim, planned: bool) {
+        let skipped = |factory| planned && factory == Factory::Defence;
         // A blocked site on one page must not prevent placement from the other.
         for factory in [Factory::Building, Factory::Defence] {
+            if skipped(factory) {
+                continue;
+            }
             let Some(order) = sim
                 .production_of(self.owner)
                 .iter()
@@ -517,6 +541,9 @@ impl SkirmishAi {
             .filter(|u| u.owner == self.owner && u.role == Role::Combat)
             .count();
         for factory in Factory::ALL {
+            if skipped(factory) {
+                continue;
+            }
             if sim
                 .production_of(self.owner)
                 .iter()
@@ -642,6 +669,9 @@ impl SkirmishAi {
             // Extend the hash only when a script is armed.
             h.write_u64(u64::MAX - 1);
             team.hash(h);
+        }
+        if let Some(plan) = &self.base_plan {
+            plan.hash(h);
         }
     }
 }
@@ -1734,7 +1764,7 @@ mod tests {
         sim.set_ai(None);
         let id = sim.buildings.iter().find(|b| b.kind == 10).unwrap().id;
         sim.step(&[Command::Destroy { id }]);
-        ai.build(&mut sim);
+        ai.build(&mut sim, false);
         for _ in 0..2 {
             sim.step(&[]);
         }
@@ -1742,7 +1772,7 @@ mod tests {
             .production_of(E)
             .iter()
             .any(|o| o.factory == Factory::Defence && o.done()));
-        ai.build(&mut sim);
+        ai.build(&mut sim, false);
         assert!(sim.buildings.iter().any(|b| b.owner == E && b.kind == 29));
         assert!(sim
             .production_of(E)
