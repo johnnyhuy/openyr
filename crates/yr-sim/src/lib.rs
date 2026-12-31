@@ -2602,6 +2602,17 @@ impl Sim {
         );
     }
 
+    /// Cancel an order and return what was paid for it.
+    fn take_back(&mut self, owner: u8, factory: Factory, kind: u16) {
+        let economy = self.economies.entry(owner).or_default();
+        let cancel = Command::CancelProduce { factory, kind };
+        if let Some(Event::ProductionCancelled { refund }) =
+            production::apply(&mut economy.production, cancel)
+        {
+            economy.credits = economy.credits.saturating_add(refund);
+        }
+    }
+
     /// Project pending queue controls without ticking, spending or changing RNG.
     /// Placement and other commands that do not touch the queue are ignored.
     pub fn production_with_pending(&self, commands: &[Command]) -> Vec<BuildOrder> {

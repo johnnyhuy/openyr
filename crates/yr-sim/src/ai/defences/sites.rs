@@ -72,7 +72,7 @@ impl BasePlan {
                 let forward = (i64::from(site.0) - middle.0) * ahead.0
                     + (i64::from(site.1) - middle.1) * ahead.1;
                 let gap = (self.posts.values())
-                    .map(|p| p.0.abs_diff(site.0).max(p.1.abs_diff(site.1)))
+                    .map(|p| p.cell.0.abs_diff(site.0).max(p.cell.1.abs_diff(site.1)))
                     .min()
                     .map_or(SPREAD, |gap| gap.min(SPREAD));
                 let rank = match facing {
@@ -87,6 +87,12 @@ impl BasePlan {
             .into_iter()
             .map(|(_, y, x)| (x, y))
             .find(|&(x, y)| open_all_round(grid, (x, y), size) && sim.can_place(owner, spec, x, y))
+    }
+
+    /// Whether the ordinary rules allow this structure anywhere.
+    pub(super) fn fits(&self, sim: &Sim, owner: u8, spec: &BuildingSpec) -> bool {
+        (self.candidates(sim, owner, spec).into_iter())
+            .any(|(x, y)| sim.can_place(owner, spec, x, y))
     }
 
     /// Cells within reach of the base, before any of them is checked.
@@ -184,8 +190,9 @@ fn line(from: (u16, u16), to: (u16, u16)) -> impl Iterator<Item = (u16, u16)> {
 }
 
 /// A tank can drive all the way round the footprint, so it cannot close a gap
-/// however many others stand nearby. The ring holds no ore either.
-fn open_all_round(grid: &TerrainGrid, (x, y): (u16, u16), (w, h): (u16, u16)) -> bool {
+/// however many others stand nearby. Buildings and walls block a cell of the
+/// ring as well as the ground does. Units do not. The ring holds no ore.
+pub(super) fn open_all_round(grid: &TerrainGrid, (x, y): (u16, u16), (w, h): (u16, u16)) -> bool {
     let (Some(left), Some(top)) = (x.checked_sub(1), y.checked_sub(1)) else {
         return false;
     };

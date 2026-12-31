@@ -127,12 +127,12 @@ impl ComputerPlayers {
         }
     }
 
-    pub(crate) fn validate_save(&self) -> Result<(), crate::save::SaveError> {
+    pub(crate) fn validate_save(&self, sim: &Sim) -> Result<(), crate::save::SaveError> {
         if let Self::FreeForAll(players) = self {
             crate::save::require(Self::valid_pair(players), "invalid free-for-all AI owners")?;
         }
         for player in self.as_slice() {
-            player.validate_save()?;
+            player.validate_save(sim)?;
         }
         Ok(())
     }
@@ -157,7 +157,7 @@ impl SkirmishAi {
         }
     }
 
-    pub(crate) fn validate_save(&self) -> Result<(), crate::save::SaveError> {
+    pub(crate) fn validate_save(&self, sim: &Sim) -> Result<(), crate::save::SaveError> {
         use crate::save::{order, require};
         require(
             self.owner != self.opponent && self.groups_sent < u64::MAX / 2,
@@ -176,7 +176,7 @@ impl SkirmishAi {
             team.validate()?;
         }
         if let Some(plan) = &self.base_plan {
-            plan.validate()?;
+            plan.validate(sim, self)?;
         }
         for b in &self.builds {
             require(
@@ -350,11 +350,9 @@ impl SkirmishAi {
         }
         if base_alive {
             let mut plan = self.base_plan.take();
-            if let Some(plan) = &mut plan {
-                plan.before(sim, self, is_rival);
-            }
+            let looked = (plan.as_mut()).is_some_and(|plan| plan.before(sim, self, is_rival));
             self.build(sim, plan.as_deref());
-            if let Some(plan) = &mut plan {
+            if let Some(plan) = plan.as_mut().filter(|_| !looked) {
                 plan.after(sim, self, is_rival);
             }
             self.base_plan = plan;

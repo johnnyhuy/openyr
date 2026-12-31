@@ -25,6 +25,15 @@ const RESERVE: i64 = 2000;
 const PAUSE: u64 = 300;
 /// Ticks to wait when nothing suits or nowhere is free.
 const RETRY: u64 = 300;
+/// Ticks to keep a finished order that has no room before taking the money back.
+const GIVE_UP: u64 = 1800;
+/// Ticks to order nothing more after that. Each one in a row adds as many again.
+const REST: u64 = 2700;
+const MOST_RESTS: u8 = 4;
+/// Ticks without another soldier before a bunker counts as left to itself.
+const CREW: u64 = 2700;
+/// Bunkers that can stand empty before no more are tried.
+const MOST_EMPTY: usize = 2;
 /// Ticks to stay away from a spot after losing a defence there.
 const AVOID: u64 = 2700;
 /// Losses remembered at once. The oldest is forgotten first.
@@ -40,6 +49,10 @@ const MOST_CHOICES: usize = 32;
 const MOST_DEFENCES: i64 = 100;
 const MOST_VALUE: i64 = 1_000_000;
 const MOST_SURPLUS: i64 = 100_000;
+/// Kinds of unit whose cost is known.
+const MOST_WORTHS: usize = 1024;
+/// Standing defences kept track of. A map can place more than the count.
+const MOST_POSTS: usize = 128;
 
 /// The kinds of force an enemy can lean on, in the order that breaks a tie.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,6 +95,62 @@ struct Wanted {
     until: u64,
 }
 
+/// A defence that stood at the last decision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Post {
+    cell: (u16, u16),
+    crew: u8,
+    /// Tick at which it was first seen or its crew last changed.
+    since: u64,
+}
+
+/// How the orders of one of the two yard queues are going.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Line {
+    /// Tick of the next order or search.
+    next: u64,
+    /// Tick at which a finished order was first seen waiting.
+    stuck: Option<u64>,
+    /// Orders given up in a row.
+    given_up: u8,
+}
+
+impl Line {
+    /// Nothing is waiting, so whatever was has been placed.
+    fn clear(&mut self) {
+        if self.stuck.take().is_some() {
+            self.given_up = 0;
+        }
+    }
+
+    /// Whether an order that still has no room has waited long enough.
+    fn gives_up(&mut self, tick: u64) -> bool {
+        let since = *self.stuck.get_or_insert(tick);
+        if tick - since.min(tick) < GIVE_UP {
+            self.next = tick + RETRY;
+            return false;
+        }
+        self.stuck = None;
+        self.given_up = (self.given_up + 1).min(MOST_RESTS);
+        self.next = tick + REST * u64::from(self.given_up);
+        true
+    }
+
+    fn valid(&self, tick: u64) -> bool {
+        self.next <= tick.saturating_add(REST * u64::from(MOST_RESTS))
+            && self.stuck.is_none_or(|since| since <= tick)
+            && self.given_up <= MOST_RESTS
+    }
+
+    fn hash(&self, h: &mut Hasher) {
+        h.write_u64(self.next);
+        h.write_u64(self.stuck.unwrap_or(u64::MAX));
+        h.write_u64(self.given_up.into());
+    }
+}
+
 /// Resolved with the match and stored with its controller. A controller from
 /// an older save has none and builds no defences.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,12 +169,12 @@ pub struct BasePlan {
     unlocks: Vec<u16>,
     /// What each kind of unit adds to a force.
     worth: BTreeMap<u16, Worth>,
-    /// Defences that stood at the last decision.
-    posts: BTreeMap<u32, (u16, u16)>,
+    posts: BTreeMap<u32, Post>,
     losses: Vec<Loss>,
     wanted: Option<Wanted>,
-    /// Tick of the next order or search.
-    next: u64,
+    guns: Line,
+    /// Extra plants and the structures that unlock something.
+    support: Line,
 }
 
 impl Sim {
@@ -201,7 +270,8 @@ impl BasePlan {
             posts: BTreeMap::new(),
             losses: Vec::new(),
             wanted: None,
-            next: 0,
+            guns: Line::default(),
+            support: Line::default(),
         })
     }
 
@@ -226,46 +296,97 @@ impl BasePlan {
     }
 
     /// Run ahead of the other build orders, so a shortage of power goes first.
-    pub(super) fn before(&mut self, sim: &mut Sim, ai: &SkirmishAi, rival: impl Fn(u8) -> bool) {
-        let owner = ai.owner;
+    /// Returns whether it looked for a place. One decision looks only once.
+    pub(super) fn before(
+        &mut self,
+        sim: &mut Sim,
+        ai: &SkirmishAi,
+        rival: impl Fn(u8) -> bool,
+    ) -> bool {
+        let (owner, tick) = (ai.owner, sim.tick);
         self.observe(sim, owner);
         if !owns(sim, owner, Role::ConstructionYard) {
-            return;
+            return false;
         }
-        for factory in [Factory::Building, Factory::Defence] {
-            let ready = (sim.production_of(owner).iter())
-                .find(|o| o.factory == factory && o.done())
-                .copied();
-            let Some((kind, Product::Building(spec))) = ready.map(|o| (o.kind, o.product)) else {
-                continue;
-            };
-            if factory == Factory::Defence {
-                if sim.tick < self.next {
-                    continue;
-                }
-                let site = self.site(sim, owner, &spec, Facing::Enemy, &rival);
-                self.next = sim.tick + if site.is_some() { PAUSE } else { RETRY };
-                if let Some((x, y)) = site {
-                    sim.place_produced(owner, kind, x, y);
-                }
-            } else if self.plant == Some(kind) && count(sim, owner, kind) > 0 {
-                // The ordinary search takes the first, as it always did, and
-                // any that finds no room here.
-                if let Some((x, y)) = self.site(sim, owner, &spec, Facing::Away, &rival) {
-                    sim.place_produced(owner, kind, x, y);
-                }
-            }
-        }
+        let looked = self.place(sim, owner, Factory::Defence, &rival)
+            || self.place(sim, owner, Factory::Building, &rival);
         let (supply, load) = sim.power_of(owner);
-        if supply < load {
-            self.order_plant(sim, ai);
+        if looked || supply >= load || tick < self.support.next {
+            return looked;
+        }
+        let plant = self.plant.and_then(|kind| ai.structure(kind));
+        let Some((build, spec)) = plant.filter(|(b, _)| self.can_order_plant(sim, ai, b)) else {
+            return false;
+        };
+        self.order_support(sim, owner, build, &spec);
+        true
+    }
+
+    /// Place what is finished, or give it up after a while. Returns whether
+    /// this looked for a place.
+    fn place(
+        &mut self,
+        sim: &mut Sim,
+        owner: u8,
+        factory: Factory,
+        rival: &impl Fn(u8) -> bool,
+    ) -> bool {
+        let gun = factory == Factory::Defence;
+        let ready = (sim.production_of(owner).iter())
+            .find(|o| o.factory == factory && o.done())
+            .copied();
+        let ready = ready.and_then(|o| match o.product {
+            Product::Building(spec) => Some((o.kind, spec)),
+            Product::Unit(_) => None,
+        });
+        // The ordinary search places the first plant and the factories, as it
+        // always did.
+        let extra = |kind| self.plant == Some(kind) && count(sim, owner, kind) > 0;
+        let ready = ready.filter(|&(k, _)| gun || extra(k) || self.unlocks.contains(&k));
+        let Some((kind, spec)) = ready else {
+            self.line(gun).clear();
+            return false;
+        };
+        if sim.tick < self.line(gun).next {
+            return false;
+        }
+        let facing = if gun { Facing::Enemy } else { Facing::Away };
+        if let Some((x, y)) = self.site(sim, owner, &spec, facing, rival) {
+            sim.place_produced(owner, kind, x, y);
+        }
+        let waiting = |sim: &Sim| (sim.production_of(owner).iter()).any(|o| o.factory == factory);
+        if !waiting(sim) {
+            self.line(gun).clear();
+            if gun {
+                self.guns.next = sim.tick + PAUSE;
+            }
+        } else if self.line(gun).gives_up(sim.tick) {
+            sim.take_back(owner, factory, kind);
+        }
+        true
+    }
+
+    fn line(&mut self, gun: bool) -> &mut Line {
+        if gun {
+            &mut self.guns
+        } else {
+            &mut self.support
+        }
+    }
+
+    /// Order a plant or an unlocking structure if there is anywhere for it.
+    fn order_support(&mut self, sim: &mut Sim, owner: u8, build: &AiBuild, spec: &BuildingSpec) {
+        if self.fits(sim, owner, spec) {
+            order(sim, owner, build);
+        } else {
+            self.support.next = sim.tick + RETRY;
         }
     }
 
     /// Run after them, so a defence never takes the place of a factory.
     pub(super) fn after(&mut self, sim: &mut Sim, ai: &SkirmishAi, rival: impl Fn(u8) -> bool) {
         let owner = ai.owner;
-        if sim.tick < self.next
+        if sim.tick < self.guns.next
             || !owns(sim, owner, Role::ConstructionYard)
             || !economy_stands(sim, ai)
             || army_wanted(sim, ai)
@@ -279,26 +400,29 @@ impl BasePlan {
             .filter(|b| b.owner == owner && !self.lists(b.kind))
             .count();
         let most = usize::from(self.count).min(others.saturating_mul(PER_BUILDING));
-        let room = self.posts.len() + usize::from(pending.is_some()) < most;
-        let mut next = sim.tick;
+        let standing = self.posts.len() - self.empty_bunkers(sim, owner);
+        let room = standing + usize::from(pending.is_some()) < most;
+        let rested = sim.tick >= self.support.next;
         // One order at each decision keeps the sums below simple.
-        if let Some(plant) = self.spare_plant(sim, ai, pending.unwrap_or(0), room) {
-            let site = self.site(sim, owner, &plant, Facing::Away, &rival);
-            if site.is_some() {
-                self.order_plant(sim, ai);
-                return;
+        if let Some((build, spec)) = self
+            .spare_plant(sim, ai, pending.unwrap_or(0), room)
+            .filter(|_| rested)
+        {
+            // Some defences run without one, so they do not wait for this.
+            if self.site(sim, owner, &spec, Facing::Away, &rival).is_some() {
+                order(sim, owner, build);
+            } else {
+                self.support.next = sim.tick + RETRY;
             }
-            // Some defences run without one.
-            next += RETRY;
-            self.next = next;
+            return;
         }
         if !room {
             return;
         }
         let busy = Factory::Building.yard_queue_full(sim.production_of(owner));
-        if let Some(build) = self.unlock(sim, ai).filter(|_| !busy) {
+        if let Some((build, spec)) = self.unlock(sim, ai).filter(|_| rested && !busy) {
             if build.cost <= spare_credits(sim, owner) && self.powers(sim, ai, build) {
-                order(sim, owner, build);
+                self.order_support(sim, owner, build, &spec);
                 return;
             }
             if self.posts.len() >= FIRST && self.powers(sim, ai, build) {
@@ -321,23 +445,23 @@ impl BasePlan {
             return;
         }
         // Look before paying. The spot is chosen again once it is built.
-        let site = self.site(sim, owner, &spec, Facing::Enemy, &rival);
-        self.next = if site.is_some() {
+        if self
+            .site(sim, owner, &spec, Facing::Enemy, &rival)
+            .is_some()
+        {
             order(sim, owner, build);
             self.wanted = None;
-            next
         } else {
-            sim.tick + RETRY
-        };
+            self.guns.next = sim.tick + RETRY;
+        }
     }
 
     /// The first structure on that list that is missing and can be built.
-    fn unlock<'a>(&self, sim: &Sim, ai: &'a SkirmishAi) -> Option<&'a AiBuild> {
+    fn unlock<'a>(&self, sim: &Sim, ai: &'a SkirmishAi) -> Option<(&'a AiBuild, BuildingSpec)> {
         (self.unlocks.iter())
             .filter(|&&kind| count(sim, ai.owner, kind) == 0)
             .filter_map(|&kind| ai.structure(kind))
-            .map(|(b, _)| b)
-            .find(|b| ai.allowed(sim, b))
+            .find(|(b, _)| ai.allowed(sim, b))
     }
 
     /// The choice already made, while it can still be built, or a new one.
@@ -355,7 +479,7 @@ impl BasePlan {
                 until: sim.tick + PATIENCE,
             });
             if self.wanted.is_none() {
-                self.next = sim.tick + RETRY;
+                self.guns.next = sim.tick + RETRY;
             }
         }
         ai.structure(self.wanted?.kind)
@@ -374,17 +498,25 @@ impl BasePlan {
 
     /// Note what was lost since the last decision and forget the oldest.
     fn observe(&mut self, sim: &Sim, owner: u8) {
+        let on_map = |(x, y)| (sim.terrain.as_ref()).is_none_or(|g| g.cell(x, y).is_some());
         let standing: BTreeMap<_, _> = (sim.buildings.iter())
-            .filter(|b| b.owner == owner && self.lists(b.kind))
-            .map(|b| (b.id, b.cell))
+            .filter(|b| b.owner == owner && self.lists(b.kind) && on_map(b.cell))
+            .take(MOST_POSTS)
+            .map(|b| {
+                let crew = u8::try_from(sim.occupants(b.id).len()).unwrap_or(u8::MAX);
+                let same = self.posts.get(&b.id).filter(|p| p.crew == crew);
+                let since = same.map_or(sim.tick, |p| p.since);
+                let cell = b.cell;
+                (b.id, Post { cell, crew, since })
+            })
             .collect();
         self.losses.retain(|l| l.until > sim.tick);
         let gone = self
             .posts
             .iter()
             .filter(|(id, _)| !standing.contains_key(id));
-        self.losses.extend(gone.map(|(_, &cell)| Loss {
-            cell,
+        self.losses.extend(gone.map(|(_, post)| Loss {
+            cell: post.cell,
             until: sim.tick + AVOID,
         }));
         let extra = self.losses.len().saturating_sub(MOST_LOSSES);
@@ -394,18 +526,18 @@ impl BasePlan {
 
     /// The plant to add, if there is not yet power to spare for the hungriest
     /// defence and money to spare for the plant.
-    fn spare_plant(
+    fn spare_plant<'a>(
         &self,
         sim: &Sim,
-        ai: &SkirmishAi,
+        ai: &'a SkirmishAi,
         pending: i64,
         room: bool,
-    ) -> Option<BuildingSpec> {
+    ) -> Option<(&'a AiBuild, BuildingSpec)> {
         let (build, spec) = ai.structure(self.plant?)?;
         let hungriest = (self.choices.iter())
             .filter_map(|c| ai.structure(c.kind))
             .map(|(b, _)| b)
-            .chain(self.unlock(sim, ai))
+            .chain(self.unlock(sim, ai).map(|(b, _)| b))
             .filter(|b| room && ai.allowed(sim, b))
             .map(|b| drain(b.product))
             .max()
@@ -414,22 +546,13 @@ impl BasePlan {
         (supply - load < self.surplus + pending + hungriest
             && self.can_order_plant(sim, ai, build)
             && build.cost <= spare_credits(sim, ai.owner))
-        .then_some(spec)
+        .then_some((build, spec))
     }
 
     fn can_order_plant(&self, sim: &Sim, ai: &SkirmishAi, build: &AiBuild) -> bool {
         let owned = count(sim, ai.owner, build.kind);
         let busy = Factory::Building.yard_queue_full(sim.production_of(ai.owner));
         !busy && owned < MOST_PLANTS && ai.allowed(sim, build)
-    }
-
-    fn order_plant(&self, sim: &mut Sim, ai: &SkirmishAi) {
-        let Some((build, _)) = self.plant.and_then(|kind| ai.structure(kind)) else {
-            return;
-        };
-        if self.can_order_plant(sim, ai, build) {
-            order(sim, ai.owner, build);
-        }
     }
 
     /// What can be built and powered now, whatever it costs.
@@ -469,14 +592,33 @@ impl BasePlan {
         })
     }
 
-    /// A bunker is empty until soldiers walk in, so one is built at a time.
+    /// A bunker is empty until soldiers walk in, so one is filled at a time.
+    /// Soldiers may never reach the first, so after a while a second is tried
+    /// somewhere else. If that stays empty as well none are coming, and a third
+    /// would do nothing either.
     fn finds_crew(&self, sim: &Sim, owner: u8) -> bool {
+        let filling = |b: &crate::Building| {
+            sim.garrison_capacity(b) > Some(sim.occupants(b.id).len())
+                && (self.posts.get(&b.id)).is_none_or(|p| sim.tick - p.since.min(sim.tick) < CREW)
+        };
         owns(sim, owner, Role::Barracks)
-            && !sim.buildings.iter().any(|b| {
-                b.owner == owner
-                    && self.choices.iter().any(|c| c.crewed && c.kind == b.kind)
-                    && sim.garrison_capacity(b) > Some(sim.occupants(b.id).len())
-            })
+            && !self.bunkers(sim, owner).any(filling)
+            && self.empty_bunkers(sim, owner) < MOST_EMPTY
+    }
+
+    fn bunkers<'a>(&'a self, sim: &'a Sim, owner: u8) -> impl Iterator<Item = &'a crate::Building> {
+        let crewed = |kind| self.choices.iter().any(|c| c.crewed && c.kind == kind);
+        (sim.buildings.iter()).filter(move |b| b.owner == owner && crewed(b.kind))
+    }
+
+    /// Bunkers that have waited too long. They protect nothing, so they do not
+    /// use up the count. No more than are tried at once are left out of it.
+    fn empty_bunkers(&self, sim: &Sim, owner: u8) -> usize {
+        self.bunkers(sim, owner)
+            .filter_map(|b| self.posts.get(&b.id))
+            .filter(|p| p.crew == 0 && sim.tick - p.since.min(sim.tick) >= CREW)
+            .count()
+            .min(MOST_EMPTY)
     }
 
     /// The kind of force most of the enemy's money is in, give or take the
@@ -509,12 +651,19 @@ impl BasePlan {
         best.0
     }
 
-    pub(super) fn validate(&self) -> Result<(), SaveError> {
+    pub(super) fn validate(&self, sim: &Sim, ai: &SkirmishAi) -> Result<(), SaveError> {
         let kinds: BTreeSet<_> = self.kinds().collect();
+        let unlocks: BTreeSet<_> = self.unlocks.iter().collect();
+        let builds =
+            |kind: u16, factory| ai.structure(kind).is_some_and(|b| b.0.factory == factory);
         require(
             (1..=MOST_CHOICES).contains(&self.choices.len())
                 && kinds.len() == self.choices.len()
+                && kinds.iter().all(|&kind| ai.structure(kind).is_some())
                 && self.unlocks.len() <= MOST_CHOICES
+                && unlocks.len() == self.unlocks.len()
+                && (self.unlocks.iter()).all(|&kind| builds(kind, Factory::Building))
+                && (self.plant).is_none_or(|kind| builds(kind, Factory::Building))
                 && (self.choices.iter().flat_map(|c| c.values)).all(|n| i64::from(n) <= MOST_VALUE)
                 && (1..=MOST_DEFENCES).contains(&i64::from(self.count))
                 && self.fudge <= 100
@@ -522,19 +671,25 @@ impl BasePlan {
             "invalid base defence plan",
         )?;
         require(
-            self.worth
-                .values()
-                .all(|w| (1..=MAX_STAT).contains(&w.cost)),
+            self.worth.len() <= MOST_WORTHS
+                && (self.worth.values()).all(|w| (1..=MAX_STAT).contains(&w.cost)),
             "invalid unit value in a base defence plan",
         )?;
-        let soon = |tick: u64| tick < u64::MAX / 2 + AVOID;
+        let tick = sim.tick;
+        let on_map = |(x, y)| (sim.terrain.as_ref()).is_none_or(|g| g.cell(x, y).is_some());
         require(
-            soon(self.next)
+            self.guns.valid(tick)
+                && self.support.valid(tick)
                 && self.wanted.is_none_or(|w| {
-                    (self.lists(w.kind) || self.unlocks.contains(&w.kind)) && soon(w.until)
+                    (self.lists(w.kind) || self.unlocks.contains(&w.kind))
+                        && w.until <= tick.saturating_add(PATIENCE)
                 })
+                && self.posts.len() <= MOST_POSTS
+                && (self.posts.iter())
+                    .all(|(&id, p)| id < sim.next_id && on_map(p.cell) && p.since <= tick)
                 && self.losses.len() <= MOST_LOSSES
-                && self.losses.iter().all(|l| soon(l.until)),
+                && (self.losses.iter())
+                    .all(|l| on_map(l.cell) && l.until <= tick.saturating_add(AVOID)),
             "invalid base defence history",
         )
     }
@@ -569,8 +724,8 @@ impl BasePlan {
             h.write_u64(y.into());
         };
         cell((0, 0), self.posts.len() as u64);
-        for (&id, &at) in &self.posts {
-            cell(at, id.into());
+        for (&id, p) in &self.posts {
+            cell(p.cell, id.into());
         }
         cell((0, 0), self.losses.len() as u64);
         for l in &self.losses {
@@ -581,7 +736,12 @@ impl BasePlan {
             .map_or((u64::MAX, 0), |w| (w.kind.into(), w.until));
         h.write_u64(wanted.0);
         h.write_u64(wanted.1);
-        h.write_u64(self.next);
+        for p in self.posts.values() {
+            h.write_u64(p.crew.into());
+            h.write_u64(p.since);
+        }
+        self.guns.hash(h);
+        self.support.hash(h);
     }
 }
 
@@ -660,6 +820,7 @@ fn worths(kinds: &[String], rules: &Rules) -> BTreeMap<u16, Worth> {
             let cost = t.cost.filter(|n| (1..=MAX_STAT).contains(n))?;
             Some((kind, Worth { force, cost }))
         })
+        .take(MOST_WORTHS)
         .collect()
 }
 
