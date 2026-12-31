@@ -99,8 +99,7 @@ struct Unit {
 fn spawn_all(sim: &mut Sim, units: &[Unit]) -> (Vec<u32>, Vec<Event>) {
     let mut commands = Vec::new();
     let mut ids = Vec::new();
-    let mut id = sim.next_id_peek();
-    for unit in units {
+    for (id, unit) in (sim.next_id_peek()..).zip(units) {
         commands.push(Command::Spawn {
             kind: unit.kind,
             x: Fix::from_int(unit.x),
@@ -116,7 +115,6 @@ fn spawn_all(sim: &mut Sim, units: &[Unit]) -> (Vec<u32>, Vec<Event>) {
             owner: unit.owner,
         });
         ids.push(id);
-        id += 1;
     }
     sim.step(&commands);
     (ids, sim.drain_events())
@@ -791,7 +789,8 @@ fn a_changed_charge_table_changes_the_hash_and_a_damaged_one_is_refused() {
         assert_ne!(loaded.state_hash(), hash);
         assert!(loaded.save_bytes().is_ok());
     }
-    let damaged: [(&str, fn(&mut serde_json::Value)); 10] = [
+    type Damage = fn(&mut serde_json::Value);
+    let damaged: [(&str, Damage); 10] = [
         ("zero damage", |j| {
             j["charge_turrets"]["0"]["damage"] = 0.into();
         }),
