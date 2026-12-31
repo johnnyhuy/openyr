@@ -169,3 +169,103 @@ fn a_map_can_ban_a_defence() {
     let session = setup(&mut fs, &map, &rules, &overlays, 7).unwrap();
     assert_eq!(planned(&session), Some((20, vec!["GAPILL"])));
 }
+
+const RULES: &str = "[BuildingTypes]\n0=Dome\n1=Gun\n2=Coil\n3=Hall\n\
+    [Gun]\nPrimary=Round\nAntiArmorValue=9\n[Coil]\nPrimary=Round\nAntiArmorValue=9\n\
+    [Hall]\nPrimary=Round\nAntiArmorValue=9\n\
+    [Round]\nDamage=20\nROF=15\nRange=6\nSpeed=60\nProjectile=Shell\nWarhead=AP\n[Shell]\nAG=yes\n\
+    [AP]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n\
+    [AI]\nAlliedBaseDefenses=Gun,Coil\n[General]\nAlliedBaseDefenseCounts=9,9,9\n";
+
+/// What a computer that starts with nothing to build is offered, by name, and
+/// what it plans. The coil needs the dome and the hall is no defence.
+fn armed(changes: &str) -> (Vec<String>, Option<Vec<String>>) {
+    let rules = Rules::load(
+        &IniFile::parse(&format!("{RULES}{changes}")),
+        &IniFile::default(),
+    );
+    let kinds: Vec<String> = ["Dome", "Gun", "Coil", "Hall"].map(str::to_owned).to_vec();
+    let mut sim = Sim::new(5);
+    sim.configure_target_rules(&kinds, &rules);
+    sim.configure_defences(&kinds, &rules);
+    let catalog = kinds.iter().map(|id| {
+        let factory = match id.as_str() {
+            "Gun" | "Coil" => Factory::Defence,
+            _ => Factory::Building,
+        };
+        Buildable {
+            id: id.clone(),
+            name: id.clone(),
+            category: Default::default(),
+            factory,
+            cost: 100,
+            ticks: 60,
+            cameo: None,
+            prerequisite: if id == "Coil" {
+                vec!["Dome".into()]
+            } else {
+                Vec::new()
+            },
+            product: yr_sim::Product::Building(yr_sim::BuildingSpec {
+                w: 1,
+                h: 1,
+                hp: 100,
+                armor: 0,
+                power: 0,
+                role: yr_sim::Role::Combat,
+                adjacent: 2,
+                base_normal: false,
+                free_unit: None,
+                slaves: None,
+            }),
+        }
+    });
+    let mut controllers = [SkirmishAi::new(
+        yr_sim::OWNER_ENEMY,
+        yr_sim::OWNER_PLAYER,
+        Vec::new(),
+    )];
+    let config = MatchConfig::default();
+    let catalogs = [catalog.collect()];
+    arm(
+        &mut sim,
+        &mut controllers,
+        &catalogs,
+        &rules,
+        &kinds,
+        &config,
+    )
+    .unwrap();
+    let ai = sim.ai().unwrap();
+    let name = |kind: u16| kinds[usize::from(kind)].clone();
+    (
+        ai.offered().map(|(_, kind)| name(kind)).collect(),
+        ai.base_plan().map(|plan| plan.kinds().map(name).collect()),
+    )
+}
+
+#[test]
+fn a_computer_is_offered_only_what_its_plan_uses() {
+    let offered = |changes: &str, names: &[&str], plan: Option<&[&str]>| {
+        let owned = |l: &[&str]| l.iter().map(|&n| n.to_owned()).collect::<Vec<_>>();
+        assert_eq!(armed(changes), (owned(names), plan.map(owned)), "{changes}");
+    };
+    offered("", &["Gun", "Dome", "Coil"], Some(&["Gun", "Coil"]));
+    // Rules that ask for no defences.
+    for none in [
+        "[General]\nAlliedBaseDefenseCounts=9,0,9\n",
+        "[General]\nAlliedBaseDefenseCounts=9\n",
+        "[Gun]\nAntiArmorValue=0\n[Coil]\nAntiArmorValue=-1\n",
+        "[AI]\nAlliedBaseDefenses=Hall\n",
+        "[AI]\nAlliedBaseDefenses=\n",
+    ] {
+        offered(none, &[], None);
+    }
+    // One that would never be chosen brings nothing it needs.
+    offered("[Coil]\nAntiArmorValue=0\n", &["Gun"], Some(&["Gun"]));
+    offered(
+        "[AI]\nAlliedBaseDefenses=Hall,Gun\n",
+        &["Gun"],
+        Some(&["Gun"]),
+    );
+}

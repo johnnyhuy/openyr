@@ -19,6 +19,12 @@ const MOST_MINERS: usize = 4;
 const MOST_REACH: u8 = 8;
 pub(super) const MOST_SITES: usize = 4096;
 
+#[cfg(test)]
+thread_local! {
+    /// Searches made by this test so far.
+    pub(super) static SEARCHES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 /// Which side of the base to fill first.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Facing {
@@ -140,6 +146,8 @@ impl BasePlan {
 
     /// Cells within reach of the base, before any of them is checked.
     pub(super) fn candidates(&self, sim: &Sim, owner: u8, spec: &BuildingSpec) -> Vec<(u16, u16)> {
+        #[cfg(test)]
+        SEARCHES.set(SEARCHES.get() + 1);
         let reach = u16::from(spec.adjacent.min(MOST_REACH));
         let from = |at: u16, size: u16| at.saturating_sub(reach.saturating_add(size.max(1)));
         let to = |at: u16, size: u16| at.saturating_add(size).saturating_add(reach);

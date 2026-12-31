@@ -201,6 +201,15 @@ fn plan(s: &Sim) -> &BasePlan {
     s.ai().unwrap().base_plan().unwrap()
 }
 
+/// Paid for and finished, but not placed yet.
+fn finished(s: &mut Sim, kind: u16) {
+    let done = build(kind);
+    order(s, E, &done);
+    let queue = &mut s.economies.get_mut(&E).unwrap().production;
+    let o = queue.iter_mut().find(|o| o.kind == kind).unwrap();
+    (o.progress, o.paid) = (o.total(), o.cost);
+}
+
 /// Ground units far from the base and out of the fight.
 fn army(s: &mut Sim, kind: u16, count: i32) {
     for i in 0..count {
@@ -574,6 +583,85 @@ fn the_first_plant_goes_where_it_always_did() {
 }
 
 #[test]
+fn an_extra_plant_finished_with_a_defence_still_keeps_the_lanes_clear() {
+    // The refinery stands where the ordinary search looks first.
+    let base = [
+        (0, 30, 30),
+        (1, 34, 30),
+        (2, 24, 27),
+        (3, 30, 36),
+        (4, 36, 34),
+    ];
+    let mut s = based(LIST, &base);
+    s.set_credits_of(E, 0);
+    let plants = |s: &Sim| -> Vec<_> {
+        (s.buildings
+            .iter()
+            .filter(|b| b.owner == E && b.kind == PLANT))
+        .map(|b| b.cell)
+        .collect()
+    };
+    let old = plants(&s);
+    finished(&mut s, PLANT);
+    let mut usual = s.clone();
+    let mut ai = usual.ai().unwrap().clone();
+    ai.set_base_plan(None);
+    usual.set_ai(Some(ai));
+    finished(&mut s, PILL);
+    let added = |s: &mut Sim, ticks| {
+        run(s, ticks);
+        let new = plants(s).into_iter().find(|p| !old.contains(p));
+        new.expect("a second plant")
+    };
+    // Four cells wide and three high, with two kept clear all round.
+    let beside = |(x, y)| x + 2 > 22 && x < 30 && y + 2 > 25 && y < 32;
+    assert!(beside(added(&mut usual, 60)));
+    let at = added(&mut s, 90);
+    assert!(!beside(at), "{at:?}");
+    assert_eq!(posts(&s, E).len(), 1, "the defence follows");
+}
+
+#[test]
+fn one_decision_looks_for_one_place_at_most() {
+    let mut s = based(LIST, &BASE);
+    army(&mut s, TANK, 4);
+    let mut most = 0;
+    for _ in 0..12_000 {
+        sites::SEARCHES.set(0);
+        s.step(&[]);
+        most = most.max(sites::SEARCHES.get());
+    }
+    assert_eq!(most, 1);
+}
+
+#[test]
+fn weighing_the_enemy_draws_three_numbers_and_a_choice_one_more() {
+    let draws = |fudge: &str, list: &str| {
+        let extra = (LIST.replace("Pill,Coil,Sam", list))
+            .replace("Fudge=0,0,0", &format!("Fudge=0,{fudge},0"));
+        let mut s = based(&extra, &BASE);
+        s.step(&[place(PLANT, 40, 30, E)]);
+        army(&mut s, TANK, 4);
+        let mut ai = s.ai().unwrap().clone();
+        let plan = ai.base_plan.take().unwrap();
+        let mut after = s.clone();
+        let picked = plan.pick(&mut after, &ai, &|o| o == P);
+        let next = after.next_random();
+        let mut n = 0;
+        while s.next_random() != next {
+            n += 1;
+            assert!(n < 9);
+        }
+        (picked, n)
+    };
+    assert_eq!(draws("25", "Pill"), (Some(PILL), 4));
+    assert_eq!(draws("0", "Pill"), (Some(PILL), 1));
+    // Nothing on the list does anything to a tank.
+    assert_eq!(draws("25", "Sam"), (None, 3));
+    assert_eq!(draws("0", "Sam"), (None, 0));
+}
+
+#[test]
 fn a_radar_bought_for_a_defence_waits_for_spare_money_and_power() {
     let few: Vec<_> = BASE.iter().copied().filter(|b| b.0 != 5).collect();
     let with_dome = |credits| {
@@ -911,6 +999,9 @@ fn a_hostile_save_is_refused() {
         Box::new(|p| p.choices.clear()),
         Box::new(|p| p.choices = vec![p.choices[0].clone(); 2]),
         Box::new(|p| p.choices[0].kind = 900),
+        // The yard builds this one, but not as a defence.
+        Box::new(|p| p.choices[0].kind = 5),
+        Box::new(|p| p.choices[0].values = [0; 3]),
         Box::new(|p| p.choices[0].values[1] = MOST_VALUE as u32 + 1),
         Box::new(|p| p.count = 0),
         Box::new(|p| p.count = MOST_DEFENCES as u16 + 1),
@@ -949,6 +1040,7 @@ fn a_hostile_save_is_refused() {
         }),
         Box::new(|p| p.posts = BTreeMap::from([(1, post((60_000, 60_000)))])),
         Box::new(|p| p.posts = BTreeMap::from([(u32::MAX, post((1, 1)))])),
+        Box::new(|p| p.posts = BTreeMap::from([(0, post((1, 1)))])),
         Box::new(move |p| {
             let since = tick + 1;
             p.posts = BTreeMap::from([(
@@ -972,7 +1064,7 @@ fn a_hostile_save_is_refused() {
     let mut plan = *ai.base_plan.clone().unwrap();
     plan.guns.next = tick + REST * u64::from(MOST_RESTS);
     plan.losses = vec![loss((1, 1), tick + AVOID); MOST_LOSSES];
-    plan.posts = (0..MOST_POSTS as u32)
+    plan.posts = (1..=MOST_POSTS as u32)
         .map(|id| (id, post((1, 1))))
         .collect();
     let mut most = ai.clone();

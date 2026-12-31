@@ -34,14 +34,20 @@ pub(super) fn arm(
             Side::Soviet => &lists.soviet,
             Side::Yuri => &lists.third,
         };
-        let before: Vec<_> = controller.offered().collect();
         let useful = |id: &&String| {
-            (kinds.iter().position(|kind| kind.eq_ignore_ascii_case(id)))
-                .and_then(|kind| u16::try_from(kind).ok())
-                .is_some_and(|kind| sim.defence_needs_crew(kind).is_some())
+            let named = |b: &&Buildable| b.id.eq_ignore_ascii_case(id);
+            let defence = |b: &Buildable| b.factory == Factory::Defence;
+            let kind = kinds.iter().position(|kind| kind.eq_ignore_ascii_case(id));
+            catalog.iter().find(named).is_some_and(defence)
+                && (kind.and_then(|kind| u16::try_from(kind).ok()))
+                    .zip(rules.techno(id))
+                    .is_some_and(|(kind, t)| BasePlan::useful(sim, kind, t))
         };
+        // Without a plan the ordinary orders would build all of these, so they
+        // are only offered along with one.
+        let mut armed = controller.clone();
         let mut supply = TeamSupply {
-            controller,
+            controller: &mut armed,
             catalog,
             rules,
             kinds,
@@ -51,12 +57,16 @@ pub(super) fn arm(
         for id in side.buildings.iter().filter(useful) {
             supply.offer(id, 0);
         }
-        let added: Vec<_> = (controller.offered())
+        let Some(plan) = BasePlan::load(sim, &armed, kinds, rules, side, NORMAL) else {
+            continue;
+        };
+        let before: Vec<_> = controller.offered().collect();
+        let added: Vec<_> = (armed.offered())
             .filter(|offer| offer.0 == Factory::Building && !before.contains(offer))
             .map(|(_, kind)| kind)
             .collect();
-        let plan = BasePlan::load(sim, controller, kinds, rules, side, NORMAL);
-        controller.set_base_plan(plan.map(|plan| plan.unlock_with(added)));
+        armed.set_base_plan(Some(plan.unlock_with(added)));
+        *controller = armed;
     }
     install_computers(sim, controllers)
 }

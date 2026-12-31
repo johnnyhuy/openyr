@@ -157,8 +157,9 @@ how far apart they stand or how it pays for them.
 ### What OpenYR chose
 
 A match has no difficulty setting, so every computer uses the middle number.
-A defence is planned only if it can fire in OpenYR. None on the third list
-can yet, so a Yuri computer plans nothing.
+A defence is planned only if it can fire in OpenYR and has a value against
+something. None on the third list can fire yet, so a Yuri computer plans
+nothing. A computer without a plan is offered nothing it did not build before.
 
 The other choices are constants in `ai/defences.rs` and `ai/defences/sites.rs`.
 
@@ -198,9 +199,11 @@ built, because it would do nothing either. Empty bunkers do not use up the
 count, so other defences take their place, and bunkers start again once
 soldiers go in.
 
-Only a new choice draws from the match's random numbers, and then four times,
-or once when the fudge is 0. The computer does not keep to a type's build
-limit. Limits hold rules that ask for hundreds of defences or for negative and
+Only weighing the enemy for a new choice draws from the match's random
+numbers. The three estimates take one each, or none when the fudge is 0. The
+choice takes one more if a defence that can be built now answers that force.
+If none does, nothing is chosen and the enemy is weighed again after 300
+ticks. The computer does not keep to a type's build limit. Limits hold rules that ask for hundreds of defences or for negative and
 huge values. One decision looks for one place at most, among no more than
 4,096 cells.
 

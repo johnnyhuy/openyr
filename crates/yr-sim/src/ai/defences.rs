@@ -79,6 +79,20 @@ struct Choice {
     crewed: bool,
 }
 
+impl Choice {
+    /// None for a building that cannot fire or that answers nothing.
+    fn of(sim: &Sim, kind: u16, t: &TechnoType) -> Option<Self> {
+        let weight = |n: Option<i64>| n.unwrap_or(0).clamp(0, MOST_VALUE) as u32;
+        let values = [t.anti_armor_value, t.anti_infantry_value, t.anti_air_value].map(weight);
+        let crewed = sim.defence_needs_crew(kind)?;
+        (values != [0; 3]).then_some(Self {
+            kind,
+            values,
+            crewed,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Loss {
@@ -216,6 +230,11 @@ impl SkirmishAi {
 }
 
 impl BasePlan {
+    /// Whether a plan can choose this kind of defence in this match.
+    pub fn useful(sim: &Sim, kind: u16, t: &TechnoType) -> bool {
+        Choice::of(sim, kind, t).is_some()
+    }
+
     /// Keep the listed buildings that this controller can build and that can
     /// fire. None is left when the rules plan nothing useful.
     pub fn load(
@@ -228,7 +247,6 @@ impl BasePlan {
     ) -> Option<Self> {
         let d = &rules.globals.base_defences;
         let count = side.counts.get(level)?.clamp(0, MOST_DEFENCES) as u16;
-        let weight = |n: Option<i64>| n.unwrap_or(0).clamp(0, MOST_VALUE) as u32;
         let mut seen = BTreeSet::new();
         let choices: Vec<_> = side
             .buildings
@@ -237,16 +255,11 @@ impl BasePlan {
                 let index = kinds.iter().position(|k| k.eq_ignore_ascii_case(id))?;
                 let kind = u16::try_from(index).ok()?;
                 let t = rules.techno(id)?;
-                ai.structure(kind)?;
-                let crewed = sim.defence_needs_crew(kind)?;
-                seen.insert(kind).then_some(Choice {
-                    kind,
-                    values: [t.anti_armor_value, t.anti_infantry_value, t.anti_air_value]
-                        .map(weight),
-                    crewed,
-                })
+                ai.structure(kind)
+                    .filter(|(b, _)| b.factory == Factory::Defence)?;
+                let choice = Choice::of(sim, kind, t)?;
+                seen.insert(kind).then_some(choice)
             })
-            .filter(|c| c.values != [0; 3])
             .take(MOST_CHOICES)
             .collect();
         if choices.is_empty() || count == 0 {
@@ -308,8 +321,10 @@ impl BasePlan {
         if !owns(sim, owner, Role::ConstructionYard) {
             return false;
         }
-        let looked = self.place(sim, owner, Factory::Defence, &rival)
-            || self.place(sim, owner, Factory::Building, &rival);
+        // The ordinary orders place any structure left waiting here, wherever
+        // it fits. They leave a defence alone, so that one can wait its turn.
+        let looked = self.place(sim, owner, Factory::Building, &rival)
+            || self.place(sim, owner, Factory::Defence, &rival);
         let (supply, load) = sim.power_of(owner);
         if looked || supply >= load || tick < self.support.next {
             return looked;
@@ -664,7 +679,8 @@ impl BasePlan {
         require(
             (1..=MOST_CHOICES).contains(&self.choices.len())
                 && kinds.len() == self.choices.len()
-                && kinds.iter().all(|&kind| ai.structure(kind).is_some())
+                && kinds.iter().all(|&kind| builds(kind, Factory::Defence))
+                && self.choices.iter().all(|c| c.values != [0; 3])
                 && self.unlocks.len() <= MOST_CHOICES
                 && unlocks.len() == self.unlocks.len()
                 && (self.unlocks.iter()).all(|&kind| builds(kind, Factory::Building))
@@ -690,8 +706,9 @@ impl BasePlan {
                         && w.until <= tick.saturating_add(PATIENCE)
                 })
                 && self.posts.len() <= MOST_POSTS
-                && (self.posts.iter())
-                    .all(|(&id, p)| id < sim.next_id && on_map(p.cell) && p.since <= tick)
+                && (self.posts.iter()).all(|(id, p)| {
+                    (1..sim.next_id).contains(id) && on_map(p.cell) && p.since <= tick
+                })
                 && self.losses.len() <= MOST_LOSSES
                 && (self.losses.iter())
                     .all(|l| on_map(l.cell) && l.until <= tick.saturating_add(AVOID)),
