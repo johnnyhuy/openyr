@@ -1324,4 +1324,6 @@ fn split_beams_stay_hidden_without_sight() {
     };
     app.effects.update_with_bank(s, &[near], None);
     assert_eq!(app.effects.beams.len(), 1, "a split in sight is drawn");
+    // The split keeps the firer's house for house-coloured beams.
+    assert_eq!(app.effects.beams[0].owner, OWNER_ENEMY);
 }

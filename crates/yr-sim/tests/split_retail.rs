@@ -60,6 +60,11 @@ fn installed_split_values_match_the_hand_read_table() {
         assert_eq!(spec.damage, damage, "{weapon}");
         assert_eq!(spec.range, Fix::from_int(range), "{weapon}");
     }
+    // The split weapons are registered even though no techno fires them:
+    // the loader follows the chain from the parent projectiles.
+    for weapon in ["CometFragment", "SuperCometFragment", "TeslaFragment"] {
+        assert!(rules.weapons.get(weapon).unwrap().defined, "{weapon}");
+    }
     // The fragment projectiles split no further.
     for projectile in ["SmallCometP", "SmallTeslaP"] {
         assert_eq!(
@@ -185,4 +190,50 @@ fn a_retail_prism_hit_splits_and_an_elite_one_splits_twice() {
         }
         assert_eq!(splits.len(), n_first + n_second, "{weapon} total");
     }
+    // The elite Tesla bolt splits twice through Electricbounce.
+    let mut sim = Sim::new(11);
+    sim.set_terrain(yr_sim::TerrainGrid::new(0, 0, 40, 24));
+    sim.configure_split_shots(&kinds, &rules);
+    let bolt = WeaponSpec::from_rules(&rules, "ElectricBoltE").unwrap();
+    let mut commands: Vec<Command> = Vec::new();
+    let mut next = sim.next_id_peek();
+    let mut spawn = |x: i32, y: i32, owner: u8, weapon: Option<WeaponSpec>| {
+        let id = next;
+        next += 1;
+        commands.push(Command::Spawn {
+            kind: 1,
+            x: Fix::from_int(x),
+            y: Fix::from_int(y),
+            loco: yr_sim::terrain::Loco::Track,
+            speed: Fix::ZERO,
+            hp: 10000,
+            armor: 0,
+            weapon,
+        });
+        commands.push(Command::AssignOwner { id, owner });
+        id
+    };
+    let shooter = spawn(5, 10, OWNER_PLAYER, Some(bolt));
+    let primary = spawn(10, 10, OWNER_ENEMY, None);
+    for (x, y) in [(11, 10), (10, 11), (11, 11)] {
+        spawn(x, y, OWNER_ENEMY, None);
+    }
+    sim.step(&commands);
+    let mut events = sim.drain_events();
+    sim.step(&[Command::Attack {
+        id: shooter,
+        target: primary,
+    }]);
+    events.extend(sim.drain_events());
+    let splits: Vec<i64> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::SplitImpact {
+                origin: Some(o), ..
+            } => Some(o.damage),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(splits.len(), 2, "two TeslaFragment shots: {events:?}");
+    assert!(splits.iter().all(|&d| d == 30), "TeslaFragment damage: {splits:?}");
 }

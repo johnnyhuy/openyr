@@ -1937,8 +1937,8 @@ scope = "The split shots of Electricbounce and SuperCometP"
 state = "implemented"
 issue = 1804
 groups = ["combat"]
-target = "yr-sim --lib"
-test = "prism_hit_splits_to_five_others_once_each_in_fixed_order"
+target = "yr-sim --test split_retail"
+test = "a_retail_prism_hit_splits_and_an_elite_one_splits_twice"
 
 [[scenario]]
 scope = "The gattling stages of elite weapons"

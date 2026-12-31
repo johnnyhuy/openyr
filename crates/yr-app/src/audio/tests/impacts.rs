@@ -1,6 +1,6 @@
 use super::*;
 use std::collections::BTreeSet;
-use yr_sim::ShotOrigin;
+use yr_sim::{Fix, ShotOrigin};
 
 #[test]
 fn retail_impact_audio_matches_the_selected_animation_across_all_weapon_slots() {
@@ -322,6 +322,23 @@ fn split_impacts_play_the_split_weapons_report_at_the_split_target() {
         return;
     };
     let (target, x, y) = (unit.id, unit.x, unit.y);
+    // A split where the player has no sight stays silent.
+    let hidden = CaptureDir::new();
+    let mut audio =
+        AudioScene::capture(root, "EB1.MMX", &session, hidden.0.to_str().unwrap()).unwrap();
+    audio.update(
+        &session,
+        &[Event::SplitImpact {
+            target,
+            x: Fix::from_int(200),
+            y: Fix::from_int(200),
+            from: (Fix::from_int(199), Fix::from_int(200)),
+            origin: Some(tesla),
+        }],
+    );
+    audio.finish().unwrap();
+    let log = std::fs::read_to_string(hidden.0.join("audio-cues.tsv")).unwrap();
+    assert!(!log.contains("TeslaCoilAttack"), "hidden split: {log}");
     let capture = CaptureDir::new();
     let mut audio =
         AudioScene::capture(root, "EB1.MMX", &session, capture.0.to_str().unwrap()).unwrap();

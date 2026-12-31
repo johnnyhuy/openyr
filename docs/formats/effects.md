@@ -1870,8 +1870,11 @@ landed on, in the split weapon's own style. The same sight check applies, so
 a split in hidden ground draws nothing. One elite Prism Tank volley makes 21
 beams, so ten of them pass the 256 cap and the oldest beams go first. Split
 weapons play their own `Report` at the split target. `TeslaFragment` reports
-`TeslaCoilAttack` and the comet fragments report nothing. None of this has
-been compared with the original game. Randomness for electric bolt vertices and `LaserOuterSpread` comes from
+`TeslaCoilAttack` and the comet fragments report nothing. A split target
+also explodes with the split weapon's warhead art at the target, the way an
+ordinary impact does, so an elite Tesla split shows `TSTIMPCT` there and
+never at the parent impact. None of this has been compared with the
+original game. Randomness for electric bolt vertices and `LaserOuterSpread` comes from
 a pure hash of the draw tick and shooter ID, never the simulation RNG, so
 redraws on the same tick match and drawing never alters state hashes or saves.
 

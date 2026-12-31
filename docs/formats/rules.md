@@ -598,23 +598,35 @@ installed weapon fires that projectile. Both Kirov bomb weapons use
 `BlimpBombP`, which names no split weapon, so nothing in a new match can
 drop `BlimpBombPE` today and a unit test covers it instead.
 
-A hit splits only when the ground of the cell it hit holds infantry, a
-vehicle or a terrain object. A structure or bare ground never splits it.
-A shot at something in the air is judged by the ground below it, and the
-same will hold for bridges if bridges gain a ground layer. The pages do
-not say whether a flying aircraft counts as standing on that cell.
-OpenYR counts only the ground layer, so an aircraft in flight triggers
-nothing by itself.
+A hit splits only when the ground of the cell it hit holds infantry or
+a vehicle, and only when the point of impact is not inside a structure.
+A unit standing on a structure's own cell therefore splits nothing, and
+bare ground never splits. The simulation keeps no trees, and a wall is
+an overlay rather than an object, so neither triggers a split and
+neither takes damage from one. That is a gap against the pages, which
+count terrain objects. A shot at something in the air is judged by the
+ground below it, and the same will hold for bridges if bridges gain a
+ground layer. An aircraft in flight triggers nothing by itself.
 
 Each split shot takes a different object of a house that is not the
 firer's, structures included, nearest cells first, inside the split
-weapon's `Range`. Armour and `Immune=yes` do not affect the choice, and
-allied objects are never chosen. With `Range` of one cell or less no
+weapon's `Range`. The neutral house counts as a different house, so its
+objects are chosen. A garrisoned building is judged by the controller
+the firer can see, the same way ordinary targeting judges it, so a
+house held by the firer's own side is skipped. Nothing in the air is
+chosen. The pages count an aircraft standing on its pad and a soldier
+falling from a bridge or a dropped paratrooper as targets, and OpenYR
+cannot tell any of those apart from flight, so it leaves every aircraft
+out. Armour and `Immune=yes` do not affect the choice, and allied
+objects are never chosen. With `Range` of one cell or less no
 objects are taken at all. Shots left over land on random cells in the 5
-by 5 area around the impact, whether or not an ally stands there, and
-hurt nothing. A count of 0 fires once per object in range. A negative
-count fires that many less the distance in cells from the firer, or 3
-when the firer can no longer be found. A missing count reads as 1.
+by 5 area around the impact, whether or not an ally stands there. That
+they hurt nothing, even a unit standing on the cell, is an OpenYR
+choice, because the pages only say that allies are not checked for. A
+count of 0 fires once per object in range, and a missing count is 0 as
+well. A negative count fires that many less the distance in cells from
+the firer, or 3 when the firer can no longer be found. The distance is
+the larger of the two axis distances between the two cells.
 
 A parent warhead with `MindControl`, `IvanBomb`, `BombDisarm`,
 `ElectricAssault`, `DirectRocker`, `Parasite`, `Temporal`,
@@ -635,10 +647,9 @@ as before.
 
 Split shots apply at once on the tick the parent lands, even when the
 split weapon's own projectile would travel. They deal direct damage
-only. The split warhead's `CellSpread` does not apply, and no split shot
-damages a wall or a tree, because the simulation has no health for
-either. A wall or tree overlay still triggers a split and still blocks
-nothing. Units inside a transport or a garrisoned building are not on
+only, at the damage the firer's rank gives the split weapon, the same
+boost the parent weapon got. The split warhead's `CellSpread` does not
+apply. Units inside a transport or a garrisoned building are not on
 the ground and cannot be chosen. A unit walking out of a factory stands
 on the ground and can be. A shielded building can be chosen and then
 takes no damage, as with any other hit. Later volleys in the same tick
@@ -667,7 +678,14 @@ fingerprint, keyed by the parent weapon. A save without them loads with
 the same bytes and hash and never splits, also after a restart, because
 the restart reads the saved profile back. Split plans are presentation
 free. They add no weapon to any type, so sight, targeting and the setup
-fingerprint do not change.
+fingerprint do not change. A save whose table the rules cannot make is
+refused at load. Each shot carries its firer's house from the moment it
+is fired, so a travelling shot still skips its own side after the firer
+dies. Shots saved before that field existed carry no house, and their
+splits fall back to looking the firer up, which is the one case where a
+dead firer's side can be hit. In a match with a split table the state
+hash covers the whole table and the weapon and house of every shot in
+flight. Matches without the table keep the earlier hash exactly.
 
 None of this has been compared with the original game. The trigger
 layer, the choice order, the reuse of the hit object, the single shot
