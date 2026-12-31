@@ -110,11 +110,15 @@ impl Sim {
         kinds.contains(&other.kind)
     }
 
+    pub(crate) fn can_crush(&self, vehicle: &Unit) -> bool {
+        vehicle.landing.is_none() && self.crushing.crushers.contains(&vehicle.kind)
+    }
+
     /// Mark everyone under the hull. The movement phase removes them after
     /// the step, so indices hold while a fast vehicle crosses several tiles.
     pub(crate) fn crush_underneath(&mut self, i: usize) {
         let vehicle = &self.units[i];
-        if vehicle.landing.is_some() || !self.crushing.crushers.contains(&vehicle.kind) {
+        if !self.can_crush(vehicle) {
             return;
         }
         let (by, tile) = (vehicle.id, garrison::cell(vehicle));

@@ -240,10 +240,13 @@ no entry, among them the Conscript. GGI alone sets `DeployedCrushable`,
 to no. `CrushSound` is `InfantrySquish` on 56 infantry types.
 
 A comment in the rules file gives the default of `Crushable` as no.
-OpenYR treats infantry without an entry as crushable. Seventeen explicit
-refusals would be redundant otherwise, and all 43 types without an
-entry name a sound for being crushed. The original game has not been
-checked for this default.
+OpenYR treats infantry without an entry as crushable, because that is how
+players describe the game. A [unit guide](https://planetcnc.gamespy.com/View5307.html?game=5&id=44&view=Strategies.Detail)
+recommends Grizzlies for squashing Conscripts, as with most infantry. The
+[manual text](https://cnc.fandom.com/wiki/Tesla_trooper_(Red_Alert_2)) lists
+immunity to enemy tanks as a strength of the Tesla Trooper. Seventeen
+explicit refusals would also be redundant if the default were no. This has
+not been checked in the original game.
 
 In a new match a crusher on the ground drives through crushable enemy
 infantry without waiting or planning a way around them. Everyone in the

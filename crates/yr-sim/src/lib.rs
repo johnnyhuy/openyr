@@ -1340,7 +1340,7 @@ impl Sim {
                 self.move_unit(i, routes.as_mut(), terrain, legacy);
             }
             let moved = (self.units[i].x, self.units[i].y) != from;
-            if moved && self.crushes_infantry() {
+            if moved && self.can_crush(&self.units[i]) {
                 self.crush_underneath(i);
                 // Remove the dead now. They cannot act later in this tick or
                 // hold the tile against the next unit to move.
