@@ -501,7 +501,7 @@ top of it.
 elite weapon. The missiles that `V3`, `DRED` and `BSUB` launch have elite
 values of their own. `V3RocketEliteDamage=400`, `DMislEliteDamage=600`,
 `CMislEliteDamage=250` and a warhead for each apply when the launcher is
-elite. OpenYR does not read them yet.
+elite. OpenYR does not read them yet (#1803).
 
 None of this has been compared with the original game. These are the
 choices OpenYR makes where the installed files do not decide.
@@ -511,8 +511,10 @@ choices OpenYR makes where the installed files do not decide.
   a weapon that the slot already has.
 - An elite name that does not resolve, or that cannot do damage where the
   usual weapon can, leaves the usual weapon in place.
-- A window uses `EliteOccupyWeapon`, then `OccupyWeapon`, then the first
-  weapon, which is the elite one if the type has it.
+- A window uses `EliteOccupyWeapon`, then `ElitePrimary`, then
+  `OccupyWeapon`, then the first weapon.
+  [ModEnc](https://modenc.renegadeprojects.com/EliteOccupyWeapon) documents
+  the first step. E1, E2 and INIT all name `EliteOccupyWeapon`.
 - The shot that earns the rank is an ordinary one, and the wait after it
   does not change. The next shot is an elite one. A round in the air keeps
   the damage, warhead, area and flight it left with.
@@ -529,9 +531,9 @@ choices OpenYR makes where the installed files do not decide.
 
 `SHK` and `TTNK` use the `Electricbounce` projectile as elites, which names
 a `ShrapnelWeapon` for its neighbours. OpenYR has no shrapnel, so the shot is
-a plain hit on one target. `SREF` has only numbered weapons and no passenger
-to choose one, so it still does not fire. The later gattling stages of `YTNK`
-and their elite versions are not modelled either.
+a plain hit on one target (#1804). `SREF` has only numbered weapons and no
+passenger to choose one, so it still does not fire (#1807). The later gattling
+stages of `YTNK` and their elite versions are not modelled either (#1808).
 
 ## Infantry group moves (#1116)
 

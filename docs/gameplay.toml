@@ -1111,7 +1111,7 @@ target = "yr-sim --lib"
 test = "an_elite_at_a_window_fires_its_window_weapon"
 
 [[scenario]]
-scope = "A window without EliteOccupyWeapon falls back to OccupyWeapon and then to the first weapon"
+scope = "A window without EliteOccupyWeapon uses ElitePrimary, and OccupyWeapon when there is no elite weapon it can fire"
 state = "approximate"
 issue = 1785
 groups = ["combat"]
@@ -1343,15 +1343,21 @@ target = "yr-app --lib"
 test = "restarting_keeps_the_saved_elite_weapons"
 
 [[scenario]]
-scope = "The arcs and shrapnel of Electricbounce and SuperCometP, and the gattling stages of elite weapons"
+scope = "The split shots of Electricbounce and SuperCometP"
 state = "missing"
-issue = 1785
+issue = 1804
+groups = ["combat"]
+
+[[scenario]]
+scope = "The gattling stages of elite weapons"
+state = "missing"
+issue = 1808
 groups = ["combat"]
 
 [[scenario]]
 scope = "The elite damage and warhead of the missiles that V3, DRED and BSUB launch"
 state = "missing"
-issue = 1785
+issue = 1803
 groups = ["combat"]
 
 [[scenario]]

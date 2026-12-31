@@ -221,8 +221,18 @@ fn a_window_without_a_name_of_its_own_follows_the_first_weapon() {
     let (mut sim, _, rifle) = posted("[Rifle]\nOccupyWeapon=none\n", Elite);
     let enemy = dummy(&mut sim, (14, 11));
     assert_eq!(volley(&mut sim, rifle, enemy).0, 33);
-    // With only the ordinary name, the window keeps it. 24 and 26.
+    // The elite name defaults to the first elite weapon, not to OccupyWeapon.
     let (mut sim, _, rifle) = posted("[Rifle]\nEliteOccupyWeapon=none\n", Elite);
+    let enemy = dummy(&mut sim, (14, 11));
+    assert_eq!(volley(&mut sim, rifle, enemy).0, 35);
+    // Without any elite name, the window keeps the ordinary one. 24 and 26.
+    let plain = "[Rifle]\nEliteOccupyWeapon=none\nElitePrimary=none\n";
+    let (mut sim, _, rifle) = posted(plain, Elite);
+    let enemy = dummy(&mut sim, (14, 11));
+    assert_eq!(volley(&mut sim, rifle, enemy).0, 23);
+    // It also keeps it when the first elite weapon cannot fire at a window.
+    let mute = "[Rifle]\nEliteOccupyWeapon=none\n[SmallE]\nDamage=30\nROF=0\n";
+    let (mut sim, _, rifle) = posted(mute, Elite);
     let enemy = dummy(&mut sim, (14, 11));
     assert_eq!(volley(&mut sim, rifle, enemy).0, 23);
     // Neither can a weapon that no window can fire take the place of one

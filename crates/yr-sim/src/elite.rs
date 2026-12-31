@@ -107,13 +107,18 @@ pub fn elite_type(rules: &Rules, t: &TechnoType) -> Option<TechnoType> {
             old.clone_from(new);
         }
     }
-    // A window falls back to the first weapon, which may be an elite one.
+    // `EliteOccupyWeapon` defaults to `ElitePrimary`. A type without an
+    // `OccupyWeapon` gets there through its first weapon.
     let window = |id: &&String| resolve_weapon(rules, id).is_some();
-    let named = t.elite_occupy_weapon.as_ref().filter(window);
+    let first = (elite.primary.as_ref())
+        .filter(|&id| t.occupy_weapon.is_some() && t.primary.as_ref() != Some(id));
+    let named = (t.elite_occupy_weapon.as_ref().filter(window))
+        .or(first.filter(window))
+        .cloned();
     let ordinary = t.occupy_weapon.as_ref().or(t.primary.as_ref());
     if ordinary.is_some_and(|id| window(&id)) {
         if named.is_some() {
-            elite.occupy_weapon = named.cloned();
+            elite.occupy_weapon = named;
         } else if elite.occupy_weapon.is_none() && !elite.primary.iter().any(|id| window(&id)) {
             elite.occupy_weapon.clone_from(&t.primary);
         }
