@@ -2,6 +2,8 @@
 use super::*;
 use crate::FiringStance;
 
+mod elites;
+
 const NAMES: [&str; 12] = [
     "Tank", "Rifle", "Mortar", "Volley", "Rack", "Van", "Truck", "Office", "Plain", "Medic",
     "Barrel", "Dummy",
