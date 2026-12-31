@@ -499,3 +499,96 @@ fn a_gattling_plays_the_report_of_the_stage_that_fired() {
         assert_eq!(muzzles.elite_weapon(0, gun(false)), None);
     }
 }
+
+#[test]
+fn a_gattling_cannon_plays_the_report_of_the_stage_that_fired() {
+    use yr_sim::{terrain::Loco, Fix, Role, TerrainGrid};
+    // Three ticks a stage and one shot a tick, on the ground and in the air.
+    const RULES: &str = "[BuildingTypes]\n0=Cannon\n1=Plant\n\
+        [Cannon]\nPowered=yes\nIsGattling=yes\nWeaponCount=6\nWeaponStages=3\n\
+        Weapon1=G1\nWeapon2=A1\nWeapon3=G2\nWeapon4=A2\nWeapon5=G3\nWeapon6=A3\n\
+        Stage1=3\nStage2=6\nStage3=9\nRateUp=1\nRateDown=1\n\
+        [Plant]\n\
+        [G1]\nDamage=1\nROF=1\nRange=6\nProjectile=Low\nWarhead=AP\nReport=Low1\n\
+        [G2]\nDamage=1\nROF=1\nRange=6\nProjectile=Low\nWarhead=AP\nReport=Low2\n\
+        [G3]\nDamage=1\nROF=1\nRange=6\nProjectile=Low\nWarhead=AP\nReport=Low3\n\
+        [A1]\nDamage=1\nROF=1\nRange=9\nProjectile=High\nWarhead=AP\nReport=High1\n\
+        [A2]\nDamage=1\nROF=1\nRange=9\nProjectile=High\nWarhead=AP\nReport=High2\n\
+        [A3]\nDamage=1\nROF=1\nRange=9\nProjectile=High\nWarhead=AP\nReport=High3\n\
+        [Low]\nInviso=yes\n[High]\nInviso=yes\nAA=yes\nAG=no\n[AP]\n";
+    let rules = yr_rules::Rules::load(&IniFile::parse(RULES), &IniFile::default());
+    for (loco, names) in [
+        (Loco::Track, ["Low1", "Low2", "Low3"]),
+        (Loco::Fly, ["High1", "High2", "High3"]),
+    ] {
+        let mut session = drive_session("Cannon");
+        session.kinds = ["Cannon", "Plant", "Target"].map(str::to_owned).to_vec();
+        session.sim.set_terrain(TerrainGrid::new(0, 0, 32, 32));
+        let kinds: Vec<String> = session.kinds.clone();
+        session.sim.configure_target_rules(&kinds, &rules);
+        session.sim.configure_minimum_ranges(&kinds, &rules);
+        session.sim.configure_bursts(&kinds, &rules);
+        session.sim.configure_defences(&kinds, &rules);
+        session.sim.configure_gattlings(&kinds, &rules);
+        session.sim.configure_defence_gattlings(&kinds, &rules);
+        let t = rules.techno("Cannon").unwrap();
+        (session.particle_sources.muzzles).register(0, t, &rules, &IniFile::default());
+        let named: String = (names.iter())
+            .map(|s| format!("[{s}]\nSounds=shot\n"))
+            .collect();
+        let fs = AssetFs::from_files(vec![
+            ("RULESMD.INI".into(), RULES.into()),
+            ("SOUNDMD.INI".into(), named.into()),
+            ("shot.wav".into(), constant(2000)),
+        ]);
+        let dir = CaptureDir::new();
+        let mut scene = AudioScene::for_match(
+            SoundBank::new(fs, "", Side::Allied),
+            &session,
+            Output::Capture(Recorder::new(&dir.0).unwrap()),
+        );
+        let site = |kind, x, power| Command::PlaceBuilding {
+            kind,
+            x,
+            y: 8,
+            w: 2,
+            h: 2,
+            hp: 500,
+            armor: 0,
+            power,
+            owner: yr_sim::OWNER_PLAYER,
+            role: Role::Combat,
+        };
+        session.sim.step(&[site(0, 8, -50), site(1, 2, 50)]);
+        let target = session.sim.next_id_peek();
+        session.sim.step(&[Command::Spawn {
+            kind: 2,
+            x: Fix::from_int(14),
+            y: Fix::from_int(9),
+            loco,
+            speed: Fix::ZERO,
+            hp: 1_000,
+            armor: 0,
+            weapon: None,
+        }]);
+        session.sim.drain_events();
+        scene.update(&session, &[]);
+        for tick in 0..9 {
+            let activate = [Command::AssignOwner {
+                id: target,
+                owner: OWNER_ENEMY,
+            }];
+            session
+                .sim
+                .step(if tick == 0 { &activate } else { &[] });
+            let events = session.sim.drain_events();
+            scene.update(&session, &events);
+        }
+        let (_, cues) = peaks(&dir, scene);
+        let heard: Vec<_> = (cues.lines())
+            .filter_map(|line| line.split("\tEffect\t").nth(1)?.split('\t').next())
+            .collect();
+        let expected: Vec<_> = names.iter().flat_map(|name| [*name; 3]).collect();
+        assert_eq!(heard, expected, "{cues}");
+    }
+}
