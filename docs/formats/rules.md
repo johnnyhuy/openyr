@@ -585,10 +585,13 @@ installed rules and art files.
 
 ### Gattling stages
 
-In a new match a vehicle with `IsGattling=yes` speeds up while it fires and
-slows down when it stops. `YTNK` is the only installed one. The Gattling
-Cannon `YAGGUN` has the same keys and still does not fire at all, because
-structures do not read numbered weapons yet (#1808).
+In a new match a vehicle or structure with `IsGattling=yes` speeds up while
+it fires and slows down when it stops. `YTNK` and `YAGGUN` are the installed
+ones, and both read the same stage table in the simulation (#1808). The
+cannon has no `Primary`, so a structure only fires this way when the match
+gave it a gattling gun. A match saved before that has no such gun, keeps
+every byte and hash, and leaves the cannon silent, on load and on restart.
+A match with gattling tanks and no cannon gun does not gain one either.
 
 `WeaponStages` says how many stages there are. Each has two numbered
 weapons. The odd one is for the ground and the even one for aircraft. A
@@ -601,6 +604,17 @@ timer decides which stage is in use.
 | Timer stops | `Stage3=600` | `EliteStage3=300` |
 | Ground, by stage | 25 every 16 ticks, warheads `GattWH`, `SA`, `SSA` | the same |
 | Air, by stage | 25 every 16, 30 every 8, 40 every 4 | 25 every 16, 8, 4 |
+
+| `YAGGUN` | Every rank |
+| --- | --- |
+| Stage ends | `Stage1=200`, `Stage2=400`, `Stage3=600` |
+| Ground, by stage | `AGGattling`, `AGGattling2`, `AGGattling3`, 25 every 16 ticks, range 6 |
+| Air, by stage | `AAGattCann`, `AAGattCann2`, `AAGattCann3`, 30 every 16, 8 and 4 ticks, range 12 |
+| Rates | `RateUp=1`, `RateDown=50`, `Powered=yes` at `Power=-50` |
+
+The three air weapons are the cannon's own. They were read from the
+installed file with `mix-dump rules`. On the ground only the warhead
+changes, as with the tank. In the air only the reload changes.
 
 On the ground only the warhead changes. A heavily armoured target takes 10,
 25 and 40 percent. Each of the 12 weapons has `Burst=2`, but OpenYR fires one
@@ -644,6 +658,18 @@ the first shot of stage 2 leaves on tick 209. An elite changes over at ticks
 without a target, in stage 1 after 8 and at rest after 12. An elite takes 2, 4
 and 6.
 
+The cannon follows the same ticks. Its ground weapons reload every 16
+ticks at every stage, so its stage shots leave on the same ticks as the
+tank's. Its air weapons reload in 16, 8 and 4 ticks, and the first shot of
+each stage still waits for the reload in progress. The installed file
+gives the cannon elite weapons and elite stage ends, and it never uses
+them. The installed `YAGGUN` has no `Trainable` key, and a building
+without one never gains a rank in OpenYR, which follows the ModEnc
+Trainable page in reading the key that way. A structure with
+`Trainable=yes` can collect the value of what it destroys and show a
+rank, but no structure is given elite weapons, so a gattling structure
+always fires the ordinary weapons at the ordinary stage ends.
+
 None of this has been compared with the original game. These are the choices
 OpenYR makes where the pages and the installed files do not decide.
 
@@ -678,18 +704,37 @@ OpenYR makes where the pages and the installed files do not decide.
   vehicle that spun up while idle does not.
 - No more than six stages are read, the limit ModEnc gives.
 - `Gunner=yes` with `IsGattling=yes` leaves the choice to the passenger.
+- A structure picks its weapon for the kind of target, so the cannon
+  reaches 6 cells on the ground and 12 in the air. The attack order check
+  uses the same choice, and the nearest target is picked with the distance
+  each weapon allows. No range ring is drawn for a structure, so none
+  changes.
+- A powered structure without a working grid does not fire, and its timer
+  falls at `RateDown` until power returns. Holding a stage the gun cannot
+  use would leave it ready at full speed after a long blackout, and the
+  tank already falls back whenever it has no target in range. The blackout after a Force Shield works the same
+  way, because it cuts the owner's produced power to zero. The cover
+  itself does not stop the gun, and a shielded target does not either.
+- A structure's timer lives with its gun. Selling, destroying or
+  capturing the structure takes the gun away, so the timer goes with it
+  and the next owner starts from the first stage. A structure that has
+  not been placed yet has no timer at all. None of this has been compared
+  with the original game.
 
-The report, muzzle flash and impact follow the weapon that fires. OpenYR does
-not play `DownReport`, which is commented out in the installed file, and does
-not turn the barrels. Both the timer and the stages are saved and count
-towards the state hash. A save from before this has neither, keeps every byte
-and hash, and restarts with the first weapon only.
+The report, muzzle flash and impact follow the weapon that fires. The
+cannon reports are `GattlingGunAttackLoop1`, `2` and `3` by stage, on the
+ground and in the air. OpenYR does not play `DownReport`, which is
+commented out in the installed file, and does not turn the barrels. Both
+the timer and the stages are saved and count towards the state hash. A
+save from before this has neither, keeps every byte and hash, and
+restarts with the first weapon only.
 
 The computer picks targets with the same check for air, ground and range as
 the tank itself. The installed stages of each kind share a range, so its
 choices stay the same. Yuri can build the tank in new matches (#1814). In a
 match saved before that, it only appears where a map places it or an add-on
-offers it.
+offers it. A structure that can fire answers through the same defence
+table as every other structure, cannon included.
 
 ## Infantry group moves (#1116)
 
