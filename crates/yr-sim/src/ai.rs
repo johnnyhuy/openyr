@@ -1479,6 +1479,11 @@ pub(crate) fn attack_quarry(
         // Keep the team's common origin and tie break. Different weapons
         // may need different targets within the same objective.
         let shooter = &sim.units[index];
+        // A gun that is turning gets to fire before it hears of another one.
+        if sim.kept_target(shooter).is_some_and(&is_rival) {
+            engaged = true;
+            continue;
+        }
         let armament = sim
             .tables_for(shooter)
             .target_rules

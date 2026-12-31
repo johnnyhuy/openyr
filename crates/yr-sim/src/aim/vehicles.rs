@@ -92,6 +92,22 @@ impl Sim {
         }
     }
 
+    /// The owner of a target this vehicle can hit and has not fired at since
+    /// it chose it. As with the gun of a structure, the choice is made on
+    /// the first tick of the reload and stands until the next shot. Vehicles
+    /// keep a target anyway, so this only holds back the scripts of teams.
+    pub(crate) fn kept_target(&self, u: &Unit) -> Option<u8> {
+        self.vehicle_gun_step(u)?;
+        let (weapon, id) = (self.vehicle_target(u)?.1?, u.attack?);
+        // It has just fired. A veteran may reload faster than others.
+        if u.cooldown == self.veterancy.armed(u, weapon).rof_ticks {
+            return None;
+        }
+        let unit = self.units.iter().find(|t| t.id == id).map(|t| t.owner);
+        let site = || self.buildings.iter().find(|b| b.id == id);
+        unit.or_else(|| site().map(|b| self.building_controller(b)))
+    }
+
     /// How far away the target of this vehicle is, and the weapon in range
     /// of it that has to be turned to it, if there is one.
     fn vehicle_target(&self, u: &Unit) -> Option<(Offset, Option<WeaponSpec>)> {

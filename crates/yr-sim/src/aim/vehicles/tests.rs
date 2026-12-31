@@ -696,6 +696,101 @@ fn two_targets_that_trade_places_do_not_stop_the_gun() {
 }
 
 #[test]
+fn a_computer_team_leaves_a_turning_vehicle_its_target() {
+    // The script of a team picks the nearest target again on every tick.
+    for kind in [TANK, HUNTER, SLUG] {
+        let mut r = Range::new("", kind, 64, true);
+        let north = r.add(TARGET, NORTH, OWNER_ENEMY, 0);
+        r.add(TARGET, SOUTH, OWNER_ENEMY, 0);
+        let mut shots = Vec::new();
+        for tick in 0..400 {
+            for u in &mut r.s.units[1..] {
+                let near = (u.id == north) == (tick % 4 < 2);
+                let away = if near { 3 } else { 5 };
+                u.y = Fix::from_int(16 + if u.id == north { -away } else { away });
+            }
+            crate::ai::attack_quarry(&mut r.s, &[1], 1, &[], |owner| owner == OWNER_ENEMY);
+            shots.extend(r.quick(&[]));
+        }
+        assert!(shots.len() > if kind == SLUG { 2 } else { 8 }, "{kind}");
+        // It gives up a target that is no enemy any more, or is dead.
+        for gone in [true, false] {
+            let id = r.s.units[0].attack.unwrap();
+            let owner = OWNER_PLAYER;
+            r.quick(&[if gone {
+                Command::AssignOwner { id, owner }
+            } else {
+                Command::Destroy { id }
+            }]);
+            r.add(TARGET, EAST, OWNER_ENEMY, 0);
+            crate::ai::attack_quarry(&mut r.s, &[1], 1, &[], |owner| owner == OWNER_ENEMY);
+            assert_ne!(r.s.units[0].attack, Some(id));
+            assert!(r.s.units[0].attack.is_some());
+        }
+    }
+    // In an older match the team changes the target whenever it likes.
+    let mut r = Range::new("", TANK, 64, false);
+    let far = r.add(TARGET, (16, 22), OWNER_ENEMY, 0);
+    r.s.units[0].attack = Some(far);
+    let near = r.add(TARGET, NORTH, OWNER_ENEMY, 0);
+    crate::ai::attack_quarry(&mut r.s, &[1], 1, &[], |owner| owner == OWNER_ENEMY);
+    assert_eq!(r.s.units[0].attack, Some(near));
+}
+
+#[test]
+fn a_computer_team_chooses_again_after_each_shot() {
+    // The second weapon, for aircraft, and a veteran have reloads of their own.
+    let second =
+        "[Tank]\nSecondary=Quick\n[Gun]\nProjectile=Low\n[Low]\nInviso=yes\nAA=no\nAG=yes\n\
+        [High]\nInviso=yes\nAA=yes\nAG=no\n\
+        [Quick]\nDamage=10\nROF=10\nRange=8\nProjectile=High\nWarhead=Hit\n";
+    let veteran = "[General]\nVeteranRatio=3.0\nVeteranROF=0.6\nVeteranCap=2\n\
+        [Tank]\nCost=100\nVeteranAbilities=ROF\n";
+    for (patch, reload) in [("", 20), (second, 10), (veteran, 12)] {
+        let mut r = Range::new(patch, TANK, 0, true);
+        let kinds = KINDS.map(str::to_owned);
+        r.s.configure_veterancy(&kinds, &r.rules);
+        r.s.configure_rank_bonuses(&kinds, &r.rules);
+        r.s.units[0].experience = if patch == veteran { 301 } else { 0 };
+        let north = r.add(TARGET, NORTH, OWNER_ENEMY, 0);
+        let south = r.add(TARGET, (16, 21), OWNER_ENEMY, 0);
+        for u in &mut r.s.units[1..] {
+            u.loco = if patch == second {
+                Loco::Fly
+            } else {
+                Loco::Track
+            };
+        }
+        let order = [Command::Attack {
+            id: 1,
+            target: north,
+        }];
+        assert!((0..40).any(|_| !r.quick(&order).is_empty()));
+        assert_eq!(r.s.units[0].cooldown, reload, "{patch}");
+        r.quick(&[]);
+        let near = |r: &mut Range, away: [i32; 2]| {
+            r.s.units[1].y = Fix::from_int(16 - away[0]);
+            r.s.units[2].y = Fix::from_int(16 + away[1]);
+            crate::ai::attack_quarry(&mut r.s, &[1], 1, &[], |owner| owner == OWNER_ENEMY);
+            let choice = r.s.units[0].attack;
+            (choice, r.quick(&[]).len())
+        };
+        // It is reloading, so it keeps that target even if another is nearer.
+        assert_eq!(near(&mut r, [5, 3]), (Some(north), 0), "{patch}");
+        // One it cannot reach any more is given up at once.
+        assert_eq!(near(&mut r, [14, 3]), (Some(south), 0), "{patch}");
+        for _ in 0..60 {
+            if near(&mut r, [3, 3]).1 > 0 {
+                break;
+            }
+        }
+        assert_eq!(r.s.units[0].cooldown, reload, "{patch}");
+        assert_eq!(near(&mut r, [3, 5]).0, Some(north), "{patch}");
+        assert_eq!(near(&mut r, [5, 3]).0, Some(north), "{patch}");
+    }
+}
+
+#[test]
 fn a_tank_that_drives_in_a_circle_keeps_its_turret_where_it_should_be() {
     // Moves drop the target, so the turret follows the hull. The first stop
     // with a target in range then turns the gun and fires.
