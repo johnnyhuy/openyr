@@ -32,9 +32,8 @@ base defense, it autocreates, its max is 1 and its priority is 5. Its
 task force `0A6E441C-G` is two `SREF`. Its script `0607B8FC-G` is
 `54,0` then `53,0`, `0,7`, `49,0`, `0,2` and `0,1`. Trigger `0C0C7AEC-G`
 names that team. The fourth stored column is `GATECH`. In a new
-current-rules match the `SREF` members carry `Comet` through
-`IsChargeTurret` and fire when the script attacks. Older saves without the
-charge turret table keep them unarmed.
+match the `SREF` members fire `Comet` through `IsChargeTurret` when the
+script attacks. They stay unarmed in older saves.
 
 `yr_sim::ai::AttackTeam` can run that script when a controller is armed
 with it. `SkirmishAi::new` leaves the team unset. A skirmish session arms

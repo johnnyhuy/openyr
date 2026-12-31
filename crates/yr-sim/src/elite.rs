@@ -208,7 +208,7 @@ impl Sim {
         let numbered = (t.weapons.iter())
             .filter(|(&mode, _)| {
                 self.numbered_weapon(kind, mode).is_some()
-                    || (mode == 0 && self.charge_turrets.contains(kind))
+                    || (mode == 0 && self.charge_turrets.weapon(kind).is_some())
             })
             .map(|(&mode, id)| (mode, WeaponSpec::from_rules(rules, id).filter(supported)));
         [(PRIMARY, first), (SECONDARY, deployed), (OCCUPANT, window)]
@@ -305,7 +305,7 @@ impl Sim {
                         .is_some_and(|r| r.occupant_weapon(kind).is_some() && r.usable(w)),
                     mode => {
                         (self.numbered_weapon(kind, mode).is_some()
-                            || (mode == 0 && self.charge_turrets.contains(kind)))
+                            || (mode == 0 && self.charge_turrets.weapon(kind).is_some()))
                             && supported(w)
                     }
                 };

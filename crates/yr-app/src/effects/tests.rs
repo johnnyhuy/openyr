@@ -1482,10 +1482,6 @@ fn retail_prism_tank_shot_uses_comet_warhead_impact_art() {
     sim.configure_blasts(&kinds, &rules);
     sim.configure_charge_turrets(&kinds, &rules);
     sim.configure_elite_weapons(&kinds, &rules);
-    let sref = rules.techno("SREF").unwrap();
-    let weapon = sref
-        .normal_weapon()
-        .and_then(|id| yr_sim::WeaponSpec::trigger(&rules, id));
     sim.step(&[
         Command::Spawn {
             kind: index("SREF"),
@@ -1495,7 +1491,7 @@ fn retail_prism_tank_shot_uses_comet_warhead_impact_art() {
             speed: Fix::ZERO,
             hp: 150,
             armor: 0,
-            weapon,
+            weapon: None,
         },
         Command::AssignOwner {
             id: 1,

@@ -1855,9 +1855,8 @@ rules and `PALETTE.PAL`, following ModEnc documentation for `IsLaser`,
 Missing, unparseable or out-of-range values (including durations outside
 `1..=600`, invalid RGB triples, missing warheads or a missing `PALETTE.PAL` for
 electric bolts) resolve to `None` and draw nothing. `IsMagBeam` (Magnetron),
-`IsSonic` (Dolphin) and split shots (#1804) stay separate. The Prism Tank
-draws nothing because it cannot fire yet (#1807). Prism Towers and Tesla Coils
-draw one beam for each shot.
+`IsSonic` (Dolphin) and split shots (#1804) stay separate. Prism Tanks, Prism
+Towers and Tesla Coils draw one beam for each shot.
 
 `EffectScene` records active beams from `Event::Fired`, `Event::GarrisonFired`
 and instant `Event::Impact` events, preserving the impact point and pre-step

@@ -1,7 +1,8 @@
 //! A charge turret uses `Weapon1` as its normal weapon and `EliteWeapon1` once
-//! elite, without a gunner selecting a numbered slot. New matches store the
-//! kinds that have this rule after the setup fingerprint. Older saves have no
-//! table and keep their unarmed vehicles.
+//! elite, without a gunner selecting a numbered slot. New matches store those
+//! weapons by kind after the setup fingerprint, and the vehicles themselves
+//! carry none. Older saves have no table, so their vehicles stay unarmed and
+//! their setup keeps its key.
 use crate::{
     combat::{types, Types},
     hash::Hasher,
@@ -23,8 +24,8 @@ impl ChargeTurrets {
         self.0.is_empty()
     }
 
-    pub(crate) fn contains(&self, kind: u16) -> bool {
-        self.0.contains_key(&kind)
+    pub(crate) fn weapon(&self, kind: u16) -> Option<WeaponSpec> {
+        self.0.get(&kind).copied()
     }
 
     pub(crate) fn hash(&self, h: &mut Hasher) {

@@ -74,7 +74,7 @@ fn rules_with(extra: &str) -> (Rules, Vec<String>) {
     (rules, kinds)
 }
 
-fn configured(extra: &str) -> (Sim, Rules) {
+fn configured(extra: &str) -> Sim {
     let (rules, kinds) = rules_with(extra);
     let mut sim = Sim::new(7);
     sim.set_terrain(TerrainGrid::new(0, 0, 40, 24));
@@ -85,14 +85,7 @@ fn configured(extra: &str) -> (Sim, Rules) {
     sim.configure_blasts(&kinds, &rules);
     sim.configure_charge_turrets(&kinds, &rules);
     sim.configure_elite_weapons(&kinds, &rules);
-    (sim, rules)
-}
-
-fn normal(rules: &Rules) -> Option<WeaponSpec> {
-    rules
-        .techno("SREF")
-        .and_then(|t| t.normal_weapon())
-        .and_then(|id| WeaponSpec::trigger(rules, id))
+    sim
 }
 
 struct Unit {
@@ -101,7 +94,6 @@ struct Unit {
     y: i32,
     owner: u8,
     hp: i64,
-    weapon: Option<WeaponSpec>,
 }
 
 fn spawn_all(sim: &mut Sim, units: &[Unit]) -> (Vec<u32>, Vec<Event>) {
@@ -117,7 +109,7 @@ fn spawn_all(sim: &mut Sim, units: &[Unit]) -> (Vec<u32>, Vec<Event>) {
             speed: Fix::ZERO,
             hp: unit.hp,
             armor: 0,
-            weapon: unit.weapon,
+            weapon: None,
         });
         commands.push(Command::AssignOwner {
             id,
@@ -156,7 +148,7 @@ fn fired(events: &[Event]) -> Vec<(u32, u32, Option<u8>, bool)> {
 
 #[test]
 fn comet_damage_reload_and_the_tenth_cell_follow_the_weapon() {
-    let (mut sim, rules) = configured("");
+    let mut sim = configured("");
     let (ids, events) = spawn_all(
         &mut sim,
         &[
@@ -166,7 +158,6 @@ fn comet_damage_reload_and_the_tenth_cell_follow_the_weapon() {
                 y: 5,
                 owner: OWNER_PLAYER,
                 hp: 150,
-                weapon: normal(&rules),
             },
             Unit {
                 kind: TARGET,
@@ -174,7 +165,6 @@ fn comet_damage_reload_and_the_tenth_cell_follow_the_weapon() {
                 y: 5,
                 owner: OWNER_ENEMY,
                 hp: 1000,
-                weapon: None,
             },
         ],
     );
@@ -205,7 +195,7 @@ fn comet_damage_reload_and_the_tenth_cell_follow_the_weapon() {
 
     // The inclusive tenth cell fires; the eleventh does not.
     for (offset, expected) in [(Fix::ZERO, 1), (Fix::from_int(1), 0)] {
-        let (mut sim, rules) = configured("");
+        let mut sim = configured("");
         let commands = vec![
             Command::Spawn {
                 kind: SREF,
@@ -215,7 +205,7 @@ fn comet_damage_reload_and_the_tenth_cell_follow_the_weapon() {
                 speed: Fix::ZERO,
                 hp: 150,
                 armor: 0,
-                weapon: normal(&rules),
+                weapon: None,
             },
             Command::AssignOwner {
                 id: 1,
@@ -248,7 +238,7 @@ fn comet_damage_reload_and_the_tenth_cell_follow_the_weapon() {
 
 #[test]
 fn an_idle_tank_and_an_order_both_fire_weapon_one() {
-    let (mut sim, rules) = configured("");
+    let mut sim = configured("");
     let (ids, events) = spawn_all(
         &mut sim,
         &[
@@ -258,7 +248,6 @@ fn an_idle_tank_and_an_order_both_fire_weapon_one() {
                 y: 5,
                 owner: OWNER_PLAYER,
                 hp: 150,
-                weapon: normal(&rules),
             },
             Unit {
                 kind: TARGET,
@@ -266,13 +255,12 @@ fn an_idle_tank_and_an_order_both_fire_weapon_one() {
                 y: 5,
                 owner: OWNER_ENEMY,
                 hp: 1000,
-                weapon: None,
             },
         ],
     );
     assert_eq!(fired(&events), [(ids[0], ids[1], Some(0), false)]);
 
-    let (mut sim, rules) = configured("");
+    let mut sim = configured("");
     let (ids, _) = spawn_all(
         &mut sim,
         &[Unit {
@@ -281,7 +269,6 @@ fn an_idle_tank_and_an_order_both_fire_weapon_one() {
             y: 5,
             owner: OWNER_PLAYER,
             hp: 150,
-            weapon: normal(&rules),
         }],
     );
     let (tank, target) = (ids[0], sim.next_id_peek());
@@ -307,7 +294,7 @@ fn an_idle_tank_and_an_order_both_fire_weapon_one() {
     assert_eq!(hp(&sim, target), 900);
 
     // Attack-move also engages with the charge turret weapon.
-    let (mut sim, rules) = configured("");
+    let mut sim = configured("");
     let (ids, _) = spawn_all(
         &mut sim,
         &[Unit {
@@ -316,7 +303,6 @@ fn an_idle_tank_and_an_order_both_fire_weapon_one() {
             y: 5,
             owner: OWNER_PLAYER,
             hp: 150,
-            weapon: normal(&rules),
         }],
     );
     let (tank, target) = (ids[0], sim.next_id_peek());
@@ -355,7 +341,7 @@ fn an_idle_tank_and_an_order_both_fire_weapon_one() {
 
 #[test]
 fn a_team_member_attacks_with_weapon_one() {
-    let (mut sim, rules) = configured("");
+    let mut sim = configured("");
     let (ids, _) = spawn_all(
         &mut sim,
         &[Unit {
@@ -364,7 +350,6 @@ fn a_team_member_attacks_with_weapon_one() {
             y: 5,
             owner: OWNER_ENEMY,
             hp: 150,
-            weapon: normal(&rules),
         }],
     );
     let tank = ids[0];
@@ -401,8 +386,42 @@ fn a_team_member_attacks_with_weapon_one() {
 }
 
 #[test]
+fn a_computer_sends_its_spare_prism_tanks_to_attack() {
+    for armed in [true, false] {
+        let mut sim = configured("");
+        if !armed {
+            sim.charge_turrets = Default::default();
+        }
+        let vehicle = |kind, x, speed| Command::Spawn {
+            kind,
+            x: Fix::from_int(x),
+            y: Fix::from_int(5),
+            loco: Loco::Track,
+            speed: Fix::from_raw(speed),
+            hp: 1000,
+            armor: 0,
+            weapon: None,
+        };
+        let owner = |id, owner| Command::AssignOwner { id, owner };
+        sim.step(&[
+            vehicle(SREF, 5, 40),
+            owner(1, OWNER_ENEMY),
+            vehicle(TARGET, 35, 0),
+            owner(2, OWNER_PLAYER),
+        ]);
+        // A computer without a base sends everything that can fight.
+        sim.set_ai(Some(SkirmishAi::new(OWNER_ENEMY, OWNER_PLAYER, Vec::new())));
+        for _ in 0..90 {
+            sim.step(&[]);
+        }
+        let x = sim.units().iter().find(|u| u.id == 1).unwrap().x;
+        assert_eq!(x > Fix::from_int(6), armed, "armed {armed} x {x:?}");
+    }
+}
+
+#[test]
 fn an_elite_fires_supercomet_and_a_promotion_changes_the_next_shot() {
-    let (mut sim, rules) = configured("");
+    let mut sim = configured("");
     let (ids, _) = spawn_all(
         &mut sim,
         &[Unit {
@@ -411,7 +430,6 @@ fn an_elite_fires_supercomet_and_a_promotion_changes_the_next_shot() {
             y: 5,
             owner: OWNER_PLAYER,
             hp: 150,
-            weapon: normal(&rules),
         }],
     );
     let tank = ids[0];
@@ -431,14 +449,13 @@ fn an_elite_fires_supercomet_and_a_promotion_changes_the_next_shot() {
             y: 5,
             owner: OWNER_ENEMY,
             hp: 1000,
-            weapon: None,
         }],
     );
     assert_eq!(fired(&events), [(tank, ids[0], Some(0), true)]);
     assert_eq!(hp(&sim, ids[0]), 850, "SuperComet deals 150");
 
     // A promotion earned by the first shot takes effect on the next one.
-    let (mut sim, rules) = configured("");
+    let mut sim = configured("");
     let (ids, events) = spawn_all(
         &mut sim,
         &[
@@ -448,7 +465,6 @@ fn an_elite_fires_supercomet_and_a_promotion_changes_the_next_shot() {
                 y: 5,
                 owner: OWNER_PLAYER,
                 hp: 150,
-                weapon: normal(&rules),
             },
             Unit {
                 kind: TARGET,
@@ -456,7 +472,6 @@ fn an_elite_fires_supercomet_and_a_promotion_changes_the_next_shot() {
                 y: 5,
                 owner: OWNER_ENEMY,
                 hp: 100,
-                weapon: None,
             },
         ],
     );
@@ -473,7 +488,6 @@ fn an_elite_fires_supercomet_and_a_promotion_changes_the_next_shot() {
             y: 5,
             owner: OWNER_ENEMY,
             hp: 1000,
-            weapon: None,
         }],
     );
     let second = ids2[0];
@@ -499,7 +513,7 @@ fn an_elite_fires_supercomet_and_a_promotion_changes_the_next_shot() {
 #[test]
 fn comet_without_spread_hits_only_the_target_and_a_travelling_variant_spreads() {
     // Installed CometWH has no CellSpread, so neighbours and allies are safe.
-    let (mut sim, rules) = configured("");
+    let mut sim = configured("");
     let (ids, events) = spawn_all(
         &mut sim,
         &[
@@ -509,7 +523,6 @@ fn comet_without_spread_hits_only_the_target_and_a_travelling_variant_spreads() 
                 y: 5,
                 owner: OWNER_PLAYER,
                 hp: 150,
-                weapon: normal(&rules),
             },
             Unit {
                 kind: TARGET,
@@ -517,7 +530,6 @@ fn comet_without_spread_hits_only_the_target_and_a_travelling_variant_spreads() 
                 y: 5,
                 owner: OWNER_ENEMY,
                 hp: 1000,
-                weapon: None,
             },
             Unit {
                 kind: ALLY,
@@ -525,7 +537,6 @@ fn comet_without_spread_hits_only_the_target_and_a_travelling_variant_spreads() 
                 y: 6,
                 owner: OWNER_PLAYER,
                 hp: 1000,
-                weapon: None,
             },
             Unit {
                 kind: TARGET,
@@ -533,7 +544,6 @@ fn comet_without_spread_hits_only_the_target_and_a_travelling_variant_spreads() 
                 y: 5,
                 owner: OWNER_ENEMY,
                 hp: 1000,
-                weapon: None,
             },
         ],
     );
@@ -547,7 +557,7 @@ fn comet_without_spread_hits_only_the_target_and_a_travelling_variant_spreads() 
     let extra = "[LargeCometP]\nInviso=no\nImage=Dart\n\
                  [CometWH]\nCellSpread=2\nPercentAtMax=.5\n\
                  Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%";
-    let (mut sim, rules) = configured(extra);
+    let mut sim = configured(extra);
     let (ids, events) = spawn_all(
         &mut sim,
         &[
@@ -557,7 +567,6 @@ fn comet_without_spread_hits_only_the_target_and_a_travelling_variant_spreads() 
                 y: 5,
                 owner: OWNER_PLAYER,
                 hp: 150,
-                weapon: normal(&rules),
             },
             Unit {
                 kind: TARGET,
@@ -565,7 +574,6 @@ fn comet_without_spread_hits_only_the_target_and_a_travelling_variant_spreads() 
                 y: 5,
                 owner: OWNER_ENEMY,
                 hp: 1000,
-                weapon: None,
             },
             Unit {
                 kind: ALLY,
@@ -573,7 +581,6 @@ fn comet_without_spread_hits_only_the_target_and_a_travelling_variant_spreads() 
                 y: 6,
                 owner: OWNER_PLAYER,
                 hp: 1000,
-                weapon: None,
             },
             Unit {
                 kind: TARGET,
@@ -581,7 +588,6 @@ fn comet_without_spread_hits_only_the_target_and_a_travelling_variant_spreads() 
                 y: 5,
                 owner: OWNER_ENEMY,
                 hp: 1000,
-                weapon: None,
             },
         ],
     );
@@ -601,7 +607,7 @@ fn comet_without_spread_hits_only_the_target_and_a_travelling_variant_spreads() 
 
 #[test]
 fn minimum_range_and_range_tables_follow_the_first_numbered_slot() {
-    let (mut sim, rules) = configured("[Comet]\nMinimumRange=4\n");
+    let mut sim = configured("[Comet]\nMinimumRange=4\n");
     let (ids, _) = spawn_all(
         &mut sim,
         &[
@@ -611,7 +617,6 @@ fn minimum_range_and_range_tables_follow_the_first_numbered_slot() {
                 y: 5,
                 owner: OWNER_PLAYER,
                 hp: 150,
-                weapon: normal(&rules),
             },
             Unit {
                 kind: TARGET,
@@ -619,7 +624,6 @@ fn minimum_range_and_range_tables_follow_the_first_numbered_slot() {
                 y: 5,
                 owner: OWNER_ENEMY,
                 hp: 1000,
-                weapon: None,
             },
         ],
     );
@@ -633,7 +637,7 @@ fn minimum_range_and_range_tables_follow_the_first_numbered_slot() {
     }
     assert_eq!(hp(&sim, ids[1]), 1000);
     // The inclusive limit allows exactly four cells.
-    let (mut sim, rules) = configured("[Comet]\nMinimumRange=4\n");
+    let mut sim = configured("[Comet]\nMinimumRange=4\n");
     let (ids, events) = spawn_all(
         &mut sim,
         &[
@@ -643,7 +647,6 @@ fn minimum_range_and_range_tables_follow_the_first_numbered_slot() {
                 y: 5,
                 owner: OWNER_PLAYER,
                 hp: 150,
-                weapon: normal(&rules),
             },
             Unit {
                 kind: TARGET,
@@ -651,7 +654,6 @@ fn minimum_range_and_range_tables_follow_the_first_numbered_slot() {
                 y: 5,
                 owner: OWNER_ENEMY,
                 hp: 1000,
-                weapon: None,
             },
         ],
     );
@@ -660,7 +662,7 @@ fn minimum_range_and_range_tables_follow_the_first_numbered_slot() {
 
 #[test]
 fn every_tick_save_restores_the_same_hash_while_shots_reload() {
-    let (mut sim, rules) = configured("");
+    let mut sim = configured("");
     let (ids, events) = spawn_all(
         &mut sim,
         &[
@@ -670,7 +672,6 @@ fn every_tick_save_restores_the_same_hash_while_shots_reload() {
                 y: 5,
                 owner: OWNER_PLAYER,
                 hp: 150,
-                weapon: normal(&rules),
             },
             Unit {
                 kind: TARGET,
@@ -678,7 +679,6 @@ fn every_tick_save_restores_the_same_hash_while_shots_reload() {
                 y: 5,
                 owner: OWNER_ENEMY,
                 hp: 1000,
-                weapon: None,
             },
         ],
     );
@@ -704,7 +704,7 @@ fn every_tick_save_restores_the_same_hash_while_shots_reload() {
 
 #[test]
 fn an_older_save_keeps_its_unarmed_vehicle_bytes_and_hash() {
-    let (mut sim, _rules) = configured("");
+    let mut sim = configured("");
     // An older match saved no charge table, no SREF elite table and no
     // weapon on the tank.
     sim.charge_turrets = Default::default();
@@ -718,7 +718,6 @@ fn an_older_save_keeps_its_unarmed_vehicle_bytes_and_hash() {
                 y: 5,
                 owner: OWNER_PLAYER,
                 hp: 150,
-                weapon: None,
             },
             Unit {
                 kind: TARGET,
@@ -726,7 +725,6 @@ fn an_older_save_keeps_its_unarmed_vehicle_bytes_and_hash() {
                 y: 5,
                 owner: OWNER_ENEMY,
                 hp: 1000,
-                weapon: None,
             },
         ],
     );
@@ -745,8 +743,8 @@ fn an_older_save_keeps_its_unarmed_vehicle_bytes_and_hash() {
     assert_eq!(hp(&restored, ids[1]), 1000);
 
     // The setup fingerprint ignores the new table; the state hash includes it.
-    let (with_table, _) = configured("");
-    let (mut without, _) = configured("");
+    let with_table = configured("");
+    let mut without = configured("");
     without.charge_turrets = Default::default();
     without.elites = Default::default();
     assert!(with_table.arms_charge_turrets());
@@ -762,7 +760,7 @@ fn an_older_save_keeps_its_unarmed_vehicle_bytes_and_hash() {
 
 #[test]
 fn a_changed_charge_table_changes_the_hash_and_a_damaged_one_is_refused() {
-    let (mut sim, rules) = configured("");
+    let mut sim = configured("");
     let _ = spawn_all(
         &mut sim,
         &[Unit {
@@ -771,7 +769,6 @@ fn a_changed_charge_table_changes_the_hash_and_a_damaged_one_is_refused() {
             y: 5,
             owner: OWNER_PLAYER,
             hp: 150,
-            weapon: normal(&rules),
         }],
     );
     let bytes = sim.save_bytes().unwrap();

@@ -134,19 +134,14 @@ struct Deployment {
 }
 
 impl Deployment {
-    fn load_all(
-        rules: &Rules,
-        kinds: &mut Vec<String>,
-        side: Side,
-        charge_turrets: bool,
-    ) -> Vec<Self> {
+    fn load_all(rules: &Rules, kinds: &mut Vec<String>, side: Side) -> Vec<Self> {
         [
             (side.force()[0], side.buildings()[0], Role::ConstructionYard),
             (side.force()[1], side.buildings()[2], Role::Refinery),
         ]
         .into_iter()
         .filter_map(|(vehicle, building, role)| {
-            Self::load_pair(rules, kinds, vehicle, building, role, charge_turrets)
+            Self::load_pair(rules, kinds, vehicle, building, role)
         })
         .collect()
     }
@@ -157,7 +152,6 @@ impl Deployment {
         vehicle_id: &str,
         building_id: &str,
         expected_role: Role,
-        charge_turrets: bool,
     ) -> Option<Self> {
         let vehicle = rules.techno(vehicle_id)?;
         if !vehicle.defined || vehicle.kind != TechnoKind::Vehicle {
@@ -200,7 +194,7 @@ impl Deployment {
         Some(Self {
             vehicle_kind,
             building_kind,
-            vehicle: unit_spec(rules, vehicle, charge_turrets),
+            vehicle: unit_spec(rules, vehicle),
             packs,
             building: building_spec(rules, kinds, building, w, h),
         })
@@ -358,17 +352,6 @@ fn cell_centre((x, y): StartCell) -> (Fix, Fix) {
     (centre(x), centre(y))
 }
 
-/// The ordinary weapon this match starts or builds a unit with. Older
-/// matches keep the earlier `Primary` resolution and leave charge turrets
-/// unarmed.
-fn normal_weapon(t: &yr_rules::TechnoType, charge_turrets: bool) -> Option<&str> {
-    if charge_turrets {
-        t.normal_weapon()
-    } else {
-        t.primary.as_deref()
-    }
-}
-
 fn place_unit(
     kinds: &mut Vec<String>,
     next_id: &mut u32,
@@ -377,11 +360,12 @@ fn place_unit(
     (x, y): (Fix, Fix),
     owner: u8,
     commands: &mut Vec<Command>,
-    charge_turrets: bool,
 ) -> Option<u32> {
     let t = rules.techno(id)?;
-    let weapon =
-        normal_weapon(t, charge_turrets).and_then(|w| yr_sim::WeaponSpec::trigger(rules, w));
+    let weapon = t
+        .primary
+        .as_deref()
+        .and_then(|w| yr_sim::WeaponSpec::trigger(rules, w));
     let before = *next_id;
     *next_id += 1;
     commands.push(Command::Spawn {
@@ -434,7 +418,7 @@ fn slave_roster(
         .ok()
         .filter(|n| (1..=yr_sim::HARVESTER_CAPACITY).contains(n))?;
     let gather_ticks = bounded_rate(slave.harvest_rate?)?;
-    let mut unit = unit_spec(rules, slave, false);
+    let mut unit = unit_spec(rules, slave);
     unit.role = Role::Harvester;
     Some(yr_sim::SlaveSpec {
         kind: intern(kinds, &slave.id),
@@ -469,13 +453,15 @@ fn building_spec(
 }
 
 /// What the sim needs to spawn a unit of rules type `t`.
-fn unit_spec(rules: &Rules, t: &yr_rules::TechnoType, charge_turrets: bool) -> UnitSpec {
+fn unit_spec(rules: &Rules, t: &yr_rules::TechnoType) -> UnitSpec {
     UnitSpec {
         loco: techno_loco(t.kind),
         speed: techno_speed(t),
         hp: t.strength.unwrap_or(100),
         armor: armor_idx(t),
-        weapon: normal_weapon(t, charge_turrets)
+        weapon: t
+            .primary
+            .as_deref()
             .and_then(|w| yr_sim::WeaponSpec::trigger(rules, w)),
         role: if t.harvester == Some(true) {
             Role::Harvester
@@ -654,7 +640,6 @@ struct PlaceCtx<'a> {
     kinds: &'a mut Vec<String>,
     rules: &'a Rules,
     grid: &'a TerrainGrid,
-    charge_turrets: bool,
 }
 
 fn place_base(
@@ -1029,17 +1014,6 @@ pub(crate) fn load_with_setup(
             && saved_setup
                 .is_some_and(|hash| !candidate.as_ref().is_ok_and(|s| s.setup_hash == hash))
     };
-    // An older save predates numbered normal weapons. Its setup key matches
-    // the same layout with the earlier unarmed charge turrets.
-    if options.shared_forces && profile.charge_turrets && mismatch(&session) {
-        let older = build(MatchSetup {
-            charge_turrets: false,
-            ..profile
-        });
-        if !mismatch(&older) {
-            session = older;
-        }
-    }
     if options.shared_forces && config.mobile_start {
         for layout in [
             opening::Layout::Varied { scatter: false },
@@ -1085,11 +1059,6 @@ pub(crate) fn load_with_setup(
         let start_policies = [(false, session.is_ok()), (true, aliased_automatic_starts)]
             .into_iter()
             .filter_map(|(legacy, supported)| supported.then_some(legacy));
-        let charge_modes: &[bool] = if profile.charge_turrets {
-            &[true, false]
-        } else {
-            &[false]
-        };
         'compatibility: for legacy_auto_starts in start_policies {
             for (match_rules, addon_vehicles, engineer_slots) in candidates
                 .into_iter()
@@ -1098,32 +1067,27 @@ pub(crate) fn load_with_setup(
                 // yard even when the waypoint itself was clear beside ore.
                 .skip(usize::from(!legacy_auto_starts && !config.mobile_start))
             {
-                for &charge_turrets in charge_modes {
-                    match setup_profile(
-                        &mut fs,
-                        &map,
-                        &rules,
-                        &overlay_types,
-                        MatchSetup {
-                            match_rules,
-                            legacy_auto_starts,
-                            layout: opening::Layout::LegacyYard,
-                            addon_vehicles,
-                            engineer_slots,
-                            charge_turrets,
-                            ..profile
-                        },
-                        cancelled,
-                    ) {
-                        Ok(candidate) if hash == candidate.setup_hash => {
-                            session = Ok(candidate);
-                            break 'compatibility;
-                        }
-                        Err(error) if !aliased_automatic_starts || cancelled() => {
-                            return Err(error)
-                        }
-                        _ => {}
+                match setup_profile(
+                    &mut fs,
+                    &map,
+                    &rules,
+                    &overlay_types,
+                    MatchSetup {
+                        match_rules,
+                        legacy_auto_starts,
+                        layout: opening::Layout::LegacyYard,
+                        addon_vehicles,
+                        engineer_slots,
+                        ..profile
+                    },
+                    cancelled,
+                ) {
+                    Ok(candidate) if hash == candidate.setup_hash => {
+                        session = Ok(candidate);
+                        break 'compatibility;
                     }
+                    Err(error) if !aliased_automatic_starts || cancelled() => return Err(error),
+                    _ => {}
                 }
             }
         }
@@ -1338,9 +1302,6 @@ fn setup_profile(
     fs.set_theater_with_cancel(theater, cancelled)
         .map_err(|error| error.to_string())?;
     config.validate()?;
-    // Numbered normal weapons belong to new current-rules matches. Older
-    // saves and the earlier movement profiles keep their setup fingerprints.
-    let charge_turrets = charge_turrets && shared_forces && match_rules == MatchRules::Current;
     for (_, player) in config.participants() {
         validate_country_setup(fs, rules, theater, player.country)?;
     }
@@ -1380,7 +1341,6 @@ fn setup_profile(
     let extras = CatalogExtras {
         addon_vehicles,
         engineers: engineer_slots && field,
-        charge_turrets,
     };
     let (buildables, mut kinds) = catalog_buildables(
         fs,
@@ -1473,7 +1433,6 @@ fn setup_profile(
             cell_centre((obj.x, obj.y)),
             NEUTRAL,
             &mut extra,
-            charge_turrets,
         ) {
             map_unit_houses.insert(id, (intern(&mut kinds, &obj.kind), obj.owner.clone()));
             extra.push(Command::SetMapUnitHealth {
@@ -1501,7 +1460,6 @@ fn setup_profile(
                 kinds: &mut kinds,
                 rules,
                 grid: &grid,
-                charge_turrets,
             },
             starts,
             layout,
@@ -1521,7 +1479,6 @@ fn setup_profile(
                 kinds: &mut kinds,
                 rules,
                 grid: &grid,
-                charge_turrets,
             };
             place_base(
                 &mut ctx,
@@ -1559,7 +1516,6 @@ fn setup_profile(
                 cell_centre(cell),
                 PLAYER,
                 &mut extra,
-                charge_turrets,
             );
             cmds.extend(extra);
             if let Some(uid) = uid.filter(|_| {
@@ -1584,7 +1540,6 @@ fn setup_profile(
                     kinds: &mut kinds,
                     rules,
                     grid: &grid,
-                    charge_turrets,
                 };
                 place_base(
                     &mut ctx,
@@ -1629,7 +1584,6 @@ fn setup_profile(
                         cell_centre(cell),
                         *owner,
                         &mut extra,
-                        charge_turrets,
                     );
                     cmds.extend(extra);
                     if let Some(unit) = uid.filter(|_| {
@@ -1665,15 +1619,7 @@ fn setup_profile(
         .map(|(owner, side, _, catalog)| {
             sim.set_credits_of(owner, rules.skirmish.money.unwrap_or(10_000));
             let opening = openings.iter().find(|b| b.owner == owner).map(|b| &b.yard);
-            let controller = computer_controller(
-                owner,
-                side,
-                &catalog,
-                rules,
-                &mut kinds,
-                opening,
-                charge_turrets,
-            );
+            let controller = computer_controller(owner, side, &catalog, rules, &mut kinds, opening);
             catalogs.push(catalog);
             controller
         })
@@ -1688,7 +1634,7 @@ fn setup_profile(
     )?;
     // A match without a starting yard or refinery may need extra kinds. Append
     // them after hashing the initial setup so existing saves keep their keys.
-    let deployments = Deployment::load_all(rules, &mut kinds, player_side, charge_turrets);
+    let deployments = Deployment::load_all(rules, &mut kinds, player_side);
     // Arm after the fingerprint. Earlier saves still match this setup, and an
     // unarmed payload keeps loading. New matches store the team in the sim.
     // Team production is offered here too, so the setup key stays on the
@@ -1777,6 +1723,7 @@ fn setup_profile(
     }
     if shared_forces && match_rules == MatchRules::Current {
         sim.configure_blasts(&kinds, rules);
+        // After the fingerprint, so older saves still find their setup.
         if charge_turrets {
             sim.configure_charge_turrets(&kinds, rules);
         }
@@ -1955,7 +1902,6 @@ fn computer_controller(
     rules: &Rules,
     kinds: &mut Vec<String>,
     opening: Option<&Deployment>,
-    charge_turrets: bool,
 ) -> yr_sim::ai::SkirmishAi {
     let enemy_base = enemy_side.buildings();
     // Resolve the computer country's factory types and prerequisite groups
@@ -1983,7 +1929,7 @@ fn computer_controller(
                     .techno(id)
                     .and_then(|t| t.free_unit.as_deref())
                     .and_then(|unit| rules.techno(unit))
-                    .map(|t| (intern(kinds, &t.id), unit_spec(rules, t, charge_turrets)));
+                    .map(|t| (intern(kinds, &t.id), unit_spec(rules, t)));
             }
         }
         choices.push(choice);
@@ -2331,7 +2277,6 @@ pub fn build_ticks(cost: i64, build_speed_units: i64) -> u32 {
 struct CatalogExtras<'a> {
     addon_vehicles: &'a HashSet<String>,
     engineers: bool,
-    charge_turrets: bool,
 }
 
 /// Sidebar slots and the session kind table they start. Add-on vehicles
@@ -2352,7 +2297,6 @@ fn catalog_buildables(
     CatalogExtras {
         addon_vehicles,
         engineers,
-        charge_turrets,
     }: CatalogExtras<'_>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(Vec<Buildable>, Vec<String>), &'static str> {
@@ -2452,7 +2396,7 @@ fn catalog_buildables(
             }
             Product::Building(building_spec(rules, &mut Vec::new(), t, w, h))
         } else {
-            Product::Unit(unit_spec(rules, t, charge_turrets))
+            Product::Unit(unit_spec(rules, t))
         };
         let cameo = t
             .art
@@ -2483,7 +2427,7 @@ fn catalog_buildables(
         let Some(t) = rules.techno(&id) else { continue };
         let tag = intern(&mut kinds, &id);
         if let Product::Building(spec) = &mut out[slot].product {
-            spec.free_unit = Some((tag, unit_spec(rules, t, charge_turrets)));
+            spec.free_unit = Some((tag, unit_spec(rules, t)));
         }
     }
     for (index, buildable) in out.iter_mut().enumerate() {
@@ -3109,7 +3053,6 @@ mod starting_force_tests {
                 CatalogExtras {
                     addon_vehicles: &addons,
                     engineers: true,
-                    charge_turrets: true,
                 },
                 cancelled,
             )
@@ -3183,7 +3126,6 @@ mod starting_force_tests {
             CatalogExtras {
                 addon_vehicles: &addon_ids,
                 engineers: true,
-                charge_turrets: true,
             },
             &|| false,
         )
@@ -3199,7 +3141,6 @@ mod starting_force_tests {
             CatalogExtras {
                 addon_vehicles: &HashSet::new(),
                 engineers: true,
-                charge_turrets: true,
             },
             &|| false,
         )
@@ -3650,39 +3591,35 @@ pub(crate) mod save_tests {
     }
 
     #[test]
-    fn charge_turret_catalog_weapons_follow_the_match_flag() {
-        let rules = Rules::load(
-            &yr_formats::IniFile::parse(
-                "[VehicleTypes]\n0=SREF\n[SREF]\nCost=1200\nWeaponCount=1\n\
-                 Weapon1=Comet\nEliteWeapon1=SuperComet\nIsChargeTurret=yes\n\
-                 [Comet]\nDamage=100\nROF=100\nRange=10\nWarhead=AP\n\
-                 [SuperComet]\nDamage=150\nROF=100\nRange=10\nWarhead=AP\n[AP]\n",
-            ),
-            &Default::default(),
-        );
-        let fs = AssetFs::from_files(Vec::new());
-        for (charge_turrets, expected) in [(false, None), (true, Some(100))] {
-            let (slots, kinds) = catalog_buildables(
-                &fs,
-                None,
-                &rules,
-                None,
-                Country::America,
-                CatalogExtras {
-                    addon_vehicles: &HashSet::new(),
-                    engineers: false,
-                    charge_turrets,
-                },
+    fn charge_turrets_leave_the_setup_key_alone() {
+        let directory = crate::retail_directory();
+        if !directory.is_dir() {
+            eprintln!("skip: retail install not present");
+            return;
+        }
+        let load = |charge_turrets| {
+            let mode = SetupMode {
+                charge_turrets,
+                ..MatchRules::Current.into()
+            };
+            load_with_setup(
+                || AssetFs::open(&directory).map_err(|e| e.to_string()),
+                "EB1.MMX",
+                11,
+                StartOptions::default(),
+                MatchConfig::implicit(),
+                mode,
                 &|| false,
             )
-            .unwrap();
-            assert!(kinds.iter().any(|id| id == "SREF"));
-            let sref = slots.iter().find(|slot| slot.id == "SREF").unwrap();
-            let Product::Unit(unit) = sref.product else {
-                panic!("SREF is a vehicle");
-            };
-            assert_eq!(unit.weapon.map(|w| w.damage), expected);
-        }
+            .unwrap()
+            .session
+        };
+        let [older, current] = [false, true].map(load);
+        assert!(current.kinds.iter().any(|kind| kind == "SREF"));
+        assert!(current.sim.arms_charge_turrets());
+        assert!(!older.sim.arms_charge_turrets());
+        // Older saves are matched to their setup by this key.
+        assert_eq!(current.setup_hash, older.setup_hash);
     }
 
     #[test]

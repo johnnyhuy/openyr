@@ -741,7 +741,7 @@ fn eb1_builds_allied_bombard_prism_tanks() {
             .find(|unit| unit.id == *id)
             .is_some_and(|unit| usize::from(unit.kind) == sref && unit.target.is_some())
     }));
-    // A produced Prism Tank carries Comet and fires on its numbered slot.
+    // A produced Prism Tank fires Comet from its numbered slot and draws it.
     let tank = session
         .sim
         .units()
@@ -768,10 +768,10 @@ fn eb1_builds_allied_bombard_prism_tanks() {
         let unit = session.sim.units().iter().find(|u| u.id == tank).unwrap();
         (unit.x, unit.y)
     };
-    let under_test = session.kinds.iter().position(|id| id == "MTNK").unwrap() as u16;
+    let grizzly = session.kinds.iter().position(|id| id == "MTNK").unwrap() as u16;
     session.step(&[
         Command::Spawn {
-            kind: under_test,
+            kind: grizzly,
             x: x + yr_sim::Fix::from_int(5),
             y,
             loco: yr_sim::terrain::Loco::Track,
@@ -798,6 +798,13 @@ fn eb1_builds_allied_bombard_prism_tanks() {
             ..
         } if *shooter == tank && *hit == target
     )));
+    let mut effects = yr_app::effects::EffectScene::default();
+    effects.update_with_bank(&session, &events, None);
+    let beams: Vec<_> = (effects.beams.iter())
+        .filter(|beam| beam.shooter == tank)
+        .map(|beam| beam.to)
+        .collect();
+    assert_eq!(beams, [(x + yr_sim::Fix::from_int(5), y)]);
     assert_eq!(
         session
             .sim

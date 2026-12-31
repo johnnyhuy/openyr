@@ -549,8 +549,8 @@ the switch. The installed `SREF` is the only type with it. It has
 | `Comet` | 100 | 100 ticks | 10 cells | `LargeCometP` | `CometWH` | `PrismTankAttack` |
 | `SuperComet` | 150 | 100 ticks | 10 cells | `SuperCometP` | `CometWH` | `PrismTankAttack` |
 
-Both projectiles are `Inviso=yes`, `Image=none` and `IsLaser=true`, so OpenYR
-treats the shot as an instant hit with no flight body. `CometWH` has no
+Both weapons are lasers on `Inviso=yes` projectiles, so OpenYR treats the shot
+as an instant hit with no flight body and draws its beam. `CometWH` has no
 `CellSpread` and no `MinimumRange`, so Comet hurts only its target and has
 no friendly fire. `Verses` in `CometWH` still selects the damage per armour
 class. The installed art gives `SREF` only `Weapon1FLH=48,0,184`, which is
@@ -559,22 +559,21 @@ the muzzle for both ranks. Rank bonuses from `VeteranAbilities` and
 the installed `FIREPOWER` and `ROF` lists change the raw 100 and 150 values
 and the 100 tick wait. The table above is the raw weapon data.
 
-A new current-rules match stores the charge turret kinds in the simulation
-after the setup fingerprint. Starting and produced vehicles get `Weapon1`
-as their ordinary weapon, and their ranked weapon comes from the table that
-already holds `EliteWeapon1` in the first numbered slot. The minimum range,
-burst, target permission, blast profile and elite tables for numbered slots
-already use that slot, so nothing else is special about the vehicle.
+A new match stores each charge turret kind and its `Weapon1` in the
+simulation after the setup fingerprint. The vehicles fire from that table and
+carry no weapon of their own, so the catalogue, the starting units and the
+fingerprint are the same as before. `EliteWeapon1` comes from the first
+numbered slot of the elite table. The tables for minimum range, bursts, target
+permissions and area damage already cover numbered slots.
 
 Older saves have no such table and keep their unarmed `SREF` units. Their
-bytes and hash do not change, and their setup fingerprint still matches
-with the earlier unarmed catalog. Restarting an older match keeps it
+bytes, hash and setup fingerprint do not change. Restarting an older match keeps it
 without the table. A Prism Tank built later in an older match also stays
 unarmed, so the match keeps one rule set throughout. This is an OpenYR
 choice where the original game has not been observed. The four turret
 models stepping over the reload (#1807, part 2), the split shrapnel of
-`LargeCometP` and `SuperCometP` (#1804), drawing the beam (#1805) and the
-gattling stages (#1808) are missing.
+`LargeCometP` and `SuperCometP` (#1804) and the gattling stages (#1808) are
+missing.
 
 None of this has been compared with the original game for firing timing,
 beam visuals, turret stepping or shrapnel. The values above come from the

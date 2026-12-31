@@ -1107,7 +1107,7 @@ fn installed_elites_fire_the_weapon_their_type_names() {
                 speed: Fix::from_raw(speed),
                 hp,
                 armor: 0,
-                weapon: t.normal_weapon().and_then(trigger),
+                weapon: t.primary.as_deref().and_then(trigger),
             },
             Command::AssignOwner { id: unit, owner },
         ]);
@@ -1298,12 +1298,7 @@ fn installed_prism_tank_uses_weapon_one_without_area_damage() {
     sim.configure_blasts(&kinds, &rules);
     sim.configure_charge_turrets(&kinds, &rules);
     sim.configure_elite_weapons(&kinds, &rules);
-    let sref = rules.techno("SREF").unwrap();
-    assert_eq!(sref.normal_weapon(), Some("Comet"));
-    let comet = sref
-        .normal_weapon()
-        .and_then(|id| WeaponSpec::trigger(&rules, id));
-    let spawn = |kind: &str, x: i32, y: i32, hp: i64, weapon: Option<WeaponSpec>| Command::Spawn {
+    let spawn = |kind: &str, x: i32, y: i32, hp: i64| Command::Spawn {
         kind: index(kind),
         x: Fix::from_int(x),
         y: Fix::from_int(y),
@@ -1311,25 +1306,25 @@ fn installed_prism_tank_uses_weapon_one_without_area_damage() {
         speed: Fix::ZERO,
         hp,
         armor: 0,
-        weapon,
+        weapon: None,
     };
     sim.step(&[
-        spawn("SREF", 20, 20, 150, comet),
+        spawn("SREF", 20, 20, 150),
         Command::AssignOwner {
             id: 1,
             owner: OWNER_PLAYER,
         },
-        spawn("AMCV", 30, 20, 100_000, None),
+        spawn("AMCV", 30, 20, 100_000),
         Command::AssignOwner {
             id: 2,
             owner: OWNER_ENEMY,
         },
-        spawn("AMCV", 30, 21, 100_000, None),
+        spawn("AMCV", 30, 21, 100_000),
         Command::AssignOwner {
             id: 3,
             owner: OWNER_PLAYER,
         },
-        spawn("AMCV", 31, 20, 100_000, None),
+        spawn("AMCV", 31, 20, 100_000),
         Command::AssignOwner {
             id: 4,
             owner: OWNER_ENEMY,

@@ -3651,7 +3651,7 @@ target = "yr-app --bin openyr"
 test = "beam_drawing_preserves_state_hash_and_save_and_loaded_match_starts_without_beams"
 
 [[scenario]]
-scope = "A Prism Tank fires Comet for 100 every 100 ticks at the inclusive tenth cell. The original game's firing wait and beam drawing are unmeasured"
+scope = "A Prism Tank fires Comet for 100 every 100 ticks at the inclusive tenth cell. The original game's firing wait is unmeasured"
 state = "approximate"
 issue = 1807
 groups = ["combat"]
@@ -3665,6 +3665,14 @@ issue = 1807
 groups = ["combat", "movement"]
 target = "yr-sim --lib"
 test = "an_idle_tank_and_an_order_both_fire_weapon_one"
+
+[[scenario]]
+scope = "A computer sends spare Prism Tanks with its attack, and leaves unarmed ones from an older save at home"
+state = "implemented"
+issue = 1807
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_computer_sends_its_spare_prism_tanks_to_attack"
 
 [[scenario]]
 scope = "An Allied Bombard style team member fires its charge turret weapon"
@@ -3731,12 +3739,12 @@ target = "yr-sim --test retail"
 test = "installed_prism_tank_uses_weapon_one_without_area_damage"
 
 [[scenario]]
-scope = "New matches give a charge turret vehicle Weapon1 while an older match setup keeps it unarmed"
+scope = "Arming the Prism Tank in new matches keeps the setup key that older saves are matched by"
 state = "implemented"
 issue = 1807
 groups = ["combat", "save-load"]
 target = "yr-app --lib"
-test = "charge_turret_catalog_weapons_follow_the_match_flag"
+test = "charge_turrets_leave_the_setup_key_alone"
 
 [[scenario]]
 scope = "Restarting a restored match keeps whether it armed charge turrets"
@@ -3763,18 +3771,12 @@ target = "yr-app --lib"
 test = "a_charge_turret_shot_plays_the_report_of_its_numbered_weapon"
 
 [[scenario]]
-scope = "A Prism Tank shot uses CometWH impact art. Drawing the beam itself is missing"
+scope = "A Prism Tank shot uses CometWH impact art"
 state = "implemented"
 issue = 1807
 groups = ["combat", "rendering"]
 target = "yr-app --lib"
 test = "retail_prism_tank_shot_uses_comet_warhead_impact_art"
-
-[[scenario]]
-scope = "Drawing Tesla Coil, Prism Tower and Prism Tank beams"
-state = "missing"
-issue = 1805
-groups = ["rendering", "combat"]
 
 [[scenario]]
 scope = "The four Prism Tank turret models stepping over the reload after each shot"
