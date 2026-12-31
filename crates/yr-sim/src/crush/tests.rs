@@ -516,6 +516,57 @@ fn replanning_ignores_only_the_infantry_it_can_crush() {
 }
 
 #[test]
+fn a_mixed_group_sends_its_crusher_onto_the_same_tile_as_on_open_ground() {
+    // The jeep and the rifle cannot crush, so the soldier moves only them.
+    for (lead, kept) in [(TANK, true), (JEEP, false)] {
+        let group = [
+            at(lead, OWNER_PLAYER, 1, ROAD),
+            at(RIFLE, OWNER_PLAYER, 1, ROAD),
+        ];
+        let orders = [go(1, 9, ROAD), go(2, 9, ROAD)];
+        let mut clear = setup(true, &group);
+        clear.step(&orders);
+        let stop = |sim: &Sim| unit(sim, 1).unwrap().target;
+        assert_eq!(stop(&clear), Some((centre(9), centre(ROAD))));
+        let units: Vec<_> = group
+            .into_iter()
+            .chain([at(RIFLE, OWNER_ENEMY, 9, ROAD)])
+            .collect();
+        let mut sim = setup(true, &units);
+        sim.step(&orders);
+        assert_eq!(stop(&sim) == stop(&clear), kept);
+        for _ in 0..200 {
+            sim.step(&[]);
+        }
+        assert_eq!(unit(&sim, 3).is_none(), kept);
+        // The friendly rifle keeps clear of the vehicle either way.
+        let tile = |id| garrison::cell(unit(&sim, id).unwrap());
+        assert_ne!(tile(1), tile(2));
+    }
+}
+
+#[test]
+fn a_victim_leaves_at_once_when_the_hull_has_not_moved() {
+    let mut sim = setup(
+        true,
+        &[
+            at(TANK, OWNER_PLAYER, 5, ROAD),
+            at(JEEP, OWNER_PLAYER, 6, ROAD),
+            at(RIFLE, OWNER_ENEMY, 5, ROAD),
+        ],
+    );
+    let before = pose(&sim, 1);
+    // The first waypoint is the tile the tank already stands on.
+    sim.units[0].target = Some((centre(6), centre(ROAD)));
+    sim.units[0].path = [(5, ROAD), (6, ROAD)].into();
+    let terrain = sim.terrain().cloned();
+    sim.movement_phase(terrain.as_ref(), u32::MAX, false);
+    assert_eq!(pose(&sim, 1), before);
+    assert_eq!(crushed(&sim.drain_events()), [(3, 1)]);
+    assert!(unit(&sim, 3).is_none());
+}
+
+#[test]
 fn reloading_at_any_tick_reaches_the_same_state() {
     let mut sim = setup(
         true,

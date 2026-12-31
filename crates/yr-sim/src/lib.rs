@@ -1335,22 +1335,23 @@ impl Sim {
         let mut routes = terrain.map(path::MoveRoutes::new);
         let mut i = 0;
         while let Some(u) = self.units.get(i) {
-            let (id, from) = (u.id, (u.x, u.y));
+            let (id, from, seen) = (u.id, (u.x, u.y), self.events.len());
             if id < first_new_id || !u.walking_out() {
                 self.move_unit(i, routes.as_mut(), terrain, legacy);
             }
             let moved = (self.units[i].x, self.units[i].y) != from;
             if moved && self.can_crush(&self.units[i]) {
                 self.crush_underneath(i);
-                // Remove the dead now. They cannot act later in this tick or
-                // hold the tile against the next unit to move.
-                if self.units.iter().any(|u| u.hp <= 0) {
-                    self.reap_dead();
-                    i = self.units.partition_point(|u| u.id <= id);
-                    continue;
-                }
             }
-            i += 1;
+            // Remove the dead now. They cannot act later in this tick or
+            // hold the tile against the next unit to move.
+            let crushed = |e: &Event| matches!(e, Event::Crushed { .. });
+            if self.events[seen..].iter().any(crushed) {
+                self.reap_dead();
+                i = self.units.partition_point(|u| u.id <= id);
+            } else {
+                i += 1;
+            }
         }
     }
 
