@@ -434,7 +434,7 @@ Resting is tracked per building kind. While one kind rests, the computer
 walks the same build list in the same order and skips only what is resting.
 When a rest expires, the computer checks whether a legal site exists before
 paying again. If none exists, the kind rests longer with no order and no
-cancel loop. Once a structure is placed, its rest record is cleared.
+cancel loop. Placing the structure clears its rest record.
 
 A computer that always finds room places on the same tick and cell as before
 and draws no random numbers. Base defences and any extra plant or unlocking

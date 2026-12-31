@@ -983,6 +983,39 @@ fn hostile_stuck_build_saves_are_refused() {
     sim.save_bytes().unwrap();
 }
 
+/// The search as it was before it skipped cells it had already tested.
+fn ring_search(sim: &Sim, candidate: &BuildingSpec) -> Option<(u16, u16)> {
+    let bases: Vec<_> = sim
+        .buildings
+        .iter()
+        .filter(|b| b.owner == E && b.base_normal)
+        .map(|b| b.cell)
+        .collect();
+    let mut found = None;
+    'sites: for (bx, by) in bases {
+        for r in 1..=16i32 {
+            for dy in -r..=r {
+                for dx in -r..=r {
+                    if dx.abs().max(dy.abs()) != r {
+                        continue;
+                    }
+                    let (Ok(x), Ok(y)) = (
+                        u16::try_from(i32::from(bx) + dx),
+                        u16::try_from(i32::from(by) + dy),
+                    ) else {
+                        continue;
+                    };
+                    if sim.can_place(E, candidate, x, y) {
+                        found = Some((x, y));
+                        break 'sites;
+                    }
+                }
+            }
+        }
+    }
+    found
+}
+
 #[test]
 fn find_site_matches_naive_ring_search() {
     let mut sim = Sim::new(43);
@@ -994,39 +1027,26 @@ fn find_site_matches_naive_ring_search() {
     ]);
     wall_bands(&mut sim, 2, true);
     let candidate = spec(2, 2, Role::Combat, 0);
-    let naive = {
-        let bases: Vec<_> = sim
-            .buildings
-            .iter()
-            .filter(|b| b.owner == E && b.base_normal)
-            .map(|b| b.cell)
-            .collect();
-        let mut found = None;
-        'sites: for (bx, by) in bases {
-            for r in 1..=16i32 {
-                for dy in -r..=r {
-                    for dx in -r..=r {
-                        if dx.abs().max(dy.abs()) != r {
-                            continue;
-                        }
-                        let (Ok(x), Ok(y)) = (
-                            u16::try_from(i32::from(bx) + dx),
-                            u16::try_from(i32::from(by) + dy),
-                        ) else {
-                            continue;
-                        };
-                        if sim.can_place(E, &candidate, x, y) {
-                            found = Some((x, y));
-                            break 'sites;
-                        }
-                    }
-                }
-            }
+    let site = find_site(&sim, E, &candidate);
+    assert!(site.is_some());
+    assert_eq!(site, ring_search(&sim, &candidate));
+}
+
+/// A map's first cell need not be (0, 0).
+#[test]
+fn find_site_matches_the_ring_search_on_a_map_that_starts_elsewhere() {
+    let candidate = spec(2, 2, Role::Combat, 0);
+    for (x0, y0) in [(0, 0), (10, 10), (30, 3), (3, 30)] {
+        for (dx, dy) in [(1, 1), (8, 8), (14, 14), (16, 2), (2, 16)] {
+            let mut sim = Sim::new(43);
+            sim.set_terrain(TerrainGrid::new(x0, y0, 20, 20));
+            let (x, y) = (x0 as u16 + dx, y0 as u16 + dy);
+            sim.step(&[place_cmd(YARD, x, y, 3, 3, E, Role::ConstructionYard)]);
+            let site = find_site(&sim, E, &candidate);
+            assert!(site.is_some(), "map from ({x0}, {y0}), yard at ({x}, {y})");
+            assert_eq!(site, ring_search(&sim, &candidate));
         }
-        found
-    };
-    assert_eq!(find_site(&sim, E, &candidate), naive);
-    assert!(naive.is_some());
+    }
 }
 
 #[test]

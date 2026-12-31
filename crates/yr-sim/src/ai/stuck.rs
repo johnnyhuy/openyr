@@ -116,6 +116,8 @@ impl StuckBuilds {
 
     pub(super) fn validate(&self, sim: &Sim, ai: &SkirmishAi) -> Result<(), SaveError> {
         let tick = sim.tick;
+        // A computer stops deciding once no enemy is left, so a finished
+        // structure may have waited longer than it otherwise could.
         for (&kind, line) in &self.lines {
             let cap = if line.stuck.is_some() {
                 RETRY
@@ -148,13 +150,12 @@ impl StuckBuilds {
 /// tested for an earlier base building.
 pub(super) fn find_site(sim: &Sim, owner: u8, spec: &BuildingSpec) -> Option<(u16, u16)> {
     let grid = sim.terrain.as_ref()?;
-    let (gw, gh) = (
-        i32::try_from(grid.width()).ok()?,
-        i32::try_from(grid.height()).ok()?,
+    // The map's cells, from its first to just past its last.
+    let (left, top) = grid.origin();
+    let (right, bottom) = (
+        left.checked_add(i32::try_from(grid.width()).ok()?)?,
+        top.checked_add(i32::try_from(grid.height()).ok()?)?,
     );
-    if gw == 0 || gh == 0 {
-        return None;
-    }
     let bases: Vec<_> = sim
         .buildings
         .iter()
@@ -164,16 +165,17 @@ pub(super) fn find_site(sim: &Sim, owner: u8, spec: &BuildingSpec) -> Option<(u1
     if bases.is_empty() {
         return None;
     }
-    let (mut x0, mut y0, mut x1, mut y1) = (gw, gh, 0i32, 0i32);
+    let (mut x0, mut y0, mut x1, mut y1) = (right, bottom, left, top);
     for &(bx, by) in &bases {
         let (bx, by) = (i32::from(bx), i32::from(by));
-        x0 = x0.min((bx - 16).max(0));
-        y0 = y0.min((by - 16).max(0));
-        x1 = x1.max((bx + 17).min(gw));
-        y1 = y1.max((by + 17).min(gh));
+        x0 = x0.min((bx - 16).max(left));
+        y0 = y0.min((by - 16).max(top));
+        x1 = x1.max((bx + 17).min(right));
+        y1 = y1.max((by + 17).min(bottom));
     }
-    let bw = (x1 - x0) as usize;
-    let bh = (y1 - y0) as usize;
+    // With every base off the map there is nowhere to look.
+    let bw = usize::try_from(x1 - x0).ok()?;
+    let bh = usize::try_from(y1 - y0).ok()?;
     let mut tested = vec![0u64; (bw * bh).div_ceil(64)];
     let mut check = |x: i32, y: i32| -> Option<(u16, u16)> {
         if x < x0 || x >= x1 || y < y0 || y >= y1 {
@@ -185,8 +187,8 @@ pub(super) fn find_site(sim: &Sim, owner: u8, spec: &BuildingSpec) -> Option<(u1
             return None;
         }
         tested[bit >> 6] |= mask;
-        let (ux, uy) = (x as u16, y as u16);
-        sim.can_place(owner, spec, ux, uy).then_some((ux, uy))
+        let at = (u16::try_from(x).ok()?, u16::try_from(y).ok()?);
+        sim.can_place(owner, spec, at.0, at.1).then_some(at)
     };
     for (bx, by) in bases {
         let (bx, by) = (i32::from(bx), i32::from(by));
