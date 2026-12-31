@@ -25,22 +25,26 @@ fn place(app: &mut App, name: &str, cell: (u16, u16), power: i64) -> u32 {
     id
 }
 
-/// An authored lab, plant and house. The lab kind is appended to the
-/// session kind table, then armed with an authored nine tick recharge.
+/// Arm the session with an authored nine tick recharge lab kind.
+fn arm(app: &mut App) {
+    let s = app.session.as_mut().unwrap();
+    s.sim.set_ai(None);
+    if !s.kinds.iter().any(|k| k == "GATECH") {
+        s.kinds.push("GATECH".into());
+    }
+    let kinds = s.kinds.clone();
+    let rules = yr_rules::Rules::load(
+        &yr_formats::IniFile::parse(RULES),
+        &yr_formats::IniFile::default(),
+    );
+    s.sim.configure_force_shield(&kinds, &rules);
+    assert!(s.sim.force_shield_enabled());
+}
+
+/// An authored lab, plant and house on the Defences page fixture.
 fn shield_app() -> (App, u32, u32) {
     let (mut app, _, _) = scene(SIZE);
-    {
-        let s = app.session.as_mut().unwrap();
-        s.sim.set_ai(None);
-        s.kinds.push("GATECH".into());
-        let kinds = s.kinds.clone();
-        let rules = yr_rules::Rules::load(
-            &yr_formats::IniFile::parse(RULES),
-            &yr_formats::IniFile::default(),
-        );
-        s.sim.configure_force_shield(&kinds, &rules);
-        assert!(s.sim.force_shield_enabled());
-    }
+    arm(&mut app);
     place(&mut app, "GAPOWR", (18, 20), 200);
     let lab = place(&mut app, "GATECH", (20, 20), -50);
     let house = place(&mut app, "GAREFN", (22, 20), 0);
@@ -74,6 +78,9 @@ fn click_at(app: &mut App, pos: (f64, f64)) {
 }
 
 fn click_shield(app: &mut App) {
+    // The button lives on the Defences page. Opening the page here is
+    // fixture arrangement; the click itself goes through real input.
+    app.sidebar_view.select(sidebar::Category::Defences);
     let pos = shield_pos();
     click_at(app, pos);
 }
@@ -85,9 +92,15 @@ fn fire_pending(app: &App) -> bool {
 }
 
 fn sidebar_frame(app: &App) -> Vec<u8> {
+    sidebar_frame_on(app, sidebar::Category::Defences)
+}
+
+fn sidebar_frame_on(app: &App, category: sidebar::Category) -> Vec<u8> {
     let session = app.session.as_ref().unwrap();
+    let mut view = app.sidebar_view;
+    view.select(category);
     let mut frame = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
-    sidebar::draw(&mut frame, SIZE.0, SIZE.1, session, app.sidebar_view, None);
+    sidebar::draw(&mut frame, SIZE.0, SIZE.1, session, view, None);
     frame
 }
 
@@ -106,6 +119,7 @@ fn shield_pixels(frame: &[u8]) -> Vec<[u8; 4]> {
 #[test]
 fn force_shield_button_charges_ready_and_fires_through_input() {
     let (mut app, _lab, house) = shield_app();
+    app.sidebar_view.select(sidebar::Category::Defences);
     if std::env::var_os("OPENYR_WORLD_FEEDBACK_PROOF").is_some() {
         app.map.as_mut().unwrap().rgba = [30, 40, 30, 255]
             .into_iter()
@@ -127,6 +141,9 @@ fn force_shield_button_charges_ready_and_fires_through_input() {
     let ready = shield_pixels(&sidebar_frame(&app));
     assert_ne!(charging, ready, "charging and ready frames differ");
     capture(&app, "force-shield-ready");
+    app.sidebar_view.select(sidebar::Category::Structures);
+    capture(&app, "force-shield-structures-page");
+    app.sidebar_view.select(sidebar::Category::Defences);
 
     click_shield(&mut app);
     assert!(app.pending.is_empty(), "starting targeting fires nothing");
@@ -250,6 +267,7 @@ fn force_shield_targeting_switches_with_repair_sell_placement_and_tabs() {
         slot
     };
     click_shield(&mut app);
+    app.sidebar_view.select(sidebar::Category::Structures);
     // Find the ready cameo through the shared hit test.
     let mut cameo = None;
     for index in 0..8 {
@@ -356,6 +374,174 @@ fn retail_force_shield_cameo_loads_from_the_installed_rules() {
     assert_eq!(pixels.len(), 60 * 48 * 4);
     assert!(pixels.iter().any(|p| *p != 0));
     println!("Installed FORCICON cameo loaded at {w}x{h}.");
+}
+
+fn grid_crop(frame: &[u8]) -> Vec<[u8; 4]> {
+    let (x0, y0) = sidebar::slot_origin(SIZE.0, 0);
+    let mut out = Vec::new();
+    for y in y0..y0 + 200 {
+        for x in x0..x0 + 123 {
+            let at = ((y as u32 * SIZE.0 + x as u32) * 4) as usize;
+            out.push(frame[at..at + 4].try_into().unwrap());
+        }
+    }
+    out
+}
+
+#[test]
+fn force_shield_leaves_the_other_three_pages_exactly_as_they_were() {
+    let (mut app, _, _) = scene(SIZE);
+    let cats = [
+        sidebar::Category::Structures,
+        sidebar::Category::Infantry,
+        sidebar::Category::Vehicles,
+    ];
+    let hits = |app: &App, cat: sidebar::Category| {
+        let s = app.session.as_ref().unwrap();
+        let mut view = app.sidebar_view;
+        view.select(cat);
+        (0..6)
+            .map(|i| {
+                let (x, y) = sidebar::slot_origin(SIZE.0, i);
+                sidebar::slot_at(
+                    SIZE.0,
+                    SIZE.1,
+                    s,
+                    view,
+                    (f64::from(x + 30), f64::from(y + 24)),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let before: Vec<_> = cats
+        .iter()
+        .map(|&c| (grid_crop(&sidebar_frame_on(&app, c)), hits(&app, c)))
+        .collect();
+    arm(&mut app);
+    place(&mut app, "GAPOWR", (18, 20), 200);
+    place(&mut app, "GATECH", (20, 20), -50);
+    for (cat, (pixels, slots)) in cats.iter().zip(before) {
+        assert_eq!(
+            grid_crop(&sidebar_frame_on(&app, *cat)),
+            pixels,
+            "{cat:?} page changed when the lab arrived"
+        );
+        assert_eq!(hits(&app, *cat), slots, "{cat:?} hit tests changed");
+    }
+    // The Defences page did change, which is where the button now lives.
+    assert_ne!(
+        grid_crop(&sidebar_frame_on(&app, sidebar::Category::Defences)),
+        grid_crop(&sidebar_frame_on(&app, sidebar::Category::Structures))
+    );
+    println!("Structures, Infantry and Vehicles draw and hit test the same with a lab standing.");
+}
+
+fn defence_app(defences: usize) -> App {
+    let (mut app, _lab, _house) = shield_app();
+    let s = app.session.as_mut().unwrap();
+    let have = sidebar::slots(s, sidebar::Category::Defences).count();
+    let base = s
+        .buildables
+        .iter()
+        .find(|b| b.category == sidebar::Category::Structures)
+        .unwrap()
+        .clone();
+    for i in have..defences {
+        let mut b = base.clone();
+        b.category = sidebar::Category::Defences;
+        b.id = format!("DEF{i}");
+        b.name = format!("Defence {i}");
+        s.buildables.push(b);
+    }
+    app
+}
+
+#[test]
+fn force_shield_scrolls_with_the_defences_list_and_stays_above_the_cap() {
+    const HEIGHT: u32 = 352; // One complete cameo row above the bottom cap.
+    for defences in [4, 5] {
+        let app = defence_app(defences);
+        let session = app.session.as_ref().unwrap();
+        let expected: Vec<usize> = sidebar::slots(session, sidebar::Category::Defences).collect();
+        assert_eq!(expected.len(), defences);
+        let mut view: sidebar::View = sidebar::Category::Defences.into();
+        let mut seen: Vec<usize> = Vec::new();
+        let mut shield_rows: Vec<usize> = Vec::new();
+        loop {
+            let mut frame = vec![0; (SIZE.0 * HEIGHT * 4) as usize];
+            sidebar::draw(&mut frame, SIZE.0, HEIGHT, session, view, None);
+            for index in 0..4 {
+                let (x, y) = sidebar::slot_origin(SIZE.0, index);
+                let at = (((y + 10) as u32 * SIZE.0 + (x + 10) as u32) * 4) as usize;
+                if frame[at..at + 4] == [36, 64, 96, 255] {
+                    shield_rows.push(view.first_row(session, HEIGHT));
+                } else if let Some(slot) = sidebar::slot_at(
+                    SIZE.0,
+                    HEIGHT,
+                    session,
+                    view,
+                    (f64::from(x + 30), f64::from(y + 24)),
+                ) {
+                    if !seen.contains(&slot) {
+                        seen.push(slot);
+                    }
+                }
+            }
+            // Nothing is drawn or clickable in the first row below the cap.
+            let (x, _) = sidebar::slot_origin(SIZE.0, 4);
+            let at = ((330 * SIZE.0 + (x + 30) as u32) * 4) as usize;
+            assert_eq!(
+                frame[at..at + 4],
+                [24, 26, 32, 255],
+                "{defences} defences drew below the bottom cap"
+            );
+            assert_eq!(
+                sidebar::slot_at(SIZE.0, HEIGHT, session, view, (f64::from(x + 30), 330.0)),
+                None,
+                "{defences} defences stayed clickable below the bottom cap"
+            );
+            if !view.scroll(session, HEIGHT, 1) {
+                break;
+            }
+        }
+        assert_eq!(shield_rows, [0], "the button must scroll away with row one");
+        assert_eq!(seen, expected, "every defence entry must be reachable");
+        // At the limit an odd entry count leaves the last position empty.
+        let last = sidebar::slot_at(SIZE.0, HEIGHT, session, view, {
+            let (x, y) = sidebar::slot_origin(SIZE.0, 3);
+            (f64::from(x + 30), f64::from(y + 24))
+        });
+        assert_eq!(last.is_some(), defences == 5, "{defences} defences");
+        println!(
+            "With {defences} defence slots every entry was reached by scrolling and none sat below the cap."
+        );
+    }
+}
+
+#[test]
+fn a_lab_alone_enables_the_defences_tab_and_a_ready_shield_flashes_it() {
+    let (mut app, _lab, _house) = shield_app();
+    app.session.as_mut().unwrap().match_config.mobile_start = true;
+    let session = app.session.as_ref().unwrap();
+    assert_eq!(
+        sidebar::slots(session, sidebar::Category::Defences).count(),
+        0
+    );
+    assert!(
+        sidebar::tab_enabled(session, sidebar::Category::Defences),
+        "a lab with nothing to build still needs its Defences tab"
+    );
+    assert!(
+        !sidebar::ready_categories(session).any(|c| c == sidebar::Category::Defences),
+        "a charging shield must not flash the tab"
+    );
+    charge(&mut app);
+    assert!(
+        sidebar::ready_categories(app.session.as_ref().unwrap())
+            .any(|c| c == sidebar::Category::Defences),
+        "a ready shield must flash the Defences tab"
+    );
+    println!("A lab alone enables the Defences tab and a ready shield flashes it.");
 }
 
 #[test]

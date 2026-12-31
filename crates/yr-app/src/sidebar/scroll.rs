@@ -49,7 +49,7 @@ impl View {
         if visible == 0 {
             return 0;
         }
-        slots(session, self.category)
+        entries(session, self.category)
             .count()
             .div_ceil(2)
             .saturating_sub(visible)
@@ -205,12 +205,12 @@ impl View {
         changed
     }
 
-    pub(super) fn visible_slots(
+    pub(super) fn visible_entries(
         self,
         session: &Session,
         height: u32,
-    ) -> impl Iterator<Item = (usize, usize)> + '_ {
-        slots(session, self.category)
+    ) -> impl Iterator<Item = (usize, Entry)> + '_ {
+        entries(session, self.category)
             .skip(self.first_row(session, height) * 2)
             .take(visible_rows(height) * 2)
             .enumerate()

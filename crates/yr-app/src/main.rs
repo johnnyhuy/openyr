@@ -870,11 +870,9 @@ impl App {
             self.toggle_service(mode);
             return;
         }
-        if self
-            .session
-            .as_ref()
-            .is_some_and(|s| sidebar::force_shield_at(size.0, s, self.cursor))
-        {
+        if self.session.as_ref().is_some_and(|s| {
+            sidebar::force_shield_at(size.0, size.1, s, self.sidebar_view, self.cursor)
+        }) {
             self.force_shield_press();
             return;
         }
@@ -2015,7 +2013,7 @@ impl App {
             sidebar::draw(frame, fw, fh, session, self.sidebar_view, self.placing);
             sidebar::draw_controls(frame, fw, fh, session, self.service_mode);
             if self.force_shield_targeting {
-                sidebar::draw_force_shield_target(frame, fw, fh, session);
+                sidebar::draw_force_shield_target(frame, fw, fh, session, self.sidebar_view);
             }
             if fw > SIDEBAR_W && fh > 0 {
                 let corners = [
