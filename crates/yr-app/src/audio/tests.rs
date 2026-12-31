@@ -1976,7 +1976,9 @@ fn refused_build_limit_order_does_not_play_accepted_sound() {
         ])
     };
     let mut session = crate::session::save_tests::fresh("Hero", 200, None);
-    session.sim.set_terrain(yr_sim::TerrainGrid::new(0, 0, 16, 16));
+    session
+        .sim
+        .set_terrain(yr_sim::TerrainGrid::new(0, 0, 16, 16));
     session.sim.set_credits(10_000);
     session.sim.step(&[yr_sim::Command::PlaceBuilding {
         kind: 99,

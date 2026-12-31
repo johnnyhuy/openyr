@@ -956,7 +956,9 @@ mod tests {
         assert!(s.slot_visible(0));
         assert!(s.slot_available(0));
         assert_eq!(centre_pixel(&s), 240);
-        let first = s.production_click(0, false, &[]).expect("first click queues");
+        let first = s
+            .production_click(0, false, &[])
+            .expect("first click queues");
         assert!(
             s.production_click(0, false, &[first]).is_none(),
             "second click in same tick refused"

@@ -836,6 +836,18 @@ Johnny on 2026-10-31.
       freeze while held, other queues continue, and held state survives saves.
       Native hold text and original multi-copy input details still need
       calibration (`docs/formats/sidebar.md`).
+- [x] Honour `BuildLimit=` on structures and units in new skirmish matches
+      (#1815): `yr-rules` reads `BuildLimit=` (12 `BuildLimit=1` entries in
+      installed rules), `yr-sim` enforces positive, negative and zero limits
+      for human `Command::Produce` while leaving computer players unchanged,
+      allows captures past the limit (keeping already-queued orders), and
+      caches per-tick owned counts across field units, factory exits,
+      transports, garrisons, packing yards and standing sites. The sidebar
+      dims icons at positive limits, suppresses accepted-order EVA cues on
+      refusal, and hides zero and exhausted negative limits. Older saves keep
+      their bytes, hash, setup key and unlimited restart behaviour. Original
+      game comparison remains unverified (`docs/formats/rules.md`,
+      `docs/formats/save.md`).
 - [x] Scroll overflowing sidebar categories (#201, #86): per-category row
       positions, wheel/trackpad accumulation and bounded bottom controls share
       cameo geometry with drawing, hover and production clicks. Compact retail

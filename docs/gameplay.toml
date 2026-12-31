@@ -4103,3 +4103,123 @@ scope = "The four Prism Tank turret models stepping over the reload after each s
 state = "missing"
 issue = 1807
 groups = ["rendering", "combat"]
+
+[[scenario]]
+scope = "Positive unit build limit blocks queued, building, held, and standing orders and reopens on cancel or loss"
+state = "implemented"
+issue = 1815
+groups = ["determinism", "save-load"]
+target = "yr-sim --lib"
+test = "positive_unit_limit_blocks_queued_building_held_and_standing_then_reopens"
+
+[[scenario]]
+scope = "Positive structure build limit blocks same-tick duplicates, held, ready, and standing orders and reopens on cancel, sell, or loss"
+state = "implemented"
+issue = 1815
+groups = ["determinism", "save-load"]
+target = "yr-sim --lib"
+test = "positive_structure_limit_blocks_building_held_ready_and_standing_then_reopens_on_cancel_sell_and_loss"
+
+[[scenario]]
+scope = "Owned build-limit counts include transport passengers, garrison occupants, factory exits, packing yards, and kind changes on deploy"
+state = "implemented"
+issue = 1815
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "contained_in_transport_garrison_and_packing_or_deploying_counts_correctly"
+
+[[scenario]]
+scope = "Units walking out of a barracks or rolling out of a war factory still count toward their build limit"
+state = "implemented"
+issue = 1815
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "unit_exiting_barracks_or_war_factory_still_counts_towards_limit"
+
+[[scenario]]
+scope = "Build limits of two, negative match caps, and zero caps enforce ordering and sidebar visibility"
+state = "implemented"
+issue = 1815
+groups = ["determinism"]
+target = "yr-sim --lib"
+test = "limit_of_two_negative_limits_and_zero_limit_behave_as_specified"
+
+[[scenario]]
+scope = "Computer players still build past positive, zero, and negative build limits with unchanged choices"
+state = "implemented"
+issue = 1815
+groups = ["determinism"]
+target = "yr-sim --lib"
+test = "computer_players_build_past_positive_zero_and_negative_limits"
+
+[[scenario]]
+scope = "Capturing an enemy structure goes past BuildLimit and allows an already-queued order to finish and place"
+state = "implemented"
+issue = 1815
+groups = ["determinism"]
+target = "yr-sim --lib"
+test = "capture_goes_past_the_limit_and_keeps_an_already_queued_order"
+
+[[scenario]]
+scope = "A build-limited match saves and reloads with identical bytes and state hash on every tick"
+state = "implemented"
+issue = 1815
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "save_and_reload_on_every_tick_matches_exactly"
+
+[[scenario]]
+scope = "An older save without build limits keeps its bytes, hash, multiple standing copies, and unlimited construction"
+state = "implemented"
+issue = 1815
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "older_save_keeps_bytes_hash_two_standing_and_unlimited_construction"
+
+[[scenario]]
+scope = "Hostile BuildLimit rule values clamp safely and tampered build-limit saves are rejected"
+state = "implemented"
+issue = 1815
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "hostile_rule_values_clamp_and_hostile_saves_are_rejected"
+
+[[scenario]]
+scope = "Installed rules build limits cover all 12 entries and cap a limited structure and Yuri Prime"
+state = "implemented"
+issue = 1815
+groups = ["determinism"]
+target = "yr-sim --test retail"
+test = "installed_build_limits_cover_all_rules_entries_and_cap_structure_and_yuri_prime"
+
+[[scenario]]
+scope = "Build limits leave the session setup fingerprint unchanged for older saves"
+state = "implemented"
+issue = 1815
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "build_limits_leave_the_setup_key_alone"
+
+[[scenario]]
+scope = "Restarting a restored match keeps whether build limits were active"
+state = "implemented"
+issue = 1815
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_the_saved_build_limits"
+
+[[scenario]]
+scope = "Sidebar dims icons at positive build limits, blocks clicks, and hides zero and exhausted negative limits"
+state = "implemented"
+issue = 1815
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "build_limit_dims_icon_blocks_click_and_hides_zero_or_exhausted_negative_slots"
+
+[[scenario]]
+scope = "A build order refused by BuildLimit does not play the accepted-order EVA cue"
+state = "implemented"
+issue = 1815
+groups = ["audio"]
+target = "yr-app --lib"
+test = "refused_build_limit_order_does_not_play_accepted_sound"

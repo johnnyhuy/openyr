@@ -3705,9 +3705,7 @@ pub(crate) mod save_tests {
     fn restarting_keeps_the_saved_build_limits() {
         assert!(SetupMode::from(MatchRules::Current).build_limits);
         let rules = Rules::load(
-            &yr_formats::IniFile::parse(
-                "[InfantryTypes]\n0=E1\n[E1]\nCost=200\nBuildLimit=1\n",
-            ),
+            &yr_formats::IniFile::parse("[InfantryTypes]\n0=E1\n[E1]\nCost=200\nBuildLimit=1\n"),
             &Default::default(),
         );
         let mut session = fresh("GI", 200, None);

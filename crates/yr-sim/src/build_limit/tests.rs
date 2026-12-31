@@ -342,8 +342,8 @@ fn positive_unit_limit_blocks_queued_building_held_and_standing_then_reopens() {
 }
 
 #[test]
-fn positive_structure_limit_blocks_building_held_ready_and_standing_then_reopens_on_cancel_sell_and_loss()
-{
+fn positive_structure_limit_blocks_building_held_ready_and_standing_then_reopens_on_cancel_sell_and_loss(
+) {
     let mut sim = base_sim();
     let super_cmd = produce_building(SUPER, 3);
 
@@ -855,10 +855,7 @@ fn save_and_reload_on_every_tick_matches_exactly() {
     let mut continuous = base_sim();
     let mut reloaded = continuous.clone();
     let script: &[(u64, Vec<Command>)] = &[
-        (
-            0,
-            vec![produce_unit(HERO, 2), produce_unit(ONCE_UNIT, 2)],
-        ),
+        (0, vec![produce_unit(HERO, 2), produce_unit(ONCE_UNIT, 2)]),
         (1, vec![produce_building(TWICE_SITE, 2)]),
         (
             5,
@@ -885,7 +882,11 @@ fn save_and_reload_on_every_tick_matches_exactly() {
             .map_or(&[][..], |(_, c)| c.as_slice());
         continuous.step(cmds);
         reloaded.step(cmds);
-        assert_eq!(continuous.state_hash(), reloaded.state_hash(), "tick {tick}");
+        assert_eq!(
+            continuous.state_hash(),
+            reloaded.state_hash(),
+            "tick {tick}"
+        );
         let bytes = reloaded.save_bytes().unwrap();
         let next = Sim::from_save_bytes(&bytes).unwrap();
         assert_eq!(next.state_hash(), continuous.state_hash(), "tick {tick}");
