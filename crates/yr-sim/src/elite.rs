@@ -131,11 +131,23 @@ impl Elites {
         self.weapons.is_empty() && self.tables.kinds().next().is_none()
     }
 
+    fn has_kind(&self, kind: u16) -> bool {
+        self.weapons.contains_key(&kind)
+    }
+
     pub(crate) fn hash(&self, h: &mut Hasher) {
+        self.hash_with(h, b"ELITEGUN");
+    }
+
+    pub(crate) fn hash_missiles(&self, h: &mut Hasher) {
+        self.hash_with(h, b"ELITEMSL");
+    }
+
+    fn hash_with(&self, h: &mut Hasher, tag: &[u8; 8]) {
         if self.empty() {
             return;
         }
-        h.write_u64(u64::from_be_bytes(*b"ELITEGUN"));
+        h.write_u64(u64::from_be_bytes(*tag));
         h.write_u64(self.weapons.len() as u64);
         for (&kind, slots) in &self.weapons {
             h.write_u64(kind.into());
@@ -185,13 +197,51 @@ impl Sim {
             .collect();
         let occupant = |kind| weapons.get(&kind)?.get(&OCCUPANT).copied();
         let tables = Arsenal {
-            launchers: Launchers::load(&types, rules),
+            launchers: Launchers::load(&types, rules, false),
             minimum_ranges: MinimumRanges::load(&types, rules),
             bursts: Bursts::load(&types, rules),
             target_rules: TargetRules::load(&types, rules),
-            blasts: Blasts::load(&types, rules, &self.veterancy, occupant),
+            blasts: Blasts::load(&types, rules, &self.veterancy, occupant, false),
         };
         self.elites = Elites { weapons, tables };
+    }
+
+    /// New matches only, after the weapon tables. A type whose launcher
+    /// carries elite missile values gets its own elite tables even when it
+    /// names no elite weapon.
+    pub fn configure_elite_missiles(&mut self, kinds: &[String], rules: &Rules) {
+        let named: Vec<_> = types(kinds, rules)
+            .into_iter()
+            .filter(|(kind, t)| {
+                t.kind != TechnoKind::Building && self.veterancy.makes_elites(*kind)
+            })
+            .filter_map(|(kind, t)| {
+                let elite = elite_type(rules, t).unwrap_or_else(|| t.clone());
+                let fires = [elite.primary.as_ref(), elite.secondary.as_ref()]
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|id| rules.weapons.get(id))
+                    .any(yr_rules::WeaponType::has_elite_missile);
+                fires.then_some((kind, elite))
+            })
+            .collect();
+        let weapons: BTreeMap<_, _> = (named.iter())
+            .map(|(kind, t)| (*kind, self.elite_slots(*kind, t, rules)))
+            .filter(|(_, slots)| !slots.is_empty())
+            .collect();
+        let types: Vec<_> = (named.iter())
+            .filter(|(kind, _)| weapons.contains_key(kind))
+            .map(|(kind, t)| (*kind, t))
+            .collect();
+        let occupant = |kind| weapons.get(&kind)?.get(&OCCUPANT).copied();
+        let tables = Arsenal {
+            launchers: Launchers::load(&types, rules, true),
+            minimum_ranges: MinimumRanges::load(&types, rules),
+            bursts: Bursts::load(&types, rules),
+            target_rules: TargetRules::load(&types, rules),
+            blasts: Blasts::load(&types, rules, &self.veterancy, occupant, true),
+        };
+        self.elite_missiles = Elites { weapons, tables };
     }
 
     /// Each slot as the ordinary table for it resolves a weapon.
@@ -219,7 +269,11 @@ impl Sim {
     }
 
     pub fn arms_elites(&self) -> bool {
-        !self.elites.empty()
+        !self.elites.empty() || !self.elite_missiles.empty()
+    }
+
+    pub fn arms_elite_missiles(&self) -> bool {
+        !self.elite_missiles.empty()
     }
 
     /// The ordinary set, or the elite one if this kind has it.
@@ -234,14 +288,20 @@ impl Sim {
                 blasts: &self.blasts,
             });
         }
-        let t = &self.elites.tables;
-        self.elites.weapons.contains_key(&kind).then_some(Tables {
+        let table = if self.elite_missiles.has_kind(kind) {
+            Some(&self.elite_missiles.tables)
+        } else if self.elites.has_kind(kind) {
+            Some(&self.elites.tables)
+        } else {
+            None
+        }?;
+        Some(Tables {
             elite,
-            launchers: &t.launchers,
-            minimum_ranges: &t.minimum_ranges,
-            bursts: &t.bursts,
-            target_rules: &t.target_rules,
-            blasts: &t.blasts,
+            launchers: &table.launchers,
+            minimum_ranges: &table.minimum_ranges,
+            bursts: &table.bursts,
+            target_rules: &table.target_rules,
+            blasts: &table.blasts,
         })
     }
 
@@ -270,7 +330,12 @@ impl Sim {
     }
 
     pub(crate) fn elite_weapon(&self, kind: u16, slot: u8) -> Option<&WeaponSpec> {
-        self.elites.weapons.get(&kind)?.get(&slot)
+        let weapons = if self.elite_missiles.has_kind(kind) {
+            &self.elite_missiles.weapons
+        } else {
+            &self.elites.weapons
+        };
+        weapons.get(&kind)?.get(&slot)
     }
 
     /// Ranks are never lost, so these are the ones a unit can have fired at.
@@ -292,7 +357,15 @@ impl Sim {
     }
 
     pub(crate) fn validate_elites(&self) -> Result<(), SaveError> {
-        let (weapons, tables) = (&self.elites.weapons, &self.elites.tables);
+        self.validate_elite_table(&self.elites.weapons, &self.elites.tables)?;
+        self.validate_elite_table(&self.elite_missiles.weapons, &self.elite_missiles.tables)
+    }
+
+    fn validate_elite_table(
+        &self,
+        weapons: &BTreeMap<u16, BTreeMap<u8, WeaponSpec>>,
+        tables: &Arsenal,
+    ) -> Result<(), SaveError> {
         for (&kind, slots) in weapons {
             require(
                 self.veterancy.makes_elites(kind) && !slots.is_empty(),
@@ -328,3 +401,6 @@ impl Sim {
         tables.blasts.validate(&self.veterancy)
     }
 }
+
+#[cfg(test)]
+mod missile_tests;

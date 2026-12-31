@@ -214,12 +214,12 @@ impl Sim {
 
     /// Resolve the launcher per kind, after the legacy setup fingerprint.
     pub fn configure_launchers(&mut self, kinds: &[String], rules: &Rules) {
-        self.launchers = Launchers::load(&types(kinds, rules), rules);
+        self.launchers = Launchers::load(&types(kinds, rules), rules, false);
     }
 }
 
 impl Launchers {
-    pub(crate) fn load(types: &Types<'_>, rules: &Rules) -> Self {
+    pub(crate) fn load(types: &Types<'_>, rules: &Rules, elite: bool) -> Self {
         let table = types
             .iter()
             .filter_map(|&(kind, t)| {
@@ -228,7 +228,7 @@ impl Launchers {
                         continue;
                     };
                     let Some(profile) = &w.missile else { continue };
-                    let weapon = WeaponSpec::from_rules(rules, &w.id)?;
+                    let weapon = WeaponSpec::from_rules_for(rules, &w.id, elite)?;
                     if weapon.rof_ticks == 0 || weapon.projectile_speed == Fix::ZERO {
                         return None;
                     }

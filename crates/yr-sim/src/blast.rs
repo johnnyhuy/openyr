@@ -38,9 +38,9 @@ pub(crate) struct Profile {
 }
 
 impl Profile {
-    fn load(rules: &Rules, name: &str, w: WeaponSpec) -> Option<Self> {
+    fn load(rules: &Rules, name: &str, w: WeaponSpec, elite: bool) -> Option<Self> {
         let weapon = rules.weapons.get(name)?;
-        let wh = rules.warheads.get(weapon.impact_warhead()?)?;
+        let wh = rules.warheads.get(weapon.impact_warhead_for(elite)?)?;
         let radius = wh.cell_spread?.to_leptons();
         if !(1..=MAX_RADIUS).contains(&radius) {
             return None;
@@ -151,16 +151,20 @@ impl Sim {
     pub fn configure_blasts(&mut self, kinds: &[String], rules: &Rules) {
         let windows = self.garrison_fire_rules();
         let occupant = |kind| windows?.occupant_weapon(kind);
-        self.blasts = Blasts::load(&types(kinds, rules), rules, &self.veterancy, occupant);
+        self.blasts = Blasts::load(&types(kinds, rules), rules, &self.veterancy, occupant, false);
     }
 
     fn blast_profile(&self, key: Key) -> Option<&Profile> {
-        let (table, key) = if key.elite() {
-            (&self.elites.tables.blasts, Key(key.0, key.1 & !ELITE))
+        if key.elite() {
+            let key = Key(key.0, key.1 & !ELITE);
+            if self.elite_missiles.tables.blasts.contains_kind(key.0) {
+                self.elite_missiles.tables.blasts.get(key)
+            } else {
+                self.elites.tables.blasts.get(key)
+            }
         } else {
-            (&self.blasts, key)
-        };
-        table.get(key)
+            self.blasts.get(key)
+        }
     }
 
     pub(crate) fn validate_blast(&self, p: &crate::Projectile) -> Result<(), SaveError> {
@@ -227,6 +231,7 @@ impl Blasts {
         rules: &Rules,
         ranks: &Veterancy,
         occupant: impl Fn(u16) -> Option<WeaponSpec>,
+        elite: bool,
     ) -> Self {
         let mut table = BTreeMap::new();
         for &(kind, t) in types {
@@ -234,13 +239,13 @@ impl Blasts {
             let add = |slots: &mut BTreeMap<_, _>, name: &str, slot, w| {
                 let boosted = ranks.boosted(kind, w);
                 for (slot, w) in [(slot, Some(w)), (slot | BOOSTED, boosted)] {
-                    if let Some(p) = w.and_then(|w| Profile::load(rules, name, w)) {
+                    if let Some(p) = w.and_then(|w| Profile::load(rules, name, w, elite)) {
                         slots.insert(slot, p);
                     }
                 }
             };
             for (index, name) in crate::combat::slots(t) {
-                if let Some(w) = WeaponSpec::from_rules(rules, name) {
+                if let Some(w) = WeaponSpec::from_rules_for(rules, name, elite) {
                     add(&mut slots, name, index, w);
                 }
             }
@@ -258,6 +263,10 @@ impl Blasts {
 
     fn get(&self, Key(kind, slot): Key) -> Option<&Profile> {
         self.0.get(&kind)?.get(&u8::try_from(slot).ok()?)
+    }
+
+    fn contains_kind(&self, kind: u16) -> bool {
+        self.0.contains_key(&kind)
     }
 
     pub(crate) fn kinds(&self) -> impl Iterator<Item = &u16> {

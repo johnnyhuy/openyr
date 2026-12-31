@@ -106,16 +106,21 @@ impl WeaponSpec {
     /// Resolve a rules weapon (by ID) against all armour classes.
     /// `None` when data is incomplete or outside the native weapon-field domain.
     pub fn from_rules(rules: &Rules, weapon_id: &str) -> Option<WeaponSpec> {
-        Self::resolve(rules, weapon_id, true)
+        Self::resolve(rules, weapon_id, true, false)
+    }
+
+    /// The ordinary weapon, or its elite missile payload when one is set.
+    pub fn from_rules_for(rules: &Rules, weapon_id: &str, elite: bool) -> Option<WeaponSpec> {
+        Self::resolve(rules, weapon_id, true, elite)
     }
 
     /// Keep a unit's original trigger in its setup and production records.
     /// Per-kind launch profiles replace it when selecting a target.
     pub fn trigger(rules: &Rules, weapon_id: &str) -> Option<Self> {
-        Self::resolve(rules, weapon_id, false)
+        Self::resolve(rules, weapon_id, false, false)
     }
 
-    fn resolve(rules: &Rules, weapon_id: &str, payload: bool) -> Option<Self> {
+    fn resolve(rules: &Rules, weapon_id: &str, payload: bool, elite: bool) -> Option<Self> {
         let w = rules.weapons.get(weapon_id)?;
         let missile = w.missile.as_ref().filter(|_| payload);
         if !w.defined {
@@ -126,7 +131,7 @@ impl WeaponSpec {
             return None;
         }
         let warhead = rules.warheads.get(if payload {
-            w.impact_warhead()?
+            w.impact_warhead_for(elite)?
         } else {
             w.warhead.as_deref()?
         })?;
@@ -157,15 +162,27 @@ impl WeaponSpec {
                 }
             }
         };
-        let weapon = WeaponSpec {
-            source: (rules
+        let source = if payload && elite && w.has_elite_missile() {
+            let id = w.elite_source_id();
+            rules.unique_source(id).then_some(id)
+        } else {
+            let id = w.source_id();
+            (rules
                 .weapons
                 .iter()
-                .filter(|entry| entry.source_id() == w.source_id())
+                .filter(|entry| entry.source_id() == id)
                 .count()
                 == 1)
-                .then(|| w.source_id()),
-            damage: missile.map(|m| m.damage).or(w.damage)?,
+                .then_some(id)
+        };
+        let damage = if payload {
+            w.damage_for(elite)?
+        } else {
+            w.damage?
+        };
+        let weapon = WeaponSpec {
+            source,
+            damage,
             rof_ticks: u32::try_from(w.rof.unwrap_or(0).max(0)).ok()?,
             range: cells_to_leptons(range),
             projectile_speed,
