@@ -893,3 +893,63 @@ fn a_shot_at_an_installed_barrel_hurts_everyone_the_rules_say_it_does() {
     assert_eq!(hp(shooter), 400 - 187);
     assert_eq!(hp(safe), 400);
 }
+
+#[test]
+fn retail_costs_decide_how_many_kills_a_rank_takes() {
+    use yr_sim::{terrain::Loco, Rank, OWNER_ENEMY, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    // A GI costs 200, a Grizzly 700 and a Conscript 100, at three times each.
+    for (id, loco, veteran, elite) in [("E1", Loco::Foot, 6, 12), ("MTNK", Loco::Track, 21, 42)] {
+        let kinds = [id.into(), "E2".into()];
+        let mut sim = Sim::new(9);
+        sim.configure_veterancy(&kinds, &rules);
+        let primary = rules.techno(id).unwrap().primary.as_deref().unwrap();
+        let spawn = |sim: &mut Sim, kind, x, owner, loco, hp, weapon| {
+            let id = sim.next_id_peek();
+            sim.step(&[
+                Command::Spawn {
+                    kind,
+                    x: Fix::from_int(x),
+                    y: Fix::from_int(5),
+                    loco,
+                    speed: Fix::ZERO,
+                    hp,
+                    armor: 0,
+                    weapon,
+                },
+                Command::AssignOwner { id, owner },
+            ]);
+        };
+        let gun = WeaponSpec::from_rules(&rules, primary);
+        spawn(&mut sim, 0, 5, OWNER_PLAYER, loco, 100, gun);
+        let mut reached = Vec::new();
+        for kill in 1..=elite {
+            spawn(&mut sim, 1, 8, OWNER_ENEMY, Loco::Foot, 1, None);
+            for _ in 0..200 {
+                if sim.units().len() == 1 {
+                    break;
+                }
+                sim.step(&[]);
+            }
+            assert_eq!(sim.units().len(), 1);
+            let rank = sim.rank(&sim.units()[0]);
+            if reached.last().is_none_or(|&(_, last)| last != rank) {
+                reached.push((kill, rank));
+            }
+        }
+        let expected = [
+            (1, Rank::Rookie),
+            (veteran, Rank::Veteran),
+            (elite, Rank::Elite),
+        ];
+        assert_eq!(reached, expected, "{id}");
+    }
+}

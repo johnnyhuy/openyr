@@ -155,6 +155,7 @@ pub(crate) fn unit(h: &mut Hasher, u: &crate::Unit) {
     h.write_u64(u64::from(u.armor));
     weapon(h, u.weapon);
     h.write_u64(u64::from(u.cooldown));
+    crate::veterancy::hash_experience(h, u.experience);
     if let Some(burst) = u.burst {
         burst.hash(h);
     }
@@ -329,6 +330,7 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
             h.write_u64(u64::from(slaves.dead));
             h.write_u64(u64::from(slaves.regen_left));
         }
+        crate::veterancy::hash_experience(&mut h, b.experience);
     }
     h.write_u64(sim.projectiles.len() as u64);
     for p in &sim.projectiles {
@@ -411,6 +413,7 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     }
     sim.crushing.hash(&mut h);
     sim.explosions.hash(&mut h);
+    sim.veterancy.hash(&mut h);
     h.finish()
 }
 

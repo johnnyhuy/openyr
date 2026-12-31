@@ -127,14 +127,16 @@ impl Sim {
             if u.hp <= 0 || garrison::cell(u) != tile || !self.drives_over(&self.units[i], u) {
                 continue;
             }
+            let (kind, owner) = (u.kind, u.owner);
             self.events.push(Event::Crushed {
                 id: u.id,
                 by,
-                kind: u.kind,
+                kind,
                 x: u.x,
                 y: u.y,
             });
             self.units[j].hp = 0;
+            self.credit_kill(by, kind, owner);
         }
     }
 }
