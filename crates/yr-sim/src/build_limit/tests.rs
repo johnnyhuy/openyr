@@ -790,7 +790,12 @@ fn an_order_after_a_change_of_ownership_sees_the_new_count() {
         x: 2,
         y: 12,
     };
-    for (name, commands, queued) in [
+    // Capturing can leave two, and then one sale is not enough.
+    let mut pair = base.clone();
+    let second = stand(&mut pair, SUPER, 14, OWNER_PLAYER);
+    let twice = [sell(mine, 100), sell(mine, 100), order];
+    let both = [sell(mine, 100), sell(second, 100), order];
+    let one = [
         ("at the limit", vec![order], 0),
         ("sold first", vec![sell(mine, 100), order], 1),
         ("sold after", vec![order, sell(mine, 100)], 0),
@@ -817,8 +822,14 @@ fn an_order_after_a_change_of_ownership_sees_the_new_count() {
             ],
             1,
         ),
-    ] {
-        let mut sim = base.clone();
+    ];
+    let two = [
+        ("one of two sold twice", twice.to_vec(), 0),
+        ("two of two sold", both.to_vec(), 1),
+    ];
+    let cases = one.map(|case| (&base, case)).into_iter();
+    for (start, (name, commands, queued)) in cases.chain(two.map(|case| (&pair, case))) {
+        let mut sim = start.clone();
         assert!(!sim.within_build_limit(OWNER_PLAYER, SUPER), "{name}");
         let preview: Vec<_> = sim.production_with_pending(&commands);
         sim.step(&commands);
