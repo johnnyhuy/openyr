@@ -261,23 +261,23 @@ fn a_fast_hull_crushes_every_tile_it_crosses_in_one_tick() {
 /// Everything here holds the tile exactly as it does without crushing.
 fn assert_blocks_as_before(name: &str, units: &[Placed], prepare: impl Fn(&mut Sim)) {
     let mut before = setup(false, units);
-    let mut now = setup(true, units);
+    let mut current = setup(true, units);
     let mut clear = setup(true, &units[..1]);
     prepare(&mut before);
-    prepare(&mut now);
+    prepare(&mut current);
     let mut delayed = false;
     for tick in 0..120 {
         let orders = [go(1, 12, ROAD)];
         let commands = if tick == 0 { &orders[..] } else { &[] };
-        for sim in [&mut before, &mut now, &mut clear] {
+        for sim in [&mut before, &mut current, &mut clear] {
             sim.step(commands);
         }
-        assert_eq!(now.units, before.units, "{name}, tick {tick}");
-        assert_eq!(now.drain_events(), before.drain_events(), "{name}");
-        delayed |= pose(&now, 1) != pose(&clear, 1);
+        assert_eq!(current.units, before.units, "{name}, tick {tick}");
+        assert_eq!(current.drain_events(), before.drain_events(), "{name}");
+        delayed |= pose(&current, 1) != pose(&clear, 1);
     }
     assert!(delayed, "{name} did not hold the tile");
-    assert_eq!(now.units.len(), units.len(), "{name}");
+    assert_eq!(current.units.len(), units.len(), "{name}");
 }
 
 #[test]

@@ -1099,6 +1099,11 @@ Johnny on 2026-10-31.
 - [x] Shorten the measured ROT 5 reversal by six ticks in new matches
       without changing the straight stride or older saves (#1761).
       Other turn rates and angles need independent measurements.
+- [x] Let vehicles with `Crusher=yes` drive over crushable enemy infantry
+      in new matches (#1783). Older saves keep waiting. The contact
+      distance is unmeasured.
+- [ ] Add OmniCrusher against vehicles, crushable walls, computer players
+      choosing to crush and infantry scattering out of the way (#1783).
 - [x] Preserve the length of a diagonal step across tile centres (#1594).
       Check the five-tile reversal at three refresh rates and compare
       the moving hull and click target with equal steps on each axis.
