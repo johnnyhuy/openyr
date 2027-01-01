@@ -656,6 +656,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             crushing: true,
             omni_crushing: true,
             nearest_refinery: true,
+            ore_purifiers: false,
             explosions: true,
             veterancy: true,
             rank_bonuses: true,

@@ -4591,7 +4591,7 @@ pub(crate) mod save_tests {
     fn restarting_keeps_the_saved_ore_purifier_rules() {
         assert!(SetupMode::from(MatchRules::Current).ore_purifiers);
         let rules = Rules::load(
-            &IniFile::parse("[General]\nPurifierBonus=.25\n[BuildingTypes]\n0=PURIFIER\n[PURIFIER]\nOrePurifier=yes"),
+            &yr_formats::IniFile::parse("[General]\nPurifierBonus=.25\n[BuildingTypes]\n0=PURIFIER\n[PURIFIER]\nOrePurifier=yes"),
             &Default::default(),
         );
         let fresh_session = || {
