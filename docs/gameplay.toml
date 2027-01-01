@@ -6431,6 +6431,15 @@ target = "yr-app --lib"
 test = "changed_rules_can_withdraw_or_deduplicate_roster_3_types"
 
 [[scenario]]
+scope = "A map that withdraws a shipyard offers no ship that needs it, for that side only"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "a_map_that_withdraws_a_shipyard_withdraws_its_ship"
+
+[[scenario]]
 scope = "Installed rules offer V3 Launcher, Terrorist and Demolition Truck to the right countries with icons and reachable prerequisites"
 state = "implemented"
 issue = 1814

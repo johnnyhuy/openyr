@@ -2701,6 +2701,17 @@ fn catalog_buildables(
                 (t.id.as_str(), Factory::Vehicle, eligible)
             }
         });
+    // A map without water withdraws the shipyards and says nothing of the
+    // ships, which could then never be built.
+    let yard_open = |t: &yr_rules::TechnoType| {
+        (t.prerequisite.iter())
+            .filter_map(|id| rules.techno(id))
+            .filter(|yard| yard.naval == Some(true) || yard.water_bound == Some(true))
+            .all(|yard| {
+                yard.tech_level
+                    .is_some_and(|level| (1..=tech_level).contains(&level))
+            })
+    };
     let added_naval = ROSTER_NAVAL
         .iter()
         .filter(|_| roster >= 5)
@@ -2717,7 +2728,7 @@ fn catalog_buildables(
                 (t.id.as_str(), Factory::Building, eligible)
             }
             TechnoKind::Vehicle => {
-                let eligible = !in_pack(t) && open_vehicle(t);
+                let eligible = !in_pack(t) && open_vehicle(t) && yard_open(t);
                 let factory = if t.naval == Some(true) {
                     Factory::Naval
                 } else {

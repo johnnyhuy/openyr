@@ -237,6 +237,28 @@ fn changed_rules_can_withdraw_an_added_vehicle() {
 }
 
 #[test]
+fn a_map_that_withdraws_a_shipyard_withdraws_its_ship() {
+    let fs = AssetFs::from_files(Vec::new());
+    let naval = |changes: &str, country: Country| {
+        let slots = catalog(&fs, &authored(changes), country, 5, NO_PACK);
+        let naval = slots.into_iter().map(|slot| slot.id);
+        naval
+            .filter(|id| ROSTER_NAVAL.contains(&id.as_str()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(naval("", Country::Germany), ["GAYARD", "DEST"]);
+    for level in [-1, 0, 11] {
+        let changes = format!("[GAYARD]\nTechLevel={level}\n");
+        assert!(naval(&changes, Country::Germany).is_empty(), "{level}");
+        // The yards of the other sides are not affected.
+        assert_eq!(naval(&changes, Country::Cuba), ["NAYARD", "SUB"]);
+    }
+    // The ship can go alone.
+    let changes = "[DEST]\nTechLevel=-1\n";
+    assert_eq!(naval(changes, Country::Germany), ["GAYARD"]);
+}
+
+#[test]
 fn changed_rules_can_withdraw_or_alter_an_added_infantry() {
     let fs = AssetFs::from_files(Vec::new());
     let slot_of = |changes: &str, country: Country, id: &str| {
@@ -1148,10 +1170,10 @@ fn a_new_match_has_the_addon_vehicle_and_the_longer_list() {
     let new = load_with_config(root, MAP, 42, Default::default(), config).unwrap();
     let ids = ids(&new.buildables);
     assert_eq!(ids.iter().filter(|id| **id == "OYRPC").count(), 1);
-    // XMP29U2.MAP disables GAYARD with TechLevel=-1, leaving DEST at the end.
+    // This map switches the shipyards off, so it offers no ship either.
     assert_eq!(
-        ids[ids.len() - 7..],
-        ["TNKD", "MGTK", "AMCV", "TANY", "GHOST", "YURI", "DEST"]
+        ids[ids.len() - 6..],
+        ["TNKD", "MGTK", "AMCV", "TANY", "GHOST", "YURI"]
     );
 }
 
@@ -1181,21 +1203,22 @@ fn a_new_match_keeps_the_longer_list_through_saves_and_restarts() {
         };
         config.players[0].country = country;
         let start = load_with_config(root, MAP, 7, Default::default(), config).unwrap();
+        // This map switches the shipyards off.
+        assert!(ids(&start.buildables)
+            .iter()
+            .all(|id| !ROSTER_NAVAL.contains(id)));
         if country == Country::Yuri {
             assert_eq!(ids(&start.buildables).contains(&"YTNK"), roster >= 1);
             assert_eq!(ids(&start.buildables).contains(&"VIRUS"), roster >= 2);
             for id in ["YURI", "MIND"] {
                 assert_eq!(ids(&start.buildables).contains(&id), roster >= 4, "{id}");
             }
-            assert_eq!(ids(&start.buildables).contains(&"BSUB"), roster >= 5);
         } else if country == Country::Cuba {
             assert_eq!(ids(&start.buildables).contains(&"V3"), roster >= 3);
             assert_eq!(ids(&start.buildables).contains(&"TERROR"), roster >= 3);
-            assert_eq!(ids(&start.buildables).contains(&"SUB"), roster >= 5);
         } else {
             assert_eq!(ids(&start.buildables).contains(&"V3"), roster >= 3);
             assert_eq!(ids(&start.buildables).contains(&"DTRUCK"), roster >= 3);
-            assert_eq!(ids(&start.buildables).contains(&"SUB"), roster >= 5);
         }
         snapshot::save(&start, &path).unwrap();
         let loaded = snapshot::load(root, MAP, &path).unwrap();

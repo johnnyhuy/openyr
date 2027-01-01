@@ -3019,6 +3019,9 @@ these rules:
   without room for a shipyard do that, and so do 15 with a pond. OpenYR
   follows the map. The other two maps, `XEB1.MAP` and `MonumentValley.MAP`,
   offer a shipyard that has nowhere to go.
+- Those maps say nothing of the ships. OpenYR lists a unit before its
+  building stands, so it leaves out a ship when the map withdraws the shipyard
+  the ship needs.
 
 ### Naval and land targeting (`NavalTargeting=`, `LandTargeting=`, `Underwater=`, `Organic=`, `Unnatural=`)
 
