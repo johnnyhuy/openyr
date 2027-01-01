@@ -1122,9 +1122,29 @@ gets no splash yet, the same as for other bullets that hit at once. The electroc
 hit uses it through the existing route.
 
 Each shot draws its beam, as "Weapon beams" below describes. A Tesla Coil
-does not yet gain `OPCoilBolt` from charging Tesla Troopers, and a Prism
-Tower does not yet lend its shot to a neighbour through `PrismSupport`.
-Both are later parts of #1806.
+does not yet gain `OPCoilBolt` from charging Tesla Troopers. That is the
+last part of #1806.
+
+In a new match a firing Prism Tower borrows the shots of its neighbours.
+The tower type comes from `PrismType` in `[General]`, and the reach of a
+borrowed shot is the range of that type's secondary weapon. A helper is a
+live tower of the same type and owner inside that reach, on a working
+grid, with no reload left and no round still owed. Helpers are picked
+nearest first, with ties by building id, and at most `PrismSupportMax`
+help. Each helper draws its support beam to the firing tower before the
+firing tower shoots, and it cannot fire for `PrismSupportDelay` ticks.
+The shot deals the firing weapon's damage times one plus the number of
+helpers times `PrismSupportModifier`, in exact decimal arithmetic that
+saturates instead of wrapping. Two towers that fire on the same tick do
+not share a helper, because the first tower to fire delays every helper
+it took, and a delayed tower cannot fire, so helpers never chain. A
+helper with an order of its own keeps the order and fires on it once its
+delay runs out. A tower being repaired still helps, because repair does
+not switch a defence gun off in this engine. Own buildings need no sight
+to help. What the original game does about a helper with a target of its
+own, and whether it waits for helpers before firing, has not been
+measured. The support beam's height and duration stay presentation
+values from `PrismSupportHeight` and `PrismSupportDuration`.
 
 The Paris Tower (`CAPARS01`, `EiffelBolt`), the Mayan pyramids
 (`MAYAN` and `CAMEX01`, `MayanPrism`) and the Easter Island statues

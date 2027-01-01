@@ -5575,3 +5575,17 @@ issue = 1832
 groups = ["save-load"]
 target = "yr-sim --lib"
 test = "fallback_income_credits_respect_save_limit"
+scope = "A firing Prism Tower borrows up to the support maximum of ready same owner towers in support range, each adding the modifier share of its damage, and each helper beams to it first and then cannot fire for the support delay. Helper choice against the original game has not been measured"
+state = "implemented"
+issue = 1806
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "one_two_eight_and_nine_helpers_deal_the_exact_sum"
+
+[[scenario]]
+scope = "The installed Prism Tower deals the combined damage with zero, one and two helpers and draws one support beam per helper"
+state = "implemented"
+issue = 1806
+groups = ["combat"]
+target = "yr-sim --test retail"
+test = "retail_prism_towers_combine_their_shots"
