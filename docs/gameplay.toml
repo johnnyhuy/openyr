@@ -6851,6 +6851,7 @@ scope = "An IFV with a Yuri Clone or Yuri Prime fires its wave around itself. It
 state = "missing"
 issue = 964
 groups = ["combat"]
+[[scenario]]
 scope = "SpySat reveals present map cells, stays online on low power and Force Shield blackout per ModEnc, and resets explored memory when the last uplink is lost. Original game not compared"
 state = "implemented"
 issue = 1848

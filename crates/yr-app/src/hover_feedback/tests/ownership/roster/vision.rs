@@ -102,8 +102,10 @@ fn psychic_sensor_draws_enemy_colored_dashed_line_across_shroud_and_drops_on_low
     let mut powered_frame = vec![0u8; (size.0 * size.1 * 4) as usize];
     app.draw_psychic_orders(&mut powered_frame, size, 3);
     let enemy_pixels = powered_frame
-        .chunks_exact(4)
-        .filter(|px| *px == [220, 40, 60, 255])
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|px| **px == [220, 40, 60, 255])
         .count();
     assert!(
         enemy_pixels > 20,
@@ -136,8 +138,10 @@ fn psychic_sensor_draws_enemy_colored_dashed_line_across_shroud_and_drops_on_low
     app.draw_psychic_orders(&mut unpowered_frame, size, 3);
     assert_eq!(
         unpowered_frame
-            .chunks_exact(4)
-            .filter(|px| *px == [220, 40, 60, 255])
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|px| **px == [220, 40, 60, 255])
             .count(),
         0,
         "unpowered psychic sensor draws no lines"
