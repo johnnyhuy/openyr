@@ -516,7 +516,17 @@ centre.
   use the theater object palette (`TEMPERAT.PAL`, `SNOW.PAL`, `URBAN.PAL`,
   `DESERT.PAL`, `LUNAR.PAL` or `URBANN.PAL`). See
   [resource overlays](#resource-overlays) for image selection and placement.
-  Walls, fences and props still use the ISO palette, unverified.
+  Wall overlays (`Wall=yes`, verified on `GTWALL.SHP`, `NTWALL.SHP`,
+  `GGFWLL.SHP` and `GAFWLL.SHP`) use the theater unit palette (`UNIT*.PAL`),
+  carry 96 frames (3 damage stages of 16 N=1/E=2/S=4/W=8 connection masks
+  plus 48 shadow frames in the second half), have zero house-remap pixels
+  (no palette indices 16 through 31), anchor with the 1x1 building canvas
+  offset `(0, -HALF_H)`, and resolve `NewTheater=yes` through the same
+  theater-letter, generic `G`, plain fallback as buildings (`GAFWLL` uses
+  `GGFWLL.SHP` outside snow and `GAFWLL.SHP` in snow). Match backgrounds
+  skip `Wall=yes` overlays so live rendering tracks placed, damaged and
+  destroyed walls dynamically. Other fences and props still use the ISO
+  palette, unverified.
 - `[Terrain]` objects (`TREE01` etc.): same theater-extension SHPs,
   frame 0, theater palette.
   Ore drills are the exception. EB1 places `TIBTRE01`, `TIBTRE02` and

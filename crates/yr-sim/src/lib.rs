@@ -63,6 +63,7 @@ mod split;
 mod suicide;
 mod support;
 mod targets;
+mod walls;
 pub use routes::Routes;
 pub mod save;
 pub mod service;
@@ -85,6 +86,7 @@ pub use service::RepairSpec;
 pub use terrain::TerrainGrid;
 pub use transport::TransportRules;
 pub use veterancy::Rank;
+pub use walls::WallView;
 
 /// One cell in leptons: positions are in leptons (256 per cell), the
 /// original game's sub-cell unit.
@@ -627,6 +629,18 @@ pub enum Event {
     Ready {
         kind: u16,
     },
+    /// A wall overlay cell was placed on the map.
+    WallPlaced {
+        x: u16,
+        y: u16,
+        kind: u16,
+    },
+    /// A wall overlay cell was destroyed and left clear ground behind.
+    WallDestroyed {
+        x: u16,
+        y: u16,
+        kind: u16,
+    },
     /// A structure was placed from the production queue or deployed from a vehicle.
     Placed {
         id: u32,
@@ -991,6 +1005,9 @@ pub struct Sim {
     /// jumps as ordinary shots.
     #[serde(default, skip_serializing_if = "parasite::Parasites::empty")]
     parasites: parasite::Parasites,
+    /// Saves without this table have no live wall overlay table.
+    #[serde(default, skip_serializing_if = "walls::Walls::empty")]
+    walls: walls::Walls,
     events: Vec<Event>,
     economies: std::collections::BTreeMap<u8, Economy>,
     ai: Option<ai::ComputerPlayers>,
@@ -1104,6 +1121,7 @@ impl Sim {
             prism_support: Default::default(),
             overpower: Default::default(),
             mind: Default::default(),
+            walls: Default::default(),
             gattlings: Default::default(),
             force_shield: Default::default(),
             powers: None,
@@ -2805,6 +2823,9 @@ impl Sim {
                         origin,
                         flight_from: None,
                     });
+                    if hit.blast.is_none() && hit.suicide_blast.is_none() {
+                        self.hit_wall_at_point((x, y), origin, hit.origin.damage);
+                    }
                 }
                 hit.impact_at
             } else {
@@ -2910,6 +2931,8 @@ impl Sim {
             let centre = self.apply_impact_at(p.target, p.damage, p.origin, Some(from), p.ground);
             if let Some(key) = p.blast {
                 self.apply_blast(key, p.target, (p.x, p.y), p.origin);
+            } else if let Some((at, origin)) = p.ground.zip(p.origin) {
+                self.hit_wall_at_point(at, p.origin, origin.damage);
             }
             if let (Some(pos), Some(house)) = (centre, p.house) {
                 self.apply_splits(
@@ -3271,11 +3294,15 @@ impl Sim {
             return;
         };
         let yard_id = yard.id;
-        if !order.done() || !self.can_place(owner, &spec, x, y) {
+        if !order.done() || !self.can_place_kind(owner, kind, &spec, x, y) {
             return;
         }
         self.economies.get_mut(&owner).unwrap().production.remove(i);
         self.record_built(owner, kind);
+        if self.is_wall_kind(kind) {
+            self.place_wall_produced(kind, x, y);
+            return;
+        }
         let id = self.place_structure(kind, x, y, &spec, owner);
         self.events.push(Event::Placed {
             id,
@@ -3593,6 +3620,31 @@ impl Sim {
         let Some((x1, y1)) = self.clear_foundation(spec, x, y, None) else {
             return false;
         };
+        self.near_base(owner, spec, (x, y), (x1, y1))
+    }
+
+    /// As `can_place`, for a building of `kind`. Some walls can also go on
+    /// top of a damaged one.
+    pub fn can_place_kind(
+        &self,
+        owner: u8,
+        kind: u16,
+        spec: &BuildingSpec,
+        x: u16,
+        y: u16,
+    ) -> bool {
+        self.can_place(owner, spec, x, y)
+            || (self.can_patch_wall(kind, (x, y))
+                && self.near_base(owner, spec, (x, y), (x + 1, y + 1)))
+    }
+
+    fn near_base(
+        &self,
+        owner: u8,
+        spec: &BuildingSpec,
+        (x, y): (u16, u16),
+        (x1, y1): (u16, u16),
+    ) -> bool {
         // Gap of up to `adjacent` cells: grow the footprint by adjacent + 1
         // and look for an overlapping base building.
         let reach = i32::from(spec.adjacent) + 1;

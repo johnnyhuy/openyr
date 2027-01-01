@@ -762,6 +762,13 @@ impl Sim {
                 }
             }
             self.apply_profile(profile, blast.source, centre, None);
+            let walls = match blast.death {
+                Some(kind) => self.walls.deaths.get(&kind).copied(),
+                None => self.walls.bomb,
+            };
+            if let Some((hit, damage)) = walls {
+                self.blast_walls(profile, centre, hit, damage);
+            }
             self.credit_kills(seen, blast.planter);
         }
     }

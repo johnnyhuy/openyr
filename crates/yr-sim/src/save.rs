@@ -69,6 +69,18 @@ impl Read for SnapshotInput<'_> {
     }
 }
 
+/// Whether a saved match knows its walls, without loading it. Anything that
+/// is not a save counts as a match without them.
+pub fn names_walls(bytes: &[u8]) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Named {
+        walls: Option<serde::de::IgnoredAny>,
+    }
+    (bytes.get(12..))
+        .and_then(|json| serde_json::from_slice::<Named>(json).ok())
+        .is_some_and(|named| named.walls.is_some())
+}
+
 impl Sim {
     /// Preserve the setup fingerprint used by pre-provenance match saves.
     /// This projection is only for compatibility keys, never normal snapshots.
@@ -81,6 +93,7 @@ impl Sim {
         setup.vehicle_turn_rates = None;
         setup.support = Default::default();
         setup.parasites = Default::default();
+        setup.walls = Default::default();
         setup.garrisons = Default::default();
         setup.engineers = Default::default();
         setup.demolitions = Default::default();
@@ -141,6 +154,7 @@ impl Sim {
             projectile.origin = None;
             projectile.blast = None;
             projectile.house = None;
+            projectile.ground = None;
         }
         if let Some(ai) = &mut setup.ai {
             ai.project_legacy_setup();
@@ -157,6 +171,8 @@ impl Sim {
                     | crate::Event::ProjectileMoved { .. }
                     | crate::Event::HarvesterDamaged { .. }
                     | crate::Event::DefenceWindUp { .. }
+                    | crate::Event::WallPlaced { .. }
+                    | crate::Event::WallDestroyed { .. }
             )
         });
         let mut bytes = setup.save_bytes()?;
@@ -650,6 +666,7 @@ impl Sim {
         }
         self.validate_support()?;
         self.validate_parasites()?;
+        self.validate_walls()?;
         self.validate_garrisons()?;
         self.validate_engineers()?;
         self.validate_demolitions()?;

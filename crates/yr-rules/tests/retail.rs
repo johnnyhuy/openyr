@@ -502,7 +502,37 @@ fn building_placement_keys_and_prerequisite_groups() {
     );
     // Defences and walls do not extend the base.
     assert_eq!(rules.techno("GAPILL").unwrap().base_normal, Some(false));
-    assert_eq!(rules.techno("GAWALL").unwrap().wall, Some(true));
+    for (id, prereq, tech, cameo) in [
+        ("GAWALL", "GAPILE", 1, "WALLICON"),
+        ("NAWALL", "NAHAND", 1, "NWALICON"),
+        ("GAFWLL", "YABRCK", 2, "CITWICON"),
+    ] {
+        let wall = rules.techno(id).unwrap();
+        assert_eq!(wall.wall, Some(true), "{id}");
+        assert_eq!(wall.cost, Some(100), "{id}");
+        assert_eq!(wall.strength, Some(300), "{id}");
+        assert_eq!(wall.armor, Some(yr_rules::Armor::Concrete), "{id}");
+        assert_eq!(wall.build_category.as_deref(), Some("Combat"), "{id}");
+        assert_eq!(wall.guard_range.map(|v| v.trunc()), Some(5), "{id}");
+        assert_eq!(wall.adjacent, Some(8), "{id}");
+        assert_eq!(wall.base_normal, Some(false), "{id}");
+        assert_eq!(wall.repairable, Some(false), "{id}");
+        assert_eq!(wall.selectable, Some(false), "{id}");
+        assert_eq!(wall.tech_level, Some(tech), "{id}");
+        assert_eq!(wall.prerequisite, [prereq], "{id}");
+        let art = wall.art.as_ref().unwrap();
+        assert_eq!(art.to_overlay.as_deref(), Some(id), "{id}");
+        assert_eq!(art.damage_levels, Some(3), "{id}");
+        assert_eq!(art.cameo.as_deref(), Some(cameo), "{id}");
+        assert!(art.new_theater, "{id}");
+    }
+    assert_eq!(rules.warheads.get("AP").unwrap().wall, Some(true));
+    assert_eq!(rules.warheads.get("SA").unwrap().wall, None);
+    assert_eq!(rules.warheads.get("Fire").unwrap().wood, Some(true));
+    assert_eq!(
+        rules.warheads.get("NUKE").unwrap().wall_absolute_destroyer,
+        Some(true)
+    );
     assert_eq!(rules.techno("GAYARD").unwrap().water_bound, Some(true));
     assert_eq!(
         rules.techno("AMRADR").unwrap().required_houses,

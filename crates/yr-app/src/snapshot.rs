@@ -476,6 +476,9 @@ fn restore_with_cancel(
     if !sim.vision_kinds_fit(session.kinds.len()) {
         return Err("save vision buildings do not match this setup".into());
     }
+    if !sim.wall_kinds_fit(session.kinds.len()) {
+        return Err("save walls do not match this setup".into());
+    }
     if !sim.fits_defence_turns(&session.sim) {
         return Err("save structure turn rates do not match this setup".into());
     }
@@ -727,7 +730,10 @@ fn load_bytes(
         h.seed,
         h.options,
         h.config,
-        crate::session::SetupMode::saved(h.setup_hash),
+        crate::session::SetupMode::saved(
+            h.setup_hash,
+            yr_sim::save::names_walls(&bytes[h.payload_at..]),
+        ),
         cancelled.unwrap_or(&|| false),
     )?;
     let session = &mut loaded.session;
@@ -829,6 +835,27 @@ mod tests {
         assert_eq!(
             restore(&mut fresh(), &bytes).unwrap_err(),
             "save vision buildings do not match this setup"
+        );
+    }
+
+    #[test]
+    fn wall_rejects_kinds_outside_the_saved_roster() {
+        let rules = yr_rules::Rules::load(
+            &yr_formats::IniFile::parse(
+                "[BuildingTypes]\n0=WALLA\n[WALLA]\nWall=yes\nStrength=300\nArmor=concrete",
+            ),
+            &yr_formats::IniFile::parse("[WALLA]\nToOverlay=WALLA\nDamageLevels=3"),
+        );
+        let fresh = || crate::session::save_tests::fresh("GI", 200, None);
+        let mut s = fresh();
+        let mut kinds = s.kinds.clone();
+        kinds.push("WALLA".into());
+        s.sim.set_terrain(yr_sim::TerrainGrid::new(0, 0, 8, 8));
+        s.sim.configure_walls(&kinds, &rules);
+        let bytes = encode(&s).unwrap();
+        assert_eq!(
+            restore(&mut fresh(), &bytes).unwrap_err(),
+            "save walls do not match this setup"
         );
     }
 

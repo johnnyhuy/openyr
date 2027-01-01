@@ -1214,3 +1214,38 @@ fn retail_vehicle_light_changes_with_the_cell_and_restores_on_return() {
         );
     }
 }
+
+#[test]
+fn retail_wall_sprites_decode_all_damage_levels_and_gafwll_uses_generic_fallback() {
+    use yr_render::sprites::{SpriteBank, SHADOW_ALPHA};
+    let Some(dir) = install_dir() else { return };
+    let root = dir.to_str().unwrap();
+    // XMP29U2 is Urban (GAFWLL must fall back to GGFWLL.SHP in GENERMD.MIX);
+    // EB1 is Temperate (GAWALL -> GTWALL.SHP, NAWALL -> NTWALL.SHP, GAFWLL -> GGFWLL.SHP).
+    for map in ["EB1.MMX", "XMP29U2.MAP"] {
+        let mut bank = SpriteBank::open(root, map).unwrap();
+        for id in ["GAWALL", "NAWALL", "GAFWLL"] {
+            for frame in [0usize, 15, 16, 31, 32, 47] {
+                let sprite = bank
+                    .wall_sprite(id, frame, (20, 20))
+                    .unwrap_or_else(|| panic!("{map}: missing {id} frame {frame}"));
+                let body = sprite
+                    .rgba
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .filter(|p| p[3] == 255)
+                    .count();
+                let shadow = sprite
+                    .rgba
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .filter(|p| p[3] == SHADOW_ALPHA)
+                    .count();
+                assert!(body > 0, "{map} {id} frame {frame} had no body pixels");
+                assert!(shadow > 0, "{map} {id} frame {frame} had no shadow pixels");
+            }
+        }
+    }
+}

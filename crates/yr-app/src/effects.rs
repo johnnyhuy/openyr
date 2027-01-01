@@ -519,6 +519,36 @@ impl EffectScene {
                 }
                 continue;
             }
+            if let Event::WallDestroyed { x, y, kind } = *event {
+                if !session.sight().cell(i32::from(x), i32::from(y)) {
+                    continue;
+                }
+                if let Some(name) = session
+                    .kinds
+                    .get(usize::from(kind))
+                    .and_then(|id| bank.destruction_effect(id))
+                {
+                    let (cx, cy) = (
+                        yr_sim::Fix::from_int(i32::from(x)) + yr_sim::Fix::from_raw(128),
+                        yr_sim::Fix::from_int(i32::from(y)) + yr_sim::Fix::from_raw(128),
+                    );
+                    self.push(
+                        bank,
+                        Effect {
+                            shooter: None,
+                            impact_target: None,
+                            offset: (0., 0.),
+                            window: None,
+                            name,
+                            x: cx,
+                            y: cy,
+                            born: tick,
+                            foundation: None,
+                        },
+                    );
+                }
+                continue;
+            }
             if let Event::FatalHit {
                 target,
                 kind,

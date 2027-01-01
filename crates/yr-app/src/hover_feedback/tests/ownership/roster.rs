@@ -8,6 +8,7 @@ mod naval;
 mod parasites;
 mod support;
 mod vision;
+mod walls;
 use yr_app::{
     audio::AudioScene,
     match_config::{

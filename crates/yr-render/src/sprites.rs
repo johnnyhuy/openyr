@@ -422,6 +422,7 @@ pub struct SpriteBank {
     charge_art: charge::ChargeArt,
     buildings: HashMap<String, Option<BuildingArt>>,
     building_order: VecDeque<String>,
+    wall_files: HashMap<String, Option<String>>,
     map_structures: HashMap<(String, u16, u16), MapStructure>,
     map_unit_kinds: HashSet<String>,
     layers: DecodedCache<LayerKey>,
@@ -524,6 +525,7 @@ impl SpriteBank {
             voxels: Default::default(),
             buildings: HashMap::new(),
             building_order: VecDeque::new(),
+            wall_files: HashMap::new(),
             map_structures,
             map_unit_kinds,
             layers: DecodedCache::default(),
@@ -918,6 +920,37 @@ impl SpriteBank {
             shadow: base.shadow,
             remap,
             offset: base.offset,
+            tint: None,
+        };
+        self.cache_layer(&key, &[]);
+        self.layers.get(&key)?.as_ref()
+    }
+
+    /// Live wall overlay frame (body + shadow, unit palette, local lighting,
+    /// no house-colour remap) for `id` at `cell`.
+    pub fn wall_sprite(&mut self, id: &str, frame: usize, cell: (u16, u16)) -> Option<&Sprite> {
+        let key_id = id.to_ascii_uppercase();
+        let file = self
+            .wall_files
+            .entry(key_id.clone())
+            .or_insert_with(|| {
+                crate::wall_shp_candidates(&self.art_ini, &key_id, self.theater)
+                    .into_iter()
+                    .find(|name| {
+                        self.vfs
+                            .read(name)
+                            .and_then(|bytes| ShpFile::parse(bytes).ok())
+                            .is_some()
+                    })
+            })
+            .clone()?;
+        let key = LayerKey {
+            light_level: self.lights.building_level(cell),
+            file,
+            frame,
+            shadow: true,
+            remap: [128, 128, 128],
+            offset: crate::buildings::CANVAS_OFFSET,
             tint: None,
         };
         self.cache_layer(&key, &[]);

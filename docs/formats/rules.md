@@ -1180,9 +1180,9 @@ ten playable countries there (`GAPOWR` includes `Russians` and
 offers the structures whose `Prerequisite=` names the player's yard, with
 `TechLevel=` from 1 to the skirmish level (10), filtered by the player's
 country. `[Countries]` lists `0=Americans` first ("dialog returns 0 for the
-first listing"), so the sandbox player is American. Walls, shipyards and
-the yard are left out. On EB1 that gives 16 Allied structures after the
-unit slots.
+first listing"), so the sandbox player is American. The yard is left out,
+and older match lists keep walls and shipyards out. On EB1 without the newer
+entries that gives 16 Allied structures after the unit slots.
 
 Player production accepts a live owned unit named by
 `PrerequisiteProcAlternate=` for the `PROC` token (#738). A mobile `SMIN`
@@ -3229,7 +3229,7 @@ behaviour.
 - Charges and bombs on bridge huts (#1882), the Chrono Ivan and swimming.
 - The skull in the last frame of `BOMBCURS.SHP`.
 - Computers do not train a Crazy Ivan and never plant a charge. One that a
-  map gives them picks targets like any soldier (#1873).
+  map gives them picks targets like any soldier (#1889).
 - The ticking keeps the direction it started with when its carrier moves.
 
 None of this has been compared with a running copy of the original game.
@@ -3326,3 +3326,126 @@ is measured between unit positions, although the dog's weapon sets
 not shake a parasite off. The Giant Squid (`ParasitePlus`, `Paralyzes`,
 `Culling`), spies, tank bunkers and the Chrono Legionnaire are not built, and
 neither is anything that teleports a vehicle.
+
+## Walls (#1858)
+
+New matches offer each side's buildable wall (`GAWALL` for Allies, `NAWALL`
+for Soviets and `GAFWLL` for Yuri) under the Defences tab with no roster
+number change. Older matches keep their building list, setup key, saves and
+restarts unchanged.
+
+### Rules and placement
+
+In installed `RULESMD.INI`, `GAWALL`, `NAWALL` and `GAFWLL` set `Wall=yes`,
+`Cost=100`, `Strength=300`, `Armor=concrete`, `BuildCat=Combat`,
+`Adjacent=8`, `BaseNormal=no`, `GuardRange=5`, `Selectable=no`,
+`Repairable=false` and `Explosion=TWLT070,S_BANG48,S_BRNL58,S_CLSN58,S_TUMU60`.
+Allied and Soviet walls require `GAPILE` and `NAHAND` at `TechLevel=1`;
+Yuri's Citadel Wall (`GAFWLL`) requires `YABRCK` at `TechLevel=2`. Global
+`[General] WallBuildSpeedCoefficient=3.0` slows wall production by 3x
+(`189` ticks at `Cost=100`, `BuildSpeed=0.7`).
+
+Each wall's art sets `Foundation=1x1`, `ToOverlay=` (same name),
+`DamageLevels=3` and `NewTheater=yes`. Placing a finished wall converts it
+to an overlay entry in `Sim.walls` rather than a `Building`, matching
+[ModEnc Wall](https://modenc.renegadeprojects.com/Wall) and
+[ModEnc ToOverlay](https://modenc.renegadeprojects.com/ToOverlay). Because
+it is an overlay with `BaseNormal=no`, `Selectable=no` and
+`Repairable=false`, it does not extend buildable radius
+([ModEnc BaseNormal](https://modenc.renegadeprojects.com/BaseNormal),
+[ModEnc Adjacent](https://modenc.renegadeprojects.com/Adjacent)), shows no
+owner remap colour (verified by zero remap indices `16..=31` across all 96
+frames of `GTWALL.SHP`, `NTWALL.SHP`, `GGFWLL.SHP` and `GAFWLL.SHP` and
+consistent with the remap note on ModEnc `Wall`), and cannot be selected,
+sold, repaired or captured
+([ModEnc Repairable](https://modenc.renegadeprojects.com/Repairable),
+[C&C Wiki Fortress walls](https://cnc.fandom.com/wiki/Fortress_walls_(Red_Alert_2))).
+
+When a wall is placed in a cardinal line with an existing wall of the same
+overlay type within `GuardRange=` cells (up to 4 intermediate cells for
+`GuardRange=5`), every unobstructed intermediate cell at the same height is
+filled automatically for zero extra credits. An obstacle, height step, ramp,
+overlay, building or ground unit in the gap stops the fill along that arm
+without refusing a valid clicked anchor cell. The placement ghost highlights
+all cells the line will occupy.
+[ModEnc GuardRange](https://modenc.renegadeprojects.com/GuardRange) and
+[ModEnc WallBuildSpeedCoefficient](https://modenc.renegadeprojects.com/WallBuildSpeedCoefficient)
+describe both keys, and player guides confirm free 4-tile line fills.
+
+### Connection mask, art and damage
+
+Standing walls compute their 4-bit cardinal connection mask against
+neighbours of the same overlay kind only: North (`y - 1`) = 1, East
+(`x + 1`) = 2, South (`y + 1`) = 4 and West (`x - 1`) = 8, measured
+empirically from `GTWALL.SHP` frames 0, 1, 2, 4 and 8. The joints in a map's
+overlay data are worked out again from what stands beside each wall. All three retail wall
+SHPs carry 96 frames: 48 body frames (`3` damage levels times `16` masks)
+followed by 48 shadow frames (`frame + 48`), drawn with `UNIT*.PAL` and the
+1x1 building anchor offset. `GAFWLL` ships only `GGFWLL.SHP` (`GENERMD.MIX`,
+102x74) and `GAFWLL.SHP` (`SNOWMD.MIX`, 102x74) with no per-theater files,
+so `NewTheater=yes` walls use the building theater-letter, generic `G`, then
+plain filename fallback.
+
+Three warhead flags hurt a wall, and the most inclusive one counts
+([ModEnc Wall](https://modenc.renegadeprojects.com/Wall),
+[ModEnc Wood](https://modenc.renegadeprojects.com/Wood),
+[ModEnc WallAbsoluteDestroyer](https://modenc.renegadeprojects.com/WallAbsoluteDestroyer)).
+`Wall=yes` does damage regardless of armour, `Wood=yes` only to walls with
+`Armor=wood`, and `WallAbsoluteDestroyer=yes` destroys any wall at once. A
+shot takes the printed `Damage=` of its weapon, so `Verses=` plays no part.
+Blasts reach the walls around them and lose strength towards their edge as
+they do for units. Death weapons and Crazy Ivan's bombs hurt walls by the
+same rule. Units aim at a wall with the
+[ground force-fire](#ground-force-fire-1867) of #1867.
+
+`DamageLevels=` counts the states of a wall, the whole one included, and a
+higher number makes the wall harder to destroy in proportion
+([ModEnc DamageLevels](https://modenc.renegadeprojects.com/DamageLevels)).
+OpenYR gives each level the full `Strength=`, so the installed walls stand
+900 damage. A wall that loses a level deals 200 damage to the walls in the
+four cells next to it, which ModEnc lists under `Wall`. Its page says that an
+injured wall does so. OpenYR takes that to mean a lost level, and the
+neighbours pass nothing on.
+
+A damaged Allied or Soviet wall can be built over, which makes it whole for
+the price of a new one. Yuri's wall cannot
+([C&C Wiki](https://cnc.fandom.com/wiki/Fortress_walls_(Red_Alert_2))). No
+rules key tells them apart, so the code names `GAWALL` and `NAWALL`. A unit
+on the wall's cell prevents it, as it does for any building.
+
+When a wall breaks it vanishes, clears `Overlay::Wall` to clear passable
+ground, plays its destruction effect and sound when visible, updates
+neighbouring masks, and clears cached paths on moving ground units so routes
+change mid-drive both when walls go up and when they come down.
+
+The map's own walls stand before anything else does, so no starting unit is
+put on one. A starting building takes the place of the walls under it. In
+matches from before this change only walls with a telling name (`WALL`,
+`FENCE`, `SAND`, `BARB` or `CYCL`) blocked the way, and units could start on
+and drive through the others. Those matches keep that.
+
+### What OpenYR chose
+
+- Damage below a full level adds up from shot to shot. ModEnc does not say
+  whether the original keeps it.
+- Placed walls do not add a fog-of-war sight source (map walls have no owner
+  and player-placed walls convert to neutral overlays).
+- Placement plays `[AudioVisual] BuildingSlam` once per tick (not once per
+  auto-filled cell) when the placed cell is in sight, and destruction plays
+  `DieSound` or `[AudioVisual] BuildingDieSound` plus `Explosion=` when the
+  broken cell is in sight.
+
+### Still missing
+
+- Walls that stop shots with `SubjectToWalls=yes` (#1888).
+- Gates and crushing walls or fences (#1792).
+- Computer opponents planning or placing walls (`ConcreteWalls`, `AIBuildsWalls`) (#1889).
+- Side-by-side comparison with a running copy of the original game.
+
+```sh
+cargo test -p yr-sim --lib walls::tests
+cargo test -p yr-render --lib wall_shp_candidates
+cargo test -p yr-app --lib restarting_keeps_the_saved_walls
+cargo test -p yr-app --lib an_older_match_still_draws_the_walls_of_its_map
+cargo test -p yr-app --bin openyr roster::walls
+```
