@@ -129,6 +129,8 @@ pub struct TechnoType {
     pub click_repairable: Option<bool>,
     /// `Crusher=`: drives over crushable infantry.
     pub crusher: Option<bool>,
+    pub omni_crusher: Option<bool>,
+    pub omni_crush_resistant: Option<bool>,
     /// `Crushable=`: infantry are crushable unless they say no.
     pub crushable: Option<bool>,
     /// `DeployedCrushable=`: overrides `Crushable=` in a firing position.
@@ -1318,6 +1320,8 @@ fn load_techno(
         repairable: sec.and_then(|x| x.get_bool("Repairable")),
         click_repairable: sec.and_then(|x| x.get_bool("ClickRepairable")),
         crusher: sec.and_then(|x| x.get_bool("Crusher")),
+        omni_crusher: sec.and_then(|x| x.get_bool("OmniCrusher")),
+        omni_crush_resistant: sec.and_then(|x| x.get_bool("OmniCrushResistant")),
         crushable: sec.and_then(|x| x.get_bool("Crushable")),
         deployed_crushable: sec.and_then(|x| x.get_bool("DeployedCrushable")),
         trainable: sec.and_then(|x| x.get_bool("Trainable")),

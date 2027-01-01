@@ -128,7 +128,7 @@ impl Routes<'_> {
         self.places_held_against(None, owner, members)
     }
 
-    /// Leave out the infantry that this vehicle would drive over.
+    /// Leave out the units that this vehicle would drive over.
     fn places_held_against(
         &self,
         vehicle: Option<&Unit>,
@@ -359,6 +359,7 @@ impl Sim {
             let foot = stops(grid, goal, Loco::Foot);
             let mut tracks = None;
             let mut crushers = None;
+            let mut omni_crushers = None;
             // Reserve whole vehicle tiles first. Other groups on this
             // tick retain their own clicks and any stops already assigned.
             members.sort_by_key(|u| u.loco == Loco::Foot);
@@ -377,9 +378,16 @@ impl Sim {
                 };
                 let x = i32::from(cx) + dx;
                 let y = i32::from(cy) + dy;
-                // Every crusher here has one owner, so they share this map.
-                let held = if self.can_crush(u) {
-                    crushers.get_or_insert_with(|| {
+                // Vehicles of the same owner and crushing class share a map.
+                let crusher_places = if self.can_omni_crush(u) {
+                    Some(&mut omni_crushers)
+                } else if self.can_crush(u) {
+                    Some(&mut crushers)
+                } else {
+                    None
+                };
+                let held = if let Some(places) = crusher_places {
+                    places.get_or_insert_with(|| {
                         routes.places_held_against(Some(u), OWNER_PLAYER, ids)
                     })
                 } else {

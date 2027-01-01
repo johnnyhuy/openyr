@@ -235,6 +235,7 @@ fn contact_is_the_tick_the_hull_centre_enters_the_tile() {
             Event::Crushed {
                 id: 2,
                 by: 1,
+                vehicle_crusher: None,
                 kind: RIFLE,
                 x: centre(4),
                 y: centre(ROAD),
@@ -637,6 +638,7 @@ fn the_table_follows_the_rules_and_rejects_impossible_saves() {
             crushers: [TANK].into(),
             standing: [RIFLE, GUARD].into(),
             deployed: [RIFLE].into(),
+            omni: None,
         }
     );
     let hash = sim.state_hash();
@@ -666,7 +668,152 @@ fn the_table_follows_the_rules_and_rejects_impossible_saves() {
         edit(&mut changed.crushing);
         assert!(changed.save_bytes().is_err());
     }
+    let omni = |crushers: &[u16], targets: &[u16]| {
+        let mut changed = sim.clone();
+        changed.crushing.omni = Some(OmniCrushing {
+            crushers: crushers.iter().copied().collect(),
+            targets: targets.iter().copied().collect(),
+        });
+        changed.save_bytes()
+    };
+    assert!(omni(&[TANK], &[TANK, JEEP, RIFLE]).is_ok());
+    for (crushers, targets) in [(&[][..], &[JEEP][..]), (&[TANK], &[]), (&[RIFLE], &[JEEP])] {
+        assert!(omni(crushers, targets).is_err());
+    }
     // Rules without a crusher leave nothing behind.
     sim.configure_crushing(&["Jeep".into(), "Rifle".into()], &rules());
     assert!(!sim.crushes_infantry());
+}
+
+#[test]
+fn an_omni_crusher_crosses_occupied_tiles_without_slowing() {
+    let rules = Rules::load(
+        &IniFile::parse(
+            "[VehicleTypes]\n0=Tank\n1=Jeep\n[InfantryTypes]\n0=Heavy\n\
+                         [Tank]\nOmniCrusher=yes\n[Jeep]\nCost=100\n\
+                         [Heavy]\nCrushable=no\n",
+        ),
+        &IniFile::default(),
+    );
+    let tank = || at(TANK, OWNER_PLAYER, 1, ROAD);
+    let mut clear = setup(false, &[tank()]);
+    let mut sim = setup(
+        false,
+        &[
+            tank(),
+            at(JEEP, OWNER_ENEMY, 4, ROAD),
+            at(HEAVY, OWNER_ENEMY, 6, ROAD),
+        ],
+    );
+    sim.configure_omni_crushing(&KINDS.map(String::from), &rules);
+    let mut contacts = Vec::new();
+    for tick in 0..100 {
+        let order = [go(1, 8, ROAD)];
+        let commands = if tick == 0 { &order[..] } else { &[] };
+        clear.step(commands);
+        sim.step(commands);
+        assert_eq!(pose(&sim, 1), pose(&clear, 1), "tick {tick}");
+        let events = sim.drain_events();
+        for event in events {
+            if let Event::Crushed {
+                id,
+                by: 1,
+                vehicle_crusher,
+                ..
+            } = event
+            {
+                println!("tick {tick}: unit {id} crushed, crusher kind for vehicle cue {vehicle_crusher:?}");
+                contacts.push((id, vehicle_crusher));
+            }
+        }
+        let bytes = sim.save_bytes().unwrap();
+        let restored = Sim::from_save_bytes(&bytes).unwrap();
+        assert_eq!(restored.state_hash(), sim.state_hash(), "tick {tick}");
+        assert_eq!(restored.save_bytes().unwrap(), bytes, "tick {tick}");
+        sim = restored;
+    }
+    assert_eq!(contacts, [(2, Some(TANK)), (3, None)]);
+    assert_eq!(pose(&sim, 1), (64, centre(8), centre(ROAD)));
+}
+
+#[test]
+fn omni_resistance_and_ownership_still_hold_the_tile() {
+    let rules = Rules::load(
+        &IniFile::parse(
+            "[VehicleTypes]\n0=Tank\n1=Jeep\n[InfantryTypes]\n0=Heavy\n\
+                         [Tank]\nCrusher=yes\nOmniCrusher=yes\n\
+                         [Jeep]\nCost=100\n\
+                         [Heavy]\nCrushable=yes\nOmniCrushResistant=yes\n",
+        ),
+        &IniFile::default(),
+    );
+    let names = KINDS.map(String::from);
+    for (kind, owner) in [
+        (HEAVY, OWNER_ENEMY),
+        (JEEP, OWNER_PLAYER),
+        (JEEP, OWNER_NEUTRAL),
+    ] {
+        let mut sim = setup(
+            false,
+            &[at(TANK, OWNER_PLAYER, 1, ROAD), at(kind, owner, 4, ROAD)],
+        );
+        sim.configure_crushing(&names, &rules);
+        let previous = sim.save_bytes().unwrap();
+        let restored = Sim::from_save_bytes(&previous).unwrap();
+        assert!(!restored.crushes_with_omni_crushers());
+        assert_eq!(restored.save_bytes().unwrap(), previous);
+        sim.configure_omni_crushing(&names, &rules);
+        assert_ne!(restored.state_hash(), sim.state_hash());
+
+        sim.step(&[go(1, 8, ROAD)]);
+        for _ in 0..100 {
+            sim.step(&[]);
+        }
+        assert!(crushed(sim.events()).is_empty());
+        assert!(unit(&sim, 2).is_some());
+    }
+}
+
+#[test]
+fn a_crushed_transport_uses_the_terrain_to_release_its_passenger() {
+    let rules = Rules::load(
+        &IniFile::parse("[VehicleTypes]\n0=Tank\n1=Jeep\n[InfantryTypes]\n0=Rifle\n\
+                         [Tank]\nOmniCrusher=yes\n\
+                         [Jeep]\nPassengers=2\nSizeLimit=2\nLocomotor={4A582741-9839-11d1-B709-00A024DDAFD1}\n\
+                         [Rifle]\nSize=1\n"),
+        &IniFile::default(),
+    );
+    let mut sim = setup(
+        false,
+        &[
+            at(TANK, OWNER_ENEMY, 1, ROAD),
+            at(JEEP, OWNER_PLAYER, 4, ROAD),
+            at(RIFLE, OWNER_PLAYER, 4, ROAD + 1),
+        ],
+    );
+    let names = KINDS.map(String::from);
+    sim.configure_transports(&names, &rules);
+    sim.configure_omni_crushing(&names, &rules);
+    sim.step(&[Command::Board { id: 3, carrier: 2 }]);
+    assert_eq!(sim.passengers(2)[0].id, 3);
+
+    sim.step(&[go(1, 8, ROAD)]);
+    for _ in 0..60 {
+        if !crushed(sim.events()).is_empty() {
+            break;
+        }
+        sim.step(&[]);
+    }
+    assert_eq!(crushed(sim.events()), [(2, 1)]);
+    assert!(unit(&sim, 2).is_none());
+    assert!(!sim.events().contains(&Event::Died { id: 3 }));
+    let passenger = unit(&sim, 3).unwrap();
+    let (x, y) = garrison::cell(passenger);
+    assert!(sim.terrain().unwrap().passable(Loco::Foot, x, y));
+    assert_ne!((x, y), (4, ROAD));
+    let bytes = sim.save_bytes().unwrap();
+    assert_eq!(
+        Sim::from_save_bytes(&bytes).unwrap().save_bytes().unwrap(),
+        bytes
+    );
 }

@@ -887,6 +887,7 @@ pub struct SetupMode {
     saved_setup: Option<u64>,
     measured_steering: bool,
     crushing: bool,
+    omni_crushing: bool,
     nearest_refinery: bool,
     explosions: bool,
     veterancy: bool,
@@ -919,6 +920,7 @@ impl From<MatchRules> for SetupMode {
             saved_setup: None,
             measured_steering: true,
             crushing: true,
+            omni_crushing: true,
             nearest_refinery: true,
             explosions: true,
             veterancy: true,
@@ -1006,6 +1008,7 @@ pub(crate) fn load_with_setup(
         match_rules: mode.rules,
         measured_steering: mode.measured_steering,
         crushing: mode.crushing,
+        omni_crushing: mode.omni_crushing,
         nearest_refinery: mode.nearest_refinery,
         explosions: mode.explosions,
         veterancy: mode.veterancy,
@@ -1200,6 +1203,7 @@ pub fn setup(
             match_rules: MatchRules::Current,
             measured_steering: true,
             crushing: true,
+            omni_crushing: true,
             nearest_refinery: true,
             explosions: true,
             veterancy: true,
@@ -1313,6 +1317,7 @@ struct MatchSetup<'a> {
     match_rules: MatchRules,
     measured_steering: bool,
     crushing: bool,
+    omni_crushing: bool,
     nearest_refinery: bool,
     explosions: bool,
     veterancy: bool,
@@ -1357,6 +1362,7 @@ fn setup_profile(
         match_rules,
         measured_steering,
         crushing,
+        omni_crushing,
         nearest_refinery,
         explosions,
         veterancy,
@@ -1764,6 +1770,9 @@ fn setup_profile(
         sim.configure_defences(&kinds, rules);
         if crushing {
             sim.configure_crushing(&kinds, rules);
+        }
+        if omni_crushing {
+            sim.configure_omni_crushing(&kinds, rules);
         }
         if explosions {
             sim.configure_explosions(&kinds, rules);
@@ -2882,6 +2891,7 @@ impl Session {
             return SetupMode {
                 measured_steering: self.sim.uses_measured_steering(),
                 crushing: self.sim.crushes_infantry(),
+                omni_crushing: self.sim.crushes_with_omni_crushers(),
                 nearest_refinery: self.sim.uses_nearest_refinery(),
                 explosions: self.sim.explodes_on_death(),
                 veterancy: self.sim.promotes_units(),
@@ -3686,27 +3696,36 @@ pub(crate) mod save_tests {
 
     #[test]
     fn restarting_keeps_the_saved_crushing_profile() {
-        assert!(SetupMode::from(MatchRules::Current).crushing);
+        let current = SetupMode::from(MatchRules::Current);
+        assert!(current.crushing && current.omni_crushing);
         let rules = Rules::load(
             &yr_formats::IniFile::parse(
-                "[InfantryTypes]\n0=GI\n[VehicleTypes]\n0=MTNK\n[GI]\nCost=200\n[MTNK]\nCrusher=yes\n",
+                "[InfantryTypes]\n0=GI\n[VehicleTypes]\n0=MTNK\n[GI]\nCost=200\n[MTNK]\nCrusher=yes\nOmniCrusher=yes\n",
             ),
             &Default::default(),
         );
         let mut session = fresh("GI", 200, None);
         session.sim.set_field_timing(vec![5]);
         session.sim.enable_yard_turns([]);
-        for current in [false, true] {
-            if current {
+        for (crush, omni) in [(false, false), (true, false), (false, true), (true, true)] {
+            session.sim.configure_crushing(&[], &rules);
+            if crush {
                 session
                     .sim
                     .configure_crushing(&["GI".into(), "MTNK".into()], &rules);
             }
+            if omni {
+                session
+                    .sim
+                    .configure_omni_crushing(&["GI".into(), "MTNK".into()], &rules);
+            }
             let saved = crate::snapshot::encode(&session).unwrap();
             let mut restored = fresh("GI", 200, None);
             crate::snapshot::restore(&mut restored, &saved).unwrap();
-            assert_eq!(restored.sim.crushes_infantry(), current);
-            assert_eq!(restored.restart_mode().crushing, current);
+            assert_eq!(restored.sim.crushes_infantry(), crush);
+            assert_eq!(restored.restart_mode().crushing, crush);
+            assert_eq!(restored.sim.crushes_with_omni_crushers(), omni);
+            assert_eq!(restored.restart_mode().omni_crushing, omni);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }

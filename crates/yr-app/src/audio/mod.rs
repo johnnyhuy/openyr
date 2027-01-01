@@ -1035,17 +1035,29 @@ impl AudioScene {
                         self.effect(tick, &name);
                     }
                 }
-                Event::Crushed { id, x, y, .. } => {
-                    let Some(name) = self
-                        .entities
-                        .get(&id)
-                        .and_then(|e| e.crush_sound(&self.bank.rules))
-                        .map(str::to_owned)
-                    else {
+                Event::Crushed {
+                    id,
+                    vehicle_crusher,
+                    x,
+                    y,
+                    ..
+                } => {
+                    let Some(victim) = self.entities.get(&id) else {
+                        continue;
+                    };
+                    let name = if let Some(by_kind) = vehicle_crusher {
+                        session
+                            .kinds
+                            .get(usize::from(by_kind))
+                            .and_then(|kind| self.bank.rules.value(kind, "CrushSound"))
+                    } else {
+                        victim.crush_sound(&self.bank.rules)
+                    };
+                    let Some(name) = name.map(str::to_owned) else {
                         continue;
                     };
                     crushed.push(id);
-                    if self.entities[&id].in_sight {
+                    if victim.in_sight {
                         self.spatial_effect(tick, &name, impact_pan(id, x, y));
                     }
                 }

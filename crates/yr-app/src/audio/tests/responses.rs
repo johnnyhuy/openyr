@@ -362,14 +362,14 @@ fn steering_through_a_redirect_keeps_one_trip_until_stop() {
 }
 
 #[test]
-fn a_crushed_soldier_plays_its_own_cue_from_the_contact_point() {
+fn crush_cues_use_the_soldier_or_the_vehicle_crusher_at_contact() {
     use yr_sim::Fix;
     let rules = "[InfantryTypes]\n0=Rifle\n1=Plain\n2=Quiet\n\
-        [VehicleTypes]\n0=Tank\n[Tank]\nCrusher=yes\n\
+        [VehicleTypes]\n0=Tank\n1=Truck\n[Tank]\nCrusher=yes\nOmniCrusher=yes\nCrushSound=TankCrush\n\
         [Rifle]\nCrushSound=Squish\nDieSound=Groan\n\
         [Plain]\nDieSound=Groan\n\
-        [Quiet]\nCrushSound=\nDieSound=Groan\n";
-    let kinds = ["Tank", "Rifle", "Plain", "Quiet"].map(String::from);
+        [Quiet]\nCrushSound=\nDieSound=Groan\n[Truck]\nDieSound=Groan\n";
+    let kinds = ["Tank", "Rifle", "Plain", "Quiet", "Truck"].map(String::from);
     let table = yr_rules::Rules::load(&yr_formats::IniFile::parse(rules), &Default::default());
     // Only the contact cue has a position on the stage.
     for (kind, seen, cue, pan) in [
@@ -377,20 +377,25 @@ fn a_crushed_soldier_plays_its_own_cue_from_the_contact_point() {
         (2, true, Some("Groan\tgroan"), 0.0),
         (3, true, None, 0.0),
         (1, false, None, 0.0),
+        (4, true, Some("TankCrush\tcrunch"), -0.5),
+        (4, false, None, 0.0),
     ] {
         let fs = AssetFs::from_files(vec![
             ("RULESMD.INI".into(), rules.as_bytes().to_vec()),
             (
                 "SOUNDMD.INI".into(),
-                b"[Squish]\nSounds=squish\n[Groan]\nSounds=groan".to_vec(),
+                b"[Squish]\nSounds=squish\n[Groan]\nSounds=groan\n[TankCrush]\nSounds=crunch"
+                    .to_vec(),
             ),
             ("squish.wav".into(), constant(8000)),
             ("groan.wav".into(), constant(8000)),
+            ("crunch.wav".into(), constant(8000)),
         ]);
         let mut session = drive_session("Tank");
         session.kinds = kinds.to_vec();
-        session.sim.set_field_timing(vec![5, 0, 0, 0]);
+        session.sim.set_field_timing(vec![5, 0, 0, 0, 0]);
         session.sim.configure_crushing(&session.kinds, &table);
+        session.sim.configure_omni_crushing(&session.kinds, &table);
         session
             .sim
             .set_terrain(yr_sim::TerrainGrid::new(0, 0, 8, 4));
@@ -399,7 +404,11 @@ fn a_crushed_soldier_plays_its_own_cue_from_the_contact_point() {
                 kind,
                 x: Fix::from_int(2),
                 y: Fix::ZERO,
-                loco: yr_sim::terrain::Loco::Foot,
+                loco: if kind == 4 {
+                    yr_sim::terrain::Loco::Track
+                } else {
+                    yr_sim::terrain::Loco::Foot
+                },
                 speed: Fix::ZERO,
                 hp: 100,
                 armor: 0,
@@ -450,6 +459,11 @@ fn a_crushed_soldier_plays_its_own_cue_from_the_contact_point() {
             .into_iter()
             .collect();
         assert_eq!(effects, expected, "kind {kind}, seen {seen}");
+        if kind == 4 && seen {
+            println!(
+                "vehicle contact at tick {contact}: one spatial TankCrush cue from the crusher"
+            );
+        }
         let wav = decode_wav(&std::fs::read(dir.0.join("audio.wav")).unwrap()).unwrap();
         let peak = |side: usize| {
             wav.samples[side..]

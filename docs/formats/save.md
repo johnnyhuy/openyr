@@ -1185,3 +1185,11 @@ completion counts, queued orders for zero-limit kinds, and queued plus
 completed counts past a negative limit. Positive limits may exceed their cap
 on load because captures and map setup are allowed past the limit. Restart
 keeps whether the loaded save enforced build limits.
+
+## Omni crushing (#1792)
+
+The optional `omni` field in `crushing` records the resolved omni crusher
+and target kind sets. Its hash tag is separate from ordinary infantry
+crushing. When the field is absent, saves retain their previous movement,
+state hashes and encoding. `Crushed` events from vehicles may carry a
+`vehicle_crusher` kind for audio. Infantry events omit the field.
