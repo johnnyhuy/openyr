@@ -343,7 +343,8 @@ impl Sim {
                     self.send_home(id, home);
                 }
             } else {
-                self.events.push(crate::Event::Died { id: u.id });
+                let (x, y) = host.centre();
+                self.die_inside(u.id, x, y);
             }
         }
     }
@@ -367,6 +368,7 @@ impl Sim {
         self.engineers.orders.remove(&id);
         self.transports.orders.remove(&id);
         self.garrisons.orders.remove(&id);
+        self.demolitions.orders.remove(&id);
         self.support.orders.insert(id, building);
         true
     }

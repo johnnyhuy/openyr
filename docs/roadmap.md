@@ -2421,8 +2421,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       mine buildings, Soviet countries train the Crazy Ivan, and an Engineer
       removes his bombs. Older saves keep their list, bytes and hashes
       (`docs/formats/rules.md`).
-- [ ] Let Tanya mine vehicles and ships, let a Service Depot remove a bomb,
-      and let computers plant charges (#1849).
+- [ ] Let Tanya and the SEAL mine vehicles and ships (#1880), let a Service
+      Depot remove a bomb (#1881), blow up bridges through their huts (#1882)
+      and let computers use charges and bombs (#1873).
 - [ ] Complete broader Skirmish modes, country special abilities and remaining game rules. Original
       starting-force composition, speed and timing calibration remain part
       of #96.

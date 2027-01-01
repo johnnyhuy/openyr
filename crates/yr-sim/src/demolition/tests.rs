@@ -483,6 +483,83 @@ fn a_bomb_carried_into_a_building_waits_for_the_door() {
 }
 
 #[test]
+fn a_passenger_who_dies_inside_sets_off_the_bomb_he_carries() {
+    let text = (rules_text("").replace("[GI]\n", "[GI]\nSize=1\n"))
+        .replace("[TANK]\n", "[TANK]\nPassengers=5\nSizeLimit=1\n");
+    for sealed in [false, true] {
+        let mut s = Scene::new();
+        s.rules = yr_rules::Rules::load(&IniFile::parse(&text), &IniFile::parse(""));
+        s.sim.configure_transports(&kinds(), &s.rules);
+        let tank = s.unit(TANK, (15, 15), ME);
+        let near = s.unit(TANK, (17, 15), ME);
+        let gi = s.unit(GI, (14, 15), ME);
+        let ivan = s.bomb(ME, (13, 15), gi);
+        s.walk(ivan, (2, 25));
+        s.run(&[Command::Board {
+            id: gi,
+            carrier: tank,
+        }]);
+        assert!(s.until(80, |sim, _| sim.passengers(tank).len() == 1));
+        if sealed {
+            let mut grid = TerrainGrid::new(0, 0, 30, 30);
+            for (x, y) in (14..17).flat_map(|x| (14..17).map(move |y| (x, y))) {
+                if (x, y) != (15, 15) {
+                    grid.cell_mut(x, y).unwrap().ground = crate::terrain::Ground::Water;
+                }
+            }
+            s.sim.set_terrain(grid);
+        }
+        s.run(&[Command::Destroy { id: tank }]);
+        // With room outside he gets out, and the fuse goes on burning.
+        assert_eq!(s.unit_hp(gi).is_none(), sealed);
+        assert_eq!(s.exploded(), usize::from(sealed));
+        assert_eq!(s.sim.bomb_on(gi).is_none(), sealed);
+        assert_eq!(s.hp(near), Some(1000), "two cells away");
+    }
+}
+
+#[test]
+fn a_planter_sent_inside_instead_plants_nothing() {
+    let mut s = Scene::new();
+    let bio = s.building(BIO, (4, 4), ME);
+    let hut = s.building(HUT, (10, 4), FOE);
+    let seal = s.unit(SEAL, (9, 4), ME);
+    s.run(&[
+        Command::Attack {
+            id: seal,
+            target: hut,
+        },
+        Command::EnterBuilding {
+            id: seal,
+            building: bio,
+        },
+    ]);
+    s.wait(30);
+    assert_eq!(s.planted(), 0);
+}
+
+#[test]
+fn infantry_marked_ivan_never_aims_at_what_refuses_bombs() {
+    let text = rules_text("").replace("[GI]\n", "[GI]\nIvan=yes\n");
+    let rules = yr_rules::Rules::load(&IniFile::parse(&text), &IniFile::parse(""));
+    for marked in [false, true] {
+        let mut s = Scene::new();
+        if marked {
+            s.sim.configure_demolitions(&kinds(), &rules);
+        }
+        let decoy = s.unit(DECOY, (8, 4), FOE);
+        let tank = s.unit(TANK, (8, 6), FOE);
+        let gi = s.unit(GI, (6, 5), ME);
+        let can = |s: &Scene, target| {
+            let u = s.sim.units().iter().find(|u| u.id == gi).unwrap();
+            s.sim.can_attack_target(u, target)
+        };
+        assert!(can(&s, tank));
+        assert_eq!(can(&s, decoy), !marked);
+    }
+}
+
+#[test]
 fn a_ground_carrier_takes_its_bomb_with_it() {
     let mut s = Scene::new();
     let grinder = s.building(GRND, (10, 4), ME);
@@ -528,7 +605,6 @@ fn a_dying_ivan_explodes() {
 fn an_engineer_removes_a_bomb_when_told_to() {
     let mut s = Scene::new();
     let tank = s.unit(TANK, (8, 4), ME);
-    // Its own side's bomb, which an idle Engineer leaves alone.
     let ivan = s.unit(IVAN, (9, 4), ME);
     s.attack(ivan, tank);
     assert!(s.until(60, |sim, _| sim.bomb_on(tank).is_some()));
@@ -565,32 +641,24 @@ fn an_engineer_never_hurts_what_carries_no_bomb() {
 }
 
 #[test]
-fn an_idle_engineer_defuses_a_bomb_it_can_see() {
+fn an_engineer_defuses_only_on_an_order_and_only_a_bomb_its_side_can_see() {
     let mut s = Scene::new();
-    let near = s.unit(TANK, (8, 4), ME);
-    let far = s.unit(TANK, (20, 20), ME);
-    let first = s.bomb(FOE, (9, 4), near);
-    s.walk(first, (25, 2));
-    let second = s.bomb(FOE, (21, 20), far);
-    s.walk(second, (28, 28));
-    s.unit(ENG, (5, 4), ME);
-    assert!(s.until(100, |sim, _| sim.bomb_on(near).is_none()));
-    s.wait(60);
-    assert!(s.sim.bomb_on(far).is_some(), "past its BombSight");
-}
-
-#[test]
-fn an_idle_engineer_leaves_its_own_sides_bombs_alone() {
-    let mut s = Scene::new();
-    let own = s.unit(TANK, (8, 4), ME);
-    let enemy = s.unit(TANK, (8, 8), FOE);
-    let first = s.bomb(ME, (9, 4), own);
-    s.walk(first, (25, 2));
-    let second = s.bomb(ME, (9, 8), enemy);
-    s.walk(second, (25, 28));
-    s.unit(ENG, (7, 6), ME);
-    s.wait(60);
-    assert!(s.sim.bomb_on(own).is_some() && s.sim.bomb_on(enemy).is_some());
+    let tank = s.unit(TANK, (8, 4), ME);
+    let ivan = s.bomb(FOE, (9, 4), tank);
+    s.walk(ivan, (25, 2));
+    let far = s.unit(ENG, (20, 20), ME);
+    assert_eq!(s.sim.charge_order(far, tank), Some(ChargeOrder::Refused));
+    let near = s.unit(ENG, (5, 4), ME);
+    s.wait(100);
+    assert!(s.sim.bomb_on(tank).is_some(), "nobody told it to");
+    // One Engineer beside it shows the bomb to the whole side.
+    for engineer in [far, near] {
+        let order = s.sim.charge_order(engineer, tank);
+        assert_eq!(order, Some(ChargeOrder::Disarm));
+    }
+    s.attack(near, tank);
+    assert!(s.until(100, |sim, _| sim.bomb_on(tank).is_none()));
+    assert_eq!(s.exploded(), 0);
 }
 
 #[test]
@@ -666,17 +734,23 @@ fn a_bomb_is_seen_by_its_own_side_and_by_bomb_sight() {
 
 #[test]
 fn the_installed_flags_allow_no_detonation_by_hand() {
-    for (flags, goes_off) in [
-        ("CanDetonateTimeBomb=no\nCanDetonateDeathBomb=no\n", false),
-        ("CanDetonateTimeBomb=yes\n", true),
+    for (flags, side, goes_off) in [
+        (
+            "CanDetonateTimeBomb=no\nCanDetonateDeathBomb=no\n",
+            ME,
+            false,
+        ),
+        ("CanDetonateTimeBomb=yes\n", FOE, true),
+        ("CanDetonateDeathBomb=yes\n", FOE, false),
+        ("CanDetonateDeathBomb=yes\n", ME, true),
     ] {
         let mut s = Scene::with(flags, true);
-        let tank = s.unit(TANK, (8, 4), FOE);
+        let tank = s.unit(TANK, (8, 4), side);
         s.bomb(ME, (7, 4), tank);
         s.run(&[Command::DetonateBomb { id: tank }]);
         s.wait(2);
         // The Ivan beside it may die in the blast and go off too.
-        assert_eq!(s.exploded() > 0, goes_off, "{flags}");
+        assert_eq!(s.exploded() > 0, goes_off, "{flags} {side}");
     }
 }
 
@@ -813,7 +887,8 @@ fn hostile_charge_and_bomb_saves_are_refused() {
     let seal = s.unit(SEAL, (8, 4), ME);
     let walker = s.unit(SEAL, (2, 28), ME);
     let tank = s.unit(TANK, (8, 14), FOE);
-    s.bomb(ME, (7, 14), tank);
+    let gi = s.unit(GI, (28, 28), ME);
+    let ivan = s.bomb(ME, (7, 14), tank);
     s.run(&[
         Command::Attack {
             id: seal,
@@ -863,17 +938,32 @@ fn hostile_charge_and_bomb_saves_are_refused() {
         assert!(!loads(&json), "accepted a fuse longer than the rules give");
     }
     for (name, key) in [("charges", &hut), ("bombs", &tank)] {
-        let mut json = base.clone();
-        json["demolitions"][name][key]["planter"] = 999_999.into();
-        assert!(!loads(&json), "accepted a planter of {name} that never was");
+        for planter in [999_999, gi, tank.parse().unwrap()] {
+            let mut json = base.clone();
+            json["demolitions"][name][key]["planter"] = planter.into();
+            assert!(!loads(&json), "accepted {planter} as planter of {name}");
+        }
     }
+    let mut json = base.clone();
+    json["demolitions"]["bombs"][ivan.to_string()] = bomb.clone();
+    assert!(!loads(&json), "accepted a bomb he stuck on himself");
+    let mut json = base.clone();
+    json["demolitions"]["blasts"] = serde_json::json!([{
+        "source": gi, "x": i32::MAX, "y": 0, "planter": gi, "death": null, "direct": false
+    }]);
+    assert!(!loads(&json), "accepted an explosion off the map");
+    json["demolitions"]["blasts"][0]["x"] = 0.into();
+    assert!(loads(&json));
     let mut json = base.clone();
     (json["demolitions"].as_object_mut().unwrap()).remove("rules");
     assert!(!loads(&json), "accepted bombs without rules");
     // Every part of the table is in the state hash.
-    for (name, key, field) in [("charges", &hut, "side"), ("bombs", &tank, "side")] {
+    for (name, key, field, value) in [
+        ("charges", &hut, "planter", walker.parse().unwrap()),
+        ("bombs", &tank, "side", 1u32),
+    ] {
         let mut json = base.clone();
-        json["demolitions"][name][key][field] = 1.into();
+        json["demolitions"][name][key][field] = value.into();
         assert_ne!(hash(&json), s.sim.state_hash(), "{name} is not hashed");
     }
     let mut json = base.clone();

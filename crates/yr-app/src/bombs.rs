@@ -14,11 +14,18 @@ pub struct Icon {
     pub frame: usize,
 }
 
-/// The two frames of a pair swap every `IvanIconFlickerRate=` ticks.
+/// The two frames of a pair swap every `IvanIconFlickerRate=` ticks, and each
+/// pair starts on its first frame.
 fn frame(burnt: u32, fuse: u32, flicker: u64) -> usize {
-    let pair = (u64::from(burnt) * u64::from(PICTURES) / u64::from(fuse.max(1)))
-        .min(u64::from(PICTURES - 1));
-    let phase = u64::from(burnt).checked_div(flicker).unwrap_or(0) % 2;
+    let (burnt, fuse) = (u64::from(burnt), u64::from(fuse.max(1)));
+    let pictures = u64::from(PICTURES);
+    let pair = (burnt * pictures / fuse).min(pictures - 1);
+    let began = (pair * fuse).div_ceil(pictures);
+    let phase = burnt
+        .saturating_sub(began)
+        .checked_div(flicker)
+        .unwrap_or(0)
+        % 2;
     (pair * 2 + phase) as usize
 }
 
@@ -104,9 +111,10 @@ mod tests {
         let at = |burnt| frame(burnt, 450, 8);
         assert_eq!([at(0), at(8), at(16)], [0, 1, 0]);
         // A sixth of the fuse is 75 ticks.
-        assert_eq!([at(74), at(75), at(150)], [1, 3, 4]);
+        assert_eq!([at(74), at(75), at(82), at(83)], [1, 2, 2, 3]);
+        assert_eq!([at(150), at(158)], [4, 5]);
         // The last pair also serves a bomb that waits inside a carrier.
-        assert_eq!([at(449), at(450)], [10, 10]);
+        assert_eq!([at(375), at(449), at(450)], [10, 11, 11]);
         assert_eq!(frame(100, 0, 0), 10);
     }
 }

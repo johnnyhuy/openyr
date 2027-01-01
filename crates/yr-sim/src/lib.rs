@@ -3096,7 +3096,9 @@ impl Sim {
             self.engineers.orders.remove(&id);
             self.transports.orders.remove(&id);
             if suicide {
-                self.lose_transport(id);
+                for guest in self.take_passengers(id) {
+                    self.die_inside(guest.id, x, y);
+                }
             } else {
                 self.escape_transport(id, origin, facing, movement_terrain);
             }

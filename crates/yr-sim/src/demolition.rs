@@ -6,7 +6,7 @@ use crate::{
     force_shield::minutes_to_ticks,
     garrison::{cell, stop_entry},
     hash::Hasher,
-    save::{require, SaveError},
+    save::{point, require, SaveError},
     Building, Event, Fix, Sim, Unit, OWNER_PLAYER,
 };
 use serde::{Deserialize, Serialize};
@@ -34,8 +34,9 @@ struct DemolitionRules {
     /// Kinds whose weapon sticks a bomb, and kinds whose weapon removes one.
     bombers: BTreeSet<u16>,
     disarmers: BTreeSet<u16>,
-    /// `Bombable=no`.
+    /// `Bombable=no`, and `Ivan=yes` infantry, which never aims at those.
     unbombable: BTreeSet<u16>,
+    ivans: BTreeSet<u16>,
     /// `AttackCursorOnFriendlies=yes` bombers.
     on_friends: BTreeSet<u16>,
     /// `BombSight=` in cells.
@@ -55,7 +56,6 @@ pub struct Charge {
     /// The tick it goes off on.
     pub at: u64,
     pub planter: u32,
-    pub side: u8,
 }
 
 /// A bomb stuck on a unit or building.
@@ -138,6 +138,7 @@ impl Demolitions {
                 &r.bombers,
                 &r.disarmers,
                 &r.unbombable,
+                &r.ivans,
                 &r.on_friends,
             ] {
                 h.write_u64(kinds.len() as u64);
@@ -168,7 +169,7 @@ impl Demolitions {
         }
         h.write_u64(self.charges.len() as u64);
         for (&id, c) in &self.charges {
-            for v in [id.into(), c.at, c.planter.into(), c.side.into()] {
+            for v in [id.into(), c.at, c.planter.into()] {
                 h.write_u64(v);
             }
         }
@@ -223,6 +224,7 @@ impl DemolitionRules {
             bombers: BTreeSet::new(),
             disarmers: BTreeSet::new(),
             unbombable: BTreeSet::new(),
+            ivans: BTreeSet::new(),
             on_friends: BTreeSet::new(),
             sight: BTreeMap::new(),
             bomb_fuse: bomb.map_or(0, |(fuse, _)| fuse),
@@ -246,6 +248,9 @@ impl DemolitionRules {
             }
             if t.kind == TechnoKind::Infantry && t.c4 && charge.is_some() {
                 out.planters.insert(kind);
+            }
+            if t.kind == TechnoKind::Infantry && t.ivan {
+                out.ivans.insert(kind);
             }
             if let Some(cells) = t.bomb_sight.and_then(|v| u16::try_from(v).ok()) {
                 out.sight.insert(kind, cells);
@@ -380,7 +385,7 @@ impl Sim {
         u.stance.is_none() && self.sticks_or_disarms_kind(u.kind)
     }
 
-    /// Whether an Engineer, which waits to be told or to see a bomb.
+    /// Whether an Engineer, which waits to be told.
     pub(crate) fn disarms(&self, u: &Unit) -> bool {
         (self.demolitions.rules.as_deref()).is_some_and(|r| r.disarmers.contains(&u.kind))
     }
@@ -391,20 +396,20 @@ impl Sim {
         let Some(rules) = self.demolitions.rules.as_deref() else {
             return true;
         };
-        if !self.handles_bombs(u) {
-            return true;
-        }
         let kind = (self.ground_unit(target).map(|t| t.kind))
             .or_else(|| self.building(target).map(|b| b.kind));
+        let refuses = kind.is_some_and(|kind| rules.unbombable.contains(&kind));
+        if !self.handles_bombs(u) {
+            return !(refuses && rules.ivans.contains(&u.kind));
+        }
         let bomb = self.demolitions.bombs.get(&target);
         target != u.id
-            && kind.is_some_and(|kind| {
-                if rules.bombers.contains(&u.kind) {
-                    bomb.is_none() && !rules.unbombable.contains(&kind)
-                } else {
-                    bomb.is_some_and(|b| self.sees_bomb(u.owner, target, b))
-                }
-            })
+            && kind.is_some()
+            && if rules.bombers.contains(&u.kind) {
+                bomb.is_none() && !refuses
+            } else {
+                bomb.is_some_and(|b| self.sees_bomb(u.owner, target, b))
+            }
     }
 
     fn sees_bomb(&self, side: u8, carrier: u32, bomb: &Bomb) -> bool {
@@ -412,20 +417,25 @@ impl Sim {
             || self
                 .units
                 .iter()
-                .any(|u| u.owner == side && u.hp > 0 && self.bomb_distance(u, carrier).is_some())
+                .any(|u| u.owner == side && u.hp > 0 && self.spots_bomb(u, carrier))
     }
 
-    /// Cells to the carrier, when it is within this unit's `BombSight=`.
-    fn bomb_distance(&self, u: &Unit, carrier: u32) -> Option<u16> {
-        let range = *self.demolitions.rules.as_deref()?.sight.get(&u.kind)?;
+    /// Whether the carrier is within this unit's `BombSight=`.
+    fn spots_bomb(&self, u: &Unit, carrier: u32) -> bool {
+        let rules = self.demolitions.rules.as_deref();
+        let Some(&range) = rules.and_then(|r| r.sight.get(&u.kind)) else {
+            return false;
+        };
         let at = cell(u);
         let cells = if let Some(t) = self.ground_unit(carrier) {
             let to = cell(t);
             at.0.abs_diff(to.0).max(at.1.abs_diff(to.1))
+        } else if let Some(b) = self.building(carrier) {
+            gap(b, at)
         } else {
-            gap(self.building(carrier)?, at)
+            return false;
         };
-        (cells <= range).then_some(cells)
+        cells <= range
     }
 
     /// Send a planter to a building instead of shooting it.
@@ -470,7 +480,6 @@ impl Sim {
                 let charge = Charge {
                     at: self.tick + u64::from(fuse),
                     planter: id,
-                    side: u.owner,
                 };
                 self.demolitions.charges.insert(target, charge);
                 self.events.push(Event::ChargePlanted {
@@ -596,6 +605,22 @@ impl Sim {
         }
     }
 
+    /// Somebody died inside a vehicle or building at `x`, `y`, and a bomb
+    /// they carried goes off there.
+    pub(crate) fn die_inside(&mut self, id: u32, x: Fix, y: Fix) {
+        if let Some(bomb) = self.demolitions.bombs.remove(&id) {
+            self.demolitions.blasts.push(Blast {
+                source: id,
+                x,
+                y,
+                planter: bomb.planter,
+                death: None,
+                direct: false,
+            });
+        }
+        self.events.push(Event::Died { id });
+    }
+
     /// A deployed or packed-up object keeps the bomb it had.
     pub(crate) fn move_bomb(&mut self, from: u32, to: u32) {
         if let Some(bomb) = self.demolitions.bombs.remove(&from) {
@@ -608,14 +633,12 @@ impl Sim {
         if self.demolitions.rules.is_none() {
             return;
         }
-        self.send_disarmers();
         self.burn_charges();
         self.burn_bombs();
         self.resolve_demolition_blasts();
         self.reap_dead();
         self.drop_lost_orders();
-        // Whatever was sold, ground up or died inside a carrier takes its
-        // charge or bomb with it.
+        // Whatever was sold or ground up takes its charge or bomb with it.
         let mut charges = std::mem::take(&mut self.demolitions.charges);
         charges.retain(|&id, _| self.building(id).is_some());
         self.demolitions.charges = charges;
@@ -652,40 +675,6 @@ impl Sim {
             keep
         });
         self.demolitions.orders = orders;
-    }
-
-    /// An idle Engineer goes to the nearest bomb another side has put on its
-    /// own side's things, within its `BombSight=`.
-    fn send_disarmers(&mut self) {
-        if self.demolitions.bombs.is_empty() {
-            return;
-        }
-        for i in 0..self.units.len() {
-            let u = &self.units[i];
-            if !self.disarms(u)
-                || u.hp <= 0
-                || u.stance.is_some()
-                || u.walking_out()
-                || u.attack.is_some()
-                || u.attack_ground.is_some()
-                || u.target.is_some()
-                || u.guard.is_some()
-                || !u.path.is_empty()
-            {
-                continue;
-            }
-            let found = (self.demolitions.bombs.iter())
-                .filter(|&(&id, b)| {
-                    let owner = (self.ground_unit(id).map(|t| t.owner))
-                        .or_else(|| self.building(id).map(|t| t.owner));
-                    id != u.id && b.side != u.owner && owner == Some(u.owner)
-                })
-                .filter_map(|(&id, _)| Some((self.bomb_distance(u, id)?, id)))
-                .min();
-            if let Some((_, id)) = found {
-                self.units[i].attack = Some(id);
-            }
-        }
     }
 
     fn burn_charges(&mut self) {
@@ -793,6 +782,10 @@ impl Sim {
                 && rules.bombers.is_disjoint(&rules.disarmers),
             "invalid bomb rules",
         )?;
+        // A planter may be gone by now.
+        let planted_by = |planter, kinds: &BTreeSet<u16>| {
+            (self.ground_unit(planter)).is_none_or(|u| kinds.contains(&u.kind))
+        };
         for (&id, &target) in &state.orders {
             require(
                 self.walking_to_plant(id, target)
@@ -805,6 +798,7 @@ impl Sim {
             require(
                 self.minable(rules, id)
                     && c.planter < self.next_id
+                    && planted_by(c.planter, &rules.planters)
                     && c.at >= self.tick
                     && c.at - self.tick <= u64::from(rules.charge_fuse),
                 "invalid charge",
@@ -818,10 +812,15 @@ impl Sim {
                         || self.ground_unit(id).is_some()
                         || self.building(id).is_some())
                         && b.planter < self.next_id
+                        && b.planter != id
+                        && planted_by(b.planter, &rules.bombers)
                         && b.at.saturating_sub(self.tick) <= u64::from(rules.bomb_fuse),
                     "invalid bomb",
                 )?;
             }
+        }
+        for b in &state.blasts {
+            point((b.x, b.y))?;
         }
         require(
             state.blasts.iter().all(|b| {

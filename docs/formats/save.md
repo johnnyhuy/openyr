@@ -352,12 +352,13 @@ New matches for #1849 save a `demolitions` table. It holds the kinds that
 plant, stick, disarm or refuse, the fuses, the blasts and the `BombSight=`
 ranges, which are all resolved when the match starts. It also holds the
 planters on their way by unit, the burning charges by building and the bombs
-by carrier, each with its planter, its side and the tick it goes off, and any
-explosion still waiting for its turn. The table enters the state hash under
+by carrier, each with its planter and the tick it goes off, the side of each
+bomb, and any explosion still waiting for its turn. The table enters the state hash under
 `DEMOLI01` and stays outside the setup fingerprint. Validation refuses an
 order from somebody who is not walking to plant, a charge on a building that
-cannot take one, a bomb whose carrier is gone, a fuse longer than the rules
-give and an explosion the table does not know. A save without the table keeps
+cannot take one, a bomb whose carrier is gone, a planter who never planted or
+carries the bomb himself, a fuse longer than the rules give, and an explosion
+off the map or of a kind the table does not know. A save without the table keeps
 its bytes, hash and events, and a match restarted from it goes on without
 charges or bombs.
 
