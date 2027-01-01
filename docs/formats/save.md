@@ -1194,7 +1194,8 @@ building kinds and one clock definition per supported type. Each definition
 holds its provider kinds, recharge ticks, power and public timer flags and
 positive elapsed ticks by owner. Loading rejects duplicate provider
 assignments, a second shield clock, invalid durations and charge without a
-standing provider. The hash includes these fields under `POWERS01`. The
+standing provider. The app also checks every provider and disabled kind
+against the roster. The hash includes these fields under `POWERS01`. The
 setup projection drops the table. A restart keeps the saved switch and
 leaves the table absent for older games. `FSHLD001` is unchanged.
 

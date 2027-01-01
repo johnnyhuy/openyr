@@ -71,7 +71,7 @@ pub use fix::Fix;
 pub use force_shield::ShieldShot;
 pub use garrison::{GarrisonFireRules, GarrisonType};
 pub use movement::INFANTRY_OFFSETS;
-pub use powers::{Power, PowerShot};
+pub use powers::{Power, PowerShot, PowerTimer};
 pub use production::{BuildOrder, BuildingSpec, Factory, Product, SlaveSpec, UnitSpec};
 pub use rng::Rng;
 pub use service::RepairSpec;

@@ -4573,6 +4573,33 @@ target = "yr-app --lib"
 test = "psychic_reveal_and_iron_curtain_play_the_authored_reports_once"
 
 [[scenario]]
+scope = "Public clocks show a warning once, share foundation sight and stop on loss. Original reveal extent is unmeasured"
+state = "approximate"
+issue = 687
+groups = ["combat","save-load"]
+evidence = "docs/formats/rules.md"
+target = "yr-sim --lib"
+test = "public_powers_reveal_only_the_device_and_warn_once"
+
+[[scenario]]
+scope = "The timer appears on another tab and a third clickable power stays selectable after scrolling"
+state = "implemented"
+issue = 687
+groups = ["rendering"]
+evidence = "docs/formats/rules.md"
+target = "yr-app --bin openyr"
+test = "public_powers_warn_off_tab_and_scroll_past_two_clickable_slots"
+
+[[scenario]]
+scope = "Public timers round up to seconds at two speeds. Original rounding remains unmeasured"
+state = "approximate"
+issue = 687
+groups = ["rendering"]
+evidence = "docs/formats/rules.md"
+target = "yr-app --lib"
+test = "public_powers_round_up_and_distinguish_hold_from_ready"
+
+[[scenario]]
 scope = "A battle lab charges one Force Shield. A second lab does not add another charge"
 state = "implemented"
 issue = 687

@@ -38,6 +38,7 @@ RechargeTime=2
 PsychicRevealRadius=2
 IronCurtainDuration=3
 ";
+
 fn setup(enabled: bool) -> Sim {
     let mut s = Sim::new(42);
     s.set_terrain(TerrainGrid::new(0, 0, 24, 24));
@@ -64,6 +65,7 @@ fn grant(owner: u8, kind: u16, x: u16, power: i64) -> Command {
         role: Role::Combat,
     }
 }
+
 fn reload(s: &Sim) -> Sim {
     let bytes = s.save_bytes().unwrap();
     let loaded = Sim::from_save_bytes(&bytes).unwrap();
@@ -92,6 +94,7 @@ fn powers_profile_precedes_grants_and_preserves_legacy_setup() {
     assert_eq!(off.power_charge(A, Power::Reveal), Some((1, 2)));
     assert_eq!(off.power_charge(A, Power::Curtain), None);
 }
+
 #[test]
 fn powers_charge_once_per_owner_pause_and_follow_live_grants() {
     let mut s = setup(true);
@@ -272,7 +275,10 @@ fn iron_curtain_protects_both_sides_through_the_last_tick() {
 fn iron_curtain_blocks_blast_damage_and_drops_removed_targets() {
     use crate::{terrain::Loco::Track, Fix};
     let mut s = setup(true);
-    let rules=Rules::load(&IniFile::parse("[BuildingTypes]\n0=Can\n[Can]\nExplodes=yes\nDeathWeapon=Burst\n[Burst]\nDamage=30\nWarhead=Boom\n[Boom]\nCellSpread=4\nPercentAtMax=1\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%"),&Default::default());
+    let ini = "[BuildingTypes]\n0=Can\n[Can]\nExplodes=yes\nDeathWeapon=Burst\n\
+         [Burst]\nDamage=30\nWarhead=Boom\n[Boom]\nCellSpread=4\nPercentAtMax=1\n\
+         Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%";
+    let rules = Rules::load(&IniFile::parse(ini), &Default::default());
     let blast = crate::blast::Profile::load_death(&rules, "Burst", yr_rules::Decimal::ONE).unwrap();
     s.step(&[
         grant(A, 0, 1, 0),
@@ -294,4 +300,85 @@ fn iron_curtain_blocks_blast_damage_and_drops_removed_targets() {
     assert!(bad.save_bytes().is_err());
     s.step(&[Command::Destroy { id: tank }]);
     assert_eq!(reload(&s).curtain_ticks(tank), 0);
+}
+
+#[test]
+fn public_powers_reveal_only_the_device_and_warn_once() {
+    use crate::CellKnowledge::*;
+    let mut s = setup(true);
+    s.enable_exploration(vec![0; 4]);
+    s.step(&[grant(B, 0, 10, -1), grant(A, 0, 1, 0), grant(B, 2, 15, 0)]);
+    let remote = s.buildings[0].id;
+    assert_eq!(
+        s.power_warnings(),
+        &[(Power::Curtain, A), (Power::Curtain, B)]
+    );
+    assert_eq!(s.cell_knowledge(A, 10, 3), Some(Visible));
+    assert_eq!(s.cell_knowledge(A, 11, 3), Some(Unexplored));
+    assert_eq!(s.cell_knowledge(A, 15, 3), Some(Unexplored));
+    assert_eq!(s.cell_knowledge(B, 1, 3), Some(Visible));
+    let timers = s.public_timers();
+    assert_eq!(timers.len(), 2);
+    assert_eq!(
+        (timers[0].owner, timers[0].left, timers[0].held),
+        (A, 3, false)
+    );
+    assert_eq!(
+        (timers[1].owner, timers[1].left, timers[1].held),
+        (B, 4, true)
+    );
+    let mut s = reload(&s);
+    assert!(s.power_warnings().is_empty());
+    s.step(&[grant(A, 1, 6, 0)]);
+    assert!(s.power_warnings().is_empty());
+    s.step(&[Command::Destroy { id: remote }]);
+    assert_eq!(s.cell_knowledge(A, 10, 3), Some(Explored));
+    assert_eq!(s.public_timers().len(), 1);
+    s.step(&[]);
+    assert_eq!(s.public_timers()[0].left, 0);
+    s.buildings[0].power = -1;
+    s.step(&[]);
+    assert!(!s.public_timers()[0].held);
+    assert!(reload(&s).power_warnings().is_empty());
+    s.step(&[grant(B, 0, 18, -1)]);
+    assert_eq!(s.power_warnings(), &[(Power::Curtain, B)]);
+    assert_eq!(s.public_timers()[1].left, 4);
+}
+
+#[test]
+fn powers_announce_an_engineer_capture_without_transferring_charge() {
+    let mut s = setup(true);
+    let rules = Rules::load(
+        &IniFile::parse(&format!(
+            "{INI}\n[Tower]\nCapturable=yes\n[InfantryTypes]\n0=Worker\n[Worker]\nEngineer=yes\n"
+        )),
+        &Default::default(),
+    );
+    s.configure_engineers(
+        &["Tower", "Post", "Scout", "Dummy", "Worker"].map(String::from),
+        &rules,
+    );
+    s.step(&[grant(B, 0, 7, 0)]);
+    for _ in 0..3 {
+        s.step(&[]);
+    }
+    let id = s.next_id_peek();
+    s.step(&[
+        spawn(5, 3, crate::terrain::Loco::Foot),
+        Command::AssignOwner { id, owner: A },
+    ]);
+    s.step(&[Command::Engineer {
+        id,
+        building: s.buildings[0].id,
+        action: crate::EngineerAction::Capture,
+    }]);
+    for _ in 0..40 {
+        if s.buildings[0].owner == A {
+            break;
+        }
+        s.step(&[]);
+    }
+    assert_eq!(s.power_warnings(), &[(Power::Curtain, A)]);
+    assert_eq!(s.power_charge(B, Power::Curtain), None);
+    assert_eq!(reload(&s).power_charge(A, Power::Curtain), Some((1, 4)));
 }

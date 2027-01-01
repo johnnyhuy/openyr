@@ -2121,7 +2121,14 @@ fn psychic_reveal_and_iron_curtain_play_the_authored_reports_once() {
     };
     use yr_sim::{Power, Role};
     let dir = CaptureDir::new();
-    let ini="[BuildingTypes]\n0=Scout\n1=Tower\n[Scout]\nSuperWeapon=Survey\n[Tower]\nSuperWeapon=Cover\n[Survey]\nType=PsychicReveal\nRechargeTime=.003\n[Cover]\nType=IronCurtain\nRechargeTime=.003\nRange=1.4\nShowTimer=yes\n[CombatDamage]\nIronCurtainDuration=3\nPsychicRevealRadius=2\n[AudioVisual]\nPsychicRevealActivateSound=Look\n[General]\nIronCurtainInvokeAnim=Dome\nWeaponNullifyAnim=Spark";
+    let ini = "[BuildingTypes]\n0=Scout\n1=Tower\n\
+         [Scout]\nSuperWeapon=Survey\n\
+         [Tower]\nSuperWeapon=Cover\n\
+         [Survey]\nType=PsychicReveal\nRechargeTime=.003\n\
+         [Cover]\nType=IronCurtain\nRechargeTime=.003\nRange=1.4\nShowTimer=yes\n\
+         [CombatDamage]\nIronCurtainDuration=3\nPsychicRevealRadius=2\n\
+         [AudioVisual]\nPsychicRevealActivateSound=Look\n\
+         [General]\nIronCurtainInvokeAnim=Dome\nWeaponNullifyAnim=Spark";
     let art = IniFile::parse("[Dome]\nReport=Strike\n[Spark]\nReport=Bounce");
     let rules = yr_rules::Rules::load(&IniFile::parse(ini), &art);
     std::fs::write(dir.0.join("RULESMD.INI"), ini).unwrap();
@@ -2203,7 +2210,7 @@ fn psychic_reveal_and_iron_curtain_play_the_authored_reports_once() {
     );
     scene.finish().unwrap();
     let cues = std::fs::read_to_string(out.join("audio-cues.tsv")).unwrap();
-    for name in ["Look", "Strike", "Bounce"] {
+    for name in ["Look", "Strike", "Bounce", "EVA_IronCurtainDetected"] {
         assert_eq!(cues.matches(name).count(), 1, "{cues}");
     }
 }

@@ -3698,10 +3698,14 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [ ] `parity-digest`: state-hash comparison vs Wine oracle runs
 - [ ] Issue one original AI attack, then superweapons and chronosphere-style
       teleports (#688, #687).
+- [x] Announce public devices, reveal their foundations and show their
+      countdowns to every participant (#687). Only implemented powers
+      have clickable icons. The missile, storm, time shift, mutation,
+      domination, plane, drops and computer orders remain open.
 - [x] Protect vehicles and buildings with the Iron Curtain, kill exposed
       infantry and show and hear activation and deflection (#687).
 - [x] Share device clocks and Defences slots, and fire Psychic Reveal from
-      the Psychic Radar even with Superweapons off (#687). Original
+      the Psychic Sensor even with Superweapons off (#687). Original
       recharge and fog boundaries still need comparison.
 - [x] Charge and fire the Force Shield in the simulation (#687). A battle
       lab charges one shield. Firing covers the owner's buildings in

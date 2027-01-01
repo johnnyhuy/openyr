@@ -562,14 +562,32 @@ fn installed_power(country: Country, building: &str, power: yr_sim::Power) {
         )
         .unwrap();
     assert_eq!(yr_sim::Power::from_rules(sw), Some(power));
-    assert!(s.power_cameos[&power].2.chunks_exact(4).any(|p| p[3] != 0));
+    assert!(s.power_cameos[&power]
+        .2
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .any(|p| p[3] != 0));
     own(&mut s, building);
+    let public = sw.show_timer == Some(true);
+    assert_eq!(
+        s.sim.power_warnings().contains(&(power, OWNER_PLAYER)),
+        public
+    );
+    assert_eq!(
+        s.sim
+            .public_timers()
+            .iter()
+            .any(|t| t.owner == OWNER_PLAYER && t.power == power),
+        public
+    );
     let ticks = (sw.recharge_time.unwrap().units() * 900 / 1_000_000) as u32;
     assert_eq!(s.sim.power_charge(OWNER_PLAYER, power), Some((1, ticks)));
     assert!(sidebar::entries(&s, sidebar::Category::Defences)
         .any(|e| e == sidebar::Entry::Power(power)));
     resume(root, country, &mut s);
 }
+
 #[test]
 fn retail_psychic_reveal_charges_from_the_sensor() {
     installed_power(Country::Yuri, "NAPSIS", yr_sim::Power::Reveal);

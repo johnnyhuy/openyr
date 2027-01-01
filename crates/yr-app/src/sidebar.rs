@@ -6,6 +6,7 @@ pub(crate) mod credits;
 pub use controls::{control_at, draw_controls, ServiceMode};
 mod power;
 mod scroll;
+mod timers;
 pub use scroll::View;
 pub mod radar;
 pub(crate) mod text;
@@ -435,6 +436,7 @@ pub fn draw(
         height,
         face: Typeface(session.sidebar_art.font.as_ref()),
     };
+    timers::draw(&mut canvas, session);
     let x0 = width.saturating_sub(WIDTH) as i32;
     let art = &session.sidebar_art;
     canvas.rect((x0, 0), (WIDTH as i32, height as i32), PANEL);

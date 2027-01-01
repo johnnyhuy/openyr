@@ -1176,6 +1176,18 @@ impl AudioScene {
         }
         self.low_power = low_power;
         if self.last_force_shield_tick.replace(tick) != Some(tick) {
+            for &(power, _) in session.sim.power_warnings() {
+                use yr_sim::Power;
+                let key = match power {
+                    Power::Curtain => "EVA_IronCurtainDetected",
+                    Power::Sphere => "EVA_ChronosphereDetected",
+                    Power::Missile => "EVA_NuclearSiloDetected",
+                    Power::Dominator => "EVA_PsychicDominatorDetected",
+                    Power::Mutator => "EVA_GeneticMutatorDetected",
+                    _ => continue,
+                };
+                self.event(tick, key, Bus::Eva, 0);
+            }
             for shot in session.sim.power_shots() {
                 if shot.power == yr_sim::Power::Curtain {
                     let (x, y) = shot.cell;

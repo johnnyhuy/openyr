@@ -470,6 +470,9 @@ fn restore_with_cancel(
             return Err("save vehicle turn rates do not match this setup".into());
         }
     }
+    if !sim.power_kinds_fit(session.kinds.len()) {
+        return Err("save power providers do not match this setup".into());
+    }
     if !sim.fits_defence_turns(&session.sim) {
         return Err("save structure turn rates do not match this setup".into());
     }
@@ -571,6 +574,7 @@ fn restore_with_cancel(
         cancelled,
     )?;
     session.sim = sim;
+    session.device_alerts.clear();
     session.credit_counter = credit_counter;
     session.animations = animations;
     session.sound_history = h.sounds;
@@ -779,6 +783,29 @@ mod tests {
         bytes.extend(declared.to_le_bytes());
         bytes.extend(name);
         bytes
+    }
+
+    #[test]
+    fn powers_reject_providers_outside_the_saved_roster() {
+        let rules = yr_rules::Rules::load(
+            &yr_formats::IniFile::parse(
+                "[BuildingTypes]\n0=Post\n[Post]\nSuperWeapon=Test\n\
+                 [Test]\nType=LightningStorm\nRechargeTime=1\nDisableableFromShell=yes",
+            ),
+            &Default::default(),
+        );
+        let fresh = || crate::session::save_tests::fresh("GI", 200, None);
+        for enabled in [true, false] {
+            let mut s = fresh();
+            let mut kinds = s.kinds.clone();
+            kinds.push("Post".into());
+            s.sim.configure_powers(&kinds, &rules, enabled);
+            let bytes = encode(&s).unwrap();
+            assert_eq!(
+                restore(&mut fresh(), &bytes).unwrap_err(),
+                "save power providers do not match this setup"
+            );
+        }
     }
 
     #[test]

@@ -98,6 +98,7 @@ pub struct Session {
     pub buildables: Vec<Buildable>,
     /// Force Shield cameo as RGBA (w, h, pixels) when the art resolved.
     pub force_shield_cameo: Option<(u32, u32, Vec<u8>)>,
+    pub(crate) device_alerts: std::collections::BTreeMap<(yr_sim::Power, u8), u64>,
     pub power_labels: std::collections::BTreeMap<yr_sim::Power, String>,
     pub power_cameos: std::collections::BTreeMap<yr_sim::Power, (u32, u32, Vec<u8>)>,
     pub curtain_color: Option<[u8; 3]>,
@@ -2069,6 +2070,7 @@ fn setup_profile(
         had_enemy,
         buildables,
         force_shield_cameo,
+        device_alerts: Default::default(),
         power_labels,
         power_cameos,
         curtain_color: rules
@@ -3276,6 +3278,14 @@ impl Session {
         let displayed = self.displayed_credits();
         self.sim
             .step_with_player_sight(commands, self.sight().policy);
+        let tick = self.sim.tick();
+        self.device_alerts.retain(|_, until| *until > tick);
+        for &device in self.sim.power_warnings() {
+            self.device_alerts.insert(
+                device,
+                tick.saturating_add(3 * u64::from(self.match_config.speed.ticks_per_second())),
+            );
+        }
         self.credit_counter.advance(displayed, self.sim.credits());
         self.force_shield_flash
             .advance(self.sim.force_shield_ready(PLAYER));
@@ -3755,6 +3765,7 @@ pub(crate) mod save_tests {
             had_enemy: false,
             buildables,
             force_shield_cameo: None,
+            device_alerts: Default::default(),
             power_labels: Default::default(),
             power_cameos: Default::default(),
             curtain_color: None,

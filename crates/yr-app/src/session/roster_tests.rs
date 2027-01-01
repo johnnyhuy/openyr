@@ -353,6 +353,7 @@ fn prerequisite_override_opens_a_slot_with_any_listed_building() {
         had_enemy: false,
         buildables: slots,
         force_shield_cameo: None,
+        device_alerts: Default::default(),
         power_labels: Default::default(),
         power_cameos: Default::default(),
         curtain_color: None,

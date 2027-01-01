@@ -1565,8 +1565,11 @@ fn psychic_reveal_click_uses_the_second_cameo_and_keeps_the_shield() {
     use yr_sim::{Power, OWNER_PLAYER};
     let (mut app, _, _) = shield_app();
     let s = app.session.as_mut().unwrap();
-    let rules=yr_rules::Rules::load(&yr_formats::IniFile::parse(
-        "[BuildingTypes]\n0=GAREFN\n[GAREFN]\nSuperWeapon=Survey\n[Survey]\nType=PsychicReveal\nRechargeTime=.003\n[CombatDamage]\nPsychicRevealRadius=2"),&Default::default());
+    let ini = "[BuildingTypes]\n0=GAREFN\n\
+         [GAREFN]\nSuperWeapon=Survey\n\
+         [Survey]\nType=PsychicReveal\nRechargeTime=.003\n\
+         [CombatDamage]\nPsychicRevealRadius=2";
+    let rules = yr_rules::Rules::load(&IniFile::parse(ini), &Default::default());
     s.sim.configure_powers(&s.kinds, &rules, true);
     s.sim.enable_exploration(vec![0; s.kinds.len()]);
     s.power_cameos
@@ -1606,7 +1609,11 @@ fn iron_curtain_changes_bodies_without_changing_pick_ids() {
     use yr_sim::Power;
     let (mut app, house) = authored_look_app(20, false, None);
     let session = app.session.as_mut().unwrap();
-    let rules=yr_rules::Rules::load(&IniFile::parse("[BuildingTypes]\n0=GAPOWR\n[GAPOWR]\nSuperWeapon=Ward\n[Ward]\nType=IronCurtain\nRechargeTime=.003\nRange=1.4\n[CombatDamage]\nIronCurtainDuration=3"),&Default::default());
+    let ini = "[BuildingTypes]\n0=GAPOWR\n\
+         [GAPOWR]\nSuperWeapon=Ward\n\
+         [Ward]\nType=IronCurtain\nRechargeTime=.003\nRange=1.4\n\
+         [CombatDamage]\nIronCurtainDuration=3";
+    let rules = yr_rules::Rules::load(&IniFile::parse(ini), &Default::default());
     session.sim.configure_powers(&session.kinds, &rules, true);
     let tank = session.sim.next_id_peek();
     let kind = session.kinds.iter().position(|s| s == "MTNK").unwrap() as u16;
@@ -1664,4 +1671,85 @@ fn iron_curtain_changes_bodies_without_changing_pick_ids() {
         app.tick_session();
     }
     assert_eq!(samples(&app), before);
+}
+
+#[test]
+fn public_powers_warn_off_tab_and_scroll_past_two_clickable_slots() {
+    use yr_sim::{Power, OWNER_ENEMY, OWNER_PLAYER};
+    let mut app = defence_app(8);
+    let s = app.session.as_mut().unwrap();
+    let rules = yr_rules::Rules::load(
+        &IniFile::parse(
+            "[BuildingTypes]\n0=GAREFN\n1=Post\n2=Station\n\
+        [GAREFN]\nSuperWeapon=Survey\n[Post]\nSuperWeapon=Cover\n[Station]\nSuperWeapon=Storm\n\
+        [Survey]\nType=PsychicReveal\nRechargeTime=.003\n\
+        [Cover]\nType=IronCurtain\nRange=1.4\nShowTimer=yes\nRechargeTime=.003\n\
+        [Storm]\nType=LightningStorm\nShowTimer=yes\nRechargeTime=1\n\
+        [CombatDamage]\nIronCurtainDuration=3\nPsychicRevealRadius=2",
+        ),
+        &Default::default(),
+    );
+    s.kinds.extend(["Post".into(), "Station".into()]);
+    s.sim.enable_exploration(vec![0; s.kinds.len()]);
+    s.sim.configure_powers(&s.kinds, &rules, true);
+    s.power_labels.insert(Power::Storm, "Storm".into());
+    s.power_labels.insert(Power::Curtain, "Cover".into());
+    place(&mut app, "Post", (13, 14), 1000);
+    let s = app.session.as_mut().unwrap();
+    let kind = s.kinds.iter().position(|k| k == "Station").unwrap() as u16;
+    let device = s.sim.next_id_peek();
+    s.step(&[Command::PlaceBuilding {
+        kind,
+        x: 10,
+        y: 10,
+        w: 1,
+        h: 1,
+        hp: 100,
+        power: 0,
+        armor: 0,
+        owner: OWNER_ENEMY,
+        role: yr_sim::Role::Combat,
+    }]);
+    assert!(s.sight().contact(device).is_some());
+    assert!(s
+        .sim
+        .power_warnings()
+        .contains(&(Power::Storm, OWNER_ENEMY)));
+    assert_eq!(s.sim.public_timers().len(), 2);
+    assert!(!s.sim.power_ready(OWNER_PLAYER, Power::Storm));
+    let world = |app: &App| {
+        sidebar_frame_on(app, sidebar::Category::Vehicles)
+            .as_chunks::<{ SIZE.0 as usize * 4 }>()
+            .0
+            .iter()
+            .flat_map(|row| row[..(SIZE.0 - SIDEBAR_W) as usize * 4].iter().copied())
+            .collect::<Vec<_>>()
+    };
+    if std::env::var_os("OPENYR_WORLD_FEEDBACK_PROOF").is_some() {
+        app.map.as_mut().unwrap().rgba = [30, 40, 30, 255].repeat(1600 * 1200);
+        app.sidebar_view.select(sidebar::Category::Defences);
+        capture(&app, "device-clock");
+    }
+    let announced = world(&app);
+    assert!(announced.iter().any(|&b| b != 0));
+    charge(&mut app);
+    let s = app.session.as_ref().unwrap();
+    let mut view: sidebar::View = sidebar::Category::Defences.into();
+    let powers: Vec<_> = sidebar::entries(s, sidebar::Category::Defences)
+        .filter_map(|e| match e {
+            sidebar::Entry::Power(p) => Some(p),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(powers, [Power::Shield, Power::Reveal, Power::Curtain]);
+    assert!(view.scroll(s, 352, 1));
+    assert_eq!(
+        sidebar::power_at(SIZE.0, 352, s, view, shield_pos()),
+        Some(Power::Curtain)
+    );
+    let s = app.session.as_mut().unwrap();
+    s.step(&[Command::Destroy { id: device }]);
+    assert!(s.sim.power_warnings().is_empty());
+    assert_eq!(s.sim.public_timers().len(), 1);
+    assert_ne!(world(&app), announced);
 }

@@ -2169,6 +2169,23 @@ animations and their art `Report` sounds. Gate them by sight. The field
 shape, exemptions, stacking, exact ticks, blending, sound audience and
 shared attack cursor are choices without an original comparison.
 
+### Public timers
+
+[The Soviet guide](https://cncnz.com/games/red-alert-2/soviet-structures/)
+describes a public countdown, warning and revealed installation. Use
+`ShowTimer` to make every provider foundation visible to all viewpoints.
+Give neighbouring cells no extra sight. A lost foundation stays explored.
+Compare standing providers before orders and after combat. The first one
+per owner and type starts a warning, including after capture. Additional
+providers share the clock. The display rounds up to whole seconds at match
+speed and marks a paused clock. A full clock stays ready.
+
+The warning label lasts three seconds and a matching detection entry in
+`EVAMD.INI` supplies speech. The weather device has no confirmed detection
+line. Its visual notice and timer still appear. Presentation state is
+cleared on load. The original warning audience, duration, timer rounding,
+reveal extent and capture behaviour have not been measured.
+
 ## Force Shield (#687)
 
 A living finished building whose type names a `Type=ForceShield`

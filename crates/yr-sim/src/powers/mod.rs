@@ -1,10 +1,12 @@
 mod curtain;
+mod public;
 use crate::{
     force_shield::minutes_to_ticks,
     hash::Hasher,
     save::{require, SaveError},
     Building, Sim, OWNER_NEUTRAL,
 };
+pub use public::PowerTimer;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use yr_rules::{Rules, SuperWeaponType};
@@ -72,6 +74,8 @@ pub(crate) struct Powers {
     reveal_radius: Option<u8>,
     #[serde(skip)]
     fired: Vec<PowerShot>,
+    #[serde(skip)]
+    warnings: Vec<(Power, u8)>,
     enabled: bool,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     disabled: BTreeSet<u16>,
@@ -194,6 +198,15 @@ impl Sim {
         self.powers.as_ref().map(|p| p.enabled)
     }
 
+    pub fn power_kinds_fit(&self, kinds: usize) -> bool {
+        self.powers.as_ref().is_none_or(|p| {
+            p.disabled
+                .iter()
+                .chain(p.clocks.values().flat_map(|c| &c.providers))
+                .all(|&kind| usize::from(kind) < kinds)
+        })
+    }
+
     pub fn power_build_allowed(&self, kind: u16) -> bool {
         self.powers
             .as_ref()
@@ -239,6 +252,7 @@ impl Sim {
     pub(crate) fn powers_begin(&mut self) {
         if let Some(p) = &mut self.powers {
             p.fired.clear();
+            p.remember_devices(&self.buildings);
             p.cover.retain(|_, ticks| {
                 *ticks -= 1;
                 *ticks > 0
@@ -270,7 +284,8 @@ impl Sim {
             return;
         };
         p.keep_live_cover(self);
-        for c in p.clocks.values_mut() {
+        let mut warnings = Vec::new();
+        for (&power, c) in &mut p.clocks {
             let owners: BTreeSet<_> = self
                 .buildings
                 .iter()
@@ -279,16 +294,17 @@ impl Sim {
                 .collect();
             c.elapsed.retain(|owner, _| owners.contains(owner));
             for owner in owners {
-                if c.powered {
-                    let (produced, drained) = self.power_of(owner);
-                    if drained > produced || self.force_shield_blacked_out(owner) {
-                        continue;
-                    }
+                if c.public && p.warnings.binary_search(&(power, owner)).is_err() {
+                    warnings.push((power, owner));
+                }
+                if self.power_paused(owner, c) {
+                    continue;
                 }
                 let t = c.elapsed.entry(owner).or_default();
                 *t = (*t + 1).min(c.ticks);
             }
         }
+        p.warnings = warnings;
         self.powers = Some(p);
     }
 
