@@ -133,6 +133,9 @@ impl crate::Routes<'_> {
         }) {
             return None;
         }
+        if !grid.can_reach(vehicle.loco, true, from, goal) {
+            return None;
+        }
         // Plan through this foundation only. A failed path must leave the
         // real footprint, production host and health untouched.
         let mut open = grid.clone();
