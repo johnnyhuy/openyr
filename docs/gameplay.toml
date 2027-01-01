@@ -6966,3 +6966,79 @@ issue = 1848
 groups = ["save-load", "determinism"]
 target = "yr-sim --lib"
 test = "vision_save_validation_and_legacy_compatibility"
+
+[[scenario]]
+scope = "Water-bound shipyards require all-water flat footprints within adjacency and reject mixed land, overlays, ramps or occupying ships. Original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["determinism", "save-load"]
+target = "yr-sim --lib"
+test = "water_yard_placement_requires_all_water_within_adjacency"
+
+[[scenario]]
+scope = "Shipyards host the naval production queue, accept water rally points, release ships into water exits and preserve save state on every tick. Original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "shipyard_produces_ship_into_water_rallies_and_saves_every_tick"
+
+[[scenario]]
+scope = "Landlocked shipyards hold completed ships instead of exiting onto land"
+state = "implemented"
+issue = 1850
+groups = ["determinism", "save-load"]
+target = "yr-sim --lib"
+test = "landlocked_shipyard_refuses_to_exit_ship_onto_land"
+
+[[scenario]]
+scope = "NavalTargeting (0..=7) and LandTargeting (0..=2) gate surface, underwater, land, organic and air weapons across SUB, BSUB, DEST, AEGIS, HYD, defences, garrisons and mind control. Original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat", "determinism"]
+target = "yr-sim --lib"
+test = "sub_bsub_aegis_dest_and_hyd_respect_naval_and_land_targeting"
+
+[[scenario]]
+scope = "Boomer fires torpedoes at ships on water and cruise missiles at land targets beyond minimum range while saving cleanly on every tick. Original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "bsub_fires_torpedo_at_ship_and_cruise_missile_at_land_saving_every_tick"
+
+[[scenario]]
+scope = "Naval secondary weapons fire bursts cleanly and validate mid-burst saves on every tick"
+state = "implemented"
+issue = 1850
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "naval_secondary_weapon_fires_mid_burst_and_saves_every_tick"
+
+[[scenario]]
+scope = "Older saves without naval targeting keep original bytes, hash, setup key and unrestricted targeting, while hostile naval profiles fail validation"
+state = "implemented"
+issue = 1850
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "old_save_without_naval_rules_keeps_unrestricted_targeting_and_bytes"
+
+[[scenario]]
+scope = "Restarting a saved match preserves whether naval targeting rules were active"
+state = "implemented"
+issue = 1850
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_the_saved_naval_rules"
+
+[[scenario]]
+scope = "Installed Allied, Soviet and Yuri shipyards and first ships build on a water map, obey naval targeting and stay hidden on dry maps"
+state = "implemented"
+issue = 1850
+groups = ["combat", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_sub_destroyer_and_boomer_obey_naval_and_land_targeting"

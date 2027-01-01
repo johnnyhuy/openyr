@@ -1215,7 +1215,12 @@ Johnny on 2026-10-31.
         (#1857).
   - [ ] Passengers that fire from the Battle Fortress (#1856) and vehicles
         parked in the Tank Bunker (#1859).
-  - [ ] Shipyards and ships (#1850), aircraft and jumpjets (#1851).
+  - [ ] Shipyards and ships (#1850), aircraft and jumpjets (#1851). Roster 5
+        adds water shipyards (`GAYARD`, `NAYARD`, `YAYARD`), the first ship
+        per side (`DEST`, `SUB`, `BSUB`) with water placement, naval factory
+        queues and water rally points, plus `NavalTargeting` and
+        `LandTargeting` rules. Diving, sensors, remaining ships, transports,
+        spawners, bridges, dock repair and naval AI remain open.
 - [x] Let the Spy Satellite, Gap Generator and Psychic Sensor change what
       each side sees (#1848). SpySat reveals present map cells (unaffected
       by power loss, resetting explored memory when the last uplink is lost,
