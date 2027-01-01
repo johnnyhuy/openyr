@@ -547,6 +547,14 @@ fn an_installed_battle_fortress_drives_over_all_but_the_resistant_types() {
     assert_eq!(drive(true), (vec![0, 4], vec!["HTNK", "SHK", "E2"]));
     // Without the rule it steers around the tank and misses everyone.
     assert_eq!(drive(false), (vec![0, 1, 2, 3, 4], vec![]));
+    // A new match reads the rule for a tank that is on the build list.
+    let mut inputs = inputs;
+    for (patch, omni) in [("", false), ("[MTNK]\nOmniCrusher=yes\n", true)] {
+        inputs.rules_ini.merge_from(&IniFile::parse(patch));
+        inputs.rules = Rules::load(&inputs.rules_ini, &inputs.art_ini);
+        let session = build(&mut inputs, &MatchConfig::default(), older_setups(false)[0]);
+        assert_eq!(session.sim.crushes_with_omni_crushers(), omni);
+    }
 }
 
 /// One of the setups that `load` can rebuild for a save.

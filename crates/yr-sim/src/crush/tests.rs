@@ -668,6 +668,18 @@ fn the_table_follows_the_rules_and_rejects_impossible_saves() {
         edit(&mut changed.crushing);
         assert!(changed.save_bytes().is_err());
     }
+    let omni = |crushers: &[u16], targets: &[u16]| {
+        let mut changed = sim.clone();
+        changed.crushing.omni = Some(OmniCrushing {
+            crushers: crushers.iter().copied().collect(),
+            targets: targets.iter().copied().collect(),
+        });
+        changed.save_bytes()
+    };
+    assert!(omni(&[TANK], &[TANK, JEEP, RIFLE]).is_ok());
+    for (crushers, targets) in [(&[][..], &[JEEP][..]), (&[TANK], &[]), (&[RIFLE], &[JEEP])] {
+        assert!(omni(crushers, targets).is_err());
+    }
     // Rules without a crusher leave nothing behind.
     sim.configure_crushing(&["Jeep".into(), "Rifle".into()], &rules());
     assert!(!sim.crushes_infantry());
