@@ -1,21 +1,18 @@
 //! Only an accepted placement starts a buildup or a yard animation.
 //! Map buildings and prebuilt bases start complete.
-use std::collections::BTreeMap;
+use super::{live_building_clip, read_building_starts, BuildingStarts};
 use yr_render::sprites::{ConstructionClip, PlacementClip};
 use yr_sim::{Building, Event, Role, Sim};
 
-pub(crate) const RECORD: usize = 4 + 8;
 const INVALID: &str = "invalid saved construction history";
 
 #[derive(Default)]
 pub(crate) struct Construction {
     clips: Vec<Option<ConstructionClip>>,
     placements: Vec<Option<PlacementClip>>,
-    started: Starts,
-    yards: Starts,
+    started: BuildingStarts,
+    yards: BuildingStarts,
 }
-
-type Starts = BTreeMap<u32, u64>;
 
 impl Construction {
     pub(crate) fn load(
@@ -112,12 +109,12 @@ impl Construction {
         yards: &[u8],
         cancelled: Option<&dyn Fn() -> bool>,
     ) -> Result<(), String> {
-        let started = read_starts(sim, data, cancelled, |id, start| {
-            id >= initial_limit && buildup(&self.clips, sim, id, start)
+        let started = read_building_starts(sim, data, cancelled, INVALID, |id, start| {
+            start >= 2 && id >= initial_limit && buildup(&self.clips, sim, id, start)
         })?;
         // A yard can predate the first player order.
-        let yards = read_starts(sim, yards, cancelled, |id, start| {
-            placing(&self.placements, sim, id, start)
+        let yards = read_building_starts(sim, yards, cancelled, INVALID, |id, start| {
+            start >= 2 && placing(&self.placements, sim, id, start)
         })?;
         self.started = started;
         self.yards = yards;
@@ -125,52 +122,13 @@ impl Construction {
     }
 }
 
-fn read_starts(
-    sim: &Sim,
-    data: &[u8],
-    cancelled: Option<&dyn Fn() -> bool>,
-    active: impl Fn(u32, u64) -> bool,
-) -> Result<Starts, String> {
-    let (rows, tail) = data.as_chunks::<RECORD>();
-    if !tail.is_empty() || rows.len() > sim.buildings().len() {
-        return Err(INVALID.into());
-    }
-    let mut started = Starts::new();
-    let mut last = 0;
-    for (i, row) in rows.iter().enumerate() {
-        if i.is_multiple_of(256) && cancelled.is_some_and(|f| f()) {
-            return Err("Loading cancelled".into());
-        }
-        let id = u32::from_le_bytes(row[..4].try_into().unwrap());
-        let tick = u64::from_le_bytes(row[4..].try_into().unwrap());
-        if id <= last || tick < 2 || !active(id, tick) {
-            return Err(INVALID.into());
-        }
-        started.insert(id, tick);
-        last = id;
-    }
-    Ok(started)
-}
-
-// Simulation and save validation keep live buildings in ascending ID order.
-fn live_clip<'a, T>(
-    clips: &'a [Option<T>],
-    sim: &'a Sim,
-    id: u32,
-    start: u64,
-) -> Option<(&'a T, &'a Building, u64)> {
-    let buildings = sim.buildings();
-    let building = &buildings[buildings.binary_search_by_key(&id, |b| b.id).ok()?];
-    let clip = clips.get(usize::from(building.kind))?.as_ref()?;
-    Some((clip, building, sim.tick().checked_sub(start)?))
-}
-
 fn buildup(clips: &[Option<ConstructionClip>], sim: &Sim, id: u32, start: u64) -> bool {
-    live_clip(clips, sim, id, start).is_some_and(|(clip, _, age)| clip.frame(age).is_some())
+    live_building_clip(clips, sim, id, start)
+        .is_some_and(|(clip, _, age)| clip.frame(age).is_some())
 }
 
 fn placing(clips: &[Option<PlacementClip>], sim: &Sim, id: u32, start: u64) -> bool {
-    live_clip(clips, sim, id, start).is_some_and(|(clip, b, age)| {
+    live_building_clip(clips, sim, id, start).is_some_and(|(clip, b, age)| {
         b.role == Role::ConstructionYard
             && clip.playing(age, i128::from(b.hp) * 2 <= i128::from(b.max_hp))
     })

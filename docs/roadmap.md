@@ -1274,6 +1274,9 @@ Johnny on 2026-10-31.
       and immediate fire. Reload-from-shot timing, target loss re-targeting,
       helper wind-up and mid-wind-up coil charge changes have not been
       measured against the original game.
+- [x] Restore the last frames of the wind-up clip when loading a save
+      after the shot (#1844). The final frames match uninterrupted play,
+      and the shot and wind-up sound occur once.
 - [x] Fire the Prism Tank's `Weapon1` and `EliteWeapon1` through
       `IsChargeTurret` (#1807, part 1). Check idle targets, orders,
       attack-move, a team, elite promotion, minimum range, area, saves on

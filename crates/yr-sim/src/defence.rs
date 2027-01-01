@@ -371,6 +371,15 @@ impl Sim {
         self.defences.guns.values().any(|gun| gun.wind_up != 0)
     }
 
+    /// The configured wait of a delayed-fire gun in this match.
+    pub fn defence_wind_up_delay(&self, kind: u16) -> Option<u32> {
+        self.defences
+            .guns
+            .get(&kind)
+            .map(|gun| gun.wind_up)
+            .filter(|&delay| delay != 0)
+    }
+
     /// Elapsed ticks of a building's running wind-up, if any.
     pub fn defence_wind_up_elapsed(&self, id: u32) -> Option<u32> {
         let b = self.defence_site(id)?;

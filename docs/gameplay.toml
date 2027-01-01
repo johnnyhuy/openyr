@@ -6025,9 +6025,9 @@ target = "yr-render --lib"
 test = "wind_up_replaces_active_and_idle_for_its_length_and_uses_damaged_art"
 
 [[scenario]]
-scope = "Session wind-up clock finishes two ticks after the tick-28 shot, aborts immediately on target loss, and resumes across save and load"
+scope = "Save and reload at wind-up ages 28 and 29 keeps the same sprite layers, finishes at age 30 and emits no new shot or wind-up cue. Target loss and Prism support cancel a pending clip"
 state = "implemented"
-issue = 1835
+issue = 1844
 groups = ["animation", "save-load"]
 target = "yr-app --lib"
 test = "wind_up_clock_finishes_two_ticks_after_shot_aborts_on_loss_and_survives_save_load"

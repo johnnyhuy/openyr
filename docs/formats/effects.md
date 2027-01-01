@@ -1217,7 +1217,8 @@ last 30 ticks, so the shot leaves two ticks before the wind-up clip ends.
 `ActiveAnim` (the first active layer) and both `IdleAnim` layers stay
 hidden for the clip's length and return once it finishes, while
 `ActiveAnimTwo` through `ActiveAnimFour` keep running. The wind-up
-`Report` plays once spatially when the site is in sight.
+`Report` plays once spatially when the site is in sight. A save made during the
+final two ticks restores the remaining layers without another report (#1844).
 
 Several timing and edge-case details have not been measured against the
 original game and are explicit choices here:
