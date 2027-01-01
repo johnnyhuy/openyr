@@ -172,6 +172,9 @@ pub struct TechnoType {
     pub rot: Option<i64>,
     pub owner: Vec<String>,
     pub prerequisite: Vec<String>,
+    /// Alternative buildings (`PrerequisiteOverride=`): owning any one
+    /// satisfies the prerequisite check in place of `Prerequisite=`.
+    pub prerequisite_override: Vec<String>,
     /// Countries that alone may build it (`RequiredHouses=`, e.g. the
     /// British sniper) and countries that may not (`ForbiddenHouses=`).
     pub required_houses: Vec<String>,
@@ -1355,6 +1358,7 @@ fn load_techno(
         rot: int(sec, "ROT"),
         owner: list(sec, "Owner"),
         prerequisite: list(sec, "Prerequisite"),
+        prerequisite_override: list(sec, "PrerequisiteOverride"),
         required_houses: list(sec, "RequiredHouses"),
         forbidden_houses: list(sec, "ForbiddenHouses"),
         adjacent: int(sec, "Adjacent"),

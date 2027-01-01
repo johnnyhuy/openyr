@@ -1,5 +1,6 @@
 //! Build, drive and use each vehicle that a new match adds (#1814).
 use super::*;
+mod infantry;
 use yr_app::{
     audio::AudioScene,
     match_config::{Country, MatchConfig, ROSTER_VEHICLES},

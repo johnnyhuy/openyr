@@ -1180,7 +1180,16 @@ Johnny on 2026-10-31.
 - [ ] Let the computer build the added vehicles (#1814). It queues its
       side's main tank and the members of its attack team.
 - [ ] Sort the sidebar as the original does (#1814). ModEnc gives the order.
-- [ ] Offer more infantry, and the vehicles that need a new system (#1814).
+- [x] Offer Tanya and the SEAL to the Allied countries, Boris to the Soviet
+      countries and Virus to Yuri in new matches (#1814, part 2). The rules
+      supply countries, prerequisites (including `PrerequisiteOverride`),
+      cost and `BuildLimit`. Older saves with rosters 0 and 1 keep their
+      lists, keys and bytes. See
+      [the infantry list](formats/skirmish-setup.md#the-infantry-list-1814).
+- [ ] Add C4 charges for Tanya and the SEAL, swimming for amphibious
+      infantry, Boris's airstrike flare and Virus victim gas clouds (#1814).
+- [ ] Offer the remaining infantry and vehicles that need a new system
+      (#1814).
 - [ ] Play the promotion sounds and let units that list `SCATTER` move out
       of danger (#1785).
 - [x] Give the missiles of an elite `V3`, `DRED` (also `VLAD`) and `BSUB` the
