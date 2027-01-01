@@ -340,8 +340,8 @@ Johnny on 2026-10-31.
       clip in world painter order. All source frames, eligibility, expiry,
       general-setting overrides, saved flights after shooter loss and unchanged
       sim/save bytes are checked. Original timing, lighting, scorch and reports
-      remain unverified; Yuri deployment and area damage are separate simulation
-      work (`docs/formats/effects.md`).
+      remain unverified (`docs/formats/effects.md`). Deploying for the wave came
+      with #964.
 - [x] Human infantry Virus deaths (#102, #187): lethal `InfDeath=8`
       resolves `[General] InfantryVirus` to the 35-frame retail VIRUSD clip
       in world painter order. All source frames, eligibility, expiry,

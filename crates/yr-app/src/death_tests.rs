@@ -97,7 +97,15 @@ fn retail_infantry_death_composition_proof() {
             .iter()
             .position(|k| k == shooter_type)
             .unwrap() as u16;
-        let spec = yr_sim::WeaponSpec::from_rules(&rules, weapon).unwrap();
+        // The wave is not aimed. The soldier deploys for it, one cell away,
+        // and holds its usual weapon.
+        let sim = &app.session.as_ref().unwrap().sim;
+        let wave = sim.area_stance(shooter_kind);
+        let aimed = match wave {
+            Some(_) => rules.techno(shooter_type).unwrap().primary.as_deref(),
+            None => Some(weapon),
+        };
+        let spec = yr_sim::WeaponSpec::from_rules(&rules, aimed.unwrap()).unwrap();
         let spawn = |kind, x, hp, weapon| Command::Spawn {
             kind,
             x: Fix::from_int(x) + Fix::from_raw(128),
@@ -108,8 +116,6 @@ fn retail_infantry_death_composition_proof() {
             armor: 0,
             weapon,
         };
-        // PsiWave has a one-cell range. This checks its lethal-hit art;
-        // deployment and area damage are not simulated by this fixture.
         let distance = if matches!(sequence, 6 | 10) { 1 } else { 2 };
         app.pending.push(spawn(
             shooter_kind,
@@ -133,10 +139,16 @@ fn retail_infantry_death_composition_proof() {
                 id: target,
                 owner: yr_sim::OWNER_ENEMY,
             },
-            Command::Attack {
-                id: shooter,
-                target,
-            },
+            wave.map_or(
+                Command::Attack {
+                    id: shooter,
+                    target,
+                },
+                |stance| Command::SetStance {
+                    id: shooter,
+                    stance: Some(stance),
+                },
+            ),
         ]);
         app.tick_session();
         for _ in 0..60 {
@@ -145,6 +157,7 @@ fn retail_infantry_death_composition_proof() {
             }
             app.tick_session();
         }
+        assert_eq!(wave.is_some(), weapon == "PsiWave");
         assert_eq!(app.effects.deaths.len(), 1);
         assert_eq!(app.effects.deaths[0].sequence, sequence);
         assert_eq!(app.effects.deaths[0].owner, yr_sim::OWNER_ENEMY);

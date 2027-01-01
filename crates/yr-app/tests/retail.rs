@@ -912,6 +912,7 @@ fn eb1_sidebar_slots_produce_units() {
             ("AMCV", 3000),
             ("TANY", 1500),
             ("GHOST", 1000),
+            ("YURI", 800),
         ]
     );
     for b in &session.buildables {

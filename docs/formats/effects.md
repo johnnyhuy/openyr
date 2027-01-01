@@ -318,10 +318,10 @@ explode. `[General] InfantryHeadPop=YURIDIE` selects the generic art.
 `YURI` declares `Secondary=PsiWave`, which uses `PsiPulse` and selector 6.
 `SuperPsiWave` and `CRSuperMindBlast` use `SuperPsiPulse`, also selector 6.
 Both warheads declare `PsychicDamage=yes`; the death selector determines
-the clip independently of that flag. The current native combat model
-supports targeted lethal hits, not Yuri deployment or the declared area
-damage. The controlled proof equips Yuri with his retail secondary and
-orders a one-cell attack; it does not establish original deployment behavior.
+the clip independently of that flag. The controlled proof deploys a Yuri
+Clone one cell from its victim, and the wave kills it, as
+[rules.md](rules.md#psychic-waves) describes. It has not been compared with
+the original.
 
 `ARTMD.INI` declares `[YURIDIE]` with `Scorch=yes`, `Layer=ground` and
 `Report=InfantryPsyCrush`. Its `AltPalette=yes` line is commented out.
