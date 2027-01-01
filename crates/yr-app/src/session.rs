@@ -4597,7 +4597,7 @@ pub(crate) mod save_tests {
         let fresh_session = || {
             let mut session = fresh("GI", 200, None);
             session.kinds.push("PURIFIER".into());
-            session.sim.set_field_timing(vec![5]);
+            session.sim.set_field_timing(vec![5; session.kinds.len()]);
             session.sim.enable_yard_turns([]);
             session.setup_hash =
                 setup_fingerprint(&session.sim, &session.buildables, &session.kinds, &[]).unwrap();
