@@ -2150,6 +2150,25 @@ local activation cue comes from `[AudioVisual] PsychicRevealActivateSound`.
 The one-refresh duration, shape and first recharge tick on firing are
 choices pending a comparison.
 
+### Iron Curtain
+
+[The Soviet structures guide](https://cncnz.com/games/red-alert-2/soviet-structures/)
+describes temporary protection and infantry deaths. The integer part of
+`Range` sets a square half-width. Test each ground vehicle and foot unit's
+cell and each building's nearest foundation cell, regardless of side.
+Foot units die without an armour roll. Aircraft and occupants are outside
+the field. Cover starts before combat on the order tick and lasts
+`[CombatDamage] IronCurtainDuration` ticks. Another hit from a curtain
+refreshes it. Sale, explicit removal and changing to another object end it.
+
+The colour comes from `[AudioVisual] IronCurtainColor`. Its installed
+`[ColorAdd]` entry adds no colour. Halve body channels before the addition,
+leaving shadows and pick IDs unchanged. The curtain takes precedence when
+both shields apply. `IronCurtainInvokeAnim` and `WeaponNullifyAnim` select
+animations and their art `Report` sounds. Gate them by sight. The field
+shape, exemptions, stacking, exact ticks, blending, sound audience and
+shared attack cursor are choices without an original comparison.
+
 ## Force Shield (#687)
 
 A living finished building whose type names a `Type=ForceShield`

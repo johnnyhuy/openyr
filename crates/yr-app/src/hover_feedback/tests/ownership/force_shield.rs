@@ -1095,7 +1095,10 @@ fn authored_look_app(duration: u32, include_anim: bool, color_index: Option<i64>
     }
     files.push(("GAWEAP.SHP".into(), bldg(2)));
     files.push(("AMCV.SHP".into(), unit(16)));
-    for id in ["CMIN", "MTNK", "E1", "ENGINEER", "ORCA"] {
+    let mut tank_frames = vec![vec![3; 64]; 8];
+    tank_frames.extend(vec![vec![0; 64]; 8]);
+    files.push(("MTNK.SHP".into(), authored_shp(8, 8, &tank_frames)));
+    for id in ["CMIN", "E1", "ENGINEER", "ORCA"] {
         files.push((format!("{id}.SHP"), unit(8)));
     }
     if include_anim {
@@ -1596,4 +1599,69 @@ fn psychic_reveal_click_uses_the_second_cameo_and_keeps_the_shield() {
     let sim = &app.session.as_ref().unwrap().sim;
     assert_eq!(sim.power_shots().len(), 1);
     assert!(sim.force_shield_ready(OWNER_PLAYER));
+}
+
+#[test]
+fn iron_curtain_changes_bodies_without_changing_pick_ids() {
+    use yr_sim::Power;
+    let (mut app, house) = authored_look_app(20, false, None);
+    let session = app.session.as_mut().unwrap();
+    let rules=yr_rules::Rules::load(&IniFile::parse("[BuildingTypes]\n0=GAPOWR\n[GAPOWR]\nSuperWeapon=Ward\n[Ward]\nType=IronCurtain\nRechargeTime=.003\nRange=1.4\n[CombatDamage]\nIronCurtainDuration=3"),&Default::default());
+    session.sim.configure_powers(&session.kinds, &rules, true);
+    let tank = session.sim.next_id_peek();
+    let kind = session.kinds.iter().position(|s| s == "MTNK").unwrap() as u16;
+    session.step(&[
+        Command::Spawn {
+            kind,
+            x: Fix::from_int(21) + Fix::from_raw(128),
+            y: Fix::from_int(20) + Fix::from_raw(128),
+            loco: yr_sim::terrain::Loco::Track,
+            speed: Fix::ONE,
+            hp: 100,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: tank,
+            owner: yr_sim::OWNER_PLAYER,
+        },
+    ]);
+    charge(&mut app);
+    app.sidebar_view.select(sidebar::Category::Defences);
+    app.center_world_at((21.5, 20.5), (SIZE.0 - SIDEBAR_W, SIZE.1));
+    let samples = |app: &App| {
+        [(22.5, 20.5), (21.5, 20.5)].map(|cell| {
+            let color = pixel_at_cell(app, cell, (0, 0));
+            let px = app.map.as_ref().unwrap().cell_to_px(cell.0, cell.1);
+            let (x, y) = app.camera.screen_point(&app.view, px);
+            (
+                color,
+                app.object_hits.borrow().at(app, (x.into(), y.into())),
+            )
+        })
+    };
+    let before = samples(&app);
+    assert_eq!(before.map(|p| p.1), [Some(house), Some(tank)]);
+    let mut control = app.session.as_ref().unwrap().sim.clone();
+    control.step(&[]);
+    let (x, y) = sidebar::slot_origin(SIZE.0, 1);
+    click_at(&mut app, (f64::from(x + 30), f64::from(y + 20)));
+    assert_eq!(app.aiming_power, Some(Power::Curtain));
+    point_cell(&mut app, (22.5, 20.5), SIZE);
+    click(&mut app);
+    app.tick_session();
+    std::mem::swap(&mut app.session.as_mut().unwrap().sim, &mut control);
+    assert_eq!(samples(&app), before);
+    capture(&app, "curtain-before");
+    std::mem::swap(&mut app.session.as_mut().unwrap().sim, &mut control);
+    let after = samples(&app);
+    for ((color, id), (tinted, pick)) in before.into_iter().zip(after) {
+        assert_eq!(pick, id);
+        assert_eq!(tinted, [color[0] / 2, color[1] / 2, color[2] / 2, 255]);
+    }
+    capture(&app, "curtain-covered");
+    for _ in 0..3 {
+        app.tick_session();
+    }
+    assert_eq!(samples(&app), before);
 }

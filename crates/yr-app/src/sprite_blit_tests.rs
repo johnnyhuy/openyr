@@ -296,7 +296,7 @@ fn clipped_object_pixels_and_pick_ids_use_the_same_row_stride() {
         0.,
         1.,
         1.,
-        SpritePass::Object(&mut hits, 9),
+        SpritePass::Object(&mut hits, 9, None),
     );
     assert_eq!(frame, expected);
     assert_eq!(hits, [7, 7, 7, 7, 7, 7, 9, 9, 9, 9, 7, 7]);

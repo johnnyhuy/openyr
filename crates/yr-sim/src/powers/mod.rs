@@ -1,3 +1,4 @@
+mod curtain;
 use crate::{
     force_shield::minutes_to_ticks,
     hash::Hasher,
@@ -23,7 +24,7 @@ pub enum Power {
 }
 
 impl Power {
-    pub const CLICKABLE: &[Self] = &[Self::Shield, Self::Reveal];
+    pub const CLICKABLE: &[Self] = &[Self::Shield, Self::Reveal, Self::Curtain];
 
     pub fn from_rules(sw: &SuperWeaponType) -> Option<Self> {
         Some(match sw.kind.as_deref()? {
@@ -64,6 +65,10 @@ impl Clock {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Powers {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    curtain: Option<curtain::Curtain>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    cover: BTreeMap<u32, u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     reveal_radius: Option<u8>,
     #[serde(skip)]
     fired: Vec<PowerShot>,
@@ -92,6 +97,7 @@ impl Powers {
     pub(crate) fn hash(&self, h: &mut Hasher) {
         h.write_u64(u64::from_be_bytes(*b"POWERS01"));
         h.write_u64(self.enabled.into());
+        self.hash_curtain(h);
         h.write_u64(self.reveal_radius.unwrap_or_default().into());
         h.write_u64(self.disabled.len() as u64);
         for &kind in &self.disabled {
@@ -151,6 +157,12 @@ impl Sim {
             else {
                 continue;
             };
+            if power == Power::Curtain && p.curtain.is_none() {
+                let Some(field) = curtain::Curtain::resolve(rules, sw) else {
+                    continue;
+                };
+                p.curtain = Some(field);
+            }
             if power == Power::Reveal {
                 let Some(radius) = rules
                     .globals
@@ -218,6 +230,7 @@ impl Sim {
             .as_ref()
             .is_some_and(|g| g.cell(cell.0, cell.1).is_some())
             && match power {
+                Power::Curtain => true,
                 Power::Reveal => self.player_knowledge(owner).is_some(),
                 _ => false,
             }
@@ -226,6 +239,10 @@ impl Sim {
     pub(crate) fn powers_begin(&mut self) {
         if let Some(p) = &mut self.powers {
             p.fired.clear();
+            p.cover.retain(|_, ticks| {
+                *ticks -= 1;
+                *ticks > 0
+            });
         }
     }
 
@@ -243,12 +260,16 @@ impl Sim {
         };
         c.elapsed.remove(&owner);
         p.fired.push(PowerShot { owner, power, cell });
+        if power == Power::Curtain {
+            self.invoke_curtain(cell);
+        }
     }
 
     pub(crate) fn powers_phase(&mut self) {
         let Some(mut p) = self.powers.take() else {
             return;
         };
+        p.keep_live_cover(self);
         for c in p.clocks.values_mut() {
             let owners: BTreeSet<_> = self
                 .buildings
@@ -283,6 +304,7 @@ impl Sim {
                     .is_none_or(|r| (1..=crate::exploration::MAX_SIGHT).contains(&r)),
             "invalid survey radius",
         )?;
+        p.validate_curtain(self)?;
         let mut kinds = p.disabled.clone();
         for (&power, c) in &p.clocks {
             require(

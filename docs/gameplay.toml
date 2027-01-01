@@ -4546,6 +4546,33 @@ target = "yr-app --bin openyr"
 test = "psychic_reveal_click_uses_the_second_cameo_and_keeps_the_shield"
 
 [[scenario]]
+scope = "Iron Curtain protects both sides, kills exposed infantry and expires after the configured ticks. Exact edges remain unmeasured"
+state = "approximate"
+issue = 687
+groups = ["combat","save-load"]
+evidence = "docs/formats/rules.md"
+target = "yr-sim --lib"
+test = "iron_curtain_protects_both_sides_through_the_last_tick"
+
+[[scenario]]
+scope = "At matched ticks, darkened vehicle and building pixels keep their pick IDs. Original blending is unmeasured"
+state = "approximate"
+issue = 687
+groups = ["rendering"]
+evidence = "docs/formats/rules.md"
+target = "yr-app --bin openyr"
+test = "iron_curtain_changes_bodies_without_changing_pick_ids"
+
+[[scenario]]
+scope = "Survey, activation and deflection use authored cue names. The original audience and mix remain unmeasured"
+state = "approximate"
+issue = 687
+groups = ["audio"]
+evidence = "docs/formats/rules.md"
+target = "yr-app --lib"
+test = "psychic_reveal_and_iron_curtain_play_the_authored_reports_once"
+
+[[scenario]]
 scope = "A battle lab charges one Force Shield. A second lab does not add another charge"
 state = "implemented"
 issue = 687

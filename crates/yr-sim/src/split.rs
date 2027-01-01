@@ -520,6 +520,9 @@ impl Sim {
             from,
             origin: Some(origin),
         });
+        if self.curtain_ticks(target) > 0 {
+            return;
+        }
         if let Some(u) = self.units.iter_mut().find(|x| x.id == target) {
             Self::hit_unit(&mut self.events, &self.veterancy, u, damage, Some(origin));
         } else if !self.force_shield.blocks(target) {

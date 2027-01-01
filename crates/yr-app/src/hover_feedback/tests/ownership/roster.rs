@@ -574,3 +574,8 @@ fn installed_power(country: Country, building: &str, power: yr_sim::Power) {
 fn retail_psychic_reveal_charges_from_the_sensor() {
     installed_power(Country::Yuri, "NAPSIS", yr_sim::Power::Reveal);
 }
+
+#[test]
+fn retail_iron_curtain_charges_from_its_device() {
+    installed_power(Country::Russia, "NAIRON", yr_sim::Power::Curtain);
+}

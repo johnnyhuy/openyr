@@ -789,6 +789,19 @@ impl AudioScene {
         let mut impact_shooters = std::collections::BTreeSet::new();
         for event in events {
             match *event {
+                Event::Impact { target, x, y, .. } | Event::SplitImpact { target, x, y, .. }
+                    if session.sim.curtain_ticks(target) > 0 =>
+                {
+                    if let Some(name) = session
+                        .particle_sources
+                        .deflect
+                        .as_ref()
+                        .and_then(|fx| fx.report.as_deref())
+                        .filter(|_| session.sight().point(x, y))
+                    {
+                        self.spatial_effect(tick, name, impact_pan(target, x, y));
+                    }
+                }
                 // Each arrival has one Impact even if the blast causes many Hits.
                 Event::Impact {
                     target,
@@ -1164,6 +1177,19 @@ impl AudioScene {
         self.low_power = low_power;
         if self.last_force_shield_tick.replace(tick) != Some(tick) {
             for shot in session.sim.power_shots() {
+                if shot.power == yr_sim::Power::Curtain {
+                    let (x, y) = shot.cell;
+                    if let Some(name) = session
+                        .particle_sources
+                        .curtain
+                        .as_ref()
+                        .and_then(|fx| fx.report.as_deref())
+                        .filter(|_| session.sight().cell(x.into(), y.into()))
+                    {
+                        let centre = |n: u16| yr_sim::Fix::from_raw(i32::from(n) * 256 + 128);
+                        self.spatial_effect(tick, name, impact_pan(0, centre(x), centre(y)));
+                    }
+                }
                 if shot.power == yr_sim::Power::Reveal && shot.owner == OWNER_PLAYER {
                     self.audio_visual_effect(tick, "PsychicRevealActivateSound");
                 }

@@ -207,3 +207,91 @@ fn psychic_reveal_cannot_spend_without_a_viewpoint_or_after_provider_loss() {
     assert!(s.power_shots().is_empty());
     assert_eq!(reload(&s).power_charge(A, Power::Reveal), None);
 }
+
+fn spawn(x: i32, y: i32, loco: crate::terrain::Loco) -> Command {
+    Command::Spawn {
+        kind: 4,
+        x: crate::Fix::from_int(x),
+        y: crate::Fix::from_int(y),
+        loco,
+        speed: crate::Fix::ONE,
+        hp: 100,
+        armor: 0,
+        weapon: None,
+    }
+}
+
+#[test]
+fn iron_curtain_protects_both_sides_through_the_last_tick() {
+    use crate::terrain::Loco::*;
+    let mut s = setup(true);
+    s.step(&[
+        grant(A, 0, 1, 0),
+        grant(B, 3, 10, 0),
+        spawn(11, 5, Track),
+        spawn(10, 4, Foot),
+        spawn(12, 4, Track),
+        spawn(10, 5, Fly),
+    ]);
+    let tower = s.buildings[0].id;
+    let house = s.buildings[1].id;
+    let tank = s.units[0].id;
+    let soldier = s.units[1].id;
+    s.step(&[Command::AssignOwner { id: tank, owner: B }]);
+    s.step(&[]);
+    s.step(&[]);
+    s.buildings[0].power = -1;
+    s.step(&[
+        fire(A, Power::Curtain, 10, 4),
+        Command::Destroy { id: tower },
+    ]);
+    assert_eq!(s.curtain_ticks(tank), 3, "tick 5, corner");
+    assert_eq!(s.curtain_ticks(house), 3);
+    assert!(s.units.iter().all(|u| u.id != soldier));
+    assert_eq!(s.curtain_ticks(s.units[1].id), 0);
+    assert_eq!(s.curtain_ticks(s.units[2].id), 0);
+    assert_eq!(s.power_charge(A, Power::Curtain), None);
+    let mut loaded = reload(&s);
+    for left in (0..=3).rev() {
+        for sim in [&mut s, &mut loaded] {
+            assert_eq!(sim.curtain_ticks(tank), left);
+            sim.apply_impact(tank, 25, None, None);
+            sim.apply_impact(house, 25, None, None);
+            let want = if left == 0 { 75 } else { 100 };
+            assert_eq!(sim.units[0].hp, want);
+            assert_eq!(sim.buildings[0].hp, want);
+            sim.step(&[]);
+        }
+        assert_eq!(s.state_hash(), loaded.state_hash());
+        assert_eq!(s.save_bytes().unwrap(), loaded.save_bytes().unwrap());
+        loaded = reload(&loaded);
+    }
+}
+
+#[test]
+fn iron_curtain_blocks_blast_damage_and_drops_removed_targets() {
+    use crate::{terrain::Loco::Track, Fix};
+    let mut s = setup(true);
+    let rules=Rules::load(&IniFile::parse("[BuildingTypes]\n0=Can\n[Can]\nExplodes=yes\nDeathWeapon=Burst\n[Burst]\nDamage=30\nWarhead=Boom\n[Boom]\nCellSpread=4\nPercentAtMax=1\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%"),&Default::default());
+    let blast = crate::blast::Profile::load_death(&rules, "Burst", yr_rules::Decimal::ONE).unwrap();
+    s.step(&[
+        grant(A, 0, 1, 0),
+        grant(B, 3, 10, 0),
+        spawn(11, 5, Track),
+        spawn(12, 4, Track),
+    ]);
+    for _ in 0..3 {
+        s.step(&[]);
+    }
+    s.step(&[fire(A, Power::Curtain, 10, 4)]);
+    s.apply_profile(blast, 0, (Fix::from_int(10), Fix::from_int(4)), None);
+    assert_eq!(s.units[0].hp, 100);
+    assert_eq!(s.units[1].hp, 70);
+    assert_eq!(s.buildings[1].hp, 100);
+    let tank = s.units[0].id;
+    let mut bad = s.clone();
+    bad.powers.as_mut().unwrap().cover.insert(tank, 4);
+    assert!(bad.save_bytes().is_err());
+    s.step(&[Command::Destroy { id: tank }]);
+    assert_eq!(reload(&s).curtain_ticks(tank), 0);
+}

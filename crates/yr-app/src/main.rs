@@ -1964,6 +1964,12 @@ impl App {
                 continue;
             };
             let m = &markers[index];
+            let curtain = |id| {
+                self.session
+                    .as_ref()
+                    .filter(|s| s.sim.curtain_ticks(id) > 0)
+                    .map(|s| s.curtain_color.unwrap_or_default())
+            };
             let drawn = match (&m.art, bank.as_mut()) {
                 (Some((id, facing, owner)), Some(bank)) => {
                     let remap = marker_remap(bank, m, *owner);
@@ -1986,7 +1992,7 @@ impl App {
                                     m.ax,
                                     m.ay,
                                     k,
-                                    SpritePass::Object(ids, m.object_id),
+                                    SpritePass::Object(ids, m.object_id, curtain(m.object_id)),
                                 );
                             }
                             true
@@ -2000,7 +2006,7 @@ impl App {
                                 SpritePass::Effect(map.lighting.as_deref())
                             } else {
                                 // Live units claim their pixels. Death poses clear them.
-                                SpritePass::Object(ids, m.object_id)
+                                SpritePass::Object(ids, m.object_id, curtain(m.object_id))
                             };
                             blit_sprite(frame, fw, fh, s, m.ax, m.ay, k, pass);
                             true
@@ -2042,7 +2048,11 @@ impl App {
                                     host.ax,
                                     host.ay,
                                     k,
-                                    SpritePass::Object(ids, host.object_id),
+                                    SpritePass::Object(
+                                        ids,
+                                        host.object_id,
+                                        curtain(host.object_id),
+                                    ),
                                 );
                             }
                         }
@@ -2216,7 +2226,7 @@ fn beam_house_color(
 
 enum SpritePass<'a> {
     Body,
-    Object(&'a mut [u32], u32),
+    Object(&'a mut [u32], u32, Option<[u8; 3]>),
     Effect(Option<&'a yr_render::MapLighting>),
     Shadow(&'a mut [bool]),
 }
@@ -2332,12 +2342,19 @@ fn blit_samples(
     let pixels = frame.as_chunks_mut::<4>().0;
     for (py, sy) in rows {
         for &(px, sx) in &columns {
-            let src = source[(sy * s.w + sx) as usize];
+            let mut src = source[(sy * s.w + sx) as usize];
             let dst = (py * fw + px) as usize;
             let alpha = src[3];
-            if let SpritePass::Object(ids, id) = &mut pass {
+            if let SpritePass::Object(ids, id, tint) = &mut pass {
                 if alpha != 0 && alpha != yr_render::sprites::SHADOW_ALPHA {
                     ids[dst] = *id;
+                    if let Some(color) = *tint {
+                        // The installed curtain selects no additive colour.
+                        // Darken the body first so even that setting remains visible.
+                        for i in 0..3 {
+                            src[i] = (src[i] / 2).saturating_add(color[i]);
+                        }
+                    }
                 }
             }
             match (alpha, &mut pass) {

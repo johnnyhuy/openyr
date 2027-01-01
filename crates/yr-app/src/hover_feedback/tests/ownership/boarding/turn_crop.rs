@@ -35,7 +35,7 @@ fn draw(canvas: SpriteCanvas<'_>, (x, y): (f32, f32), zoom: f32) -> Draw {
     let mut ids = vec![0; len];
     for pass in [
         SpritePass::Shadow(&mut shadows),
-        SpritePass::Object(&mut ids, 42),
+        SpritePass::Object(&mut ids, 42, None),
     ] {
         blit_sprite(&mut rgba, SIDE, SIDE, canvas, x, y, zoom, pass);
     }

@@ -363,7 +363,7 @@ impl Sim {
     }
 }
 
-fn footprint_in_radius(building: &Building, target: (u16, u16), radius: i32) -> bool {
+pub(crate) fn footprint_in_radius(building: &Building, target: (u16, u16), radius: i32) -> bool {
     let (tx, ty) = (i32::from(target.0), i32::from(target.1));
     for dy in 0..building.size.1 {
         for dx in 0..building.size.0 {

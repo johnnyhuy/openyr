@@ -100,6 +100,7 @@ pub struct Session {
     pub force_shield_cameo: Option<(u32, u32, Vec<u8>)>,
     pub power_labels: std::collections::BTreeMap<yr_sim::Power, String>,
     pub power_cameos: std::collections::BTreeMap<yr_sim::Power, (u32, u32, Vec<u8>)>,
+    pub curtain_color: Option<[u8; 3]>,
     pub force_shield_flash: crate::sidebar::ShieldFlash,
     pub sidebar_art: crate::sidebar::SidebarArt,
     pub(crate) credit_counter: crate::sidebar::credits::Counter,
@@ -2070,6 +2071,18 @@ fn setup_profile(
         force_shield_cameo,
         power_labels,
         power_cameos,
+        curtain_color: rules
+            .globals
+            .iron_curtain_color
+            .and_then(|i| {
+                rules
+                    .globals
+                    .color_add
+                    .get(usize::try_from(i).ok()?)
+                    .copied()
+                    .flatten()
+            })
+            .map(yr_render::color_add_rgb),
         force_shield_flash: crate::sidebar::ShieldFlash::new(
             force_shield_type(rules, &kinds).and_then(|sw| sw.flash_sidebar_tab_frames),
         ),
@@ -3744,6 +3757,7 @@ pub(crate) mod save_tests {
             force_shield_cameo: None,
             power_labels: Default::default(),
             power_cameos: Default::default(),
+            curtain_color: None,
             force_shield_flash: Default::default(),
             deployments: Vec::new(),
             stances: HashMap::new(),

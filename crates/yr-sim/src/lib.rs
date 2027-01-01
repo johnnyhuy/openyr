@@ -2735,6 +2735,9 @@ impl Sim {
                 flight_from,
             });
         }
+        if self.curtain_ticks(target) > 0 {
+            return centre;
+        }
         if let Some(u) = self.units.iter_mut().find(|x| x.id == target) {
             Self::hit_unit(&mut self.events, &self.veterancy, u, damage, origin);
         } else if !self.force_shield.blocks(target) {
@@ -2752,29 +2755,32 @@ impl Sim {
         damage: i64,
         origin: Option<ShotOrigin>,
     ) {
-        let target = u.id;
         if u.hp > 0 && damage > 0 {
-            let damage = ranks.absorbed(u, damage);
-            u.hp -= damage;
-            events.push(Event::Hit {
+            Self::damage_unit(events, u, ranks.absorbed(u, damage), origin);
+        }
+    }
+
+    fn damage_unit(events: &mut Vec<Event>, u: &mut Unit, damage: i64, origin: Option<ShotOrigin>) {
+        let target = u.id;
+        u.hp -= damage;
+        events.push(Event::Hit {
+            target,
+            damage,
+            building_owner: None,
+        });
+        if u.role == Role::Harvester {
+            events.push(Event::HarvesterDamaged { owner: u.owner });
+        }
+        if u.hp <= 0 {
+            events.push(Event::FatalHit {
                 target,
-                damage,
-                building_owner: None,
+                kind: u.kind,
+                owner: u.owner,
+                facing: u.facing,
+                x: u.x,
+                y: u.y,
+                origin,
             });
-            if u.role == Role::Harvester {
-                events.push(Event::HarvesterDamaged { owner: u.owner });
-            }
-            if u.hp <= 0 {
-                events.push(Event::FatalHit {
-                    target,
-                    kind: u.kind,
-                    owner: u.owner,
-                    facing: u.facing,
-                    x: u.x,
-                    y: u.y,
-                    origin,
-                });
-            }
         }
     }
 

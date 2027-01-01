@@ -69,6 +69,8 @@ impl Faded {
 
 #[derive(Default)]
 pub(crate) struct Sources {
+    pub(crate) curtain: Option<PowerEffect>,
+    pub(crate) deflect: Option<PowerEffect>,
     pub(crate) muzzles: super::muzzle::Muzzles,
     raised_lines: bool,
     pub(super) flights: BTreeMap<u64, super::muzzle::Flight>,
@@ -88,6 +90,26 @@ pub(crate) struct Sources {
     wind_up_reports: BTreeMap<u16, (Option<String>, Option<String>)>,
     /// Impact `Report=` cue for an `Explodes=yes` type's `DeathWeapon` warhead.
     death_reports: BTreeMap<u16, String>,
+}
+
+pub(crate) struct PowerEffect {
+    pub name: String,
+    pub report: Option<String>,
+}
+
+impl PowerEffect {
+    fn new(name: Option<&str>, art: &IniFile) -> Option<Self> {
+        let name = name?;
+        let report = art
+            .value(name, "Report")
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && s.len() <= 128)
+            .map(str::to_owned);
+        Some(Self {
+            name: name.to_owned(),
+            report,
+        })
+    }
 }
 
 impl Sources {
@@ -186,6 +208,8 @@ impl Sources {
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Self, String> {
         let mut out = Self {
+            curtain: PowerEffect::new(rules.globals.iron_curtain_invoke_anim.as_deref(), art),
+            deflect: PowerEffect::new(rules.globals.weapon_nullify_anim.as_deref(), art),
             direct: ini
                 .section("AudioVisual")
                 .and_then(|s| s.get_f64("DirectRockingCoefficient"))

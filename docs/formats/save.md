@@ -1202,6 +1202,12 @@ The survey radius is required with a reveal clock and bounded by the
 sight limit. The existing sight layers store the survey result. Firing
 cues last one step and are excluded from saves and hashes.
 
+A curtain clock requires a validated square radius and positive duration.
+`CURTAIN1` covers these settings and the non-empty protection timers by
+object ID. Only live buildings and ground vehicles can hold protection.
+Losing the device leaves the timers running. Reload keeps the remaining
+ticks and omits presentation cues.
+
 ## Build limits (#1815)
 
 A new match stores a `build_limits` table after the setup fingerprint when
