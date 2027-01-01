@@ -2,6 +2,8 @@
 
 use crate::{save, Building, Sim, TerrainGrid, OWNER_ENEMY, OWNER_NEUTRAL, OWNER_PLAYER};
 
+mod vision;
+
 /// Knowledge of a present map cell from one participant's viewpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CellKnowledge {
@@ -70,6 +72,8 @@ pub(crate) struct Exploration {
     sight: Vec<u8>,
     #[serde(default, skip_serializing_if = "SightGeometry::is_circular")]
     geometry: SightGeometry,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    vision: Option<vision::Vision>,
     players: [Knowledge; 2],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     free_for_all: Option<FreeForAllKnowledge>,
@@ -109,6 +113,7 @@ impl Exploration {
         Self {
             sight,
             geometry,
+            vision: None,
             players: std::array::from_fn(|_| fresh()),
             free_for_all: computers.map(|computers| FreeForAllKnowledge {
                 computers,
@@ -208,6 +213,9 @@ impl Exploration {
         for &radius in &self.sight {
             h.write_u64(u64::from(radius));
         }
+        if let Some(vision) = &self.vision {
+            vision.hash(h);
+        }
         for player in &self.players {
             for &word in player.explored.iter().chain(&player.visible) {
                 h.write_u64(word);
@@ -289,14 +297,21 @@ impl Exploration {
         radius: i32,
         bounds: [(i32, i32); 2],
         geometry: SightGeometry,
+        full_view: u8,
     ) {
-        let Some(player) = self.view_mut(owner) else {
+        let Some(index) = self.player_index(owner) else {
             return;
         };
-        visit_sight(grid, radius, bounds, geometry, |index| {
-            let mask = 1u64 << (index % 64);
-            player.visible[index / 64] |= mask;
-            player.explored[index / 64] |= mask;
+        if full_view & (1 << index) != 0 {
+            return;
+        }
+        let Some(player) = self.players_mut().nth(index) else {
+            return;
+        };
+        visit_sight(grid, radius, bounds, geometry, |i| {
+            let mask = 1u64 << (i % 64);
+            player.visible[i / 64] |= mask;
+            player.explored[i / 64] |= mask;
         });
     }
 }
@@ -310,13 +325,21 @@ fn visit_sight(
 ) {
     let [(left, top), (right, bottom)] = bounds;
     let (gx, gy) = grid.origin();
+    let width = grid.width();
     let radius2 = radius * radius;
-    let max_x = (gx + grid.width() as i32 - 1).min(i32::from(u16::MAX));
+    let max_x = (gx + width as i32 - 1).min(i32::from(u16::MAX));
     let max_y = (gy + grid.height() as i32 - 1).min(i32::from(u16::MAX));
-    let xs = (left - radius).max(gx).max(0)..=(right + radius).min(max_x);
-    for y in (top - radius).max(gy).max(0)..=(bottom + radius).min(max_y) {
+    let x0 = (left - radius).max(gx).max(0);
+    let x1 = (right + radius).min(max_x);
+    if x0 > x1 {
+        return;
+    }
+    let y0 = (top - radius).max(gy).max(0);
+    let y1 = (bottom + radius).min(max_y);
+    for y in y0..=y1 {
         let dy = (top - y).max(y - bottom).max(0);
-        for x in xs.clone() {
+        let row = (y - gy) as usize * width;
+        for x in x0..=x1 {
             let dx = (left - x).max(x - right).max(0);
             // Sight always includes the full foundation, even at Sight=0.
             let in_range = match geometry {
@@ -330,7 +353,8 @@ fn visit_sight(
             if !in_range {
                 continue;
             }
-            if let Some(index) = grid.local_index(x as u16, y as u16) {
+            let index = row + (x - gx) as usize;
+            if grid.present_at_local(index) {
                 visit(index);
             }
         }
@@ -353,7 +377,7 @@ impl Sim {
             [first, second] => Some([first.owner(), second.owner()]),
             _ => None,
         };
-        self.seed_exploration(sight_by_kind, computers, geometry);
+        self.seed_exploration(sight_by_kind, computers, geometry, None);
     }
 
     fn seed_exploration(
@@ -361,11 +385,15 @@ impl Sim {
         sight_by_kind: Vec<u8>,
         computers: Option<[u8; 2]>,
         geometry: SightGeometry,
+        vision: Option<vision::Vision>,
     ) {
         self.exploration = self
             .terrain
             .as_ref()
             .map(|grid| Exploration::new(sight_by_kind, grid, computers, geometry));
+        if let Some(state) = &mut self.exploration {
+            state.vision = vision;
+        }
         self.refresh_exploration();
     }
 
@@ -396,12 +424,10 @@ impl Sim {
     }
 
     pub(crate) fn refresh_exploration(&mut self) {
+        let full_view = self.refresh_vision();
         let (Some(grid), Some(exploration)) = (&self.terrain, &mut self.exploration) else {
             return;
         };
-        for player in exploration.players_mut() {
-            player.visible.fill(0);
-        }
         if let Some(powers) = &self.powers {
             for (shot, radius) in powers.surveys() {
                 let cell = (i32::from(shot.cell.0), i32::from(shot.cell.1));
@@ -411,6 +437,7 @@ impl Sim {
                     radius.into(),
                     [cell; 2],
                     SightGeometry::Circular,
+                    full_view,
                 );
             }
         }
@@ -425,6 +452,7 @@ impl Sim {
                             exploration.sight(unit.kind),
                             [cell; 2],
                             exploration.geometry,
+                            full_view,
                         );
                     }
                 }
@@ -452,7 +480,14 @@ impl Sim {
                         // the sight range of a bunker it built.
                         if let Some(group) = self.garrisons.inside.get(&b.id) {
                             for u in group {
-                                exploration.reveal(grid, u.owner, 0, bounds, exploration.geometry);
+                                exploration.reveal(
+                                    grid,
+                                    u.owner,
+                                    0,
+                                    bounds,
+                                    exploration.geometry,
+                                    full_view,
+                                );
                             }
                         }
                     } else {
@@ -463,6 +498,7 @@ impl Sim {
                             exploration.sight(b.kind),
                             bounds,
                             exploration.geometry,
+                            full_view,
                         );
                     }
                     continue;
@@ -478,6 +514,7 @@ impl Sim {
                             exploration.sight(u.kind),
                             bounds,
                             SightGeometry::Circular,
+                            full_view,
                         );
                     }
                 }
@@ -486,7 +523,14 @@ impl Sim {
                 } else {
                     SightGeometry::Circular
                 };
-                exploration.reveal(grid, b.owner, exploration.sight(b.kind), bounds, geometry);
+                exploration.reveal(
+                    grid,
+                    b.owner,
+                    exploration.sight(b.kind),
+                    bounds,
+                    geometry,
+                    full_view,
+                );
             }
         }
     }
@@ -497,6 +541,7 @@ impl Sim {
                 state.sight,
                 state.free_for_all.map(|extra| extra.computers),
                 state.geometry,
+                state.vision,
             );
         }
     }
@@ -859,3 +904,6 @@ mod tests {
 
 #[cfg(test)]
 mod opening_sight;
+
+#[cfg(test)]
+mod vision_tests;
