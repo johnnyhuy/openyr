@@ -1216,8 +1216,15 @@ Johnny on 2026-10-31.
   - [ ] Passengers that fire from the Battle Fortress (#1856) and vehicles
         parked in the Tank Bunker (#1859).
   - [ ] Shipyards and ships (#1850), aircraft and jumpjets (#1851).
-- [ ] Let the Spy Satellite, Gap Generator and Psychic Sensor change what
-      each side sees (#1848).
+- [x] Let the Spy Satellite, Gap Generator and Psychic Sensor change what
+      each side sees (#1848). SpySat reveals present map cells (unaffected
+      by power loss, resetting explored memory when the last uplink is lost,
+      with `[AudioVisual]` activation and deactivation cues, including
+      garrisoned `CACHIG05`/`CANEWY05`), powered Gap Generators re-shroud
+      rivals on battlefield and radar while allowing local sight inside the
+      circle, and powered Psychic Sensors draw enemy-house dashed lines to
+      targets inside their radius. `DetectDisguise`, radial selection rings,
+      `[PSIWARN]` nuclear warnings and original-game comparisons remain open.
 - [ ] Build walls (#1858) and drop crates (#1860).
 - [ ] Offer Easy, Medium and Brutal computer opponents (#1861).
 - [ ] Plan several orders and start them together (#1862).
