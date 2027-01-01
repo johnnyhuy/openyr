@@ -264,7 +264,12 @@ impl Sim {
     /// Whether `u` may walk into `b` for a support effect: an own ground
     /// unit for a grinder, an own soldier for a reactor with room.
     pub fn can_enter_support(&self, u: &crate::Unit, b: &crate::Building) -> bool {
-        if b.hp <= 0 || u.hp <= 0 || u.owner != b.owner || u.master().is_some() {
+        if b.hp <= 0
+            || u.hp <= 0
+            || u.owner != b.owner
+            || u.master().is_some()
+            || u.stance.is_some()
+        {
             return false;
         }
         if self.support.grinders.contains(&b.kind) {
@@ -494,6 +499,7 @@ impl Sim {
                         u.owner == host_b.unwrap().owner
                             && u.hp > 0
                             && u.loco == crate::terrain::Loco::Foot
+                            && u.stance.is_none()
                             && seen.insert(u.id)
                     }),
                 "invalid support occupants",

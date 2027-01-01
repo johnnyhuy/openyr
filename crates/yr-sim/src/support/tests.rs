@@ -786,3 +786,42 @@ fn saves_refuse_dead_wheeled_duplicated_or_misordered_support_state() {
     sim.support.orders.insert(enemy, 1);
     assert!(sim.save_bytes().is_err(), "enemy entry order refused");
 }
+
+/// A soldier cannot walk while deployed, so the order has to wait until the
+/// soldier packs up.
+#[test]
+fn a_deployed_soldier_does_not_enter_and_every_save_loads() {
+    let text = format!(
+        "{REACTOR_RULES}Deployer=yes\nDeployFire=yes\nPrimary=Gun\nSecondary=Gun\n\
+         [Gun]\nRange=4\nROF=4\nDamage=12\nWarhead=Test\n\
+         [Test]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n"
+    );
+    let art = "[SOLD]\nSequence=Post\n[Post]\nDeploy=0,3,0\nDeployed=3,1,1\n\
+               DeployedFire=11,1,1\nUndeploy=19,2,0";
+    let r = yr_rules::Rules::load(&IniFile::parse(&text), &IniFile::parse(art));
+    let stance = FiringStance::from_rules(&r, "SOLD", 1).unwrap();
+    let gun = WeaponSpec::from_rules(&r, "Gun");
+    for distance in [1, 3] {
+        let mut sim = reactor_scene();
+        let id = soldier(&mut sim, (4 - distance, 4), OWNER_PLAYER);
+        sim.units[0].weapon = gun;
+        let deploy = |stance| Command::SetStance { id, stance };
+        let enter = Command::EnterBuilding { id, building: 1 };
+        // Deploying on the way drops the order.
+        sim.step(&[enter, deploy(Some(stance))]);
+        for order in [None, Some(enter)] {
+            for _ in 0..6 {
+                sim.step(order.as_slice());
+                Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+            }
+            assert_eq!(sim.units().len(), 1, "still outside");
+            assert!(sim.units()[0].firing_stance().is_some());
+        }
+        sim.step(&[deploy(None)]);
+        for _ in 0..3 {
+            sim.step(&[]);
+        }
+        absorb(&mut sim, id);
+        assert_eq!(sim.support_occupants(1).len(), 1);
+    }
+}

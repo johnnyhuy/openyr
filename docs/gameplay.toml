@@ -6555,6 +6555,14 @@ target = "yr-sim --lib"
 test = "a_loaded_transport_pays_for_its_passengers_and_aircraft_cannot_be_ground"
 
 [[scenario]]
+scope = "A deployed soldier does not enter a bio reactor or a grinder before packing up, and a save on every tick of that loads"
+state = "implemented"
+issue = 1847
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_deployed_soldier_does_not_enter_and_every_save_loads"
+
+[[scenario]]
 scope = "Each own soldier inside a bio reactor adds ExtraPower up to Passengers, and can walk out again in new matches"
 state = "implemented"
 issue = 1847

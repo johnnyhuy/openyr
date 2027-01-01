@@ -2111,7 +2111,8 @@ produces, on top of the building's own `Power`. The extra power does
 not scale with the building's health. Soldiers inside can be sent out
 again with the ordinary evacuation order, and they walk out beside the
 building when it is sold, destroyed or captured. A full reactor
-refuses more, and enemy soldiers and vehicles cannot enter. Entry and
+refuses more, and enemy soldiers and vehicles cannot enter. A deployed
+soldier has to pack up before going into either building. Entry and
 exit play `BioReactorEnter` from the sound data. The capture ejection
 is an OpenYR choice. None of this has been compared with the original
 game.
