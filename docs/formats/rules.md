@@ -2375,9 +2375,6 @@ The rate is part of the match. An older match has no rates in its gun table,
 so it keeps its bytes and hash, its guns point at once, and a restart does not
 add any. `TurretRotateSound` on the cannon is not played.
 
-resolve to `None`. These fields are presentation-only and do not alter
-simulation hashes or saves. See [structure turrets](vxl.md#structure-turrets-1818).
-
 ## Unreachable route checks (#1828)
 
 OpenYR caches derived connected-component labels on `TerrainGrid` so a unit
