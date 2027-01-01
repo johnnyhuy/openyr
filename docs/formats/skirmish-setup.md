@@ -653,8 +653,8 @@ earns the bomber's cost in experience and the `DeathWeapon` explodes once via
 
 `CanPassiveAquire=no` on `V3`, `TERROR` and `DTRUCK` keeps all three from
 acquiring targets while idle or on attack-move. `CanRetaliate=no` on `TERROR`
-and `DTRUCK` is recorded in the same table, and OpenYR does not retaliate on
-damage for any unit today. `Trainable=no` on `TERROR` and `DTRUCK` prevents
+and `DTRUCK` has nothing to switch off, because no unit retaliates when hit
+yet. `Trainable=no` on `TERROR` and `DTRUCK` prevents
 ranks, while `V3` promotes normally.
 
 `TERROR` omits `Size=` in `rulesmd.ini` while setting `IFVMode=11`. OpenYR

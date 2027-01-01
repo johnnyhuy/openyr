@@ -1,6 +1,6 @@
-//! Suicide weapons (`Suicide=yes`) and target discipline (`CanPassiveAquire=no`,
-//! `CanRetaliate=no`) for new matches only. Older saves omit this table and keep
-//! their earlier behaviour, bytes and state hashes.
+//! Suicide weapons (`Suicide=yes`) and target discipline (`CanPassiveAquire=no`)
+//! for new matches only. Older saves omit this table and keep their earlier
+//! behaviour, bytes and state hashes.
 use crate::{
     blast::{self, Profile, MAX_RADIUS, SCALE},
     combat::{self, types, SECONDARY},
@@ -77,15 +77,11 @@ pub(crate) struct Suicides {
     weapons: BTreeMap<u16, BTreeMap<u8, SuicideSlot>>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     no_passive_acquire: BTreeSet<u16>,
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    no_retaliate: BTreeSet<u16>,
 }
 
 impl Suicides {
     pub(crate) fn empty(&self) -> bool {
-        self.weapons.is_empty()
-            && self.no_passive_acquire.is_empty()
-            && self.no_retaliate.is_empty()
+        self.weapons.is_empty() && self.no_passive_acquire.is_empty()
     }
 
     pub(crate) fn load(kinds: &[String], rules: &Rules) -> Self {
@@ -93,9 +89,6 @@ impl Suicides {
         for (kind, t) in types(kinds, rules) {
             if t.can_passive_acquire == Some(false) {
                 out.no_passive_acquire.insert(kind);
-            }
-            if t.can_retaliate == Some(false) {
-                out.no_retaliate.insert(kind);
             }
             let mut slots = BTreeMap::new();
             for (slot, name) in combat::slots(t) {
@@ -149,10 +142,6 @@ impl Suicides {
         }
         h.write_u64(self.no_passive_acquire.len() as u64);
         for &kind in &self.no_passive_acquire {
-            h.write_u64(kind.into());
-        }
-        h.write_u64(self.no_retaliate.len() as u64);
-        for &kind in &self.no_retaliate {
             h.write_u64(kind.into());
         }
     }

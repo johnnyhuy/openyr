@@ -384,9 +384,9 @@ drives a suicide unit into range of a ground point and detonates there.
 `CanPassiveAquire=no` prevents idle and attack-move target acquisition in new
 matches, and a unit currently armed with a `Suicide=yes` weapon (including an
 Allied IFV carrying a Terrorist) also suppresses passive acquisition.
-`CanRetaliate=no` is stored in the same table; OpenYR does not yet retaliate
-on damage for any unit. `FireInTransport=no` and `RadLevel` are parsed in
-`yr-rules`, while open-topped transports and radiation remain unimplemented.
+`CanRetaliate`, `FireInTransport=no` and `RadLevel` are parsed in `yr-rules`
+and have no effect yet, because no unit retaliates when hit and there are no
+open-topped transports or radiation.
 None of these interactions have been compared with a running copy of the
 original game.
 

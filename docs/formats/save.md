@@ -318,8 +318,8 @@ without extending the envelope. After a shot, the remaining frames use the
 
 New matches for #1814 save a `suicides` table recording per-kind suicide
 weapon slots (including elite overrides and optional blast radius, edge
-falloff and `affects_allies`) together with the `no_passive_acquire` and
-`no_retaliate` kind sets. A unit executing a ground force-fire order stores
+falloff and `affects_allies`) together with the `no_passive_acquire` kind
+set. A unit executing a ground force-fire order stores
 its target coordinates in `attack_ground`. Both fields are omitted when
 unused, hashed under their own tags (`SUICID01` and `ATKGRND1`) only when
 present, and cleared in `setup_fingerprint_bytes`. Validation rejects
