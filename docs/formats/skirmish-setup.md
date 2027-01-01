@@ -602,6 +602,96 @@ cargo test -p yr-app --lib roster -- --nocapture
 cargo test -p yr-app --bin openyr ownership::roster -- --nocapture
 ```
 
+## The rockets and bombers (#1814)
+
+Roster 3 adds the V3 Launcher, the Terrorist and the Demolition Truck after
+the roster-2 infantry, so every slot of rosters 0, 1 and 2 keeps its number.
+
+| Unit | Countries | Needs | TechLevel | Cost |
+| --- | --- | --- | ---: | ---: |
+| V3 Launcher `V3` | the four Soviet countries | `NAWEAP`, `NARADR` | 3 | 800 |
+| Terrorist `TERROR`, image `TRST` | Cuba | `NAHAND`, `RADAR` | 5 | 200 |
+| Demolition Truck `DTRUCK`, image `TRUCKA` | Libya | `NAWEAP`, `RADAR` | 10 | 1500 |
+
+The values come from the installed `rulesmd.ini` and `artmd.ini`, read on
+2 January 2027. OpenYR names the three types and reads `Owner`,
+`RequiredHouses`, `ForbiddenHouses`, `TechLevel`, `Prerequisite` and `Cost`
+from the rules in use. A map or an add-on can change or withdraw any of them.
+An earlier add-on vehicle slot for `V3` or `DTRUCK` or specialist slot for
+`TERROR` keeps its place and appears once.
+
+The V3 Launcher uses `crates/yr-sim/src/launcher.rs` for its `V3ROCKET`
+payload. On the rack it renders `V3.VXL`. Ordering an attack within its
+5-to-18 cell band (`MinimumRange=5`, `Range=18`) launches `V3ROCKET`, plays
+`V3Attack` (`AuxSound1`), switches the hull to `V3WO.VXL` (`NoSpawnAlt=yes`)
+and holds the rocket on the launch point for `V3RocketTiltFrames=60` ticks
+(`V3RocketPauseFrames=0`) while tilting from pitch `0.21` to `0.5`. The
+rocket then accelerates at `0.4` up to `Speed=15` (60 leptons per tick) and
+hits with `V3RocketDamage=200` and `V3WH` (`CellSpread=1`, `PercentAtMax=.25`,
+`TWLT070`, `Explosion09`), or `V3RocketEliteDamage=400` (440 with `FIREPOWER`)
+and `V3EWH` (`CellSpread=2`, `PercentAtMax=.5`, `MININUKE`, `ExplosionBarrel`)
+when elite. The rack stays empty for `SpawnRegenRate=400` ticks before
+returning to `V3.VXL`. Once launched, the rocket is an independent projectile
+and finishes tilting, flying and hitting even if the launcher is destroyed
+while the rocket is up. Targets closer than five cells are refused.
+
+The Terrorist and Demolition Truck share `Suicide=yes` on their primary
+weapons (`TerrorBomb` and `Demobomb`) and `Explodes=yes` with matching
+`DeathWeapon` entries. Firing a `Suicide=yes` weapon applies its direct hit
+and `CellSpread` splash once, kills the firing unit on the same tick and
+suppresses its `DeathWeapon` so it never detonates twice. Both can be ordered
+on a unit, a multi-cell building (range is measured to the building edge so
+1-cell and 1.5-cell bombers detonate beside any foundation) or the ground next
+to them with `Ctrl` plus left-click (`Command::AttackGround`). Splash hits
+friendly units and buildings unless a warhead sets `AffectsAllies=no`, which
+neither `TerrorBombWH` nor `DemobombWH` does. Kills from a suicide attack
+carry the bomber's `ShotOrigin`, while no enemy unit earns kill credit for the
+bomber's self-destruction. When shot down before firing, the enemy shooter
+earns the bomber's cost in experience and the `DeathWeapon` explodes once via
+`crates/yr-sim/src/explode.rs`, playing `MININUKE` (`ExplosionBarrel`) for
+`TERROR` and `DEMTEXP` for `DTRUCK`.
+
+`CanPassiveAquire=no` on `V3`, `TERROR` and `DTRUCK` keeps all three from
+acquiring targets while idle or on attack-move. `CanRetaliate=no` on `TERROR`
+and `DTRUCK` is recorded in the same table, and OpenYR does not retaliate on
+damage for any unit today. `Trainable=no` on `TERROR` and `DTRUCK` prevents
+ranks, while `V3` promotes normally.
+
+`TERROR` omits `Size=` in `rulesmd.ini` while setting `IFVMode=11`. OpenYR
+defaults passenger size to 1 for infantry that declare `IFVMode=` without an
+explicit `Size=`, allowing `TERROR` to board `HTK` and the Allied IFV (`FV`).
+Inside `FV`, `IFVMode=11` selects `Weapon12=CRTerrorBomb` (250 damage, ROF 10,
+range 1.5, `TerrorBombWH`, `Anim=RING1`, `Suicide=yes`) and turret index 3
+(`FVTUR3`). Boarding clears any prior auto-acquired target and keeps the
+loaded IFV from passively detonating; on an explicit attack or ground-attack
+order, firing `CRTerrorBomb` destroys both the IFV and the Terrorist inside
+instead of releasing the passenger. `FireInTransport=no` on `TerrorBomb` is
+parsed, though open-topped transports (such as the Battle Fortress) are not
+implemented yet; closed transports (`HTK`) never fire passenger weapons.
+
+The computer does not build `V3`, `TERROR` or `DTRUCK`. Its offered builds,
+produced units and random draws stay identical across rosters 0, 1, 2 and 3.
+
+Several behaviours remain unimplemented and none of this has been compared
+with a running copy of the original game.
+
+- Shooting down an in-flight `V3ROCKET` (`Strength=50`, `Armor=special_2`,
+  `Category=AirPower`) is missing. OpenYR represents the launched rocket as a
+  `Projectile` rather than a targetable aircraft unit, so anti-air weapons
+  cannot target or destroy it in flight.
+- Radiation from `Demobomb` `RadLevel=100` is missing. The field is parsed in
+  `yr-rules`, but OpenYR has no radiation ground-field simulation or visual
+  effect yet.
+- Retaliation when hit (`CanRetaliate` default yes on `V3`) is missing; idle
+  units with `CanPassiveAquire=no` never fire back without an explicit order.
+- Open-topped transports are missing, so `FireInTransport=no` has no open-top
+  carrier to gate yet.
+
+```sh
+cargo test -p yr-app --lib roster -- --nocapture
+cargo test -p yr-app --bin openyr ownership::roster::bombers -- --nocapture
+```
+
 ## Demonstration sessions
 
 On EB1.MMX with seed 7 and Yuri at start 1, the buildings around the

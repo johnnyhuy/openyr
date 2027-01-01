@@ -53,15 +53,16 @@ yard uses the vehicle's existing target and route fields. Selection and
 pending mouse clicks stay local to the window.
 
 The optional number `roster` says which list of units the match offers
-(#1814). New matches write 2, which adds four infantry types after the seven
+(#1814). New matches write 3, which adds the V3 Launcher, Terrorist and
+Demolition Truck after the four infantry types of roster 2 and the seven
 vehicles of roster 1. Without `roster` the match has the list from before
-#1814, and it stays absent when the save is written again. Roster 1 stays 1
-when written again. The list sets the kind number of every unit and is part
-of the setup key, so the loader reads it first and rebuilds that list. It
-makes no extra attempt for any other list. Versions 1 to 3 have no
+#1814, and it stays absent when the save is written again. Rosters 1 and 2
+stay 1 and 2 when written again. The list sets the kind number of every unit
+and is part of the setup key, so the loader reads it first and rebuilds that
+list. It makes no extra attempt for any other list. Versions 1 to 3 have no
 configuration and always mean the first list. A new match therefore writes
 version 4 or 5 even with every other setting at its version 3 value. A number
-above 2 is refused as a newer save, and an OpenYR from before #1814 refuses
+above 3 is refused as a newer save, and an OpenYR from before #1814 refuses
 the field.
 
 Only roster 2 and later lists carry `PrerequisiteOverride`, and a sidebar
@@ -314,6 +315,20 @@ events, and stay without wind-up after a restart. Loading a save mid-wind-up
 reconstructs the `SpecialAnim` playback clock from the saved elapsed wait
 without extending the envelope. After a shot, the remaining frames use the
 [version 15 presentation history](#post-shot-wind-up-1844).
+
+New matches for #1814 save a `suicides` table recording per-kind suicide
+weapon slots (including elite overrides and optional blast radius, edge
+falloff and `affects_allies`) together with the `no_passive_acquire` and
+`no_retaliate` kind sets. A unit executing a ground force-fire order stores
+its target coordinates in `attack_ground`. Both fields are omitted when
+unused, hashed under their own tags (`SUICID01` and `ATKGRND1`) only when
+present, and cleared in `setup_fingerprint_bytes`. Validation rejects
+`suicides` on legacy kernels, empty slot maps, invalid slot numbers,
+out-of-range blast parameters, and any `attack_ground` on a unit that cannot
+fire a suicide weapon or holds a conflicting `attack`, `guard` or
+`pending_yard` order. Older saves omit both fields, keep identical bytes,
+hashes and events, refuse `AttackGround`, and stay without suicide or
+passive-acquire rules after a restart.
 
 Version numbers stay 4, 5 and 6. Existing snapshots still load, including
 legacy versions with absent provenance. A snapshot written after the retail

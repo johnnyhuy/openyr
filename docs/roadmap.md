@@ -1191,6 +1191,19 @@ Johnny on 2026-10-31.
       [the infantry list](formats/skirmish-setup.md#the-infantry-list-1814).
 - [ ] Add C4 charges for Tanya and the SEAL, swimming for amphibious
       infantry, Boris's airstrike flare and Virus victim gas clouds (#1814).
+- [x] Offer the V3 Launcher to Soviet countries, the Terrorist to Cuba and
+      the Demolition Truck to Libya in new matches (#1814, part 3, roster 3).
+      Adds `Suicide=yes` single-detonation attacks on units, multi-cell
+      building edges and ground (`Ctrl` plus click), `CanPassiveAquire=no` and
+      `CanRetaliate=no`, death-weapon explosion art and audio (`MININUKE`,
+      `DEMTEXP`, `ExplosionBarrel`), and Terrorist IFV boarding (`IFVMode=11`,
+      `CRTerrorBomb`). Older saves with rosters 0, 1 and 2 keep their lists,
+      keys, bytes and behaviour. See
+      [the rockets and bombers](formats/skirmish-setup.md#the-rockets-and-bombers-1814).
+- [ ] Let anti-air weapons target and shoot down in-flight V3 rockets
+      (`V3ROCKET` `Strength=50`) (#1814).
+- [ ] Simulate radiation fields left by `RadLevel` weapons such as the
+      Demolition Truck (`RadLevel=100`) and Desolator (#1814).
 - [ ] Offer the remaining infantry and vehicles that need a new system
       (#1814).
 - [x] Play the configured veteran and elite cues on local promotions,

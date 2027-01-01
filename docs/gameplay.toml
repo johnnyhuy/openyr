@@ -6216,3 +6216,143 @@ issue = 1835
 groups = ["animation", "rendering"]
 target = "yr-render --lib"
 test = "only_the_wind_up_clips_of_the_installed_buildings_read_end"
+
+[[scenario]]
+scope = "Suicide weapon attack on a unit deals damage once, hits friends by default, suppresses DeathWeapon and kills the firer"
+state = "implemented"
+issue = 1814
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "suicide_attack_on_unit_deals_damage_once_hits_friends_and_kills_firer"
+
+[[scenario]]
+scope = "Short-range suicide vehicle reaches a multi-cell building edge and detonates once"
+state = "implemented"
+issue = 1814
+groups = ["combat", "movement"]
+target = "yr-sim --lib"
+test = "suicide_attack_on_large_building_reaches_edge_and_explodes_once"
+
+[[scenario]]
+scope = "Ground suicide attack splashes nearby units and buildings, attributes kills and survives mid-approach save and load"
+state = "implemented"
+issue = 1814
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "suicide_attack_on_ground_splashes_adjacent_targets_and_survives_save_load"
+
+[[scenario]]
+scope = "Warhead AffectsAllies=no spares friendly units in a suicide blast"
+state = "implemented"
+issue = 1814
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "affects_allies_no_spares_friendly_units_in_suicide_blast"
+
+[[scenario]]
+scope = "Shot-down explosive bomber detonates via DeathWeapon and credits the killer only for the bomber"
+state = "implemented"
+issue = 1814
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "shot_down_bomber_explodes_via_death_weapon_and_credits_killer_only_for_bomber"
+
+[[scenario]]
+scope = "CanPassiveAquire=no prevents idle and attack-move target acquisition until an explicit order is given"
+state = "implemented"
+issue = 1814
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "passive_acquire_no_prevents_idle_and_attack_move_acquisition"
+
+[[scenario]]
+scope = "IFV carrying a suicide passenger suppresses passive acquisition and destroys both carrier and passenger on detonation"
+state = "implemented"
+issue = 1814
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "ifv_carrying_suicide_passenger_is_passive_and_kills_both_on_detonation"
+
+[[scenario]]
+scope = "Older matches without the suicide table omit it from saves, keep setup fingerprints and ignore AttackGround"
+state = "implemented"
+issue = 1814
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "older_matches_without_suicide_table_keep_bytes_hash_and_old_behaviour"
+
+[[scenario]]
+scope = "Hostile saved suicide tables and invalid attack_ground orders are rejected on load"
+state = "implemented"
+issue = 1814
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "hostile_suicide_and_attack_ground_saves_are_rejected"
+
+[[scenario]]
+scope = "Force-fire routes suicide units to AttackGround on bare ground or self and Attack on friendly units and buildings"
+state = "implemented"
+issue = 1814
+groups = ["combat"]
+target = "yr-app --lib"
+test = "force_fire_orders_suicide_units_on_ground_friends_and_self"
+
+[[scenario]]
+scope = "Restarting a saved match preserves whether suicide and passive-acquire rules were enabled"
+state = "implemented"
+issue = 1814
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_the_saved_suicide_rules"
+
+[[scenario]]
+scope = "Roster 3 types can be withdrawn or deduplicated by changed rules and add-ons while keeping older lists intact"
+state = "implemented"
+issue = 1814
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "changed_rules_can_withdraw_or_deduplicate_roster_3_types"
+
+[[scenario]]
+scope = "Installed rules offer V3 Launcher, Terrorist and Demolition Truck to the right countries with icons and reachable prerequisites"
+state = "implemented"
+issue = 1814
+groups = ["combat"]
+target = "yr-app --lib"
+test = "installed_rules_offer_v3_terrorist_and_demo_truck_with_icons_and_prerequisites"
+
+[[scenario]]
+scope = "Installed V3 Launcher runs full shot lifecycle with V3WO empty rack, 60-tick tilt, 400-tick reload, minimum range, voices and survival after launcher loss"
+state = "implemented"
+issue = 1814
+groups = ["combat", "rendering", "audio", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_v3_launcher_full_shot_lifecycle_voices_and_empty_rack"
+
+[[scenario]]
+scope = "Installed Terrorist runs suicide and death-weapon explosions, voices, MININUKE and RING1 art and Allied IFV mode 11 detonation"
+state = "implemented"
+issue = 1814
+groups = ["combat", "rendering", "audio"]
+target = "yr-app --bin openyr"
+test = "retail_terrorist_suicide_death_explosion_voices_and_ifv"
+
+[[scenario]]
+scope = "Installed Demolition Truck runs suicide and death-weapon explosions, DEMTEXP art, voices and RadLevel rules check"
+state = "implemented"
+issue = 1814
+groups = ["combat", "rendering", "audio"]
+target = "yr-app --bin openyr"
+test = "retail_demo_truck_suicide_death_explosion_voices_and_rad_gap"
+
+[[scenario]]
+scope = "Shooting down an in-flight V3 rocket with anti-air weapons (V3ROCKET Strength=50)"
+state = "missing"
+issue = 1814
+groups = ["combat"]
+
+[[scenario]]
+scope = "Radiation fields left by Demolition Truck Demobomb (RadLevel=100)"
+state = "missing"
+issue = 1814
+groups = ["combat", "rendering"]
