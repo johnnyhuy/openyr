@@ -533,6 +533,31 @@ fn frame_orders(
                 }
             }
         }
+        if !attack_move && b.owner == yr_sim::OWNER_PLAYER {
+            // A Tesla Trooper ordered at its own coil charges it. The click
+            // shows the ordinary attack cursor, as a force-fire would.
+            let chargers: Vec<_> = sim
+                .units()
+                .iter()
+                .filter(|u| {
+                    u.owner == OWNER_PLAYER
+                        && selected.contains(&u.id)
+                        && sim.can_charge_coil(u.id, b.id)
+                })
+                .collect();
+            if !chargers.is_empty() {
+                let mut action = Action::new(Kind::Attack);
+                action.building_target = Some(b.id);
+                action.commands = chargers
+                    .iter()
+                    .map(|u| Command::Attack {
+                        id: u.id,
+                        target: b.id,
+                    })
+                    .collect();
+                return action;
+            }
+        }
         if !attack_move {
             if let Some(commands) = sight.routes().garrison_group(b, selected) {
                 let mut action = Action::new(match commands.last() {
@@ -685,6 +710,64 @@ mod tests {
             format!("{heading}: match")
         );
         assert_eq!(loaded_feedback_text(&session, &long, 320), heading);
+    }
+
+    #[test]
+    fn a_trooper_clicking_its_own_coil_gets_the_attack_cursor_and_order() {
+        use yr_rules::Rules;
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[BuildingTypes]\n0=Coil\n[InfantryTypes]\n0=Trooper\n[Coil]\nPrimary=Bolt\nSecondary=OPBolt\nPowered=yes\nOverpowerable=yes\n[Trooper]\nPrimary=TroopBolt\nSecondary=Assault\n[Bolt]\nDamage=200\nROF=80\nRange=7\nProjectile=BeamP\nWarhead=BeamWH\nIsElectricBolt=yes\n[OPBolt]\nDamage=300\nROF=80\nRange=8\nProjectile=BeamP\nWarhead=BeamWH\nIsElectricBolt=yes\n[TroopBolt]\nDamage=50\nROF=60\nRange=4\nProjectile=BeamP\nWarhead=BeamWH\nIsElectricBolt=yes\n[Assault]\nDamage=10\nROF=25\nRange=1.83\nProjectile=BeamP\nWarhead=AssaultWH\nIsElectricBolt=yes\n[BeamP]\nInviso=yes\n[BeamWH]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n[AssaultWH]\nElectricAssault=yes\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%",
+            ),
+            &Default::default(),
+        );
+        let kinds = ["Coil", "Trooper"].map(str::to_owned);
+        let mut sim = Sim::new(42);
+        sim.set_terrain(TerrainGrid::new(0, 0, 16, 16));
+        sim.configure_target_rules(&kinds, &rules);
+        sim.configure_defences(&kinds, &rules);
+        sim.configure_overpower(&kinds, &rules);
+        sim.step(&[Command::PlaceBuilding {
+            kind: 0,
+            x: 5,
+            y: 2,
+            w: 2,
+            h: 2,
+            hp: 1000,
+            armor: 0,
+            power: -75,
+            owner: OWNER_PLAYER,
+            role: yr_sim::Role::Combat,
+        }]);
+        let trooper = sim.next_id_peek();
+        sim.step(&[
+            Command::Spawn {
+                kind: 1,
+                x: Fix::from_int(3),
+                y: Fix::from_int(2),
+                loco: Loco::Foot,
+                speed: Fix::ONE,
+                hp: 100,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id: trooper,
+                owner: OWNER_PLAYER,
+            },
+        ]);
+        let action = orders(&sim, &[trooper].into(), (5, 2), false, false);
+        assert_eq!(action.cursor, Kind::Attack);
+        assert_eq!(
+            action.commands,
+            [Command::Attack {
+                id: trooper,
+                target: 1
+            }]
+        );
+        // An ordinary soldier selected instead gets no charge order.
+        let other = orders(&sim, &[trooper].into(), (3, 2), false, false);
+        assert_ne!(other.cursor, Kind::Attack);
     }
 
     fn scene() -> Sim {

@@ -323,6 +323,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             idle_miners: false,
             stuck_structures: false,
             prism_support: false,
+            tesla_charge: false,
             force_shield: true,
             walk_out: true,
             roll_out: true,

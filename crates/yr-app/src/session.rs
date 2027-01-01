@@ -900,6 +900,7 @@ pub struct SetupMode {
     idle_miners: bool,
     stuck_structures: bool,
     prism_support: bool,
+    tesla_charge: bool,
     force_shield: bool,
     walk_out: bool,
     roll_out: bool,
@@ -929,6 +930,7 @@ impl From<MatchRules> for SetupMode {
             idle_miners: true,
             stuck_structures: true,
             prism_support: true,
+            tesla_charge: true,
             force_shield: true,
             walk_out: true,
             roll_out: true,
@@ -1013,6 +1015,7 @@ pub(crate) fn load_with_setup(
         idle_miners: mode.idle_miners,
         stuck_structures: mode.stuck_structures,
         prism_support: mode.prism_support,
+        tesla_charge: mode.tesla_charge,
         force_shield: mode.force_shield,
         walk_out: mode.walk_out,
         roll_out: mode.roll_out,
@@ -1204,6 +1207,7 @@ pub fn setup(
             idle_miners: true,
             stuck_structures: true,
             prism_support: true,
+            tesla_charge: true,
             force_shield: true,
             walk_out: true,
             roll_out: true,
@@ -1314,6 +1318,7 @@ struct MatchSetup<'a> {
     idle_miners: bool,
     stuck_structures: bool,
     prism_support: bool,
+    tesla_charge: bool,
     force_shield: bool,
     walk_out: bool,
     roll_out: bool,
@@ -1355,6 +1360,7 @@ fn setup_profile(
         idle_miners,
         stuck_structures,
         prism_support,
+        tesla_charge,
         force_shield,
         walk_out,
         roll_out,
@@ -1807,6 +1813,10 @@ fn setup_profile(
         // Matches that began before this keep towers firing alone.
         if prism_support {
             sim.configure_prism_support(&kinds, rules);
+        }
+        // Matches that began before this keep troopers hurting their coil.
+        if tesla_charge {
+            sim.configure_overpower(&kinds, rules);
         }
         // Older matches kept a gattling at its first weapon.
         if gattlings {
@@ -2838,6 +2848,7 @@ impl Session {
                 idle_miners: self.sim.sends_idle_miners(),
                 stuck_structures: self.sim.gives_up_stuck_structures(),
                 prism_support: self.sim.lends_prism_support(),
+                tesla_charge: self.sim.charges_coils(),
                 force_shield: self.sim.force_shield_enabled(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
                 roll_out: self
@@ -4276,6 +4287,33 @@ pub(crate) mod save_tests {
             crate::snapshot::restore(&mut restored, &saved).unwrap();
             assert_eq!(restored.sim.lends_prism_support(), current);
             assert_eq!(restored.restart_mode().prism_support, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_tesla_charge() {
+        assert!(SetupMode::from(MatchRules::Current).tesla_charge);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[BuildingTypes]\n0=Coil\n[InfantryTypes]\n0=Trooper\n[Coil]\nPrimary=Bolt\nSecondary=OPBolt\nOverpowerable=yes\n[Trooper]\nPrimary=TroopBolt\nSecondary=Assault\n[Bolt]\nDamage=200\nROF=80\nRange=7\nProjectile=BeamP\nWarhead=BeamWH\nIsElectricBolt=yes\n[OPBolt]\nDamage=300\nROF=80\nRange=8\nProjectile=BeamP\nWarhead=BeamWH\nIsElectricBolt=yes\n[TroopBolt]\nDamage=50\nROF=60\nRange=4\nProjectile=BeamP\nWarhead=BeamWH\nIsElectricBolt=yes\n[Assault]\nDamage=10\nROF=25\nRange=1.83\nProjectile=BeamP\nWarhead=AssaultWH\nIsElectricBolt=yes\n[BeamP]\nInviso=yes\n[BeamWH]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n[AssaultWH]\nElectricAssault=yes\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%",
+            ),
+            &Default::default(),
+        );
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session
+                    .sim
+                    .configure_overpower(&["Coil".into(), "Trooper".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.charges_coils(), current);
+            assert_eq!(restored.restart_mode().tesla_charge, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }
