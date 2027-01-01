@@ -157,6 +157,9 @@ impl Feedback {
             let (name, color) = match kind {
                 Kind::Attack => ("Attack", ENEMY_COL),
                 Kind::AttackMove => ("Attack-move", [255, 220, 64, 255]),
+                Kind::Demolish => ("Plant charge", ENEMY_COL),
+                Kind::IvanBomb => ("Plant bomb", ENEMY_COL),
+                Kind::Disarm => ("Remove bomb", PLAYER_COL),
                 Kind::Harvest => ("Harvest", PLAYER_COL),
                 Kind::Deploy => ("Deploy", PLAYER_COL),
                 Kind::EngineerRepair

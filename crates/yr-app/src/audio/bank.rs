@@ -410,6 +410,13 @@ impl SoundBank {
         self.make_cue(event, bus, false)
     }
 
+    /// An effect that sounds until its handle is dropped.
+    pub(super) fn sustained(&mut self, event: &str) -> Option<(Cue, super::mixer::MovementSound)> {
+        let mut cue = self.make_cue(event, Bus::Effect, true)?;
+        let handle = cue.playback.sequence.start_loop();
+        Some((cue, handle))
+    }
+
     fn make_cue(&mut self, event: &str, bus: Bus, sustain: bool) -> Option<Cue> {
         let mut sequence = super::mixer::Sequence::default();
         let (sample, pcm, gain) = if bus == Bus::Eva {

@@ -1479,6 +1479,11 @@ fn retail_infantry_tab_lists_the_added_types_last() {
             },
         };
         assert_eq!(added, expected_added, "{country:?}");
+        // Roster 5 puts the Crazy Ivan after the Yuri Clone.
+        let mut listed = listed;
+        if country.side() == Side::Soviet {
+            assert_eq!(listed.pop(), Some("IVAN"), "{country:?}");
+        }
         let clone = listed.len() - 1;
         assert_eq!(listed[clone], "YURI", "{country:?}");
         assert_eq!(listed[clone - added.len()..clone], added, "{country:?}");

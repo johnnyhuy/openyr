@@ -94,6 +94,10 @@ pub(crate) struct Sources {
     pub(crate) controlled_animation: Option<String>,
     /// `[CombatDamage] MindControlAttackLineFrames`.
     pub(crate) mind_line_frames: u64,
+    /// The blast of a bomb: the `IvanWarhead` animation for `IvanDamage`.
+    pub(crate) bomb: Option<PowerEffect>,
+    /// `[CombatDamage] IvanIconFlickerRate`.
+    pub(crate) bomb_flicker: u64,
 }
 
 pub(crate) struct PowerEffect {
@@ -225,6 +229,15 @@ impl Sources {
                 .map(|height| yr_render::firing_offset(0, [0, 0, height])),
             controlled_animation: rules.globals.controlled_animation_type.clone(),
             mind_line_frames: (rules.globals.mind_control_attack_line_frames)
+                .and_then(|frames| u64::try_from(frames).ok())
+                .unwrap_or(0),
+            bomb: (rules.globals.ivan_warhead.as_deref())
+                .zip(rules.globals.ivan_damage)
+                .and_then(|(warhead, damage)| {
+                    let names = yr_render::ImpactList::load(ini.section(warhead)?, Some)?;
+                    PowerEffect::new(names.get(damage).copied(), art)
+                }),
+            bomb_flicker: (rules.globals.ivan_icon_flicker_rate)
                 .and_then(|frames| u64::try_from(frames).ok())
                 .unwrap_or(0),
             ..Self::default()

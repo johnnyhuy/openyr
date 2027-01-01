@@ -109,7 +109,10 @@ impl App {
                 color: PLAYER_COL,
             });
         }
-        if action.cursor == Kind::Attack {
+        if matches!(
+            action.cursor,
+            Kind::Attack | Kind::Demolish | Kind::IvanBomb
+        ) {
             if let Some(Command::Attack { target, .. }) = action.commands.first() {
                 return Some(Target {
                     id: *target,

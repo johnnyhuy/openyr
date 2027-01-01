@@ -7,9 +7,9 @@ pub const SECOND_COMPUTER: u8 = 3;
 /// of the whole match, so a match keeps the list it started with. Zero is
 /// the list from before saves recorded one, 1 adds seven vehicles, 2 adds
 /// four infantry types, 3 adds the V3 Launcher, Terrorist and Demolition
-/// Truck, 4 adds the two types that came with mind control, and 5 adds the
-/// three shipyards and the first ship for each side.
-pub const CURRENT_ROSTER: u8 = 5;
+/// Truck, 4 adds the two types that came with mind control, 5 adds the
+/// three shipyards and the first ship for each side, and 6 the Crazy Ivan.
+pub const CURRENT_ROSTER: u8 = 6;
 
 /// Vehicles that roster 1 adds, in slot order (#1814). The rules decide
 /// which countries can build each one, and what it needs.
@@ -28,6 +28,9 @@ pub const ROSTER_MINDS: [&str; 2] = ["YURI", "MIND"];
 
 /// Shipyards and first ships that roster 5 adds, in slot order (#1850).
 pub const ROSTER_NAVAL: [&str; 6] = ["GAYARD", "NAYARD", "YAYARD", "DEST", "SUB", "BSUB"];
+
+/// What roster 6 adds (#1849). The rules decide which countries can build it.
+pub const ROSTER_BOMBERS: [&str; 1] = ["IVAN"];
 
 /// Count each occupied waypoint cell once, regardless of its authored numbers.
 pub(crate) fn has_three_distinct_starts(starts: [Option<(u16, u16)>; 8]) -> bool {

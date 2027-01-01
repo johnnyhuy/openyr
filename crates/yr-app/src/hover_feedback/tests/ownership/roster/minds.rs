@@ -8,7 +8,7 @@ fn enemy(s: &mut Session, near: u32, id: &str, distance: i32) -> u32 {
     enemy_at(s, id, (x, y))
 }
 
-fn enemy_at(s: &mut Session, id: &str, (x, y): (Fix, Fix)) -> u32 {
+pub(super) fn enemy_at(s: &mut Session, id: &str, (x, y): (Fix, Fix)) -> u32 {
     let unit = s.sim.next_id_peek();
     let kind = s.kinds.iter().position(|k| k == id).unwrap() as u16;
     let (loco, hp, armor) = match id {
@@ -40,7 +40,12 @@ fn held(s: &Session) -> Vec<u32> {
     s.sim.mind_links().map(|l| l.victim).collect()
 }
 
-fn run(s: &mut Session, audio: &mut AudioScene, orders: &[Command], ticks: u32) -> Vec<Event> {
+pub(super) fn run(
+    s: &mut Session,
+    audio: &mut AudioScene,
+    orders: &[Command],
+    ticks: u32,
+) -> Vec<Event> {
     let mut all = Vec::new();
     for tick in 0..ticks {
         s.step(if tick == 0 { orders } else { &[] });
@@ -121,7 +126,7 @@ fn tank_at(s: &Session, id: u32) -> (Fix, Fix) {
 }
 
 /// A building of this type on open ground near that unit.
-fn building(s: &mut Session, near: u32, id: &str, owner: u8, power: i64) -> u32 {
+pub(super) fn building(s: &mut Session, near: u32, id: &str, owner: u8, power: i64) -> u32 {
     let (x, y) = beside(s, near, 4);
     let grid = s.sim.terrain().unwrap();
     let (cx, cy) = (x.to_int_floor(), y.to_int_floor());
