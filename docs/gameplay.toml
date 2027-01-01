@@ -5420,13 +5420,13 @@ target = "yr-sim --lib"
 test = "a_repair_vehicle_turns_to_what_it_repairs"
 
 [[scenario]]
-scope = "A target that circles a vehicle cannot keep its gun from firing for ever"
+scope = "A target that circles a vehicle at Speed 10 and one of six distances is shot within 200 ticks. A perfect circle just faster than the gun can last longer"
 state = "approximate"
 issue = 1784
 evidence = "docs/formats/rules.md"
 groups = ["combat"]
 target = "yr-sim --lib"
-test = "a_target_that_circles_cannot_outrun_the_gun_for_ever"
+test = "a_target_that_circles_gets_shot_within_200_ticks"
 
 [[scenario]]
 scope = "The script of a computer team leaves a vehicle its target until it has fired. Uncompared choice"
@@ -5446,12 +5446,64 @@ target = "yr-sim --lib"
 test = "an_older_match_keeps_its_bytes_and_hash"
 
 [[scenario]]
-scope = "Hostile lists of weapons without aim and hostile turret headings are refused"
+scope = "Malformed lists of weapons without aim, lists beside an older clock and hostile turret headings are refused"
 state = "implemented"
 issue = 1784
 groups = ["save-load"]
 target = "yr-sim --lib"
 test = "hostile_lists_and_headings_are_refused"
+
+[[scenario]]
+scope = "A save whose weapons without aim differ from the rules in use is refused"
+state = "implemented"
+issue = 1784
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "a_save_with_other_weapons_without_aim_is_refused"
+
+[[scenario]]
+scope = "Hostile targets of a computer team are refused, and an older match saves none"
+state = "implemented"
+issue = 1784
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "hostile_targets_of_a_team_are_refused"
+
+[[scenario]]
+scope = "Installed elite ships launch missiles without turning the hull"
+state = "approximate"
+issue = 1784
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --test retail"
+test = "the_installed_elite_launchers_fire_without_turning"
+
+[[scenario]]
+scope = "A computer team does not break a burst that has begun. Uncompared choice"
+state = "approximate"
+issue = 1784
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_computer_team_does_not_break_a_burst"
+
+[[scenario]]
+scope = "A computer team does not lose the second missile of a pair. Uncompared choice"
+state = "approximate"
+issue = 1784
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_computer_team_does_not_lose_the_second_missile_of_a_pair"
+
+[[scenario]]
+scope = "A computer team leaves a vehicle only a target that its current step could choose. Uncompared choice"
+state = "approximate"
+issue = 1784
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_computer_team_keeps_only_what_its_step_could_choose"
 
 [[scenario]]
 scope = "Restarting an installed older match does not make its vehicles aim"

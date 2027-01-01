@@ -2389,10 +2389,14 @@ shot after a quarter turn leaves on tick 12.
 
 [ModEnc on `OmniFire`](https://modenc.renegadeprojects.com/OmniFire) says that
 a weapon with it fires without turning to its target, whatever way the unit
-or its turret faces. Such a weapon needs no aim here and turns no hull. In the
-installed rules those are the mind control of the Master Mind, the gas of the
-Chaos Drone, the disk weapons, and every weapon of the ships that turn at
-`ROT=1`. No structure has one.
+or its turret faces. Such a weapon needs no aim here and turns no hull. An
+elite's missile has an identity of its own and is free of aim with the weapon
+that launches it. The installed rules have 16 such weapons, which are
+`ASWLauncher`, `BlackHawkCannon`, `BlackHawkCannonE`, `BlimpBomb`,
+`BlimpBombE`, `BlimpBombEffect`, `ChaosAttack`, `CruiseLauncher`, `DiskDrain`,
+`DiskLaser`, `DiskLaserE`, `DredLauncher`, `HornetLauncher`, `Medusa`,
+`MedusaE` and `MultipleMindControlTank`. None of the structures above fires
+one.
 
 | Vehicle | Gun | `ROT` | First shot after a quarter turn |
 | --- | --- | ---: | ---: |
@@ -2412,13 +2416,18 @@ These are choices as well, and none has been compared with the original game.
 - The second missile of a pair leaves without another check.
 - A repair arm turns to what it repairs, like a gun.
 - Infantry, aircraft, and vehicles without a `ROT` point at once, as before.
+  Ships turn like other vehicles.
 
 Vehicles keep the target they have, so two targets that trade places do not
 stop them. The scripts of computer teams were the exception. They pick the
 nearest target again on every tick, and two targets that traded places every
-other tick got no shot at all in 400 ticks. A script now leaves a vehicle in
-range its target from the first tick of the reload to the next shot. The
-reload of a veteran or of a second weapon counts as well.
+other tick got no shot at all in 400 ticks. A script now leaves a vehicle the
+target it chose until the next shot, as long as the vehicle can hit it and
+the same step of the script could choose it. A team sent against structures
+gives up a unit at once. A shot ends the choice whatever the gun or the rank
+is afterwards. A burst or a pair of missiles that has begun goes on first,
+also with a weapon that needs no aim. Between shots such a weapon leaves the
+script free to choose on every tick.
 
 A target can stay ahead of a gun by circling a little faster than the gun
 turns. On a perfect circle at 5.06 units a tick a gun with `ROT=5` waited
@@ -2434,19 +2443,20 @@ each, were played with the structure rule alone and again with both rules.
 
 | | Vehicles point at once | Vehicles turn first |
 | --- | ---: | ---: |
-| Matches with a winner | 581 | 583 |
-| Median length in ticks | 6,300 | 6,300 |
-| Mean length in ticks | 7,179 | 7,022 |
-| Shots | 632,808 | 607,707 |
-| Units and structures lost | 34,005 | 33,054 |
+| Matches with a winner | 494 | 508 |
+| Median length in ticks | 6,375 | 6,500 |
+| Mean length in ticks | 8,164 | 7,960 |
+| Shots | 703,535 | 695,655 |
+| Units and structures lost | 43,152 | 40,820 |
 
-The same side won 510 of them. The others without a winner are stalemates in
-which the computers attack seldom or not at all. No vehicle in them was going
-round a target for ever.
+The same side won 427 of them. In the last 1,000 ticks of the others no unit
+spent the whole time on the way to a target, so none went round one for ever.
 
 A new match keeps the weapons that need no aim in its movement profile. An
 older match has no such list, keeps its bytes and hash, points its guns at
-once, and does not get the list on a restart.
+once, and does not get the list on a restart. A list beside an older clock is
+refused, and so is one that differs from the rules in use. What a team chose
+is saved with the vehicle, and absent when there is no such choice.
 
 ## Unreachable route checks (#1828)
 

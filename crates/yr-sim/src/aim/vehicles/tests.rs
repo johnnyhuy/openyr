@@ -643,7 +643,7 @@ fn wait_for(r: &mut Range, limit: usize, mut go: impl FnMut(&mut Range, usize) -
 }
 
 #[test]
-fn a_target_that_circles_cannot_outrun_the_gun_for_ever() {
+fn a_target_that_circles_gets_shot_within_200_ticks() {
     // Speed 10 is 41 leptons a tick. One cell away that is 6.5 units a tick,
     // faster than the gun, which meets it coming round the other way. Only a
     // perfect circle at just above 5 units a tick stays ahead for longer.

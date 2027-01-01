@@ -910,7 +910,7 @@ fn retail_crowd_sweep_cost() {
                         charge: None,
                     };
                     let hull = if drive && n % 4 == 0 {
-                        exact(n + 7, 5., frame).round() as usize as u8
+                        heading(n + 7, 5., frame)
                     } else {
                         (n * 32) as u8
                     };
