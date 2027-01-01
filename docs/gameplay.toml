@@ -2264,6 +2264,166 @@ target = "yr-app --lib"
 test = "an_older_save_keeps_its_bytes_and_its_standing_miner"
 
 [[scenario]]
+scope = "A harvester fresh from the factory works open ore even when nearer ore sits behind a ground wall or a ring of buildings, on the player's side and the computer's alike"
+state = "implemented"
+issue = 1830
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "fresh_miners_of_both_owners_pick_open_ore_behind_a_ground_wall"
+
+[[scenario]]
+scope = "On open ground the reachable pick is the old nearest ore with the old ties, and on maps with walls, water and buildings it matches a slow full route check to every ore cell for both owners"
+state = "implemented"
+issue = 1830
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "pick_matches_a_slow_full_route_check_on_random_blocked_maps"
+
+[[scenario]]
+scope = "Checking a way to many ore cells costs no search, for a player who has seen nothing as for a computer"
+state = "implemented"
+issue = 1830
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "many_ore_cells_cost_no_search"
+
+[[scenario]]
+scope = "Random orders, lost refineries, a dying slave miner and an armed harvester under fire never leave a waiting harvester in a state that cannot be saved, checked on every tick"
+state = "implemented"
+issue = 1830
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "random_orders_on_waiting_harvesters_save_on_every_tick"
+
+[[scenario]]
+scope = "A harvester back from the refinery and one whose patch has run out pick ore they can reach, and a patch that runs out sends its last load home"
+state = "implemented"
+issue = 1830
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_miner_returning_from_the_refinery_picks_open_ore"
+
+[[scenario]]
+scope = "With no ore in reach a harvester takes any part load home and then waits 150 ticks before each new look, so three thousand waiting ticks cost a bounded number of searches"
+state = "implemented"
+issue = 1830
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "no_reachable_ore_takes_a_part_load_home_then_waits_with_bounded_searches"
+
+[[scenario]]
+scope = "A waiting harvester sets off when a way opens or ore grows, and stays put when a way opens and closes again before its next look"
+state = "implemented"
+issue = 1830
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_waiting_miner_sets_off_when_a_way_opens_and_stays_when_it_closes_again"
+
+[[scenario]]
+scope = "A player's harvester drives out to ore the player has not seen"
+state = "implemented"
+issue = 1830
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_miner_goes_out_to_ore_its_player_has_not_seen"
+
+[[scenario]]
+scope = "A building the player has not seen does not stop a harvester for good"
+state = "implemented"
+issue = 1830
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_building_its_player_has_not_seen_does_not_stop_a_miner"
+
+[[scenario]]
+scope = "A harvester turns to other ore when its way closes, also when an order named the ore"
+state = "implemented"
+issue = 1830
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_miner_turns_to_other_ore_when_its_way_closes"
+
+[[scenario]]
+scope = "A waiting harvester looks again after its wait of 150 ticks, or at once when told to harvest"
+state = "implemented"
+issue = 1830
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_waiting_miner_looks_again_after_its_wait_or_when_told_to"
+
+[[scenario]]
+scope = "A harvester with a part load waits for a refinery as well as for ore"
+state = "implemented"
+issue = 1830
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_part_load_waits_for_a_refinery_as_well_as_for_ore"
+
+[[scenario]]
+scope = "The hash counts a harvester's wait, and a waiting harvester with a target can be saved"
+state = "implemented"
+issue = 1830
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "the_hash_counts_a_wait_down_and_a_target_does_not_stop_a_save"
+
+[[scenario]]
+scope = "With reachable ore a match saves on every tick while a computer's harvester goes out, loads, and loses its ore or refinery"
+state = "implemented"
+issue = 1830
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_match_with_reachable_ore_saves_through_every_trip_of_a_sent_miner"
+
+[[scenario]]
+scope = "With reachable ore a computer gives its idle harvester the plain order and names no patch"
+state = "implemented"
+issue = 1830
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "with_reachable_ore_a_computer_names_no_patch"
+
+[[scenario]]
+scope = "In a match from before turning vehicles a harvester drops its route when its ore is gone"
+state = "implemented"
+issue = 1830
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "a_match_without_turning_vehicles_drops_the_route_to_ore_that_is_gone"
+
+[[scenario]]
+scope = "A direct harvest order keeps its named patch even when a nearer patch can be reached"
+state = "implemented"
+issue = 1830
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_direct_harvest_order_keeps_its_target"
+
+[[scenario]]
+scope = "Slaves of a Slave Miner work the open patch and never head for the walled one"
+state = "implemented"
+issue = 1830
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "slaves_of_a_slave_miner_work_open_ore"
+
+[[scenario]]
+scope = "Without the new match flag a harvester still picks by distance alone, the flag stays out of older saves, carries its own hash tag, a waiting save is checked on load, and a save on every tick of a change of mind keeps the same match"
+state = "implemented"
+issue = 1830
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "hostile_waiting_saves_are_refused"
+
+[[scenario]]
+scope = "A session with the reachable ore rule keeps the setup key of one without it, saves the flag only in new matches and keeps the saved rule on restart"
+state = "implemented"
+issue = 1830
+groups = ["save-load", "determinism"]
+target = "yr-app --lib"
+test = "reachable_ore_leaves_the_setup_key_alone_and_restart_keeps_it"
+
+[[scenario]]
 scope = "The split shots of Electricbounce and SuperCometP"
 state = "implemented"
 issue = 1804

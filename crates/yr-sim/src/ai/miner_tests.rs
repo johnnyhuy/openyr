@@ -662,3 +662,64 @@ fn ore_runs_out_delivers_the_partial_load_then_waits_for_more() {
     }
     assert!(sim.credits_of(E) > settled, "regrown ore is harvested");
 }
+
+#[test]
+fn with_reachable_ore_a_computer_names_no_patch() {
+    for reachable in [false, true] {
+        let mut sim = walled_world(true);
+        if reachable {
+            sim.enable_reachable_ore();
+        }
+        let id = idle_miner(&mut sim, (16, 5), E);
+        sim.tick = 150;
+        sim.set_ai(Some(flagged()));
+        sim.step(&[]);
+        assert_eq!(harvest_of(&sim, id), Harvest::ToOre(10, 5));
+        let noted = sim.units.iter().find(|u| u.id == id).unwrap().resume_ore;
+        assert_eq!(noted, (!reachable).then_some((10, 5)));
+    }
+}
+
+#[test]
+fn a_match_with_reachable_ore_saves_through_every_trip_of_a_sent_miner() {
+    for ore_goes in [true, false] {
+        let case = format!("ore goes {ore_goes}");
+        let mut sim = walled_world(true);
+        sim.enable_reachable_ore();
+        let id = idle_miner(&mut sim, (16, 5), E);
+        let u = sim.units.iter_mut().find(|u| u.id == id).unwrap();
+        // With a load it would go home first when the ore goes.
+        u.bails = if ore_goes { 0 } else { 15 };
+        u.cargo = i64::from(u.bails) * crate::BAIL_ORE;
+        sim.tick = 148;
+        sim.set_ai(Some(flagged()));
+        let (mut lost, mut done) = (false, false);
+        for tick in 0..1_000 {
+            sim.step(&[]);
+            let saved = sim.save_bytes();
+            assert!(saved.is_ok(), "{case}, tick {tick}: {}", saved.unwrap_err());
+            match harvest_of(&sim, id) {
+                Harvest::Loading(_) if !lost => {
+                    lost = true;
+                    if ore_goes {
+                        let mut grid = sim.terrain().unwrap().clone();
+                        for x in [10, 20] {
+                            grid.set_resource(x, 5, Overlay::None, 0);
+                        }
+                        sim.set_terrain(grid);
+                    } else {
+                        sim.buildings.retain(|b| b.role != Role::Refinery);
+                    }
+                }
+                Harvest::Idle | Harvest::Waiting(_) if lost => {
+                    done = true;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        assert!(done, "{case}: {:?}", harvest_of(&sim, id));
+        let copy = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+        assert_eq!(copy.state_hash(), sim.state_hash());
+    }
+}

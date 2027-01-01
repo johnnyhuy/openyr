@@ -344,11 +344,11 @@ one with part of a load and no ore it can reach goes home with it. A
 miner with no refinery stays where it is even when a replacement is on
 offer, and goes out after the replacement stands.
 
-When the chosen patch finally runs out, the ordinary loop chooses the
-nearest ore again, which can be the one that cannot be reached. The
-miner then waits for it for good, and counts as busy, so the look skips
-it. A miner fresh from the factory does the same, on either side. The
-fault is in the harvester loop and not in this look, and it is #1830.
+In an older match the ordinary loop then chooses the nearest ore when that
+patch runs out, which can be ore that cannot be reached, and the miner waits
+there for good. In a new match the loop itself only picks ore that can be
+reached (#1830, `docs/formats/rules.md`). This look then gives each idle miner
+the plain harvest order and searches for nothing.
 
 The reach check goes through `Routes::can_harvest_at`. A full path search
 for every miner was too slow. On a 200x200 map with eight miners and ore

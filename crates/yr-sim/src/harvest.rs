@@ -2,6 +2,8 @@
 use crate::{garrison, Harvest, PlayerSight, Role, Sim, Unit, OWNER_PLAYER};
 
 #[cfg(test)]
+mod reachable_tests;
+#[cfg(test)]
 mod refinery_tests;
 #[cfg(test)]
 mod tests;
@@ -21,7 +23,21 @@ impl Unit {
     }
 }
 
+/// Ticks a harvester waits before it looks for ore again. It looks on the
+/// tick after them.
+pub(crate) const ORE_WAIT_TICKS: u32 = 150;
+
 impl Sim {
+    /// Send gatherers to ore they can reach in new matches. Older saves
+    /// omit the flag and keep choosing by distance alone.
+    pub fn enable_reachable_ore(&mut self) {
+        self.reachable_ore = true;
+    }
+
+    pub fn uses_reachable_ore(&self) -> bool {
+        self.reachable_ore
+    }
+
     pub(super) fn order_harvest(&mut self, id: u32, cell: Option<(u16, u16)>, sight: PlayerSight) {
         let Some(i) = self
             .units
@@ -50,7 +66,7 @@ impl Sim {
                 }
                 _ => {}
             }
-        } else if u.harvest != Harvest::Idle {
+        } else if !matches!(u.harvest, Harvest::Idle | Harvest::Waiting(_)) {
             return;
         }
         let full = u.bails >= self.carry_limit(i);

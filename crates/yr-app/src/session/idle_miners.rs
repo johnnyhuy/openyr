@@ -2,4 +2,6 @@
 //! lives on the controller in `yr-sim`.
 
 #[cfg(test)]
+mod measure_reachable;
+#[cfg(test)]
 mod tests;
