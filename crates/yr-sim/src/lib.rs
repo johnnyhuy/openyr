@@ -1008,6 +1008,9 @@ pub struct Sim {
     /// nearer patch cannot be reached.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     reachable_ore: bool,
+    /// New attack-move rules, with overrides for hunters' scanning weapons.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    attack_move_ranges: Option<std::collections::BTreeMap<u16, Fix>>,
     #[serde(default, skip_serializing_if = "garrison::Garrisons::empty")]
     garrisons: garrison::Garrisons,
     #[serde(default, skip_serializing_if = "engineer::Engineers::empty")]
@@ -1119,6 +1122,7 @@ impl Sim {
             exploration: None,
             vehicle_turn_rates: None,
             reachable_ore: false,
+            attack_move_ranges: None,
             garrisons: Default::default(),
             engineers: Default::default(),
             demolitions: Default::default(),
@@ -1874,6 +1878,7 @@ impl Sim {
         let hostile = |owner| owner != me.owner && owner != OWNER_NEUTRAL;
         let naval = self.naval.limits(me.kind);
         let hunting = self.hunting_reach(me.kind);
+        let limited_attack_move = self.uses_attack_move_ranges() && me.guard.is_some();
         let mut consider = |id: u32, kind: u16, x: Fix, y: Fix, air: bool| {
             let class = match naval.filter(|_| !air) {
                 Some(_) => self.target_class(kind, (x, y)),
@@ -1886,11 +1891,13 @@ impl Sim {
             let Some(found) = reach((x, y), class) else {
                 return;
             };
-            // A dog or drone sets out after anything in its guard area, not
-            // only what it can already leap at.
-            let near = hunting.map_or(found.in_range, |scan| {
-                i64::from(native::lepton_distance(dx.raw(), dy.raw())) <= scan
-            });
+            let near = if limited_attack_move {
+                self.in_attack_move_range(me, &found, (dx, dy))
+            } else {
+                hunting.map_or(found.in_range, |scan| {
+                    i64::from(native::lepton_distance(dx.raw(), dy.raw())) <= scan
+                })
+            };
             if !near {
                 return;
             }

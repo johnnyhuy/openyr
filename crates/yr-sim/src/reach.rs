@@ -198,6 +198,63 @@ impl Sim {
             .then_some((*reach.weapon, reach.in_range))
     }
 
+    /// Resolve the range-only second weapon of dogs and drones for attack-move.
+    pub fn configure_attack_move_ranges(&mut self, kinds: &[String], rules: &Rules) {
+        self.attack_move_ranges = (!self.uses_legacy_kernels()).then(|| {
+            types(kinds, rules)
+                .into_iter()
+                .filter(|&(kind, _)| self.hunts(kind))
+                .filter_map(|(kind, t)| {
+                    let weapon = rules.weapons.get(t.secondary.as_deref()?)?;
+                    let range = i32::try_from(weapon.range?.to_leptons()).ok()?;
+                    (weapon.never_use && (1..=MAX_WEAPON_RANGE).contains(&range))
+                        .then_some((kind, Fix::from_raw(range)))
+                })
+                .collect()
+        });
+    }
+
+    pub fn uses_attack_move_ranges(&self) -> bool {
+        self.attack_move_ranges.is_some()
+    }
+
+    pub(crate) fn validate_attack_move_ranges(&self) -> Result<(), SaveError> {
+        require(
+            self.attack_move_ranges.as_ref().is_none_or(|ranges| {
+                !self.uses_legacy_kernels()
+                    && ranges.iter().all(|(&kind, range)| {
+                        self.hunts(kind) && (1..=MAX_WEAPON_RANGE).contains(&range.raw())
+                    })
+            }),
+            "invalid attack-move ranges",
+        )
+    }
+
+    pub(crate) fn in_attack_move_range(
+        &self,
+        u: &Unit,
+        reach: &Reach<'_>,
+        (dx, dy): (Fix, Fix),
+    ) -> bool {
+        reach.in_range
+            || (!reach.too_close
+                && self.attack_move_ranges.as_ref().is_some_and(|ranges| {
+                    ranges
+                        .get(&u.kind)
+                        .is_some_and(|&range| weapon_reaches(dx, dy, range, false))
+                }))
+    }
+
+    fn can_keep_attack_move_target(&self, u: &Unit, target: &crate::TargetInfo) -> bool {
+        let Some((mode, w)) = self.armament(u).filter(|(_, w)| w.damage > 0) else {
+            return false;
+        };
+        self.targeting(u, mode, &w)(target.pos, target.class).is_some_and(|reach| {
+            let delta = (target.pos.0 - u.x, target.pos.1 - u.y);
+            self.in_attack_move_range(u, &reach, delta)
+        })
+    }
+
     /// Look up the available slots once per shooter. A dual-weapon
     /// launcher still selects its slot separately for every candidate.
     pub(crate) fn targeting<'a>(
@@ -276,9 +333,16 @@ impl Sim {
         let u = &self.units[index];
         let Some(id) = u.attack else { return };
         // Removal and deployment can retire an ID without a death event.
+        let limited_attack_move = self.uses_attack_move_ranges() && u.guard.is_some();
         if self
             .target_info(id)
-            .map_or(self.uses_field_timing(), |t| self.rejects_target(u, t))
+            .map_or(self.uses_field_timing() || limited_attack_move, |t| {
+                if limited_attack_move {
+                    !self.can_keep_attack_move_target(u, &t)
+                } else {
+                    self.rejects_target(u, t)
+                }
+            })
             || !self.weapon_accepts(u, id, true)
         {
             let u = &mut self.units[index];
@@ -291,6 +355,115 @@ impl Sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn attack_move_resumes_when_a_retreating_target_leaves_range() {
+        use crate::{terrain::Loco, Command, Event, TerrainGrid, OWNER_ENEMY, OWNER_PLAYER};
+
+        let mut sim = Sim::new(42);
+        sim.set_terrain(TerrainGrid::new(0, 0, 26, 18));
+        let rules = Rules::load(&Default::default(), &Default::default());
+        let setup = sim.setup_fingerprint_bytes().unwrap();
+        let earlier_hash = sim.state_hash();
+        sim.configure_attack_move_ranges(&[], &rules);
+        assert_eq!(sim.setup_fingerprint_bytes().unwrap(), setup);
+        assert_ne!(sim.state_hash(), earlier_hash);
+        let (x, y) = crate::garrison::centre((3, 3));
+        let end = crate::garrison::centre((3, 13));
+        let gun = WeaponSpec {
+            source: None,
+            damage: 1,
+            rof_ticks: 4,
+            range: Fix::from_int(3),
+            projectile_speed: Fix::ZERO,
+            verses: [yr_rules::Decimal::ONE; crate::combat::ARMOR_COUNT],
+        };
+        let spawn = |x, weapon| Command::Spawn {
+            kind: 0,
+            x,
+            y,
+            loco: Loco::Track,
+            speed: Fix::ONE,
+            hp: 200,
+            armor: 0,
+            weapon,
+        };
+        sim.step(&[
+            spawn(x, Some(gun)),
+            spawn(x + gun.range, None),
+            Command::AssignOwner {
+                id: 1,
+                owner: OWNER_PLAYER,
+            },
+            Command::AssignOwner {
+                id: 2,
+                owner: OWNER_ENEMY,
+            },
+            Command::AttackMove {
+                id: 1,
+                x: end.0,
+                y: end.1,
+            },
+        ]);
+        assert!(sim.drain_events().iter().any(|e| matches!(
+            e,
+            Event::Fired {
+                shooter: 1,
+                target: 2,
+                ..
+            }
+        )));
+        assert_eq!(sim.units()[0].attack, Some(2));
+        sim.step(&[Command::Move {
+            id: 2,
+            x: Fix::from_int(23),
+            y,
+        }]);
+        assert!(!weapon_reaches(
+            sim.units()[1].x - x,
+            Fix::ZERO,
+            gun.range,
+            false
+        ));
+        let bytes = sim.save_bytes().unwrap();
+        let mut resumed = Sim::from_save_bytes(&bytes).unwrap();
+        let mut direct = resumed.clone();
+        direct.step(&[Command::Attack { id: 1, target: 2 }]);
+        assert_eq!(direct.units()[0].attack, Some(2));
+        assert!(direct.units()[0].guard.is_none());
+        assert!(direct.units()[0].x > x);
+
+        let mut earlier = resumed.clone();
+        earlier.attack_move_ranges = None;
+        let earlier_bytes = earlier.save_bytes().unwrap();
+        let mut earlier = Sim::from_save_bytes(&earlier_bytes).unwrap();
+        assert_eq!(earlier.save_bytes().unwrap(), earlier_bytes);
+        earlier.step(&[]);
+        assert_eq!(earlier.units()[0].attack, Some(2));
+        assert_eq!(earlier.units()[0].guard, Some(end));
+        assert!(earlier.units()[0].x > x);
+        eprintln!("direct attack and the earlier save still pursue the retreating tank");
+
+        sim.step(&[]);
+        resumed.step(&[]);
+        assert_eq!(resumed.state_hash(), sim.state_hash());
+        assert_eq!(resumed.drain_events(), sim.drain_events());
+        let gunner = &sim.units()[0];
+        assert_eq!(
+            gunner.attack,
+            None,
+            "tick {} kept chasing the retreating tank",
+            sim.tick()
+        );
+        assert_eq!(gunner.target, Some(end));
+        assert_eq!(gunner.guard, Some(end));
+        assert_eq!(gunner.x, x);
+        assert!(gunner.y > y);
+        eprintln!(
+            "tick {}: target dropped and gunner resumed the held destination",
+            sim.tick()
+        );
+    }
 
     #[test]
     fn save_rejects_empty_or_unbounded_firing_limits() {

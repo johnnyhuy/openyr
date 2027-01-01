@@ -423,6 +423,8 @@ pub struct WeaponType {
     pub area_fire: bool,
     /// `LimboLaunch=`: the shooter leaves the map and becomes the shot.
     pub limbo_launch: bool,
+    /// `NeverUse=`: lends its range to acquisition and movement.
+    pub never_use: bool,
     pub is_laser: Option<bool>,
     pub laser_duration: Option<i64>,
     pub laser_inner_color: Option<[u8; 3]>,
@@ -1672,6 +1674,7 @@ fn load_weapon(rules: &IniFile, id: &str) -> WeaponType {
         rad_level: int(sec, "RadLevel"),
         area_fire: sec.and_then(|s| s.get_bool("AreaFire")) == Some(true),
         limbo_launch: sec.and_then(|s| s.get_bool("LimboLaunch")) == Some(true),
+        never_use: sec.and_then(|s| s.get_bool("NeverUse")) == Some(true),
         infinite_mind_control: sec.and_then(|s| s.get_bool("InfiniteMindControl")) == Some(true),
         is_laser: sec.and_then(|s| s.get_bool("IsLaser")),
         laser_duration: int(sec, "LaserDuration"),
