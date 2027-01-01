@@ -55,6 +55,7 @@ mod rng;
 mod routes;
 mod split;
 mod suicide;
+mod support;
 mod targets;
 pub use routes::Routes;
 pub mod save;
@@ -866,6 +867,9 @@ pub struct Sim {
     /// Saves without this table keep earlier target acquisition and firing.
     #[serde(default, skip_serializing_if = "suicide::Suicides::empty")]
     suicides: suicide::Suicides,
+    /// Saves without this table keep support buildings inert.
+    #[serde(default, skip_serializing_if = "support::Support::empty")]
+    support: support::Support,
     events: Vec<Event>,
     economies: std::collections::BTreeMap<u8, Economy>,
     ai: Option<ai::ComputerPlayers>,
@@ -977,6 +981,7 @@ impl Sim {
             build_limits: Default::default(),
             splits: Default::default(),
             suicides: Default::default(),
+            support: Default::default(),
             events: Vec::new(),
             economies: std::collections::BTreeMap::new(),
             ai: None,
@@ -1889,7 +1894,7 @@ impl Sim {
                         left -= 1;
                         self.units[i].harvest = Harvest::Unloading(left);
                     } else {
-                        let value = self.units[i].cargo;
+                        let value = self.ore_value(self.units[i].owner, self.units[i].cargo);
                         let economy = self.economies.entry(self.units[i].owner).or_default();
                         economy.add_credits(value);
                         self.units[i].cargo = 0;

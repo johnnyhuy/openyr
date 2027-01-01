@@ -2742,3 +2742,93 @@ fn retail_prism_tower_and_tesla_coil_wind_up_before_firing() {
         [28, 101, 174, 247, 320].map(|tick| (tick, alone * 4))
     );
 }
+
+#[test]
+fn retail_ore_purifier_pays_the_rules_bonus_on_a_delivery() {
+    use yr_sim::{
+        terrain::{Loco, Overlay},
+        Role, TerrainGrid, OWNER_PLAYER,
+    };
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).expect("install opens");
+    let ini = |n: &str| yr_formats::IniFile::parse(&String::from_utf8_lossy(fs.read(n).expect(n)));
+    let rules = Rules::load(&ini("RULESMD.INI"), &ini("ARTMD.INI"));
+    let purifier = rules.techno("GAOREP").expect("GAOREP exists");
+    assert_eq!(purifier.ore_purifier, Some(true));
+    let bonus = rules.globals.purifier_bonus.expect("PurifierBonus exists");
+    let kinds: Vec<String> = ["GAREFN", "GAOREP", "GAPOWR", "CMIN"]
+        .map(String::from)
+        .to_vec();
+    let power = |id: &str| rules.techno(id).and_then(|t| t.power).unwrap_or(0);
+    let strength = |id: &str| rules.techno(id).and_then(|t| t.strength).unwrap_or(500);
+    let run = |with_purifier: bool| -> i64 {
+        let mut sim = Sim::new(9);
+        let mut grid = TerrainGrid::new(0, 0, 24, 24);
+        grid.set_resource(12, 12, Overlay::Ore, 40);
+        sim.set_terrain(grid);
+        sim.configure_support(&kinds, &rules);
+        assert!(sim.has_support());
+        let site = |kind: u16, x: u16, y: u16, id: &str, role: Role| Command::PlaceBuilding {
+            kind,
+            x,
+            y,
+            w: 2,
+            h: 2,
+            hp: strength(id),
+            armor: 0,
+            power: power(id),
+            owner: OWNER_PLAYER,
+            role,
+        };
+        let mut cmds = vec![
+            site(0, 2, 2, "GAREFN", Role::Refinery),
+            site(2, 10, 2, "GAPOWR", Role::Combat),
+            Command::Spawn {
+                kind: 3,
+                x: Fix::from_int(12),
+                y: Fix::from_int(12),
+                loco: Loco::Track,
+                speed: Fix::from_raw(128),
+                hp: strength("CMIN"),
+                armor: 0,
+                weapon: None,
+            },
+        ];
+        if with_purifier {
+            cmds.insert(1, site(1, 6, 2, "GAOREP", Role::Combat));
+        }
+        sim.step(&cmds);
+        let miner = sim.units()[0].id;
+        sim.step(&[
+            Command::AssignOwner {
+                id: miner,
+                owner: OWNER_PLAYER,
+            },
+            Command::AssignRole {
+                id: miner,
+                role: Role::Harvester,
+            },
+            Command::Harvest { id: miner },
+        ]);
+        for _ in 0..30_000 {
+            sim.step(&[]);
+            if let Some(Event::Unloaded { value, .. }) = sim
+                .drain_events()
+                .into_iter()
+                .find(|e| matches!(e, Event::Unloaded { .. }))
+            {
+                assert_eq!(sim.credits(), value);
+                return value;
+            }
+        }
+        panic!("chrono miner delivered ore");
+    };
+    let plain = run(false);
+    let boosted = run(true);
+    assert!(plain > 0, "plain delivery {plain}");
+    assert_eq!(boosted, plain + bonus.mul_int(plain));
+    println!("GAOREP delivery paid {boosted} against {plain} with PurifierBonus {bonus}");
+}

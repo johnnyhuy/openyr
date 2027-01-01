@@ -190,6 +190,27 @@ pub struct TechnoType {
     /// Building `FreeUnit=`: spawned beside it once placed (refinery
     /// harvesters).
     pub free_unit: Option<String>,
+    /// `OrePurifier=yes`: deliveries of the owner earn `PurifierBonus` more.
+    pub ore_purifier: Option<bool>,
+    /// `FactoryPlant=yes`: the owner pays the `*CostBonus` shares below.
+    pub factory_plant: Option<bool>,
+    pub infantry_cost_bonus: Option<Decimal>,
+    pub units_cost_bonus: Option<Decimal>,
+    pub aircraft_cost_bonus: Option<Decimal>,
+    pub buildings_cost_bonus: Option<Decimal>,
+    pub defenses_cost_bonus: Option<Decimal>,
+    /// `Cloning=yes`: infantry the owner trains also leave this building.
+    pub cloning: Option<bool>,
+    /// `CreateUnitSound=`: sound name played when a unit is created here.
+    pub create_unit_sound: Option<String>,
+    /// `Grinding=yes`: own units sent in are destroyed for their `Soylent`.
+    pub grinding: Option<bool>,
+    /// `Soylent=`: credits paid when this object is ground or sold to a grinder.
+    pub soylent: Option<i64>,
+    /// `InfantryAbsorb=yes`: own infantry may enter and add `ExtraPower`.
+    pub infantry_absorb: Option<bool>,
+    /// `ExtraPower=`: power each absorbed infantry adds.
+    pub extra_power: Option<i64>,
     pub refinery: Option<bool>,
     /// `ResourceDestination=`: accepts delivered ore/gems (includes Yuri's
     /// Slave Miner and its deployed refinery, which omit `Refinery=yes`).
@@ -744,6 +765,8 @@ pub struct Globals {
     pub ai_trigger_track_record_coefficient: Option<Decimal>,
     pub base_defences: BaseDefences,
     /// `[General] PrismType=`: the one building type that lends its shot.
+    /// `[General] PurifierBonus`: fraction an ore purifier adds to a delivery.
+    pub purifier_bonus: Option<Decimal>,
     pub prism_type: Option<String>,
     /// `[General] PrismSupportModifier=`: damage each helper adds, as a
     /// fraction of the firing tower's weapon damage.
@@ -1384,6 +1407,29 @@ fn load_techno(
         adjacent: int(sec, "Adjacent"),
         base_normal: sec.and_then(|x| x.get_bool("BaseNormal")),
         free_unit: reference(sec, "FreeUnit"),
+        ore_purifier: sec.and_then(|x| x.get_bool("OrePurifier")),
+        factory_plant: sec.and_then(|x| x.get_bool("FactoryPlant")),
+        infantry_cost_bonus: sec
+            .and_then(|s| s.get("InfantryCostBonus"))
+            .and_then(Decimal::parse),
+        units_cost_bonus: sec
+            .and_then(|s| s.get("UnitsCostBonus"))
+            .and_then(Decimal::parse),
+        aircraft_cost_bonus: sec
+            .and_then(|s| s.get("AircraftCostBonus"))
+            .and_then(Decimal::parse),
+        buildings_cost_bonus: sec
+            .and_then(|s| s.get("BuildingsCostBonus"))
+            .and_then(Decimal::parse),
+        defenses_cost_bonus: sec
+            .and_then(|s| s.get("DefensesCostBonus"))
+            .and_then(Decimal::parse),
+        cloning: sec.and_then(|x| x.get_bool("Cloning")),
+        create_unit_sound: reference(sec, "CreateUnitSound"),
+        grinding: sec.and_then(|x| x.get_bool("Grinding")),
+        soylent: int(sec, "Soylent"),
+        infantry_absorb: sec.and_then(|x| x.get_bool("InfantryAbsorb")),
+        extra_power: int(sec, "ExtraPower"),
         refinery: sec.and_then(|x| x.get_bool("Refinery")),
         resource_destination: sec.and_then(|x| x.get_bool("ResourceDestination")),
         enslaves: reference(sec, "Enslaves"),
@@ -1716,6 +1762,7 @@ fn load_globals(rules: &IniFile) -> Globals {
         ai_trigger_failure_weight_delta: int(g, "AITriggerFailureWeightDelta"),
         ai_trigger_track_record_coefficient: dec(g, "AITriggerTrackRecordCoefficient"),
         base_defences: base_defence::load(rules),
+        purifier_bonus: dec(g, "PurifierBonus"),
         prism_type: reference(g, "PrismType"),
         prism_support_modifier: dec(g, "PrismSupportModifier"),
         prism_support_max: int(g, "PrismSupportMax"),
@@ -1848,6 +1895,49 @@ fn load_houses(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn support_keys_parse_as_written() {
+        let rules = Rules::load(
+            &IniFile::parse(
+                "[General]\nPurifierBonus=.25\n[BuildingTypes]\n0=PURE\n1=PLANT\n2=VATS\n3=GRND\n4=BIO\n\
+[PURE]\nOrePurifier=yes\nPowered=true\n\
+[PLANT]\nFactoryPlant=yes\nInfantryCostBonus=1\nUnitsCostBonus=0.75\nAircraftCostBonus=1\nBuildingsCostBonus=1\nDefensesCostBonus=1\n\
+[VATS]\nCloning=yes\nCreateUnitSound=CloningVatsCreate\n\
+[GRND]\nGrinding=yes\nSoylent=300\n\
+[BIO]\nInfantryAbsorb=yes\nPassengers=5\nExtraPower=100\n",
+            ),
+            &IniFile::parse(""),
+        );
+        assert_eq!(
+            rules.globals.purifier_bonus,
+            Some(Decimal::parse(".25").unwrap())
+        );
+        assert_eq!(rules.techno("PURE").unwrap().ore_purifier, Some(true));
+        let plant = rules.techno("PLANT").unwrap();
+        assert_eq!(plant.factory_plant, Some(true));
+        assert_eq!(
+            plant.units_cost_bonus,
+            Some(Decimal::parse("0.75").unwrap())
+        );
+        assert_eq!(rules.techno("VATS").unwrap().cloning, Some(true));
+        assert_eq!(
+            rules.techno("VATS").unwrap().create_unit_sound.as_deref(),
+            Some("CloningVatsCreate")
+        );
+        assert_eq!(rules.techno("GRND").unwrap().grinding, Some(true));
+        assert_eq!(rules.techno("GRND").unwrap().soylent, Some(300));
+        let bio = rules.techno("BIO").unwrap();
+        assert_eq!(bio.infantry_absorb, Some(true));
+        assert_eq!(bio.passengers, Some(5));
+        assert_eq!(bio.extra_power, Some(100));
+        let plain = Rules::load(
+            &IniFile::parse("[BuildingTypes]\n0=X\n[X]\n"),
+            &IniFile::parse(""),
+        );
+        assert_eq!(plain.techno("X").unwrap().ore_purifier, None);
+        assert_eq!(plain.globals.purifier_bonus, None);
+    }
 
     const RULES: &str = "\
 [InfantryTypes]

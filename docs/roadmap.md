@@ -1278,6 +1278,10 @@ Johnny on 2026-10-31.
 - [x] Interrupt gathering on Stop or a new movement order while keeping
       the cargo. A full miner delivers before resuming collection (#1585).
 - [x] Building placement, harvesting loop (production queues in M5 sidebar)
+- [ ] Give the support buildings their effects in new matches (#1847).
+      The Ore Purifier pays `PurifierBonus` on each delivery. The
+      Industrial Plant, Cloning Vats, Grinder and Bio Reactor follow in
+      the same change.
 - [x] Full-footprint refinery docking (#68, #69): harvesters deliver beside
       the retail 4x3 foundation and retain cargo if their refinery is lost.
       Two retail EB1 deliveries earn 1000 credits; a mid-unload snapshot

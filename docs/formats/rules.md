@@ -2033,6 +2033,24 @@ These checks and the saved integer timer are part of the simulation.
 `Sim::refinery_unloading` reads elapsed ticks for presentation without
 advancing state or changing its hash.
 
+## Support buildings in new matches (#1847)
+
+New matches give five standing buildings their rules effects. A match
+restarted from an older save keeps them inert, because the save carries
+no support table and the state hash and save bytes stay as they were.
+The computer gets the same effects when it owns such a building.
+
+An ore purifier (`OrePurifier=yes`, GAOREP in the installed rules) adds
+`[General] PurifierBonus` to every ore delivery of its owner. The
+installed value is .25, so a 400 credit load pays 500, truncating any
+fraction. The bonus applies once however many purifiers stand, which
+matches the `BuildLimit=1` the type carries. A purifier with
+`Powered=yes` adds nothing while its owner is on low power, because the
+grid cannot run it. Slave miners and Chrono Miners deliver through the
+same unloading step as ordinary harvesters, so both earn the bonus.
+None of this has been compared with the original game. The single
+counting, the low power gate and the truncation are OpenYR choices.
+
 ## Manual gathering orders
 
 A resource click chooses the first deposit of a trip (#1584). In the

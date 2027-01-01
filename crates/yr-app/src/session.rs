@@ -914,6 +914,7 @@ pub struct SetupMode {
     reachable_ore: bool,
     defence_wind_up: bool,
     suicide_rules: bool,
+    support_buildings: bool,
     force_shield: bool,
     powers: Option<bool>,
     walk_out: bool,
@@ -949,6 +950,7 @@ impl From<MatchRules> for SetupMode {
             reachable_ore: true,
             defence_wind_up: true,
             suicide_rules: true,
+            support_buildings: true,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -1040,6 +1042,7 @@ pub(crate) fn load_with_setup(
         reachable_ore: mode.reachable_ore,
         defence_wind_up: mode.defence_wind_up,
         suicide_rules: mode.suicide_rules,
+        support_buildings: mode.support_buildings,
         force_shield: mode.force_shield,
         powers: mode.powers,
         walk_out: mode.walk_out,
@@ -1353,6 +1356,7 @@ struct MatchSetup<'a> {
     reachable_ore: bool,
     defence_wind_up: bool,
     suicide_rules: bool,
+    support_buildings: bool,
     force_shield: bool,
     powers: Option<bool>,
     walk_out: bool,
@@ -1400,6 +1404,7 @@ fn setup_profile(
         reachable_ore,
         defence_wind_up,
         suicide_rules,
+        support_buildings,
         force_shield,
         powers,
         walk_out,
@@ -1904,6 +1909,10 @@ fn setup_profile(
         // Older matches fired Prism Towers and Tesla Coils at once.
         if defence_wind_up {
             sim.configure_defence_wind_ups(&kinds, rules);
+        }
+        // Older matches left support buildings standing idle.
+        if support_buildings {
+            sim.configure_support(&kinds, rules);
         }
         // Part two of #1785 saved ranks that kept the ordinary weapons.
         if elite_weapons {
@@ -3009,6 +3018,7 @@ impl Session {
                 reachable_ore: self.sim.uses_reachable_ore(),
                 defence_wind_up: self.sim.winds_up_defences(),
                 suicide_rules: self.sim.has_suicide_rules(),
+                support_buildings: self.sim.has_support(),
                 force_shield: self.sim.force_shield_enabled(),
                 powers: self.sim.power_profile(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),

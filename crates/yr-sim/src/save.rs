@@ -79,6 +79,7 @@ impl Sim {
         }
         setup.exploration = None;
         setup.vehicle_turn_rates = None;
+        setup.support = Default::default();
         setup.garrisons = Default::default();
         setup.engineers = Default::default();
         setup.transports = Default::default();
@@ -634,6 +635,7 @@ impl Sim {
                 )?;
             }
         }
+        self.validate_support()?;
         self.validate_garrisons()?;
         self.validate_engineers()?;
         self.validate_transports()?;
