@@ -899,6 +899,7 @@ pub struct SetupMode {
     base_defences: bool,
     idle_miners: bool,
     stuck_structures: bool,
+    prism_support: bool,
     force_shield: bool,
     walk_out: bool,
     roll_out: bool,
@@ -927,6 +928,7 @@ impl From<MatchRules> for SetupMode {
             base_defences: true,
             idle_miners: true,
             stuck_structures: true,
+            prism_support: true,
             force_shield: true,
             walk_out: true,
             roll_out: true,
@@ -1010,6 +1012,7 @@ pub(crate) fn load_with_setup(
         base_defences: mode.base_defences,
         idle_miners: mode.idle_miners,
         stuck_structures: mode.stuck_structures,
+        prism_support: mode.prism_support,
         force_shield: mode.force_shield,
         walk_out: mode.walk_out,
         roll_out: mode.roll_out,
@@ -1200,6 +1203,7 @@ pub fn setup(
             base_defences: true,
             idle_miners: true,
             stuck_structures: true,
+            prism_support: true,
             force_shield: true,
             walk_out: true,
             roll_out: true,
@@ -1309,6 +1313,7 @@ struct MatchSetup<'a> {
     base_defences: bool,
     idle_miners: bool,
     stuck_structures: bool,
+    prism_support: bool,
     force_shield: bool,
     walk_out: bool,
     roll_out: bool,
@@ -1349,6 +1354,7 @@ fn setup_profile(
         base_defences,
         idle_miners,
         stuck_structures,
+        prism_support,
         force_shield,
         walk_out,
         roll_out,
@@ -1797,6 +1803,10 @@ fn setup_profile(
         // After the fingerprint, so older saves still find their setup.
         if charge_turrets {
             sim.configure_charge_turrets(&kinds, rules);
+        }
+        // Matches that began before this keep towers firing alone.
+        if prism_support {
+            sim.configure_prism_support(&kinds, rules);
         }
         // Older matches kept a gattling at its first weapon.
         if gattlings {
@@ -2827,6 +2837,7 @@ impl Session {
                 base_defences: self.sim.plans_base_defences(),
                 idle_miners: self.sim.sends_idle_miners(),
                 stuck_structures: self.sim.gives_up_stuck_structures(),
+                prism_support: self.sim.lends_prism_support(),
                 force_shield: self.sim.force_shield_enabled(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
                 roll_out: self
@@ -4238,6 +4249,33 @@ pub(crate) mod save_tests {
             crate::snapshot::restore(&mut restored, &saved).unwrap();
             assert_eq!(restored.sim.splits_shots(), current);
             assert_eq!(restored.restart_mode().split_shots, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_prism_support() {
+        assert!(SetupMode::from(MatchRules::Current).prism_support);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[BuildingTypes]\n0=Tower\n[General]\nPrismType=Tower\nPrismSupportModifier=150%\nPrismSupportMax=8\nPrismSupportDelay=45\n[Tower]\nPrimary=Shot\nSecondary=Support\n[Shot]\nDamage=100\nROF=45\nRange=8\nProjectile=BeamP\nWarhead=BeamWH\nIsLaser=yes\n[Support]\nROF=45\nRange=8\nProjectile=BeamP\nWarhead=Dummy\nIsLaser=yes\n[BeamP]\nInviso=yes\n[BeamWH]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n[Dummy]\nVerses=0%,0%,0%,0%,0%,0%,0%,0%,0%,0%,0%",
+            ),
+            &Default::default(),
+        );
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session
+                    .sim
+                    .configure_prism_support(&["Tower".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.lends_prism_support(), current);
+            assert_eq!(restored.restart_mode().prism_support, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }
