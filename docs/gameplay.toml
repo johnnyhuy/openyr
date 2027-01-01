@@ -6475,12 +6475,28 @@ issue = 1814
 groups = ["combat", "rendering"]
 
 [[scenario]]
-scope = "An ore purifier adds PurifierBonus once to each delivery of its owner in new matches, and nothing while its Powered grid is down"
+scope = "An ore purifier adds PurifierBonus to each delivery of its owner in new matches"
 state = "implemented"
 issue = 1847
 groups = ["movement", "save-load", "determinism"]
 target = "yr-sim --lib"
 test = "purifier_adds_a_quarter_to_every_delivery"
+
+[[scenario]]
+scope = "Two ore purifiers each add PurifierBonus to a delivery, as ModEnc describes. The original game has not been measured"
+state = "implemented"
+issue = 1847
+groups = ["determinism"]
+target = "yr-sim --lib"
+test = "every_purifier_adds_its_own_bonus"
+
+[[scenario]]
+scope = "An ore purifier and an Industrial Plant work without power in Yuri's Revenge, as ModEnc describes. The original game has not been measured"
+state = "implemented"
+issue = 1847
+groups = ["determinism"]
+target = "yr-sim --lib"
+test = "a_purifier_and_a_plant_need_no_power"
 
 [[scenario]]
 scope = "An Industrial Plant charges each category at its own CostBonus once in new matches, and a queued order keeps that price"

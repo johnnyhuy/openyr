@@ -2043,13 +2043,16 @@ The computer gets the same effects when it owns such a building.
 An ore purifier (`OrePurifier=yes`, GAOREP in the installed rules) adds
 `[General] PurifierBonus` to every ore delivery of its owner. The
 installed value is .25, so a 400 credit load pays 500, truncating any
-fraction. The bonus applies once however many purifiers stand, which
-matches the `BuildLimit=1` the type carries. A purifier with
-`Powered=yes` adds nothing while its owner is on low power, because the
-grid cannot run it. Slave miners and Chrono Miners deliver through the
-same unloading step as ordinary harvesters, so both earn the bonus.
-None of this has been compared with the original game. The single
-counting, the low power gate and the truncation are OpenYR choices.
+fraction. Every purifier a player owns adds its own share, so two pay
+600 for that load, and none of them needs power although the type says
+`Powered=true`. Both follow the ModEnc page on `OrePurifier`, which
+gives the count times `PurifierBonus` and notes that power stopped
+mattering with Yuri's Revenge. The installed `AIVirtualPurifiers=4,2,0`
+counts purifiers the same way for computer players and is not read yet
+(#1861). Slave miners and Chrono Miners deliver through the same
+unloading step as ordinary harvesters, so both earn the bonus. None of
+this has been compared with the original game, and the truncation is an
+OpenYR choice.
 
 A factory plant (`FactoryPlant=yes`, NAINDP in the installed rules)
 charges its owner a share of each order instead of the full price. The
@@ -2062,10 +2065,12 @@ price. Build time does not shorten, because the queue keeps the ticks
 the full price bought. An order keeps the price from the tick it was
 queued, so building or losing a plant in between changes nothing for
 work already queued, and cancelling refunds only what that order drew,
-never more than it cost. One plant counts once however many stand. A
-plant with `Powered=yes` would count only while its owner is not on low
-power, under the same choice as the purifier. None of this has been
-compared with the original game.
+never more than it cost. A plant needs no power although the type says
+`Powered=true`, as the ModEnc page on `FactoryPlant` describes. One
+plant counts once however many stand, an OpenYR choice that no
+installed player can reach, since the type has `BuildLimit=1` and
+cannot be captured. None of this has been compared with the original
+game.
 
 Cloning vats (`Cloning=yes`, NACLON in the installed rules) copy each
 infantry unit their owner trains at a barracks. Every standing vats
@@ -2073,7 +2078,8 @@ of that owner makes one copy on the same tick as the original, in
 building id order, with the same type and health, and costs nothing.
 The copies stack without a limit, which the Cloning vat page on the
 Command and Conquer Wiki states directly. A vat with no free exit
-loses only its own copy, and vehicles are never copied. Infantry
+loses only its own copy, and vehicles are never copied. Low power does
+not stop the vats, which ModEnc reports of the original. Infantry
 under a `BuildLimit`, such as Tanya and Boris, are copied as well,
 because the copy is not a new order and the limit counts orders and
 living units rather than births. That last point is an OpenYR choice.

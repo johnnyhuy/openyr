@@ -99,17 +99,22 @@ fn without_configuration_a_purifier_pays_the_plain_value() {
 }
 
 #[test]
-fn an_unpowered_purifier_adds_nothing() {
-    // No plant: the purifier drains 200 and nothing produces.
+fn a_purifier_and_a_plant_need_no_power() {
+    // No power plant: the purifier drains 200 and nothing produces.
     let (mut sim, _) = delivery(true, true, false);
-    assert_eq!(deliver(&mut sim), 400);
+    assert_eq!(sim.power_of(OWNER_PLAYER), (0, 200));
+    assert_eq!(deliver(&mut sim), 500);
+    let mut sim = plant_scene(true, false);
+    sim.step(&[building(2, 13, 1, -200, OWNER_PLAYER, Role::Combat)]);
+    assert_eq!(sim.power_of(OWNER_PLAYER), (0, 200));
+    assert_eq!(sim.support_cost(OWNER_PLAYER, Factory::Vehicle, 1000), 750);
 }
 
 #[test]
-fn two_purifiers_do_not_stack() {
+fn every_purifier_adds_its_own_bonus() {
     let (mut sim, _) = delivery(true, true, true);
     sim.step(&[building(1, 13, 1, -200, OWNER_PLAYER, Role::Combat)]);
-    assert_eq!(deliver(&mut sim), 500);
+    assert_eq!(deliver(&mut sim), 600);
 }
 
 #[test]
@@ -136,7 +141,7 @@ pub(crate) const PLANT_RULES: &str = "\
 [BuildingTypes]\n0=WARF\n1=BARR\n2=PLNT\n3=YARD\n\
 [WARF]\nStrength=1000\n\
 [BARR]\nStrength=1000\n\
-[PLNT]\nStrength=1000\nFactoryPlant=yes\nInfantryCostBonus=0.5\nUnitsCostBonus=0.75\nAircraftCostBonus=1\nBuildingsCostBonus=0.8\nDefensesCostBonus=0.9\n\
+[PLNT]\nStrength=1000\nPowered=yes\nFactoryPlant=yes\nInfantryCostBonus=0.5\nUnitsCostBonus=0.75\nAircraftCostBonus=1\nBuildingsCostBonus=0.8\nDefensesCostBonus=0.9\n\
 [YARD]\nStrength=1000\n";
 
 fn plant_kinds() -> Vec<String> {
@@ -665,7 +670,7 @@ fn every_vat_makes_a_copy_in_building_id_order() {
 #[test]
 fn a_vat_with_no_free_exit_loses_only_its_own_copy() {
     let r = rules(CLONE_RULES);
-    let mut grid = TerrainGrid::from_tiles(
+    let grid = TerrainGrid::from_tiles(
         0,
         0,
         24,

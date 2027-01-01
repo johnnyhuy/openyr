@@ -1216,9 +1216,8 @@ Johnny on 2026-10-31.
   - [ ] Passengers that fire from the Battle Fortress (#1856) and vehicles
         parked in the Tank Bunker (#1859).
   - [ ] Shipyards and ships (#1850), aircraft and jumpjets (#1851).
-- [ ] Give the support buildings their effects (#1847), and let the Spy
-      Satellite, Gap Generator and Psychic Sensor change what each side sees
-      (#1848).
+- [ ] Let the Spy Satellite, Gap Generator and Psychic Sensor change what
+      each side sees (#1848).
 - [ ] Build walls (#1858) and drop crates (#1860).
 - [ ] Offer Easy, Medium and Brutal computer opponents (#1861).
 - [ ] Plan several orders and start them together (#1862).

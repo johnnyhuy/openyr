@@ -3,24 +3,9 @@
 //! earlier behaviour exactly, so every map defaults to `None` and the
 //! table is omitted from saves and hashes while it is empty.
 
-use crate::{Building, Factory, Sim};
+use crate::{Factory, Sim};
 use std::collections::{BTreeMap, BTreeSet};
 use yr_rules::{Decimal, Rules, TechnoKind};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Purifier {
-    pub bonus: Decimal,
-    pub powered: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Plant {
-    /// Infantry, vehicle, building and defence shares, in that order.
-    pub bonuses: [Decimal; 4],
-    pub powered: bool,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -33,9 +18,10 @@ pub(crate) struct Reactor {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Support {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub purifiers: BTreeMap<u16, Purifier>,
+    pub purifiers: BTreeMap<u16, Decimal>,
+    /// Infantry, vehicle, building and defence shares, in that order.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub plants: BTreeMap<u16, Plant>,
+    pub plants: BTreeMap<u16, [Decimal; 4]>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub clones: BTreeSet<u16>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -69,10 +55,9 @@ impl Support {
         }
         h.write_u64(u64::from_be_bytes(*b"SUPPUR01"));
         h.write_u64(self.purifiers.len() as u64);
-        for (&kind, p) in &self.purifiers {
+        for (&kind, bonus) in &self.purifiers {
             h.write_u64(u64::from(kind));
-            h.write_i64(p.bonus.units());
-            h.write_u64(u64::from(p.powered));
+            h.write_i64(bonus.units());
         }
         if !self.clones.is_empty() {
             h.write_u64(u64::from_be_bytes(*b"SUPCLN01"));
@@ -121,12 +106,11 @@ impl Support {
         if !self.plants.is_empty() {
             h.write_u64(u64::from_be_bytes(*b"SUPPLT01"));
             h.write_u64(self.plants.len() as u64);
-            for (&kind, p) in &self.plants {
+            for (&kind, bonuses) in &self.plants {
                 h.write_u64(u64::from(kind));
-                for bonus in p.bonuses {
+                for bonus in bonuses {
                     h.write_i64(bonus.units());
                 }
-                h.write_u64(u64::from(p.powered));
             }
         }
     }
@@ -159,13 +143,7 @@ impl Sim {
                 continue;
             }
             if let (Some(bonus), true) = (bonus, t.ore_purifier == Some(true)) {
-                support.purifiers.insert(
-                    kind,
-                    Purifier {
-                        bonus,
-                        powered: t.powered == Some(true),
-                    },
-                );
+                support.purifiers.insert(kind, bonus);
             }
             if t.infantry_absorb == Some(true) {
                 if let (Some(cap), Some(extra)) = (
@@ -193,15 +171,12 @@ impl Sim {
             if t.factory_plant == Some(true) {
                 support.plants.insert(
                     kind,
-                    Plant {
-                        bonuses: [
-                            sane(t.infantry_cost_bonus),
-                            sane(t.units_cost_bonus),
-                            sane(t.buildings_cost_bonus),
-                            sane(t.defenses_cost_bonus),
-                        ],
-                        powered: t.powered == Some(true),
-                    },
+                    [
+                        sane(t.infantry_cost_bonus),
+                        sane(t.units_cost_bonus),
+                        sane(t.buildings_cost_bonus),
+                        sane(t.defenses_cost_bonus),
+                    ],
                 );
             }
         }
@@ -212,43 +187,23 @@ impl Sim {
         !self.support.empty()
     }
 
-    fn support_grid_online(&self, owner: u8) -> bool {
-        let (supply, load) = self.power_of(owner);
-        supply >= load
-    }
-
-    fn purifier_active(&self, owner: u8) -> bool {
-        self.buildings.iter().any(|b: &Building| {
-            b.owner == owner
-                && b.hp > 0
-                && self
-                    .support
-                    .purifiers
-                    .get(&b.kind)
-                    .is_some_and(|p| !p.powered || self.support_grid_online(owner))
-        })
-    }
-
-    /// What a delivery of `cargo` credits is worth to `owner`. At most one
-    /// purifier counts, however many stand, and the fraction truncates.
+    /// What a delivery of `cargo` credits is worth to `owner`. Every
+    /// standing purifier adds its own bonus, with or without power, and
+    /// the fraction truncates.
     pub(crate) fn ore_value(&self, owner: u8, cargo: i64) -> i64 {
-        if cargo <= 0 || !self.purifier_active(owner) {
-            return cargo.max(0);
-        }
+        let cargo = cargo.max(0);
         let bonus = self
             .buildings
             .iter()
             .filter(|b| b.owner == owner && b.hp > 0)
             .filter_map(|b| self.support.purifiers.get(&b.kind))
-            .map(|p| p.bonus)
-            .next()
-            .unwrap_or(Decimal::ZERO);
+            .fold(Decimal::ZERO, |sum, &bonus| sum.saturating_add(bonus));
         cargo.saturating_add(bonus.mul_int(cargo))
     }
 
     /// What `owner` pays for an order of `factory` at base `cost`. The
-    /// first standing plant counts once. Build time is unchanged, and an
-    /// order keeps the price it queued at.
+    /// first standing plant counts once, with or without power. Build time
+    /// is unchanged, and an order keeps the price it queued at.
     pub fn support_cost(&self, owner: u8, factory: Factory, cost: i64) -> i64 {
         let cost = cost.max(0);
         let slot = match factory {
@@ -261,9 +216,8 @@ impl Sim {
             .buildings
             .iter()
             .filter(|b| b.owner == owner && b.hp > 0)
-            .filter_map(|b| self.support.plants.get(&b.kind))
-            .find(|p| !p.powered || self.support_grid_online(owner))
-            .map_or(Decimal::ONE, |p| p.bonuses[slot]);
+            .find_map(|b| self.support.plants.get(&b.kind))
+            .map_or(Decimal::ONE, |bonuses| bonuses[slot]);
         factor.mul_int(cost).max(0)
     }
 
@@ -279,22 +233,22 @@ impl Sim {
         if self.support.clones.is_empty() {
             return Vec::new();
         }
-        let vats: Vec<(u32, (u16, u16), (u16, u16))> = self
+        let vats: Vec<crate::Building> = self
             .buildings
             .iter()
             .filter(|b| b.owner == owner && b.hp > 0 && self.support.clones.contains(&b.kind))
-            .map(|b| (b.id, b.cell, b.size))
+            .cloned()
             .collect();
         let mut made = Vec::new();
-        for (vats_id, cell, size) in vats {
-            let Some(exit) = self.exit_cell(spec.loco, cell, size) else {
+        for at in vats {
+            let Some(exit) = self.exit_cell(spec.loco, at.cell, at.size) else {
                 continue;
             };
             let id = self.spawn_owned(kind, spec, exit, owner);
             self.events.push(crate::Event::Cloned {
                 id,
                 kind,
-                vats: vats_id,
+                vats: at.id,
             });
             made.push(id);
         }
@@ -507,9 +461,9 @@ impl Sim {
 
     pub(crate) fn validate_support(&self) -> Result<(), crate::save::SaveError> {
         use crate::save::require;
-        for p in self.support.purifiers.values() {
+        for bonus in self.support.purifiers.values() {
             require(
-                (Decimal::ZERO..=Decimal::from_int(10)).contains(&p.bonus),
+                (Decimal::ZERO..=Decimal::from_int(10)).contains(bonus),
                 "invalid purifier",
             )?;
         }
@@ -549,9 +503,9 @@ impl Sim {
                 "invalid bio reactor",
             )?;
         }
-        for p in self.support.plants.values() {
+        for bonuses in self.support.plants.values() {
             require(
-                p.bonuses
+                bonuses
                     .iter()
                     .all(|b| (Decimal::ZERO..=Decimal::from_int(10)).contains(b)),
                 "invalid factory plant",
