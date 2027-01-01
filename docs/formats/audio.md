@@ -967,6 +967,22 @@ check the mixed frames. A separate test routes a move through the installed
 sound bank, mutes speech before stopping, and checks the output returns
 to silence. Spatial attenuation and exact audible comparisons remain open.
 
+## Promotion sounds (#1785)
+
+The [ModEnc veterancy description](https://modenc2.markjfox.net/Veterancy)
+pairs promotion to veteran with `UpgradeVeteranSound` and promotion to
+elite with `UpgradeEliteSound`. OpenYR resolves both names from
+`[AudioVisual]` in the current rules through the effects bus. A missing
+key or sample stays silent.
+
+The audio scene observes local rank changes at simulation ticks, including
+occupants and deployed structures. It requests one cue for the resulting
+rank. A direct jump to elite plays the elite cue once. The initial
+observation, which also covers loading a save, seeds the ranks silently.
+Capturing or creating an already-ranked object also seeds its rank.
+No promotion history enters the simulation or save. The local-player
+scope and centered playback have not been compared with the original.
+
 ## Force Shield sounds and announcer (#687)
 
 Installed `RULESMD.INI` assigns `StartSound=ForceShieldStarting` and

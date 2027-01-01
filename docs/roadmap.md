@@ -1193,8 +1193,11 @@ Johnny on 2026-10-31.
       infantry, Boris's airstrike flare and Virus victim gas clouds (#1814).
 - [ ] Offer the remaining infantry and vehicles that need a new system
       (#1814).
-- [ ] Play the promotion sounds and let units that list `SCATTER` move out
-      of danger (#1785).
+- [x] Play the configured veteran and elite cues on local promotions,
+      including a jump straight to elite. Loading a save stays silent
+      for ranks the player already has (#1785).
+- [ ] Flash a newly elite unit and let units that list `SCATTER` move
+      out of danger (#1785).
 - [x] Give the missiles of an elite `V3`, `DRED` (also `VLAD`) and `BSUB` the
       elite damage and warhead that `[General]` and `[CombatDamage]` give
       them (#1803). Older saves keep ordinary missiles. The rank is taken
