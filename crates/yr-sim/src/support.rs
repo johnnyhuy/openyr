@@ -199,10 +199,12 @@ impl Sim {
         let bonus = self
             .buildings
             .iter()
-            .filter(|b| b.owner == owner && b.hp > 0)
+            .filter(|b| b.owner == owner && b.hp > 0 && b.packing.is_none())
             .filter_map(|b| self.support.purifiers.get(&b.kind))
             .fold(Decimal::ZERO, |sum, &bonus| sum.saturating_add(bonus));
-        cargo.saturating_add(bonus.mul_int(cargo))
+        cargo
+            .saturating_add(bonus.mul_int(cargo))
+            .min(crate::save::MAX_STAT)
     }
 
     /// What `owner` pays for an order of `factory` at base `cost`. The
