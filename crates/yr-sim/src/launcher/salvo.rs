@@ -160,6 +160,14 @@ impl Unit {
         }
     }
 
+    /// Whether more rounds are to follow at the same target.
+    pub(crate) fn mid_salvo(&self) -> bool {
+        let missile = self.rack.as_ref().and_then(|rack| rack.pending);
+        let next = missile.map(|next| next.target);
+        next.or(self.burst.map(|next| next.target()))
+            .is_some_and(|target| self.attack == Some(target))
+    }
+
     /// Count down even while idle. Only a follow-up for the same target
     /// can bypass the weapon cooldown, and only on its scheduled tick.
     pub(crate) fn firing_slot(&mut self) -> Option<Release> {

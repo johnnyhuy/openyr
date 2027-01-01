@@ -784,6 +784,11 @@ fn eb1_builds_allied_bombard_prism_tanks() {
             id: target,
             owner: yr_sim::OWNER_PLAYER,
         },
+        // It points at the target, so it fires on the tick of the order.
+        Command::SetMapUnitFacing {
+            id: tank,
+            facing: 64,
+        },
         Command::Attack { id: tank, target },
     ]);
     let events = session.sim.drain_events();

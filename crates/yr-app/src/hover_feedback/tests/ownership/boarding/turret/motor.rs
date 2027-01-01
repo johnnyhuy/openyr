@@ -82,8 +82,11 @@ fn engine_starts_with_the_first_hull_turn_on_move_attack_move_and_pursuit() {
             assert_eq!(s.sim.tick(), tick);
             let u = s.sim.units().iter().find(|u| u.id == id).unwrap();
             if tick == ORDER {
-                assert_eq!(u.facing, if case == "aim" { 64 } else { 197 });
-                assert_eq!(u.shots, u32::from(case == "aim"));
+                assert_eq!(u.facing, 197);
+            }
+            // Half a turn less 3 is 25 steps of 5. The first is the order's.
+            if case == "aim" {
+                assert_eq!(u.shots > 0, tick >= ORDER + 24, "tick {tick}");
             }
             if (u.x, u.y) != (centre(17), centre(17)) {
                 travel.get_or_insert(tick);

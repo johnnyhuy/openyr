@@ -108,10 +108,12 @@ fn straight_shot_keeps_the_last_steering_step_under_the_turret() {
             assert_eq!(steering, from.wrapping_add_signed(sign * step));
             assert_eq!(sample(&mut fixed, id, phase), (expected, heading, heading));
             assert_eq!((pos, turret), (expected, heading));
+            // A hull that turns under a gun is drawn at one of 64 headings.
+            let drawn = steering.wrapping_add(2) & !3;
             let (parked, _) = approach(
                 "yes",
                 heading,
-                steering,
+                drawn,
                 Order::Parked(i32::from(step) * 8),
                 false,
             );

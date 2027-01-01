@@ -1479,6 +1479,15 @@ pub(crate) fn attack_quarry(
         // Keep the team's common origin and tie break. Different weapons
         // may need different targets within the same objective.
         let shooter = &sim.units[index];
+        // A gun that is turning gets to fire before it hears of another one,
+        // if this step could have chosen its target.
+        if let Some(kept) = sim.kept_target(shooter) {
+            if quarry(sim, argument, defense_kinds, &is_rival).any(|q| q.id == kept) {
+                engaged = true;
+                continue;
+            }
+        }
+        let turns = sim.vehicle_gun_step(shooter).is_some();
         let armament = sim
             .tables_for(shooter)
             .target_rules
@@ -1499,6 +1508,8 @@ pub(crate) fn attack_quarry(
         };
         engaged = true;
         let unit = &mut sim.units[index];
+        // A vehicle that has just changed sides can find itself here.
+        unit.kept = turns.then_some(target).filter(|&t| t != unit.id);
         if unit.attack == Some(target) {
             continue;
         }
@@ -1511,6 +1522,44 @@ pub(crate) fn attack_quarry(
     !engaged
 }
 
+/// Something a step can send its team against.
+struct Quarry {
+    id: u32,
+    cell: (i32, i32),
+    aim: (crate::Fix, crate::Fix),
+    air: bool,
+}
+
+fn quarry<'a>(
+    sim: &'a Sim,
+    argument: i64,
+    defense_kinds: &'a [u16],
+    is_rival: &'a impl Fn(u8) -> bool,
+) -> impl Iterator<Item = Quarry> + 'a {
+    let buildings = (sim.buildings.iter())
+        .filter(move |b| b.hp > 0 && is_rival(b.owner))
+        .filter(move |b| match argument {
+            1 | 2 => true,
+            7 => defense_kinds.contains(&b.kind),
+            _ => false,
+        })
+        .map(|b| Quarry {
+            id: b.id,
+            cell: (i32::from(b.cell.0), i32::from(b.cell.1)),
+            aim: b.centre(),
+            air: false,
+        });
+    let units = (sim.units.iter())
+        .filter(move |u| argument == 1 && u.hp > 0 && is_rival(u.owner))
+        .map(|u| Quarry {
+            id: u.id,
+            cell: (u.x.to_int_floor(), u.y.to_int_floor()),
+            aim: (u.x, u.y),
+            air: u.loco == crate::terrain::Loco::Fly,
+        });
+    buildings.chain(units)
+}
+
 fn nearest_quarry(
     sim: &Sim,
     origin: (i32, i32),
@@ -1520,43 +1569,10 @@ fn nearest_quarry(
     accepts: impl Fn((crate::Fix, crate::Fix), bool) -> bool,
 ) -> Option<u32> {
     let mut best: Option<(i32, u32)> = None;
-    let mut consider = |id: u32, x: i32, y: i32, aim, air| {
-        let dist = (origin.0 - x).abs().max((origin.1 - y).abs());
-        if best.is_none_or(|kept| (dist, id) < kept) && accepts(aim, air) {
-            best = Some((dist, id));
-        }
-    };
-    for building in &sim.buildings {
-        if building.hp <= 0 || !is_rival(building.owner) {
-            continue;
-        }
-        let matches = match argument {
-            1 | 2 => true,
-            7 => defense_kinds.contains(&building.kind),
-            _ => false,
-        };
-        if matches {
-            consider(
-                building.id,
-                i32::from(building.cell.0),
-                i32::from(building.cell.1),
-                building.centre(),
-                false,
-            );
-        }
-    }
-    if argument == 1 {
-        for unit in &sim.units {
-            if unit.hp <= 0 || !is_rival(unit.owner) {
-                continue;
-            }
-            consider(
-                unit.id,
-                unit.x.to_int_floor(),
-                unit.y.to_int_floor(),
-                (unit.x, unit.y),
-                unit.loco == crate::terrain::Loco::Fly,
-            );
+    for q in quarry(sim, argument, defense_kinds, &is_rival) {
+        let dist = (origin.0 - q.cell.0).abs().max((origin.1 - q.cell.1).abs());
+        if best.is_none_or(|kept| (dist, q.id) < kept) && accepts(q.aim, q.air) {
+            best = Some((dist, q.id));
         }
     }
     best.map(|(_, id)| id)

@@ -109,6 +109,7 @@ impl Sim {
             unit.drive_turn = None;
             unit.drive_leg = None;
             unit.turret_aim = None;
+            unit.kept = None;
             unit.refinery = None;
             unit.experience = 0;
             if let Some(weapon) = &mut unit.weapon {
@@ -273,6 +274,13 @@ impl Sim {
                     .is_none_or(|&k| usize::from(k) < rates.len()),
                 "invalid turret kind",
             )?;
+            // Every match that lets its vehicles aim has the newest clock.
+            require(
+                !self.aims_vehicles()
+                    || self.uses_yard_turns()
+                        && self.uses_measured_steering() == rates.contains(&5),
+                "invalid vehicle aim",
+            )?;
         }
         if let Some(g) = &self.terrain {
             g.validate_save()?;
@@ -295,6 +303,7 @@ impl Sim {
         for u in self.units.iter().chain(self.contained_units()) {
             self.validate_rack(u)?;
             self.validate_burst(u)?;
+            self.validate_vehicle_aim(u)?;
             require(
                 u.turret_aim
                     .is_none_or(|aim| self.has_turret(u) && u.facing != aim),

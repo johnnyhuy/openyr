@@ -1118,3 +1118,32 @@ Projectile=Order\nWarhead=Special\n\
     assert_eq!(sim.state_hash(), 0xc3ab_8678_7cf8_33bc);
     assert_eq!(sim.save_bytes().unwrap().len(), 14_556);
 }
+
+#[test]
+fn elite_launchers_that_need_no_aim_do_not_turn_first() {
+    let omni = MISSILES
+        .replace("[DredLauncher]\n", "[DredLauncher]\nOmniFire=yes\n")
+        .replace("[CruiseLauncher]\n", "[CruiseLauncher]\nOmniFire=yes\n");
+    for (kind, tick) in [(V3, 12), (DRED, 1), (VLAD, 1), (BSUB, 1)] {
+        for elite in [false, true] {
+            let (mut sim, rules) = arena_with(&omni, true);
+            sim.set_field_timing(vec![5; KINDS.len()]);
+            sim.enable_measured_steering();
+            sim.enable_yard_turns([]);
+            sim.configure_vehicle_aim(&rules);
+            let (shooter, target, _) = place_shot(&mut sim, &rules, kind, elite, 0);
+            unit_mut(&mut sim, shooter).facing = 0;
+            let order = [Command::Attack {
+                id: shooter,
+                target,
+            }];
+            let fired = (1..=40).find(|&n| {
+                sim.step(if n == 1 { &order } else { &[] });
+                !sim.projectiles().is_empty()
+            });
+            assert_eq!(fired, Some(tick), "{kind} {elite}");
+            let facing = if tick == 1 { 0 } else { 60 };
+            assert_eq!(unit_mut(&mut sim, shooter).facing, facing, "{kind} {elite}");
+        }
+    }
+}

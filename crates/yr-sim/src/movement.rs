@@ -185,6 +185,10 @@ pub(super) enum VehicleTiming {
         nearest_refinery: bool,
         #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
         turret_kinds: BTreeSet<u16>,
+        /// Weapons that need no aim. Older matches omit the list and
+        /// point every vehicle's gun at once.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        free_aim: Option<BTreeSet<u64>>,
     },
 }
 
@@ -356,6 +360,7 @@ impl Sim {
             measured_steering: false,
             nearest_refinery: false,
             turret_kinds: BTreeSet::new(),
+            free_aim: None,
         });
     }
 
@@ -394,7 +399,7 @@ impl Sim {
     /// Whether this unit can aim independently, even when its weapon
     /// currently points in the direction of travel.
     pub fn has_turret(&self, u: &Unit) -> bool {
-        u.loco == Loco::Track
+        matches!(u.loco, Loco::Track | Loco::Ship)
             && self
                 .turret_kinds()
                 .is_some_and(|kinds| kinds.contains(&u.kind))

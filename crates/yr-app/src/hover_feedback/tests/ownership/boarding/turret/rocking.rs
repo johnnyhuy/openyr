@@ -23,7 +23,7 @@ fn scene(line: bool, mode: &str) -> (App, u32) {
             },
             Command::SetMapUnitFacing {
                 id: unit,
-                facing: if offset == 0 && mode == "yes" { 32 } else { 64 },
+                facing: if offset == 0 && mode == "yes" { 34 } else { 64 },
             },
         ]);
     }
@@ -53,8 +53,10 @@ fn rocking_gun_releases_the_flash_line_and_shell_from_the_same_mount() {
     for (line, mode) in [(true, "no"), (false, "no"), (true, "yes"), (false, "yes")] {
         let (mut app, id) = scene(line, mode);
         let mut loaded = None;
+        // Six steps of 5 bring the turret from 34 to 64 on tick 18.
+        let order = if mode == "yes" { 13 } else { 18 };
         for tick in 2..=34 {
-            if tick == 18 {
+            if tick == order {
                 app.pending.push(Command::Attack { id, target: id + 2 });
             }
             app.tick_session();
@@ -78,7 +80,7 @@ fn rocking_gun_releases_the_flash_line_and_shell_from_the_same_mount() {
                 let [lean, side] = s.vehicle_tilt(id);
                 assert_eq!((lean, side), (44, 0));
                 assert_eq!(gun.weapon_facing(), 64);
-                assert_eq!(gun.facing, if mode == "no" { 64 } else { 32 });
+                assert_eq!(gun.facing, if mode == "no" { 64 } else { 34 });
                 let expected = mount(lean);
                 let flash = app
                     .effects
@@ -182,11 +184,12 @@ fn losing_the_gun_preserves_a_visible_shot_but_a_sight_gap_breaks_the_path() {
     for line in [true, false] {
         let (mut app, id) = scene(line, "yes");
         let target = id + 2;
-        for _ in 2..18 {
+        for tick in 2..=18 {
+            if tick == 13 {
+                app.pending.push(Command::Attack { id, target });
+            }
             app.tick_session();
         }
-        app.pending.push(Command::Attack { id, target });
-        app.tick_session();
         let release = app
             .effects
             .active

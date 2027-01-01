@@ -168,6 +168,10 @@ pub(crate) fn unit(h: &mut Hasher, u: &crate::Unit) {
         spin.hash(h);
     }
     h.write_u64(u.attack.map_or(0, u64::from));
+    if let Some(target) = u.kept {
+        h.write_u64(u64::from_be_bytes(*b"TEAMKEPT"));
+        h.write_u64(target.into());
+    }
     h.write_u64(u64::from(u.shots));
     h.write_u64(u.role as u64);
     h.write_u64(u64::from(u.owner));
@@ -421,6 +425,13 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
         h.write_u64(kinds.len() as u64);
         for &kind in kinds {
             h.write_u64(u64::from(kind));
+        }
+    }
+    if let Some(weapons) = sim.free_aim() {
+        h.write_u64(u64::from_be_bytes(*b"AIMFIRST"));
+        h.write_u64(weapons.len() as u64);
+        for &source in weapons {
+            h.write_u64(source);
         }
     }
     sim.crushing.hash(&mut h);

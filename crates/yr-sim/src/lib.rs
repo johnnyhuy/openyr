@@ -631,6 +631,9 @@ pub struct Unit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     spin: Option<gattling::Spin>,
     pub attack: Option<u32>,
+    /// What a computer team chose for a gun that turns, until the next shot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kept: Option<u32>,
     /// Attack-move destination: resume towards it once no hostile is in range.
     guard: Option<(Fix, Fix)>,
     pub shots: u32,
@@ -1062,6 +1065,7 @@ impl Sim {
                         experience: 0,
                         rack: None,
                         burst: None,
+                        kept: None,
                         spin: None,
                         attack: None,
                         guard: None,
@@ -1343,6 +1347,7 @@ impl Sim {
             ai.step(self);
             self.ai = Some(ai);
         }
+        let turrets = self.turret_headings();
         self.advance_yard_turns();
         let first_new_id = self.next_id;
         self.production_phase();
@@ -1431,11 +1436,14 @@ impl Sim {
                 .is_some_and(|r| r.in_range)
             {
                 let turret = self.has_turret(&self.units[i]);
+                let turning = self.vehicle_gun_step(&self.units[i]).is_some();
                 self.units[i].path.clear();
                 let u = &mut self.units[i];
                 u.target = None;
                 u.drive_turn = None;
-                if turret {
+                if turning {
+                    // It turns after the movement phase.
+                } else if turret {
                     u.aim_turret(dx, dy);
                 } else {
                     u.facing = if legacy {
@@ -1458,6 +1466,7 @@ impl Sim {
         self.admit_infantry();
         self.admit_passengers();
         self.resolve_engineers(sight);
+        self.aim_vehicles(&turrets);
         let mut split_budget = Self::split_budget();
         self.fire_phase(&mut split_budget);
         self.projectile_phase(&mut split_budget);
@@ -1465,6 +1474,7 @@ impl Sim {
         self.resolve_death_explosions();
         self.force_shield_phase();
         self.refresh_exploration();
+        self.forget_dropped_targets();
         self.tick += 1;
         self.build_limits.invalidate();
     }
@@ -2186,6 +2196,14 @@ impl Sim {
             let elite = tables.elite;
             let blast = tables.blast(u.kind, mode, secondary, w);
             let second = matches!(release, Some(launcher::Release::FollowUp));
+            // A burst or a pair that has begun goes on, because the gun was
+            // on the target when it did. Any other round waits for the gun.
+            if pending.is_none()
+                && !second
+                && !self.vehicle_on_target(u, reach.weapon, (ex - u.x, ey - u.y))
+            {
+                continue;
+            }
             let (alternate, next) = if launcher.is_none() && burst::travelling(w) {
                 let Some(round) = tables.bursts.round(
                     (u.kind, u.id),
@@ -2213,7 +2231,9 @@ impl Sim {
             // Both units may have moved since acquisition, including on
             // the step that first brings the target into range.
             let (dx, dy) = (ex - u.x, ey - u.y);
-            if self.has_turret(u) {
+            if self.vehicle_gun_step(u).is_some() {
+                // It has turned already.
+            } else if self.has_turret(u) {
                 self.units[i].aim_turret(dx, dy);
             } else if !self.rng.is_legacy() && (dx, dy) != (Fix::ZERO, Fix::ZERO) {
                 // A fixed gun aims with the hull. At point blank range
@@ -2254,6 +2274,7 @@ impl Sim {
             // A shot can change the hull heading after the movement phase.
             u.drive_leg = None;
             u.burst = next;
+            u.kept = None;
             u.shots += 1;
             u.cooldown = w.rof_ticks;
             if let Some(spec) = rack {
@@ -2779,6 +2800,7 @@ impl Sim {
             experience: 0,
             rack: None,
             burst: None,
+            kept: None,
             spin: None,
             attack: None,
             guard: None,

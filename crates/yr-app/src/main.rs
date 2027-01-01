@@ -1556,7 +1556,8 @@ impl App {
                 {
                     continue;
                 }
-                let ((fx, fy), facing) = session.animations.pose(u);
+                let (fx, fy) = session.animations.pose(u).0;
+                let (facing, turret) = session.animations.drawn_headings(u);
                 let (wx, wy) = sprite_anchor(fx, fy);
                 if let Some(host) = u.rolling_out_of() {
                     // Only pair visible entities. A lost factory leaves
@@ -1595,7 +1596,7 @@ impl App {
                     animation: session.animations.get(u.id),
                     empty_rack: sim.missile_rack_empty(u),
                     tilt: session.vehicle_tilt(u.id),
-                    turret: session.animations.turret_pose(u),
+                    turret,
                     charge: sim
                         .unit_reload(u)
                         .map(|reload| yr_render::sprites::ChargeReload {
@@ -3506,6 +3507,11 @@ mod render_tests {
         app.pending.push(Command::AssignOwner {
             id: shooter,
             owner: yr_sim::OWNER_PLAYER,
+        });
+        // It points at the target, so it fires on the tick of the order.
+        app.pending.push(Command::SetMapUnitFacing {
+            id: shooter,
+            facing: 64,
         });
         app.view.zoom = 4.0;
         app.center_world_at(

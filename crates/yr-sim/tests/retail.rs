@@ -729,6 +729,184 @@ fn the_installed_defences_turn_before_they_fire() {
     }
 }
 
+/// The first shot of installed vehicles at a target a quarter turn away.
+#[test]
+fn the_installed_vehicles_turn_before_they_fire() {
+    use yr_sim::{terrain::Loco, TerrainGrid, WeaponSpec, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let ini = fs.read_ini("RULESMD.INI").unwrap();
+    let rules = Rules::load(&ini, &fs.read_ini("ARTMD.INI").unwrap());
+    let kinds: Vec<_> = rules.technos().map(|t| t.id.clone()).collect();
+    let index = |id: &str| kinds.iter().position(|s| s == id).unwrap() as u16;
+    let mut base = Sim::new(42);
+    base.set_terrain(TerrainGrid::new(0, 0, 64, 64));
+    base.configure_target_rules(&kinds, &rules);
+    base.configure_minimum_ranges(&kinds, &rules);
+    base.configure_bursts(&kinds, &rules);
+    base.configure_charge_turrets(&kinds, &rules);
+    base.configure_gattlings(&kinds, &rules);
+    let rate = |id: &String| rules.techno(id).and_then(|t| u8::try_from(t.rot?).ok());
+    base.set_field_timing(kinds.iter().map(|id| rate(id).unwrap_or(0)).collect());
+    base.enable_measured_steering();
+    base.enable_yard_turns([]);
+    base.configure_turrets(&kinds, &rules);
+    // The guns need to turn 60 of the 64. ROT 5 is 5 a tick, ROT 10 is 8 and
+    // ROT 40 is 32. The weapons of the last four need no aim.
+    for (name, cells, loco, turret, first) in [
+        ("HTNK", 4, Loco::Track, true, 12),
+        ("MTNK", 4, Loco::Track, true, 12),
+        ("APOC", 4, Loco::Track, true, 12),
+        ("FV", 5, Loco::Track, true, 12),
+        ("SREF", 5, Loco::Track, true, 12),
+        ("TTNK", 3, Loco::Track, true, 12),
+        ("HTK", 4, Loco::Fly, true, 12),
+        ("HARV", 4, Loco::Track, true, 12),
+        ("YTNK", 4, Loco::Track, true, 8),
+        ("TNKD", 4, Loco::Track, false, 12),
+        ("V3", 9, Loco::Track, false, 12),
+        ("MGTK", 3, Loco::Track, false, 12),
+        ("CAOS", 2, Loco::Track, false, 1),
+        ("MIND", 4, Loco::Track, false, 1),
+        ("DRED", 12, Loco::Track, false, 1),
+        ("AEGIS", 6, Loco::Fly, false, 1),
+    ] {
+        let id = ["Primary", "Weapon1"]
+            .iter()
+            .find_map(|slot| ini.value(name, slot));
+        let weapon = WeaponSpec::trigger(&rules, id.unwrap());
+        for aims in [true, false] {
+            let mut sim = base.clone();
+            if aims {
+                sim.configure_vehicle_aim(&rules);
+            }
+            let spawn = |x, kind, loco, weapon| Command::Spawn {
+                kind,
+                x: Fix::from_int(x),
+                y: Fix::from_int(30),
+                loco,
+                speed: Fix::ZERO,
+                hp: 100_000,
+                armor: 4,
+                weapon,
+            };
+            sim.step(&[
+                spawn(30, index(name), Loco::Track, weapon),
+                Command::AssignOwner {
+                    id: 1,
+                    owner: OWNER_PLAYER,
+                },
+                spawn(30 + cells, index("HTNK"), loco, None),
+            ]);
+            sim.drain_events();
+            let mut orders = &[Command::Attack { id: 1, target: 2 }][..];
+            let shot = (1..=80).find(|_| {
+                sim.step(orders);
+                orders = &[];
+                (sim.drain_events().iter())
+                    .any(|e| matches!(e, yr_sim::Event::Fired { shooter: 1, .. }))
+            });
+            let u = &sim.units()[0];
+            println!("{name} {aims} {shot:?} {} {}", u.facing, u.weapon_facing());
+            assert_eq!(shot, Some(if aims { first } else { 1 }), "{name} {aims}");
+            // A turret leaves the hull at 128, where it appeared.
+            assert_eq!(u.facing == 128, turret || aims && first == 1, "{name}");
+        }
+    }
+}
+
+#[test]
+fn the_installed_elite_launchers_fire_without_turning() {
+    use yr_sim::{terrain::Loco, Event, Rank, TerrainGrid, WeaponSpec};
+    use yr_sim::{OWNER_ENEMY, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    let kinds: Vec<_> = rules.technos().map(|t| t.id.clone()).collect();
+    let index = |id: &str| kinds.iter().position(|s| s == id).unwrap() as u16;
+    let mut base = Sim::new(3);
+    base.set_terrain(TerrainGrid::new(0, 0, 64, 64));
+    base.configure_launchers(&kinds, &rules);
+    base.configure_minimum_ranges(&kinds, &rules);
+    base.configure_bursts(&kinds, &rules);
+    base.configure_target_rules(&kinds, &rules);
+    base.configure_veterancy(&kinds, &rules);
+    base.configure_elite_weapons(&kinds, &rules);
+    base.configure_elite_missiles(&kinds, &rules);
+    let rate = |id: &String| rules.techno(id).and_then(|t| u8::try_from(t.rot?).ok());
+    base.set_field_timing(kinds.iter().map(|id| rate(id).unwrap_or(0)).collect());
+    base.enable_measured_steering();
+    base.enable_yard_turns([]);
+    base.configure_turrets(&kinds, &rules);
+    base.configure_vehicle_aim(&rules);
+    let spawn = |sim: &mut Sim, id: &str, x, owner, hp| {
+        let unit = sim.next_id_peek();
+        let primary = rules.techno(id).unwrap().primary.as_deref();
+        sim.step(&[
+            Command::Spawn {
+                kind: index(id),
+                x: Fix::from_int(x),
+                y: Fix::from_int(30),
+                loco: Loco::Track,
+                speed: Fix::ZERO,
+                hp,
+                armor: 0,
+                weapon: primary.and_then(|w| WeaponSpec::trigger(&rules, w)),
+            },
+            Command::AssignOwner { id: unit, owner },
+        ]);
+        unit
+    };
+    for id in ["DRED", "VLAD", "BSUB"] {
+        let mut sim = base.clone();
+        let ship = spawn(&mut sim, id, 20, OWNER_PLAYER, 100_000);
+        let rank = |sim: &Sim| sim.rank(sim.units().iter().find(|u| u.id == ship).unwrap());
+        // An MCV is worth 3000.
+        for _ in 0..8 {
+            if rank(&sim) == Rank::Elite {
+                break;
+            }
+            let mcv = spawn(&mut sim, "AMCV", 32, OWNER_ENEMY, 1);
+            while sim.units().iter().any(|u| u.id == mcv) {
+                sim.step(&[]);
+                assert!(sim.tick() < 5_000, "{id}");
+            }
+        }
+        assert_eq!(rank(&sim), Rank::Elite, "{id}");
+        for _ in 0..400 {
+            sim.step(&[]);
+        }
+        // The hull points north and the target is in the east. At ROT 1
+        // it would take 60 ticks to come round.
+        sim.step(&[Command::SetMapUnitFacing {
+            id: ship,
+            facing: 0,
+        }]);
+        let target = spawn(&mut sim, "HTNK", 32, OWNER_ENEMY, 1_000_000);
+        let mut events = sim.drain_events();
+        sim.step(&[Command::Attack { id: ship, target }]);
+        events.extend(sim.drain_events());
+        assert!(
+            (events.iter()).any(|e| matches!(
+                e,
+                Event::Fired { shooter, elite: true, .. } if *shooter == ship
+            )),
+            "{id}"
+        );
+        let hull = sim.units().iter().find(|u| u.id == ship).unwrap().facing;
+        assert_eq!(hull, 0, "{id}");
+    }
+}
+
 #[test]
 fn retail_instant_defences_distinguish_conventional_fire_from_special_abilities() {
     use yr_sim::{terrain::Loco, Role, TerrainGrid, OWNER_ENEMY, OWNER_PLAYER};

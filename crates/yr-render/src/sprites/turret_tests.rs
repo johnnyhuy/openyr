@@ -851,8 +851,8 @@ fn retail_gun_sweep_cost() {
 }
 
 /// Forty guns and a hundred tanks that all sweep, at four frames a tick for
-/// 200 ticks. A moving heading is rounded to `grid`, and `drive` turns the
-/// hulls as well.
+/// 200 ticks. A moving gun is rounded to `grid`. With `drive` a
+/// quarter of the hulls turn as well.
 #[test]
 #[ignore = "manual timing of the installed guns; run in release"]
 fn retail_crowd_sweep_cost() {
@@ -871,11 +871,13 @@ fn retail_crowd_sweep_cost() {
         (8_192, 4, true),
     ] {
         // Back and forth over a different arc for each gun.
-        let heading = |n: usize, step: f64, frame: usize| {
+        let exact = |n: usize, step: f64, frame: usize| {
             let arc = 40. + (n * 37 % 90) as f64;
             let way = (n * 53) as f64 + step * frame as f64 / 4.;
-            let at = (n * 71) as f64 + arc - (way % (2. * arc) - arc).abs();
-            ((at / f64::from(grid)).round() * f64::from(grid)) as usize as u8
+            (n * 71) as f64 + arc - (way % (2. * arc) - arc).abs()
+        };
+        let heading = |n: usize, step: f64, frame: usize| {
+            ((exact(n, step, frame) / f64::from(grid)).round() * f64::from(grid)) as usize as u8
         };
         // The fastest of five runs leaves out what else the computer does.
         let mut times = vec![[f64::MAX; 2]; FRAMES];

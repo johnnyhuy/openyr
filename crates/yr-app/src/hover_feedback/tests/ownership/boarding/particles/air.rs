@@ -141,6 +141,10 @@ fn retail_air_target_uses_the_secondary_projectile_and_report() {
                 id: shooter,
                 owner: OWNER_PLAYER,
             },
+            Command::SetMapUnitFacing {
+                id: shooter,
+                facing: 64,
+            },
             spawn(x + 3, loco, None),
         ]);
         s.sim.drain_events();

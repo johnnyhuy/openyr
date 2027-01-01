@@ -2279,15 +2279,17 @@ alter simulation hashes or saves. See [structure turrets](vxl.md#structure-turre
 
 In a new match a structure's gun turns towards its target and holds its fire
 until it points there.
-[ModEnc on `ROT`](https://modenc.renegadeprojects.com/ROT) says the value is the rate of turn of the object and its turret, that
-buildings turn at once at `ROT=0`, and that 0 is the default.
+[ModEnc on `ROT`](https://modenc.renegadeprojects.com/ROT) says the value is
+the rate of turn of the object and its turret, that buildings turn at once at
+`ROT=0`, and that 0 is the default.
 [ModEnc on `Turret`](https://modenc.renegadeprojects.com/Turret) says it
 defaults to yes on structures. So a structure's gun turns when `Turret` is not
 `no` and `ROT` is above zero.
 
 The guns share the clock of the hulls in
-[vehicle movement](#vehicle-movement-885-to-888), the measured variant of new matches included. Only its value at `ROT=5` was
-ever timed, on a vehicle. The others are the older estimate of four fifths.
+[vehicle movement](#vehicle-movement-885-to-888), the measured variant of new
+matches included. Only its value at `ROT=5` was ever timed, on a vehicle. The
+others are the older estimate of four fifths.
 
 | Structure | `Turret` | `ROT` | Units a tick | Ticks to the first shot after a quarter turn |
 | --- | --- | ---: | ---: | ---: |
@@ -2374,6 +2376,88 @@ range before it comes round.
 The rate is part of the match. An older match has no rates in its gun table,
 so it keeps its bytes and hash, its guns point at once, and a restart does not
 add any. `TurretRotateSound` on the cannon is not played.
+
+### Vehicle guns that turn before they fire
+
+In a new match a vehicle turns its gun at `ROT` and holds its fire until the
+gun points at the target (#1784). `Turret=yes` turns the turret. A fixed gun
+turns the whole hull. The clock, the 4 units of tolerance, the half turn, the
+burst, the reload, the gattling timer and the target on top are the same as
+for [structures](#structure-guns-that-turn-before-they-fire), in the same
+code. `ROT=5` is 5 units a tick, so a half turn takes 26 ticks and the first
+shot after a quarter turn leaves on tick 12.
+
+[ModEnc on `OmniFire`](https://modenc.renegadeprojects.com/OmniFire) says that
+a weapon with it fires without turning to its target, whatever way the unit
+or its turret faces. Such a weapon needs no aim here and turns no hull. An
+elite's missile has an identity of its own and is free of aim with the weapon
+that launches it. The installed rules have 16 such weapons, which are
+`ASWLauncher`, `BlackHawkCannon`, `BlackHawkCannonE`, `BlimpBomb`,
+`BlimpBombE`, `BlimpBombEffect`, `ChaosAttack`, `CruiseLauncher`, `DiskDrain`,
+`DiskLaser`, `DiskLaserE`, `DredLauncher`, `HornetLauncher`, `Medusa`,
+`MedusaE` and `MultipleMindControlTank`. None of the structures above fires
+one.
+
+| Vehicle | Gun | `ROT` | First shot after a quarter turn |
+| --- | --- | ---: | ---: |
+| `HTNK`, `MTNK`, `APOC`, `FV`, `SREF`, `TTNK`, `HTK`, `HARV` | turret | 5 | 12 |
+| `YTNK` | turret | 10 | 8 |
+| `V3`, `TNKD`, `MGTK` | hull | 5 | 12 |
+| `CAOS`, `MIND`, `DRED`, `AEGIS` | needs no aim | 40, 5, 1, 1 | 1 |
+
+These are choices as well, and none has been compared with the original game.
+
+- Hull and turret turn on their own. A turret follows the target of an order
+  while the vehicle drives, in range or not, so it can be round on arrival.
+- Without a target the turret goes back to the front of the hull at its own
+  rate. It does not wait first.
+- A fixed gun turns the hull once the target is in range. The vehicle stops
+  the turn of its drive there and starts from that heading.
+- The second missile of a pair leaves without another check.
+- A repair arm turns to what it repairs, like a gun.
+- Infantry, aircraft, and vehicles without a `ROT` point at once, as before.
+  Ships turn like other vehicles.
+
+Vehicles keep the target they have, so two targets that trade places do not
+stop them. The scripts of computer teams were the exception. They pick the
+nearest target again on every tick, and two targets that traded places every
+other tick got no shot at all in 400 ticks. A script now leaves a vehicle the
+target it chose until the next shot, as long as the vehicle can hit it and
+the same step of the script could choose it. A team sent against structures
+gives up a unit at once. A shot ends the choice whatever the gun or the rank
+is afterwards, and so does any other order or the loss of the target. A burst
+or a pair of missiles that has begun goes on first, also with a weapon that
+needs no aim. Between shots such a weapon leaves the script free to choose on
+every tick.
+
+A target can stay ahead of a gun by circling a little faster than the gun
+turns. On a perfect circle at 5.06 units a tick a gun with `ROT=5` waited
+1,944 ticks, and closer to 5 it waits longer still. Below its own rate it
+catches up, and a faster target meets it coming round the other way. No
+vehicle drives such a circle. Against one that drives round corners at Speed
+10, one to six cells away, the longest wait was 42 ticks. A gun at `ROT=1`
+waited up to 538 ticks there. No installed vehicle has such a gun that needs
+to aim.
+
+Six hundred whole computer matches on five installed maps, up to 24,000 ticks
+each, were played with the structure rule alone and again with both rules.
+
+| | Vehicles point at once | Vehicles turn first |
+| --- | ---: | ---: |
+| Matches with a winner | 494 | 508 |
+| Median length in ticks | 6,375 | 6,500 |
+| Mean length in ticks | 8,164 | 7,960 |
+| Shots | 703,535 | 695,655 |
+| Units and structures lost | 43,152 | 40,820 |
+
+The same side won 427 of them. In the last 1,000 ticks of the others no unit
+spent the whole time on the way to a target, so none went round one for ever.
+
+A new match keeps the weapons that need no aim in its movement profile. An
+older match has no such list, keeps its bytes and hash, points its guns at
+once, and does not get the list on a restart. A list beside an older clock is
+refused, and so is one that differs from the rules in use. What a team chose
+is saved with the vehicle, and absent when there is no such choice.
 
 ## Unreachable route checks (#1828)
 

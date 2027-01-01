@@ -527,8 +527,10 @@ Johnny on 2026-10-31.
       (#1818, part 2). Older saves keep guns that jump. The tolerance and
       the other [choices](formats/rules.md#structure-guns-that-turn-before-they-fire)
       have not been compared with the original game.
-- [ ] Turn vehicle turrets, and the hulls of vehicles without one, at `ROT`
-      before firing (#1784).
+- [x] Turn vehicle turrets, and the hulls of vehicles without one, at `ROT`
+      before firing, in new matches (#1784). Older saves keep guns that jump.
+      The [choices](formats/rules.md#vehicle-guns-that-turn-before-they-fire)
+      have not been compared with the original game.
 - [x] Play the [yard crane](formats/shp.md#yard-placement-animation-1210)
       once on accepted placement from either page (#1210, #6). Keep the
       idle pose through payment and Ready. Resume mid-motion on load.

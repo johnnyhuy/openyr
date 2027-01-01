@@ -55,6 +55,10 @@ fn retail_gattling_tank_changes_its_report_with_the_stage() {
                 id: tank,
                 owner: OWNER_PLAYER,
             },
+            Command::SetMapUnitFacing {
+                id: tank,
+                facing: 64,
+            },
             spawn(x + 1, loco, None),
         ]);
         s.sim.drain_events();

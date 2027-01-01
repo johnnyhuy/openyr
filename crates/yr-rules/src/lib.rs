@@ -310,6 +310,8 @@ pub struct WeaponType {
     pub speed: Option<i64>,
     pub burst: Option<i64>,
     pub missile: Option<Missile>,
+    /// Fires without turning towards its target.
+    pub omni_fire: bool,
     pub is_laser: Option<bool>,
     pub laser_duration: Option<i64>,
     pub laser_inner_color: Option<[u8; 3]>,
@@ -1433,6 +1435,7 @@ fn load_weapon(rules: &IniFile, id: &str) -> WeaponType {
         speed: int(sec, "Speed"),
         burst: int(sec, "Burst"),
         missile: None,
+        omni_fire: sec.and_then(|s| s.get_bool("OmniFire")) == Some(true),
         is_laser: sec.and_then(|s| s.get_bool("IsLaser")),
         laser_duration: int(sec, "LaserDuration"),
         laser_inner_color: rgb(sec, "LaserInnerColor"),
