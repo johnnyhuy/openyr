@@ -560,31 +560,33 @@ mod tests {
         }
         let dir = dir.to_str().unwrap();
         let mut app = new_app(dir.into(), "EB1.MMX".into(), 1);
-        let older = yr_app::match_config::MatchConfig {
-            roster: 0,
-            ..Default::default()
-        };
-        let session =
-            yr_app::session::load_with_config(dir, "EB1.MMX", 42, Default::default(), older)
-                .unwrap();
-        // Committing a loaded match copies its settings to the setup page.
-        app.menu.setup.config = session.match_config.clone();
-        app.session = Some(session);
-        let (job, _sender, _) = LoadJob::channel(Page::SinglePlayer);
-        app.load_job = Some(job);
-        // A request waits in the queue while a cancelled one finishes.
-        app.menu.front = true;
-        app.open_menu(Page::Loading);
-        app.apply_menu_effect(Effect::CancelLoad);
-        let mut queue = |front, kind| {
-            app.menu.front = front;
-            app.start_load(kind);
-            let request = app.load_job.as_ref().unwrap().next.as_ref().unwrap();
-            assert_eq!(request.config, request.status.config);
-            request.config.roster
-        };
-        assert_eq!(queue(true, LoadKind::Match(None)), CURRENT_ROSTER);
-        assert_eq!(queue(false, LoadKind::Match(None)), 0, "restart");
+        for prior in [0, 1] {
+            let older = yr_app::match_config::MatchConfig {
+                roster: prior,
+                ..Default::default()
+            };
+            let session =
+                yr_app::session::load_with_config(dir, "EB1.MMX", 42, Default::default(), older)
+                    .unwrap();
+            // Committing a loaded match copies its settings to the setup page.
+            app.menu.setup.config = session.match_config.clone();
+            app.session = Some(session);
+            let (job, _sender, _) = LoadJob::channel(Page::SinglePlayer);
+            app.load_job = Some(job);
+            // A request waits in the queue while a cancelled one finishes.
+            app.menu.front = true;
+            app.open_menu(Page::Loading);
+            app.apply_menu_effect(Effect::CancelLoad);
+            let mut queue = |front, kind| {
+                app.menu.front = front;
+                app.start_load(kind);
+                let request = app.load_job.as_ref().unwrap().next.as_ref().unwrap();
+                assert_eq!(request.config, request.status.config);
+                request.config.roster
+            };
+            assert_eq!(queue(true, LoadKind::Match(None)), CURRENT_ROSTER);
+            assert_eq!(queue(false, LoadKind::Match(None)), prior, "restart");
+        }
     }
 
     #[test]
