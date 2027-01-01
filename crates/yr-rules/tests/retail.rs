@@ -630,6 +630,20 @@ fn crushing_flags_match_the_installed_types() {
         .filter_map(|t| Some((t.id.as_str(), t.crushable, t.deployed_crushable?)))
         .collect();
     assert_eq!(deployed, [("GGI", Some(true), false)]);
+    let flagged = |flag: fn(&yr_rules::TechnoType) -> Option<bool>| {
+        let mut ids: Vec<_> = rules
+            .technos()
+            .filter(|t| flag(t) == Some(true))
+            .map(|t| t.id.as_str())
+            .collect();
+        ids.sort_unstable();
+        ids
+    };
+    assert_eq!(flagged(|t| t.omni_crusher), ["BFRT"]);
+    assert_eq!(
+        flagged(|t| t.omni_crush_resistant),
+        ["AMCV", "BFRT", "DNOA", "PCV", "SMCV", "SMIN"]
+    );
 }
 
 #[test]

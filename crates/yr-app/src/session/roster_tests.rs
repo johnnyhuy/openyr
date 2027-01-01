@@ -486,6 +486,69 @@ fn installed_infantry_firing_points_follow_primary_fire_flh() {
     }
 }
 
+/// The Battle Fortress is not on the build list yet, so this drives one over
+/// an open field with the installed rules instead of starting a match.
+#[test]
+fn an_installed_battle_fortress_drives_over_all_but_the_resistant_types() {
+    use yr_sim::{Event, OWNER_ENEMY, OWNER_PLAYER};
+    let Some(directory) = installed() else { return };
+    let inputs = Inputs::open(&directory, MAP);
+    let kinds = ["BFRT", "HTNK", "SHK", "E2", "SMCV"].map(String::from);
+    let centre = |cell: i32| Fix::from_int(cell) + Fix::from_raw(128);
+    let drive = |omni: bool| {
+        let mut sim = Sim::new(42);
+        sim.set_terrain(yr_sim::TerrainGrid::new(0, 0, 24, 12));
+        sim.set_field_timing(vec![5, 5, 0, 0, 5]);
+        sim.configure_crushing(&kinds, &inputs.rules);
+        if omni {
+            sim.configure_omni_crushing(&kinds, &inputs.rules);
+        }
+        let mut commands = Vec::new();
+        for (kind, x) in [(0u16, 2), (1, 5), (2, 8), (3, 11), (4, 14)] {
+            let id = u32::from(kind) + 1;
+            let foot = matches!(kind, 2 | 3);
+            commands.extend([
+                Command::Spawn {
+                    kind,
+                    x: centre(x),
+                    y: centre(5),
+                    loco: if foot { Loco::Foot } else { Loco::Track },
+                    speed: Fix::from_raw(102),
+                    hp: 600,
+                    armor: 0,
+                    weapon: None,
+                },
+                Command::AssignOwner {
+                    id,
+                    owner: if kind == 0 { OWNER_PLAYER } else { OWNER_ENEMY },
+                },
+                Command::SetMapUnitFacing { id, facing: 64 },
+            ]);
+        }
+        sim.step(&commands);
+        sim.drain_events();
+        sim.step(&[Command::Move {
+            id: 1,
+            x: centre(18),
+            y: centre(5),
+        }]);
+        let mut run_over = Vec::new();
+        for _ in 0..400 {
+            run_over.extend(sim.drain_events().into_iter().filter_map(|e| match e {
+                Event::Crushed { kind, by: 1, .. } => Some(kinds[usize::from(kind)].as_str()),
+                _ => None,
+            }));
+            sim.step(&[]);
+        }
+        let left: Vec<u16> = sim.units().iter().map(|u| u.kind).collect();
+        (left, run_over)
+    };
+    // The Tesla Trooper says Crushable=no, and the MCV resists.
+    assert_eq!(drive(true), (vec![0, 4], vec!["HTNK", "SHK", "E2"]));
+    // Without the rule it steers around the tank and misses everyone.
+    assert_eq!(drive(false), (vec![0, 1, 2, 3, 4], vec![]));
+}
+
 /// One of the setups that `load` can rebuild for a save.
 #[derive(Clone, Copy)]
 struct Older {
