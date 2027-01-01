@@ -614,6 +614,7 @@ fn a_bomb_stays_on_a_vehicle_that_deploys_and_packs_up() {
             role: Role::ConstructionYard,
             adjacent: 2,
             base_normal: true,
+            water_bound: false,
             free_unit: None,
             slaves: None,
         },

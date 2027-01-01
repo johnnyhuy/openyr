@@ -183,13 +183,6 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
         let r4 = catalog(&fs, &rules, country, 4, &["PACK"]);
         assert_eq!(ids(&r4)[..r3.len()], ids(&r3), "{country:?}");
         assert_eq!(ids(&r4)[r3.len()..], minds, "{country:?}");
-        let r5 = catalog(&fs, &rules, country, 5, &["PACK"]);
-        assert_eq!(ids(&r5)[..r4.len()], ids(&r4), "{country:?}");
-        assert_eq!(ids(&r5)[r4.len()..], bombers, "{country:?}");
-        assert!(r5[r4.len()..]
-            .iter()
-            .all(|slot| slot.factory == Factory::Infantry
-                && slot.category == BuildCategory::Infantry));
         for slot in &r4[r3.len()..] {
             let (factory, category) = if slot.id == "MIND" {
                 (Factory::Vehicle, BuildCategory::Vehicles)
@@ -215,6 +208,13 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
             (r5[r4.len() + 1].factory, r5[r4.len() + 1].category),
             (Factory::Naval, BuildCategory::Vehicles)
         );
+        let r6 = catalog(&fs, &rules, country, 6, &["PACK"]);
+        assert_eq!(ids(&r6)[..r5.len()], ids(&r5), "{country:?}");
+        assert_eq!(ids(&r6)[r5.len()..], bombers, "{country:?}");
+        assert!(r6[r5.len()..]
+            .iter()
+            .all(|slot| slot.factory == Factory::Infantry
+                && slot.category == BuildCategory::Infantry));
     }
     // Every earlier list is the same list, not only the same names.
     let text = |country, roster, len| {
@@ -229,6 +229,7 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
     assert_eq!(text(Country::Cuba, 3, 5), text(Country::Cuba, 4, 5));
     assert_eq!(text(Country::Germany, 4, 11), text(Country::Germany, 5, 11));
     assert_eq!(text(Country::Yuri, 4, 5), text(Country::Yuri, 5, 5));
+    assert_eq!(text(Country::Cuba, 5, 7), text(Country::Cuba, 6, 7));
 }
 
 #[test]
@@ -1209,6 +1210,7 @@ fn a_new_match_keeps_the_longer_list_through_saves_and_restarts() {
         (Country::Yuri, CURRENT_ROSTER, true),
         (Country::Cuba, 3, true),
         (Country::Cuba, 4, true),
+        (Country::Cuba, 5, true),
         (Country::Cuba, 2, true),
         (Country::Cuba, CURRENT_ROSTER, true),
         (Country::Libya, CURRENT_ROSTER, false),
@@ -1233,9 +1235,11 @@ fn a_new_match_keeps_the_longer_list_through_saves_and_restarts() {
         } else if country == Country::Cuba {
             assert_eq!(ids(&start.buildables).contains(&"V3"), roster >= 3);
             assert_eq!(ids(&start.buildables).contains(&"TERROR"), roster >= 3);
+            assert_eq!(ids(&start.buildables).contains(&"IVAN"), roster >= 6);
         } else {
             assert_eq!(ids(&start.buildables).contains(&"V3"), roster >= 3);
             assert_eq!(ids(&start.buildables).contains(&"DTRUCK"), roster >= 3);
+            assert_eq!(ids(&start.buildables).contains(&"IVAN"), roster >= 6);
         }
         snapshot::save(&start, &path).unwrap();
         let loaded = snapshot::load(root, MAP, &path).unwrap();
@@ -1374,7 +1378,8 @@ fn the_computer_offers_the_same_builds_with_either_list() {
         assert_eq!(trace(2), r0, "{country:?} roster 2");
         assert_eq!(trace(3), r0, "{country:?} roster 3");
         assert_eq!(trace(4), r0, "{country:?} roster 4");
-        assert_eq!(trace(CURRENT_ROSTER), r0, "{country:?} roster 5");
+        assert_eq!(trace(5), r0, "{country:?} roster 5");
+        assert_eq!(trace(CURRENT_ROSTER), r0, "{country:?} roster 6");
     }
 }
 

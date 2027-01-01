@@ -469,20 +469,20 @@ mod tests {
 
     #[test]
     fn a_missing_roster_is_the_first_list_and_stays_missing() {
-        assert_eq!(CURRENT_ROSTER, 5);
+        assert_eq!(CURRENT_ROSTER, 6);
         assert_eq!(MatchConfig::default().roster, CURRENT_ROSTER);
         assert_eq!(MatchConfig::free_for_all().roster, CURRENT_ROSTER);
         assert_eq!(MatchConfig::implicit().roster, 0);
         let new = serde_json::to_string(&MatchConfig::default()).unwrap();
-        assert!(new.contains("\"roster\":5"), "{new}");
-        for earlier in [1u8, 2u8, 3u8, 4u8] {
-            let text = new.replace("\"roster\":5", &format!("\"roster\":{earlier}"));
+        assert!(new.contains("\"roster\":6"), "{new}");
+        for earlier in [1u8, 2u8, 3u8, 4u8, 5u8] {
+            let text = new.replace("\"roster\":6", &format!("\"roster\":{earlier}"));
             let loaded: MatchConfig = serde_json::from_str(&text).unwrap();
             assert_eq!(loaded.roster, earlier);
             assert!(loaded.validate().is_ok());
             assert_eq!(serde_json::to_string(&loaded).unwrap(), text);
         }
-        let old = new.replace("\"roster\":5,", "");
+        let old = new.replace("\"roster\":6,", "");
         let loaded: MatchConfig = serde_json::from_str(&old).unwrap();
         assert_eq!(loaded.roster, 0);
         assert!(loaded.validate().is_ok());
