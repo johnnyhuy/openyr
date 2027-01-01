@@ -339,7 +339,7 @@ impl Cue {
                         && site.valid(sim, seen)
                         && site.foundation.centre() == (self.x, self.y)
                 }
-                Source::Impact { target, damage, .. } => valid_id(target) && damage > 0,
+                Source::Impact { target, damage, .. } => target < sim.next_id_peek() && damage > 0,
             }
     }
 
@@ -412,14 +412,16 @@ impl Cue {
             } => (
                 bank.impact_effect(weapon, damage)?,
                 None,
-                host(target).map(|s| s.foundation),
+                (target != 0)
+                    .then(|| host(target).map(|s| s.foundation))
+                    .flatten(),
             ),
         };
         bank.effect_alive(&name, sim.tick().checked_sub(self.born)?)
             .then_some(Effect {
                 shooter: None,
                 impact_target: match self.source {
-                    Source::Impact { target, .. } => Some(target),
+                    Source::Impact { target, .. } if target != 0 => Some(target),
                     _ => None,
                 },
                 offset,

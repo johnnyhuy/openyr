@@ -121,7 +121,9 @@ impl Feedback {
             return;
         }
         let target = commands.first().and_then(|command| match *command {
-            Command::Move { x, y, .. } | Command::AttackMove { x, y, .. } => Some(Target::Ground(
+            Command::Move { x, y, .. }
+            | Command::AttackMove { x, y, .. }
+            | Command::AttackGround { x, y, .. } => Some(Target::Ground(
                 x.raw() as f32 / 256.0,
                 y.raw() as f32 / 256.0,
             )),

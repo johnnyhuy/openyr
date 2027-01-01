@@ -1,9 +1,10 @@
 //! Build, drive and use each vehicle that a new match adds (#1814).
 use super::*;
+mod bombers;
 mod infantry;
 use yr_app::{
     audio::AudioScene,
-    match_config::{Country, MatchConfig, ROSTER_VEHICLES},
+    match_config::{Country, MatchConfig, ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES},
     session, sidebar, snapshot,
 };
 use yr_sim::{terrain::Loco, Event, Role, OWNER_ENEMY, OWNER_PLAYER};
@@ -526,8 +527,9 @@ fn retail_vehicle_tab_draws_every_slot_and_its_prerequisites() {
             .map(|i| s.buildables[i].id.as_str())
             .collect();
         let added: Vec<&str> = (s.buildables.iter())
+            .filter(|b| b.category == session::BuildCategory::Vehicles)
             .map(|b| b.id.as_str())
-            .filter(|id| ROSTER_VEHICLES.contains(id))
+            .filter(|id| ROSTER_VEHICLES.contains(id) || ROSTER_ROCKETS_AND_BOMBERS.contains(id))
             .collect();
         assert_eq!(listed[..4], *country.side().vehicles());
         assert_eq!(listed[4..], added, "{country:?}");

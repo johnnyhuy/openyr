@@ -723,9 +723,9 @@ impl AudioScene {
             Command::Attack { id, target } if session.sim.attack_uses_secondary(id, target) => {
                 Some((id, &["VoiceSecondaryWeaponAttack", "VoiceAttack"][..]))
             }
-            Command::Attack { id, .. } | Command::AttackMove { id, .. } => {
-                Some((id, &["VoiceAttack"][..]))
-            }
+            Command::Attack { id, .. }
+            | Command::AttackGround { id, .. }
+            | Command::AttackMove { id, .. } => Some((id, &["VoiceAttack"][..])),
             _ => None,
         }) {
             self.voice(tick, id, Bus::Response, keys);
@@ -786,6 +786,7 @@ impl AudioScene {
         self.remember(session, false, events, &|id| pan(id, None));
         let tick = session.sim.tick();
         let mut crushed = Vec::new();
+        let mut impact_shooters = std::collections::BTreeSet::new();
         for event in events {
             match *event {
                 // Each arrival has one Impact even if the blast causes many Hits.
@@ -796,9 +797,16 @@ impl AudioScene {
                     origin: Some(origin),
                     ..
                 } if session.sight().point(x, y) => {
+                    impact_shooters.insert(origin.shooter);
                     if let Some(report) = session.particle_sources.impact_report(origin) {
                         self.spatial_effect(tick, report, impact_pan(target, x, y));
                     }
+                }
+                Event::Impact {
+                    origin: Some(origin),
+                    ..
+                } => {
+                    impact_shooters.insert(origin.shooter);
                 }
                 // Split shots play their own weapon's report at the split
                 // target, never at the parent impact.
@@ -1112,6 +1120,24 @@ impl AudioScene {
                         .map(str::to_string);
                     if let Some(name) = sound {
                         self.effect(tick, &name);
+                    }
+                    if session.sim.explodes_on_death() && !impact_shooters.contains(&id) {
+                        if let Some((kind_index, pos)) = self
+                            .entities
+                            .get(&id)
+                            .filter(|e| e.in_sight)
+                            .map(|e| (e.kind_index, e.motion.as_ref().map(|m| m.position)))
+                        {
+                            if let Some(report) =
+                                session.particle_sources.death_weapon_report(kind_index)
+                            {
+                                let balance = match pos {
+                                    Some((x, y)) => impact_pan(id, x, y),
+                                    None => pan(id, None),
+                                };
+                                self.spatial_effect(tick, report, balance);
+                            }
+                        }
                     }
                     if self
                         .entities

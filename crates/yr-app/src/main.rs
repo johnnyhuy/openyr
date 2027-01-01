@@ -322,12 +322,13 @@ impl App {
     fn world_action(&self, pos: (f64, f64)) -> Option<yr_app::interaction::Action> {
         let session = self.session.as_ref()?;
         let hit = self.order_point(pos)?;
-        let mut action = yr_app::interaction::at_frame(
+        let mut action = yr_app::interaction::at_frame_with_force_fire(
             session,
             self.object_hits.borrow().positions(self, session),
             &self.selected,
             hit,
             self.attack_move_requested(),
+            self.control && !self.shift && !self.attack_move,
             self.shift && !self.control,
             self.service_mode,
         );

@@ -204,6 +204,29 @@ pub fn at_frame<'a>(
     selection_only: bool,
     service: ServiceMode,
 ) -> Action {
+    at_frame_with_force_fire(
+        session,
+        frame,
+        selected,
+        hit,
+        attack_move,
+        false,
+        selection_only,
+        service,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn at_frame_with_force_fire<'a>(
+    session: &Session,
+    frame: impl Into<UnitPositions<'a>>,
+    selected: &std::collections::BTreeSet<u32>,
+    hit: impl Into<PointerHit>,
+    attack_move: bool,
+    force_fire: bool,
+    selection_only: bool,
+    service: ServiceMode,
+) -> Action {
     let hit = hit.into();
     let point = hit.ground;
     let cell = (point.0.floor() as i32, point.1.floor() as i32);
@@ -228,7 +251,7 @@ pub fn at_frame<'a>(
     } else {
         selected
     };
-    if selected.is_empty() && !attack_move && !selection_only {
+    if selected.is_empty() && !attack_move && !force_fire && !selection_only {
         if let Some(id) = hit.unit.filter(|&id| inspectable_unit(session, id)) {
             let mut action = Action::new(Kind::Select);
             action.select = Some(id);
@@ -241,10 +264,15 @@ pub fn at_frame<'a>(
         selected,
         hit,
         attack_move,
+        force_fire,
         selection_only,
     );
     // Preserve the ordinary pointer for yards without a packing recipe.
-    if !attack_move && !selection_only && action.cursor == Kind::Pointer && action.select.is_none()
+    if !attack_move
+        && !force_fire
+        && !selection_only
+        && action.cursor == Kind::Pointer
+        && action.select.is_none()
     {
         if let Some(id) =
             selected_building(&session.sim, selected).filter(|&id| session.movable_yard(id))
@@ -314,6 +342,7 @@ fn orders(
         selected,
         (cell.0 as f32 + 0.5, cell.1 as f32 + 0.5).into(),
         attack_move,
+        false,
         selection_only,
     )
 }
@@ -414,11 +443,14 @@ fn frame_orders(
     selected: &std::collections::BTreeSet<u32>,
     hit: PointerHit,
     attack_move: bool,
+    force_fire: bool,
     selection_only: bool,
 ) -> Action {
     let sim = sight.sim;
     let body = match hit.unit.and_then(|id| sight.contact(id)) {
-        Some(crate::visibility::Contact::Unit(u)) if !attack_move || u.owner != OWNER_PLAYER => {
+        Some(crate::visibility::Contact::Unit(u))
+            if (!attack_move || u.owner != OWNER_PLAYER) || force_fire =>
+        {
             Some(u)
         }
         _ => None,
@@ -443,6 +475,68 @@ fn frame_orders(
         }
         frame.nearest_in_cell(sight, point, friendly)
     };
+    if force_fire && !selection_only && !attack_move {
+        let units: Vec<_> = sim
+            .units()
+            .iter()
+            .filter(|u| u.owner == OWNER_PLAYER && u.hp > 0 && selected.contains(&u.id))
+            .collect();
+        if units.is_empty() {
+            return Action::new(Kind::Pointer);
+        }
+        let any_unit = nearest(false).or_else(|| nearest(true));
+        let any_building = sim.buildings().iter().find(|b| {
+            body.is_none()
+                && b.hp > 0
+                && cell.0 >= b.cell.0
+                && cell.1 >= b.cell.1
+                && u32::from(cell.0) < u32::from(b.cell.0) + u32::from(b.size.0)
+                && u32::from(cell.1) < u32::from(b.cell.1) + u32::from(b.size.1)
+                && !sight.hidden_building(b)
+                && sight.cell(i32::from(cell.0), i32::from(cell.1))
+        });
+        let mut action = Action::new(Kind::Blocked);
+        if let Some(target) = any_unit {
+            for u in units {
+                if u.id == target {
+                    if sim.can_attack_ground(u, (u.x, u.y)) {
+                        action.commands.push(Command::AttackGround {
+                            id: u.id,
+                            x: u.x,
+                            y: u.y,
+                        });
+                    }
+                } else if sim.can_attack_target(u, target) {
+                    action.commands.push(Command::Attack { id: u.id, target });
+                }
+            }
+        } else if let Some(b) = any_building {
+            for u in units {
+                if sim.can_attack_target(u, b.id) {
+                    action.commands.push(Command::Attack {
+                        id: u.id,
+                        target: b.id,
+                    });
+                }
+            }
+        } else {
+            let (x, y) = (
+                Fix::from_int(i32::from(cell.0)) + Fix::from_raw(128),
+                Fix::from_int(i32::from(cell.1)) + Fix::from_raw(128),
+            );
+            for u in units {
+                if sim.can_attack_ground(u, (x, y)) {
+                    action
+                        .commands
+                        .push(Command::AttackGround { id: u.id, x, y });
+                }
+            }
+        }
+        if !action.commands.is_empty() {
+            action.cursor = Kind::Attack;
+        }
+        return action;
+    }
     if selection_only || !attack_move {
         if let Some(id) = nearest(true) {
             if !selection_only && !selected.is_empty() {
@@ -841,6 +935,7 @@ mod tests {
                 point.into(),
                 false,
                 false,
+                false,
             );
             match action.commands.first() {
                 Some(Command::Attack { target, .. }) => Some(*target),
@@ -885,6 +980,7 @@ mod tests {
                 (&frame).into(),
                 &Default::default(),
                 (x, 2.0).into(),
+                false,
                 false,
                 false,
             );
@@ -1221,5 +1317,114 @@ mod tests {
             let _ = orders(&sim, &both, (3, 4), false, false);
         }
         assert_eq!(sim.state_hash(), before);
+    }
+
+    #[test]
+    fn force_fire_orders_suicide_units_on_ground_friends_and_self() {
+        let rules = yr_rules::Rules::load(
+            &yr_formats::IniFile::parse(
+                "[InfantryTypes]\n0=Bomber\n1=Rifle\n[BuildingTypes]\n0=House\n\
+                 [Bomber]\nPrimary=Bomb\nCanPassiveAquire=no\nCanRetaliate=no\n\
+                 [Rifle]\nPrimary=Gun\n\
+                 [Bomb]\nDamage=225\nROF=10\nRange=1.5\nProjectile=Invis\nWarhead=Boom\nSuicide=yes\n\
+                 [Gun]\nDamage=15\nROF=20\nRange=4\nProjectile=Invis\nWarhead=Bullet\n\
+                 [Invis]\nInviso=yes\n[Boom]\nCellSpread=2\nPercentAtMax=.5\n\
+                 Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n\
+                 [Bullet]\nBullets=yes\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n",
+            ),
+            &yr_formats::IniFile::default(),
+        );
+        let kinds = ["Bomber", "Rifle", "House"].map(String::from);
+        let mut sim = Sim::new(7);
+        sim.set_terrain(TerrainGrid::new(0, 0, 12, 8));
+        sim.configure_target_rules(&kinds, &rules);
+        sim.configure_suicides(&kinds, &rules);
+        let centre = |c| Fix::from_int(c) + Fix::from_raw(128);
+        sim.step(&[
+            Command::Spawn {
+                kind: 0,
+                x: centre(2),
+                y: centre(2),
+                loco: Loco::Foot,
+                speed: Fix::ONE,
+                hp: 75,
+                armor: 0,
+                weapon: yr_sim::WeaponSpec::trigger(&rules, "Bomb"),
+            },
+            Command::AssignOwner {
+                id: 1,
+                owner: OWNER_PLAYER,
+            },
+            Command::Spawn {
+                kind: 1,
+                x: centre(4),
+                y: centre(2),
+                loco: Loco::Foot,
+                speed: Fix::ONE,
+                hp: 100,
+                armor: 0,
+                weapon: yr_sim::WeaponSpec::trigger(&rules, "Gun"),
+            },
+            Command::AssignOwner {
+                id: 2,
+                owner: OWNER_PLAYER,
+            },
+            Command::PlaceBuilding {
+                kind: 2,
+                x: 6,
+                y: 2,
+                w: 2,
+                h: 2,
+                hp: 500,
+                armor: 0,
+                power: 0,
+                owner: OWNER_PLAYER,
+                role: Role::Combat,
+            },
+        ]);
+        let ff = |sel: &[u32], cell: (i32, i32)| {
+            frame_orders(
+                crate::visibility::Sight::new(&sim, true),
+                UnitPositions::Animated(&Default::default()),
+                &sel.iter().copied().collect(),
+                (cell.0 as f32 + 0.5, cell.1 as f32 + 0.5).into(),
+                false,
+                true,
+                false,
+            )
+        };
+        // Force-fire bomber on bare ground emits AttackGround.
+        let ground = ff(&[1], (5, 2));
+        assert_eq!(ground.cursor, Kind::Attack);
+        assert_eq!(
+            ground.commands,
+            [Command::AttackGround {
+                id: 1,
+                x: centre(5),
+                y: centre(2)
+            }]
+        );
+        // Force-fire non-suicide rifle on bare ground is blocked.
+        let rifle_ground = ff(&[2], (5, 2));
+        assert_eq!(rifle_ground.cursor, Kind::Blocked);
+        assert!(rifle_ground.commands.is_empty());
+        // Force-fire bomber on friendly unit or building emits Attack.
+        let friend_unit = ff(&[1], (4, 2));
+        assert_eq!(friend_unit.cursor, Kind::Attack);
+        assert_eq!(friend_unit.commands, [Command::Attack { id: 1, target: 2 }]);
+        let friend_bldg = ff(&[1], (6, 2));
+        assert_eq!(friend_bldg.cursor, Kind::Attack);
+        assert_eq!(friend_bldg.commands, [Command::Attack { id: 1, target: 3 }]);
+        // Force-fire bomber on itself detonates in place via AttackGround.
+        let self_det = ff(&[1], (2, 2));
+        assert_eq!(self_det.cursor, Kind::Attack);
+        assert_eq!(
+            self_det.commands,
+            [Command::AttackGround {
+                id: 1,
+                x: centre(2),
+                y: centre(2)
+            }]
+        );
     }
 }
