@@ -244,18 +244,21 @@ fn gap_hides_explored_and_satellite_view_for_rivals_and_obeys_power_and_radius_l
     assert_eq!(s.cell_knowledge(OWNER_PLAYER, 15, 15), Some(Visible));
     assert_eq!(s.cell_knowledge(OWNER_PLAYER, 25, 25), Some(Visible));
 
-    // Give enemy power and a Force Shield lab.
+    // Give enemy power, a temporary scout near (18, 19), and a Force Shield lab.
     s.step(&[
         place(OWNER_ENEMY, 0, 1, 30, 10),
         place(OWNER_ENEMY, 6, 3, 30, 0),
     ]);
+    let enemy_scout = scout(&mut s, OWNER_ENEMY, 18, 19);
+    s.step(&[Command::Destroy { id: enemy_scout }]);
     // Radius 5 circular gap at (15, 15): (18, 19) is distance 5 (3^2 + 4^2 = 25 <= 25).
     // (19, 19) is distance sqrt(32) > 5.
     assert_eq!(s.cell_knowledge(OWNER_PLAYER, 15, 15), Some(Unexplored));
     assert_eq!(s.cell_knowledge(OWNER_PLAYER, 18, 19), Some(Unexplored));
     assert_eq!(s.cell_knowledge(OWNER_PLAYER, 19, 19), Some(Visible));
-    // Own gap does not hide ground from its own controller.
+    // Own gap does not hide ground from its own controller, even beyond its own sight.
     assert_eq!(s.cell_knowledge(OWNER_ENEMY, 15, 15), Some(Visible));
+    assert_eq!(s.cell_knowledge(OWNER_ENEMY, 18, 19), Some(Explored));
     // Radius 128 (> 127 per ModEnc) generates no shroud even when powered.
     assert_eq!(s.cell_knowledge(OWNER_PLAYER, 25, 25), Some(Visible));
 
