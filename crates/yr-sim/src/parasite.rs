@@ -401,12 +401,14 @@ impl Sim {
     }
 
     /// A host died at `at`. Its rider climbs out, unless a blow still held
-    /// it or there is nowhere it can stand.
+    /// it, the host was somewhere it cannot stand, such as on water, or no
+    /// ground nearby takes it.
     pub(crate) fn leave_host(&mut self, host: u32, at: (Fix, Fix), with_it: bool) {
         let Some(mut rider) = self.parasites.riders.remove(&host) else {
             return;
         };
-        let spot = (!with_it && self.tick >= rider.shaken)
+        let home = (at.0.to_int_floor(), at.1.to_int_floor());
+        let spot = (!with_it && self.tick >= rider.shaken && self.stands(&rider.unit, home))
             .then(|| self.landing_spot(&rider.unit, at))
             .flatten();
         match spot {
@@ -495,19 +497,23 @@ impl Sim {
         self.units.insert(at, unit);
     }
 
+    fn stands(&self, unit: &Unit, (x, y): (i32, i32)) -> bool {
+        let Some(grid) = &self.terrain else {
+            return true;
+        };
+        u16::try_from(x)
+            .ok()
+            .zip(u16::try_from(y).ok())
+            .is_some_and(|(x, y)| grid.passable(unit.loco, x, y))
+    }
+
     /// `at` if that cell is free, else the nearest free one it can stand on.
     /// A crowded spot still beats none.
     fn landing_spot(&self, unit: &Unit, at: (Fix, Fix)) -> Option<(Fix, Fix)> {
-        let Some(grid) = &self.terrain else {
+        if self.terrain.is_none() {
             return Some(at);
-        };
+        }
         let home = (at.0.to_int_floor(), at.1.to_int_floor());
-        let stands = |(x, y): (i32, i32)| {
-            u16::try_from(x)
-                .ok()
-                .zip(u16::try_from(y).ok())
-                .is_some_and(|(x, y)| grid.passable(unit.loco, x, y))
-        };
         let empty = |cell: (i32, i32)| {
             !(self.units.iter()).any(|u| {
                 u.hp > 0 && u.loco != Loco::Fly && (u.x.to_int_floor(), u.y.to_int_floor()) == cell
@@ -527,8 +533,8 @@ impl Sim {
                 (Fix::from_int(x) + half, Fix::from_int(y) + half)
             }
         };
-        (around.clone().find(|&c| stands(c) && empty(c)))
-            .or_else(|| around.clone().find(|&c| stands(c)))
+        (around.clone().find(|&c| self.stands(unit, c) && empty(c)))
+            .or_else(|| around.clone().find(|&c| self.stands(unit, c)))
             .map(centre)
     }
 

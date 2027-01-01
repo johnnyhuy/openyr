@@ -239,3 +239,18 @@ fn a_host_that_changes_sides_keeps_its_rider() {
     assert_eq!(w.sim.parasite_in(tank), Some(drone));
     assert!(w.get(tank).hp < hp);
 }
+
+/// ModEnc: a parasite that cannot go on water is gone when its host dies
+/// there, even with ground alongside.
+#[test]
+fn a_rider_over_water_is_lost_with_its_host() {
+    let mut w = World::new();
+    w.keep_sides();
+    let mut grid = TerrainGrid::new(0, 0, 60, 60);
+    grid.cell_mut(20, 20).unwrap().ground = crate::terrain::Ground::Water;
+    w.sim.set_terrain(grid);
+    let (tank, drone) = w.infested_tank();
+    let events = w.step(&[Command::Destroy { id: tank }]);
+    assert!(died(&events, drone));
+    assert!(!w.there(drone) && !w.hidden(drone));
+}
