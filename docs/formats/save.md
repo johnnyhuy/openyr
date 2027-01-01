@@ -322,6 +322,13 @@ orders for guns and for other structures are going. It has its own state hash
 tag. A save without it keeps its bytes and hash, builds no defences and stays
 that way after a restart.
 
+In a new match a computer that sends its idle miners to harvest also
+stores `idle_miners: true` on its controller (#1826). The field is left
+out when it is off, and it adds its own tag to the state hash only when
+it is on. A save without it keeps its bytes and hash, sends no miner,
+and stays that way after a restart. A computer needs the flag even when
+it has no base defence plan.
+
 Loading rejects a plan the computer could not have made. That covers a choice
 that is not a defence its yard builds or that has no value against anything,
 an empty or repeated list, a cell off the map, a standing defence with an

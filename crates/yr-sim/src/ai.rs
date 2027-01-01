@@ -7,15 +7,25 @@
 //! team still needs members, the factory that builds them queues the missing
 //! kind and leaves the generic vehicle alone.
 
-use crate::{hash::Hasher, Factory, Product, Role, Sim, OWNER_NEUTRAL, OWNER_PLAYER};
+use crate::{
+    hash::Hasher, Factory, Harvest, PlayerSight, Product, Role, Sim, Unit, OWNER_NEUTRAL,
+    OWNER_PLAYER,
+};
 use std::collections::BTreeMap;
 use yr_rules::Decimal;
 
 mod defences;
 pub use defences::BasePlan;
 
+#[cfg(test)]
+mod miner_tests;
+
 /// Units a computer keeps before its factories rest.
 const MOST_ARMY: usize = 12;
+
+/// Ticks between looks for idle miners. One look scans the map once for
+/// every idle miner of this owner, however many there are.
+const MINER_LOOK: u64 = 150;
 
 /// One rules-resolved choice. Every prerequisite group needs one owned kind.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -51,6 +61,10 @@ pub struct SkirmishAi {
     /// Defences to build around the base. Absent on older saves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     base_plan: Option<Box<BasePlan>>,
+    /// Send this computer's idle miners to harvest. Older saves do not
+    /// carry the flag and never send them.
+    #[serde(default, skip_serializing_if = "is_false")]
+    idle_miners: bool,
 }
 
 // A single controller keeps the existing JSON object shape. A local free-for-all
@@ -148,8 +162,17 @@ impl ComputerPlayers {
     }
 }
 
+impl Sim {
+    /// Whether any computer of this match sends its idle miners to harvest.
+    pub fn sends_idle_miners(&self) -> bool {
+        self.ai_players().iter().any(|ai| ai.idle_miners)
+    }
+}
+
 impl SkirmishAi {
     pub(crate) fn project_legacy_setup(&mut self) {
+        // A setup an older build wrote has no idle miner flag.
+        self.idle_miners = false;
         for build in &mut self.builds {
             build.factory = build.factory.setup_host();
             build.product = build.product.without_weapon_source();
@@ -211,6 +234,7 @@ impl SkirmishAi {
             attack_team: None,
             opening: None,
             base_plan: None,
+            idle_miners: false,
         }
     }
 
@@ -221,6 +245,15 @@ impl SkirmishAi {
             yard,
             building,
         }));
+    }
+
+    /// Send this computer's idle miners to harvest in new matches.
+    pub fn set_idle_miners(&mut self, enabled: bool) {
+        self.idle_miners = enabled;
+    }
+
+    pub fn idle_miners(&self) -> bool {
+        self.idle_miners
     }
 
     /// Replace any armed script. The team stays idle until its members exist.
@@ -301,6 +334,9 @@ impl SkirmishAi {
             {
                 sim.deploy(self.owner, id, orders.vehicle, orders.yard, orders.building);
             }
+        }
+        if self.idle_miners && sim.tick.is_multiple_of(MINER_LOOK) {
+            self.send_idle_miners(sim);
         }
         if !sim.tick.is_multiple_of(30) {
             return;
@@ -437,6 +473,104 @@ impl SkirmishAi {
                     u.target = Some((x, y));
                     u.path.clear();
                 }
+            }
+        }
+    }
+
+    /// A miner with no order of its own. Taking fire alone does not count,
+    /// because the miner has no fleeing order to protect in this engine.
+    fn miner_is_idle(sim: &Sim, u: &Unit, owner: u8) -> bool {
+        u.owner == owner
+            && u.hp > 0
+            && u.role == Role::Harvester
+            && u.harvest == Harvest::Idle
+            && u.target.is_none()
+            && u.attack.is_none()
+            && u.guard.is_none()
+            && !u.walking_out()
+            && u.rolling_out_of().is_none()
+            && !u.disembarking()
+            && !u.deploying()
+            && u.stance.is_none()
+            && u.enslaver.is_none()
+            && !sim.repairing(u.id)
+            && !sim.garrisons.orders.contains_key(&u.id)
+    }
+
+    /// Send each idle miner through the order a player gives. A miner with
+    /// no live refinery stays put, even when a replacement is on offer.
+    /// When the nearest ore cannot be reached, one outward search finds
+    /// the nearest ore that can be, and the miner is ordered to that cell
+    /// and keeps working it after each delivery. A full miner goes back
+    /// whatever the ore looks like, and a partly loaded one with no ore
+    /// it can reach goes home with its load.
+    fn send_idle_miners(&self, sim: &mut Sim) {
+        let has_refinery = sim
+            .buildings
+            .iter()
+            .any(|b| b.owner == self.owner && b.role == Role::Refinery && b.hp > 0)
+            || sim
+                .units
+                .iter()
+                .any(|u| u.owner == self.owner && u.role == Role::Refinery && u.hp > 0);
+        if !has_refinery || sim.terrain().is_none() {
+            return;
+        }
+        let idle: Vec<usize> = (0..sim.units.len())
+            .filter(|&i| Self::miner_is_idle(sim, &sim.units[i], self.owner))
+            .collect();
+        if idle.is_empty() {
+            return;
+        }
+        let starts: Vec<(u16, u16)> = idle
+            .iter()
+            .map(|&i| crate::garrison::cell(&sim.units[i]))
+            .collect();
+        let nearest = sim.terrain().unwrap().nearest_resources(&starts);
+        let routes = sim.routes();
+        enum Order {
+            /// The order a player gives with no cell in mind.
+            Auto,
+            /// A named patch, when the nearest ore cannot be reached.
+            To((u16, u16)),
+            /// Home with a part load and no ore in reach.
+            Home,
+        }
+        let mut orders: Vec<(u32, Order)> = Vec::new();
+        for (&i, ore) in idle.iter().zip(&nearest) {
+            let u = &sim.units[i];
+            let order = if u.bails >= sim.carry_limit(i) {
+                Some(Order::Auto)
+            } else {
+                match *ore {
+                    Some((x, y, _)) if routes.can_harvest_at(u, (x, y)) => Some(Order::Auto),
+                    Some(_) => match routes.nearest_reachable_resource(u) {
+                        Some(cell) => Some(Order::To(cell)),
+                        None => (u.bails > 0).then_some(Order::Home),
+                    },
+                    None => (u.bails > 0).then_some(Order::Auto),
+                }
+            };
+            if let Some(order) = order {
+                orders.push((u.id, order));
+            }
+        }
+        drop(routes);
+        for (id, order) in orders {
+            match order {
+                Order::Auto => sim.order_harvest(id, None, PlayerSight::Current),
+                Order::To(cell) => {
+                    sim.order_harvest(id, Some(cell), PlayerSight::Current);
+                    // Keep working the chosen patch after each delivery.
+                    // Choosing again by nearest ore would name the patch
+                    // that cannot be reached.
+                    if let Some(u) = sim.units.iter_mut().find(|u| u.id == id) {
+                        if u.harvest == Harvest::ToOre(cell.0, cell.1) {
+                            u.resume_ore = Some(cell);
+                        }
+                    }
+                }
+                Order::Home => sim.order_return_to_refinery(id),
             }
         }
     }
@@ -673,6 +807,9 @@ impl SkirmishAi {
         }
         if let Some(plan) = &self.base_plan {
             plan.hash(h);
+        }
+        if self.idle_miners {
+            h.write_u64(u64::from_be_bytes(*b"IDLEMINR"));
         }
     }
 }

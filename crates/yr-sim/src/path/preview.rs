@@ -25,11 +25,28 @@ impl Seen {
         let block = self.0[i / (BITS * WORDS)].get_or_insert_with(|| Box::new([0; WORDS]));
         block[i / BITS % WORDS] |= 1 << (i % BITS);
     }
+
+    fn absorb(&mut self, other: &Seen) {
+        for (mine, theirs) in self.0.iter_mut().zip(&other.0) {
+            if let Some(theirs) = theirs {
+                let block = mine.get_or_insert_with(|| Box::new([0; WORDS]));
+                for (a, b) in block.iter_mut().zip(theirs.iter()) {
+                    *a |= b;
+                }
+            }
+        }
+    }
 }
 
 #[derive(PartialEq, Eq)]
 struct Request {
     goal: (u16, u16),
+    loco: Loco,
+    ignore_buildings: bool,
+}
+
+#[derive(PartialEq, Eq)]
+struct DryRequest {
     loco: Loco,
     ignore_buildings: bool,
 }
@@ -40,6 +57,7 @@ struct Request {
 pub(crate) struct MovePreviews {
     reached: OnceCell<(Request, Seen)>,
     failed: OnceCell<(Request, Seen)>,
+    dry: std::cell::RefCell<Option<(DryRequest, Seen)>>,
 }
 
 impl MovePreviews {
@@ -82,6 +100,83 @@ impl MovePreviews {
         }
         reached
     }
+
+    /// The first cell this loco can step onto that `is_resource` accepts,
+    /// searching outwards from `from` a step at a time. A search that finds
+    /// nothing records every cell it visited, so another start in the same
+    /// enclosed area fails without searching again.
+    pub(crate) fn nearest_resource(
+        &self,
+        view: Grid<'_>,
+        loco: Loco,
+        from: (u16, u16),
+        is_resource: impl Fn((u16, u16)) -> bool,
+    ) -> Option<(u16, u16)> {
+        let grid = view.terrain;
+        let start = grid.local_index(from.0, from.1)?;
+        let request = DryRequest {
+            loco,
+            ignore_buildings: matches!(view.buildings, Buildings::Ignore),
+        };
+        if self
+            .dry
+            .borrow()
+            .as_ref()
+            .is_some_and(|(key, cells)| *key == request && cells.contains(start))
+        {
+            return None;
+        }
+        let mut seen = Seen::new(grid.width() * grid.height());
+        seen.insert(start);
+        let found = explore(view, loco, from, &is_resource, &mut seen);
+        if found.is_none() {
+            let mut dry = self.dry.borrow_mut();
+            match dry.as_mut() {
+                Some((key, cells)) if *key == request => cells.absorb(&seen),
+                _ => *dry = Some((request, seen)),
+            }
+        }
+        found
+    }
+}
+
+fn explore(
+    view: Grid<'_>,
+    loco: Loco,
+    from: (u16, u16),
+    is_resource: &impl Fn((u16, u16)) -> bool,
+    seen: &mut Seen,
+) -> Option<(u16, u16)> {
+    #[cfg(test)]
+    super::SEARCHES.set(super::SEARCHES.get() + 1);
+    let grid = view.terrain;
+    if is_resource(from) {
+        return Some(from);
+    }
+    let mut open = VecDeque::from([from]);
+    while let Some(cell) = open.pop_front() {
+        for (dx, dy) in DIRS {
+            let (Ok(x), Ok(y)) = (
+                u16::try_from(i32::from(cell.0) + dx),
+                u16::try_from(i32::from(cell.1) + dy),
+            ) else {
+                continue;
+            };
+            let Some(i) = grid.local_index(x, y) else {
+                continue;
+            };
+            let next = (x, y);
+            if seen.contains(i) || !legal_step(view, loco, cell, next) {
+                continue;
+            }
+            seen.insert(i);
+            if is_resource(next) {
+                return Some(next);
+            }
+            open.push_back(next);
+        }
+    }
+    None
 }
 
 fn search(view: Grid<'_>, loco: Loco, from: (u16, u16), goal: (u16, u16), seen: &mut Seen) -> bool {

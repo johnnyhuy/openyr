@@ -2075,6 +2075,72 @@ issue = 1813
 groups = ["combat"]
 
 [[scenario]]
+scope = "A computer in a new match sends each idle miner of its own to harvest through the player's harvest order. The look interval is an OpenYR choice"
+state = "approximate"
+issue = 1826
+evidence = "docs/formats/ai.md"
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "built_start_miner_earns_credits_end_to_end"
+
+[[scenario]]
+scope = "A miner that is working, ordered, leaving a factory, deploying, enslaved or dead is not sent to harvest"
+state = "implemented"
+issue = 1826
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "busy_miners_are_not_disturbed"
+
+[[scenario]]
+scope = "A miner with no live refinery stays where it is, and goes out when a refinery is rebuilt or ore appears again"
+state = "implemented"
+issue = 1826
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "no_refinery_no_dispatch_then_rebuilt_refinery_sends_the_miner"
+
+[[scenario]]
+scope = "When the nearest ore cannot be reached, a computer miner goes to the nearest ore it can reach and keeps working that patch. With no ore in reach at all, a miner carrying part of a load goes home with it"
+state = "implemented"
+issue = 1826
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "walled_nearest_ore_sends_the_miner_to_open_ore_further_away"
+
+[[scenario]]
+scope = "Miners in the same enclosed area with no ore in reach share one failed outward search a look"
+state = "implemented"
+issue = 1826
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "no_reachable_ore_costs_one_shared_search_per_miner_group_and_look"
+
+[[scenario]]
+scope = "The idle miner flag is left out of older saves and hashes, and an older match plays on with its miner standing"
+state = "implemented"
+issue = 1826
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "flag_is_left_out_of_saves_and_hash_until_set"
+
+[[scenario]]
+scope = "An installed built start sends an Allied or Soviet computer's miner to work, and leaves a Yuri computer's miner vehicle standing while its refinery earns through slaves"
+state = "approximate"
+issue = 1826
+evidence = "docs/formats/ai.md"
+groups = ["movement", "combat"]
+target = "yr-app --lib"
+test = "built_start_sends_each_sides_vehicle_miner_and_leaves_yuris_alone"
+
+[[scenario]]
+scope = "A save from before idle miners keeps every byte and hash on an installed map and plays on as it did, also after a restart"
+state = "implemented"
+issue = 1826
+groups = ["save-load", "determinism"]
+target = "yr-app --lib"
+test = "an_older_save_keeps_its_bytes_and_its_standing_miner"
+
+[[scenario]]
 scope = "The split shots of Electricbounce and SuperCometP"
 state = "implemented"
 issue = 1804

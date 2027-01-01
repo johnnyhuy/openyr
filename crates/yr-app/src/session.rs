@@ -9,6 +9,7 @@
 //! counts structures and construction vehicles. Other matches include all units.
 
 mod base_defences;
+mod idle_miners;
 mod opening;
 #[cfg(test)]
 mod roster_tests;
@@ -894,6 +895,7 @@ pub struct SetupMode {
     build_limits: bool,
     split_shots: bool,
     base_defences: bool,
+    idle_miners: bool,
     force_shield: bool,
     walk_out: bool,
     roll_out: bool,
@@ -918,6 +920,7 @@ impl From<MatchRules> for SetupMode {
             build_limits: true,
             split_shots: true,
             base_defences: true,
+            idle_miners: true,
             force_shield: true,
             walk_out: true,
             roll_out: true,
@@ -997,6 +1000,7 @@ pub(crate) fn load_with_setup(
         build_limits: mode.build_limits,
         split_shots: mode.split_shots,
         base_defences: mode.base_defences,
+        idle_miners: mode.idle_miners,
         force_shield: mode.force_shield,
         walk_out: mode.walk_out,
         roll_out: mode.roll_out,
@@ -1183,6 +1187,7 @@ pub fn setup(
             build_limits: true,
             split_shots: true,
             base_defences: true,
+            idle_miners: true,
             force_shield: true,
             walk_out: true,
             roll_out: true,
@@ -1288,6 +1293,7 @@ struct MatchSetup<'a> {
     build_limits: bool,
     split_shots: bool,
     base_defences: bool,
+    idle_miners: bool,
     force_shield: bool,
     walk_out: bool,
     roll_out: bool,
@@ -1324,6 +1330,7 @@ fn setup_profile(
         build_limits,
         split_shots,
         base_defences,
+        idle_miners,
         force_shield,
         walk_out,
         roll_out,
@@ -1781,6 +1788,14 @@ fn setup_profile(
         // Older matches left the computer's base undefended.
         if base_defences {
             base_defences::arm(&mut sim, &mut controllers, &catalogs, rules, &kinds, config)?;
+        }
+        // Older matches left the computer's miner standing at its base. A
+        // computer needs this even when it has no defence plan.
+        if idle_miners {
+            for controller in &mut controllers {
+                controller.set_idle_miners(true);
+            }
+            install_computers(&mut sim, &controllers)?;
         }
         // Part two of #1785 saved ranks that kept the ordinary weapons.
         if elite_weapons {
@@ -2775,6 +2790,7 @@ impl Session {
                 build_limits: self.sim.enforces_build_limits(),
                 split_shots: self.sim.splits_shots(),
                 base_defences: self.sim.plans_base_defences(),
+                idle_miners: self.sim.sends_idle_miners(),
                 force_shield: self.sim.force_shield_enabled(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
                 roll_out: self
