@@ -1849,8 +1849,8 @@ impl Sim {
             let Some(found) = reach((x, y), class) else {
                 return;
             };
-            // A dog or drone sets out after what it sees, not only what it
-            // can already leap at.
+            // A dog or drone sets out after anything in its guard area, not
+            // only what it can already leap at.
             let near = hunting.map_or(found.in_range, |scan| {
                 i64::from(native::lepton_distance(dx.raw(), dy.raw())) <= scan
             });
