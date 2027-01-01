@@ -296,6 +296,11 @@ fn prerequisite_override_opens_a_slot_with_any_listed_building() {
     }]);
     assert!(session.prerequisites_met(ghost));
     assert!(!session.can_build(ghost));
+    // An order without a barracks would wait for one for good, with either start.
+    for mobile_start in [true, false] {
+        session.match_config.mobile_start = mobile_start;
+        assert!(session.produce(ghost).is_none(), "{mobile_start}");
+    }
     // With a barracks and the override building (no radar), the slot is buildable.
     session.step(&[Command::PlaceBuilding {
         kind: gapile,
@@ -311,6 +316,10 @@ fn prerequisite_override_opens_a_slot_with_any_listed_building() {
     }]);
     assert!(session.prerequisites_met(ghost));
     assert!(session.can_build(ghost));
+    for mobile_start in [true, false] {
+        session.match_config.mobile_start = mobile_start;
+        assert!(session.produce(ghost).is_some(), "{mobile_start}");
+    }
     // Losing the override building closes the slot again.
     session.step(&[Command::Destroy { id: pentagon }]);
     assert!(!session.prerequisites_met(ghost));

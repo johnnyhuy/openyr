@@ -69,9 +69,9 @@ definition without one omits the field. Rosters 0 and 1 ignore the setting on
 every type, including one that an add-on or a map put on an older unit, so a
 match with either list keeps its prerequisites and its setup key.
 
-The tests build a match of each older kind with the current code and both
-earlier lists (0 and 1), then save and load it with unchanged setup keys and
-bytes. The review of #1814 part 1 also loaded 156 real saves from commit
+The tests build a match of each older kind with the current code and list 0,
+then save and load it with an unchanged setup key and bytes. List 1 is newer
+than all of those kinds, so the tests load it with the current kind only. The review of #1814 part 1 also loaded 156 real saves from commit
 `489d2c3f`, for Germany, Russia and Yuri, with one and two computers, both
 starts, and an add-on vehicle or none. Each kept its key and vehicles. Each
 also kept its bytes, apart from matches older than transports, which gain the

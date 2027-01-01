@@ -2049,7 +2049,7 @@ target = "yr-app --lib"
 test = "installed_infantry_firing_points_follow_primary_fire_flh"
 
 [[scenario]]
-scope = "An Allied country builds Tanya with BuildLimit=1, shoots infantry without firing Sapper, ranks up, rides an IFV in mode 4, resists crushing and keeps her owner against Yuri Prime. Not compared with the original"
+scope = "An Allied country builds Tanya with BuildLimit=1, shoots infantry without firing Sapper, ranks up, rides an IFV in mode 4 and resists crushing. Mind control does not exist yet, so a shot by Yuri Prime deals her 1 damage. Not compared with the original"
 state = "approximate"
 issue = 1814
 evidence = "docs/formats/skirmish-setup.md"
@@ -2099,7 +2099,16 @@ state = "implemented"
 issue = 1814
 groups = ["rendering"]
 target = "yr-app --bin openyr"
-test = "retail_infantry_tab_draws_every_slot_and_its_prerequisites"
+test = "retail_infantry_tab_lists_the_added_types_last"
+
+[[scenario]]
+scope = "Tanya, the SEAL, Boris and Virus beside a tank or an aircraft never fire the second weapon when ordered to attack, on an attack-move or on guard"
+state = "implemented"
+issue = 1814
+evidence = "docs/formats/skirmish-setup.md"
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "retail_added_infantry_never_use_the_second_weapon_beside_a_target"
 
 [[scenario]]
 scope = "C4 charges for Tanya and the SEAL, amphibious swimming, Boris airstrikes, Virus victim gas clouds, prone crawling and psionic immunities"

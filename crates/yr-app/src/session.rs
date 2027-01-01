@@ -2976,11 +2976,13 @@ impl Session {
     fn produce_after(&self, slot: usize, preview: &yr_sim::QueuePreview<'_>) -> Option<Command> {
         let b = self.buildables.get(slot)?;
         let kind = u16::try_from(slot).ok()?;
-        if self.match_config.mobile_start {
-            if !self.can_build(slot) {
-                return None;
-            }
-        } else if !self.prerequisites_met(slot) {
+        // An override can open a slot whose factory is not among its needs.
+        let open = if self.match_config.mobile_start || !b.prerequisite_override.is_empty() {
+            self.can_build(slot)
+        } else {
+            self.prerequisites_met(slot)
+        };
+        if !open {
             return None;
         }
         if b.factory.yard_queue_full(preview.queue()) || !preview.within_limit(kind) {

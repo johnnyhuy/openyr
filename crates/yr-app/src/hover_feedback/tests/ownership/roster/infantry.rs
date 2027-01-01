@@ -737,52 +737,40 @@ fn check_infantry(case: InfantryCase) {
             "{} IFV weapon range",
             case.id
         );
-        // Check IFV visual turret variant matches rules (mode 4 -> index 1, mode 14 -> index 3).
+        let typed = yr_rules::Rules::load(&rules, &fs.read_ini("ARTMD.INI").unwrap());
+        let wanted = yr_sim::WeaponSpec::from_rules(&typed, case.ifv_weapon).unwrap();
+        assert!(wanted.source.is_some());
+        assert_eq!(gun.source, wanted.source, "{} IFV weapon", case.id);
+        // A GI selects turret 1 and a Tesla Trooper turret 3 in the same rules.
         let mut bank = SpriteBank::open(root, MAP).unwrap();
-        let empty_fv = bank
-            .get_unit_in_cell(
-                yr_render::sprites::UnitAppearance {
-                    kind: "FV",
-                    passenger: None,
-                    empty_rack: false,
-                    tilt: [0; 2],
-                    turret: Some(0),
-                    charge: None,
-                },
-                0,
-                [200, 30, 30],
-                Default::default(),
-                0,
-                None,
-            )
-            .unwrap()
-            .rgba
-            .clone();
-        let loaded_fv = bank
-            .get_unit_in_cell(
-                yr_render::sprites::UnitAppearance {
-                    kind: "FV",
-                    passenger: Some(case.id),
-                    empty_rack: false,
-                    tilt: [0; 2],
-                    turret: Some(0),
-                    charge: None,
-                },
-                0,
-                [200, 30, 30],
-                Default::default(),
-                0,
-                None,
-            )
-            .unwrap()
-            .rgba
-            .clone();
-        assert_ne!(
-            loaded_fv, empty_fv,
-            "{} (IFVMode={}, turret index {}) should change FV turret art",
-            case.id, case.ifv_mode, case.ifv_turret_variant
+        let mut look = |passenger| {
+            let appearance = yr_render::sprites::UnitAppearance {
+                kind: "FV",
+                passenger,
+                empty_rack: false,
+                tilt: [0; 2],
+                turret: Some(0),
+                charge: None,
+            };
+            bank.get_unit_in_cell(appearance, 0, [200, 30, 30], Default::default(), 0, None)
+                .unwrap()
+                .rgba
+                .clone()
+        };
+        let (empty, first, third) = (look(None), look(Some("E1")), look(Some("SHK")));
+        assert!(empty != first && empty != third && first != third);
+        let expected = match case.ifv_turret_variant {
+            1 => first,
+            3 => third,
+            other => panic!("no sample for turret {other}"),
+        };
+        assert!(
+            look(Some(case.id)) == expected,
+            "{} (IFVMode={}) should show turret {}",
+            case.id,
+            case.ifv_mode,
+            case.ifv_turret_variant
         );
-        let _ = case.ifv_weapon;
         // Unload cleanly.
         ifv_s.step(&[Command::Unload { id: carrier_id }]);
         for _ in 0..80 {
@@ -1347,8 +1335,124 @@ fn retail_infantry_sequences_match_source_canvases() {
     }
 }
 
+/// `Sapper` reaches a cell and a half, so its owner has to stand beside the
+/// target for a mistake to show.
 #[test]
-fn retail_infantry_tab_draws_every_slot_and_its_prerequisites() {
+fn retail_added_infantry_never_use_the_second_weapon_beside_a_target() {
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let root = dir.to_str().unwrap();
+    for (country, id) in [
+        (Country::America, "TANY"),
+        (Country::Britain, "GHOST"),
+        (Country::Russia, "BORIS"),
+        (Country::Yuri, "VIRUS"),
+    ] {
+        let mut s = start(root, country);
+        let kind = slot(&s, id);
+        let yr_sim::Product::Unit(spec) = s.buildables[kind].product else {
+            panic!("{id} is not a unit");
+        };
+        let grid = s.sim.terrain().unwrap();
+        let (x, y) = (0..200)
+            .flat_map(|y| (0..200).map(move |x| (x, y)))
+            .find(|&(x, y)| grid.supports_foundation(x, y, 6, 6))
+            .unwrap();
+        let soldier = s.sim.next_id_peek();
+        s.step(&[
+            Command::Spawn {
+                kind: kind as u16,
+                x: Fix::from_int(i32::from(x) + 2) + Fix::from_raw(128),
+                y: Fix::from_int(i32::from(y) + 2) + Fix::from_raw(128),
+                loco: spec.loco,
+                speed: spec.speed,
+                hp: 50_000,
+                armor: spec.armor,
+                weapon: spec.weapon,
+            },
+            Command::AssignOwner {
+                id: soldier,
+                owner: OWNER_PLAYER,
+            },
+        ]);
+        let tank = s
+            .kinds
+            .iter()
+            .position(|k| k == country.side().force()[2])
+            .unwrap() as u16;
+        for (loco, order) in [
+            (Loco::Track, "attack"),
+            (Loco::Track, "attack-move"),
+            (Loco::Track, "guard"),
+            (Loco::Fly, "attack"),
+            (Loco::Fly, "guard"),
+        ] {
+            let (tx, ty) = beside(&s, soldier, 1);
+            let target = s.sim.next_id_peek();
+            let mut commands = vec![
+                Command::Spawn {
+                    kind: tank,
+                    x: tx,
+                    y: ty,
+                    loco,
+                    speed: Fix::ZERO,
+                    hp: 50_000,
+                    armor: 5,
+                    weapon: None,
+                },
+                Command::AssignOwner {
+                    id: target,
+                    owner: OWNER_ENEMY,
+                },
+            ];
+            match order {
+                "attack" => commands.push(Command::Attack {
+                    id: soldier,
+                    target,
+                }),
+                "attack-move" => commands.push(Command::AttackMove {
+                    id: soldier,
+                    x: tx,
+                    y: ty,
+                }),
+                _ => {}
+            }
+            s.sim.drain_events();
+            s.step(&commands);
+            let mut shots = 0;
+            for _ in 0..120 {
+                for event in s.sim.drain_events() {
+                    if let Event::Fired {
+                        shooter, secondary, ..
+                    } = event
+                    {
+                        if shooter == soldier {
+                            assert!(!secondary, "{id} {order} {loco:?}");
+                            shots += 1;
+                        }
+                    }
+                }
+                s.step(&[]);
+            }
+            if loco == Loco::Fly {
+                assert_eq!(shots, 0, "{id} {order} at an aircraft");
+            } else if order == "attack" {
+                assert!(shots > 0, "{id} never fired");
+            }
+            s.step(&[
+                Command::Destroy { id: target },
+                Command::Stop { id: soldier },
+            ]);
+            for _ in 0..90 {
+                s.step(&[]);
+            }
+        }
+    }
+}
+
+#[test]
+fn retail_infantry_tab_lists_the_added_types_last() {
     let Some(dir) = retail_directory() else {
         return;
     };

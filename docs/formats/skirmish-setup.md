@@ -542,6 +542,7 @@ modding descriptions (and the comment in `rulesmd.ini`) state that owning
 any one building listed in `PrerequisiteOverride` satisfies the unit's
 prerequisites in place of `Prerequisite`. OpenYR honours this when checking
 prerequisites while still requiring a live barracks to train infantry.
+Without a barracks the order is refused, with either kind of start.
 Matches with roster 0 or 1 go on ignoring the setting.
 
 Tanya and Boris carry `BuildLimit=1`, so a second one cannot be queued while
@@ -576,7 +577,7 @@ today. None of this has been compared with a running copy of the original
 game.
 
 - Placing charges (`C4=yes`, `Secondary=Sapper`) on Tanya and the SEAL is
-  missing. Neither fires `Sapper` as a ranged gun. Ordered to attack a tank
+  missing. Neither fires `Sapper` as a gun, even next to its target. Ordered to attack a tank
   or building, they fire their primary gun (`DoublePistols` deals 0 damage
   to heavy armour and 1 to steel; `MP5` deals 1 damage to both).
 - Swimming (`SpeedType=Amphibious`) on Tanya and the SEAL is missing. They
