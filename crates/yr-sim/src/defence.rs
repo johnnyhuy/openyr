@@ -16,6 +16,10 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
+fn is_zero_u32(value: &u32) -> bool {
+    *value == 0
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Gun {
@@ -27,6 +31,16 @@ struct Gun {
     /// `ROT=` of a gun that turns before it fires. Zero points at once.
     #[serde(default, skip_serializing_if = "crate::production::is_zero_u8")]
     rot: u8,
+    /// `DelayedFireDelay=` ticks held before a shot when `IsAnimDelayedFire=yes`.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    wind_up: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WindUp {
+    target: u32,
+    remaining: u32,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
@@ -42,6 +56,9 @@ struct Battery {
     /// How far a gattling gun has spun up. Absent at rest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     spin: Option<Spin>,
+    /// Active pre-firing wind-up (`IsAnimDelayedFire=yes`). Absent at rest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    wind_up: Option<WindUp>,
 }
 
 impl Gun {
@@ -142,6 +159,8 @@ impl Defences {
         let state = self.active.entry(id).or_default();
         state.remaining = delay;
         state.pending = None;
+        state.aim = None;
+        state.wind_up = None;
     }
 
     pub fn order(&mut self, id: u32, target: u32) {
@@ -170,6 +189,10 @@ impl Defences {
                 h.write_u64(u64::from_be_bytes(*b"GUNTURNS"));
                 h.write_u64(gun.rot.into());
             }
+            if gun.wind_up != 0 {
+                h.write_u64(u64::from_be_bytes(*b"WINDUP01"));
+                h.write_u64(gun.wind_up.into());
+            }
         }
         h.write_u64(self.active.len() as u64);
         for (&id, state) in &self.active {
@@ -186,6 +209,11 @@ impl Defences {
             }
             if let Some(spin) = state.spin {
                 spin.hash(h);
+            }
+            if let Some(wind_up) = state.wind_up {
+                h.write_u64(u64::from_be_bytes(*b"WINDUP02"));
+                h.write_u64(wind_up.target.into());
+                h.write_u64(wind_up.remaining.into());
             }
         }
     }
@@ -229,6 +257,7 @@ impl Sim {
                     powered: t.powered == Some(true),
                     gattling: false,
                     rot: 0,
+                    wind_up: 0,
                 },
             );
         }
@@ -289,6 +318,7 @@ impl Sim {
                     powered: t.powered == Some(true),
                     gattling: true,
                     rot: 0,
+                    wind_up: 0,
                 },
             );
         }
@@ -318,6 +348,44 @@ impl Sim {
 
     pub fn turns_defences(&self) -> bool {
         self.defences.guns.values().any(|gun| gun.rot != 0)
+    }
+
+    /// Give guns whose art sets `IsAnimDelayedFire=yes` their `DelayedFireDelay`
+    /// wait in new matches, once every gun is in the table. Older saves keep zero.
+    pub fn configure_defence_wind_ups(&mut self, kinds: &[String], rules: &Rules) {
+        let limit = crate::save::MAX_STAT;
+        for (&kind, gun) in &mut self.defences.guns {
+            gun.wind_up = kinds
+                .get(usize::from(kind))
+                .and_then(|name| rules.techno(name))
+                .and_then(|t| t.art.as_ref())
+                .filter(|art| art.anim_delayed_fire)
+                .and_then(|art| art.delayed_fire_delay)
+                .filter(|&delay| delay > 0 && delay <= limit)
+                .and_then(|delay| u32::try_from(delay).ok())
+                .unwrap_or(0);
+        }
+    }
+
+    pub fn winds_up_defences(&self) -> bool {
+        self.defences.guns.values().any(|gun| gun.wind_up != 0)
+    }
+
+    /// The configured wait of a delayed-fire gun in this match.
+    pub fn defence_wind_up_delay(&self, kind: u16) -> Option<u32> {
+        self.defences
+            .guns
+            .get(&kind)
+            .map(|gun| gun.wind_up)
+            .filter(|&delay| delay != 0)
+    }
+
+    /// Elapsed ticks of a building's running wind-up, if any.
+    pub fn defence_wind_up_elapsed(&self, id: u32) -> Option<u32> {
+        let b = self.defence_site(id)?;
+        let gun = self.defences.guns.get(&b.kind)?;
+        let wind_up = self.defences.active.get(&id)?.wind_up?;
+        gun.wind_up.checked_sub(wind_up.remaining)
     }
 
     /// Whether the guns of this save turn as they do in a fresh match. A
@@ -353,6 +421,10 @@ impl Sim {
             require(
                 gun.rot == 0 || !self.uses_legacy_kernels(),
                 "invalid defence turn rate",
+            )?;
+            require(
+                gun.wind_up <= crate::save::MAX_STAT as u32,
+                "invalid defence wind-up delay",
             )?;
             if gun.gattling {
                 require(
@@ -430,7 +502,17 @@ impl Sim {
                             .is_none_or(|spin| self.defence_spin_valid(b.kind, spin))
                     } else {
                         state.spin.is_none()
-                    },
+                    }
+                    && state.wind_up.is_none_or(|w| {
+                        gun.wind_up > 0
+                            && w.remaining > 0
+                            && w.remaining <= gun.wind_up
+                            && valid(w.target)
+                            && state.remaining == 0
+                            && state.pending.is_none()
+                            && state.aim.is_none()
+                            && state.order.is_none_or(|target| target == w.target)
+                    }),
                 "invalid defence firing order",
             )?;
         }
@@ -586,6 +668,7 @@ impl Sim {
                 state.order = None;
                 state.pending = None;
                 state.aim = None;
+                state.wind_up = None;
             }
         }
     }
@@ -670,6 +753,9 @@ impl Sim {
                 continue;
             }
             if !online {
+                if state.wind_up.take().is_some() && !gun.gattling {
+                    self.defences.active.insert(b.id, state);
+                }
                 if gun.gattling && had {
                     // Without power the gun does not fire, so its timer
                     // falls at the usual rate until power returns.
@@ -685,10 +771,17 @@ impl Sim {
                 continue;
             }
             let pending = state.pending.take();
+            let wind_up = state.wind_up.take();
             // A burst cannot transfer its remaining shots to another target.
-            // A gun that turns keeps the target it chose until it has fired.
+            // A gun that turns or winds up keeps the target it chose until it
+            // has fired; if that target is lost while another is in range, the
+            // wind-up goes on so targets coming and going cannot silence it.
             let kept = state.aim.take();
-            let request = pending.map(Pending::target).or(state.order).or(kept);
+            let request = pending
+                .map(Pending::target)
+                .or(state.order)
+                .or(wind_up.map(|w| w.target))
+                .or(kept);
             let mut shot = self.defence_shot(b, gun, state.spin, request);
             if shot.is_none() && request.is_some() {
                 state.order = None;
@@ -713,6 +806,39 @@ impl Sim {
                 }
                 self.defences.active.insert(b.id, state);
                 continue;
+            }
+            if gun.wind_up > 0 && pending.is_none() {
+                if let Some(found) = shot {
+                    let next_wait = match wind_up {
+                        Some(w) => w.remaining.saturating_sub(1),
+                        None => {
+                            self.events.push(Event::DefenceWindUp {
+                                shooter: b.id,
+                                target: found.target,
+                            });
+                            gun.wind_up
+                        }
+                    };
+                    if next_wait > 0 {
+                        if let Some((heading, _)) = swing {
+                            state.facing = heading;
+                        }
+                        state.wind_up = Some(WindUp {
+                            target: found.target,
+                            remaining: next_wait,
+                        });
+                        if gun.gattling {
+                            state.spin = self.turn_defence_spin(
+                                b.kind,
+                                state.spin.unwrap_or_default(),
+                                true,
+                                false,
+                            );
+                        }
+                        self.defences.active.insert(b.id, state);
+                        continue;
+                    }
+                }
             }
             if let Some(found) = shot {
                 let (alternate, next) = if burst::travelling(found.weapon) {
@@ -809,3 +935,5 @@ impl Sim {
 mod tests;
 #[cfg(test)]
 mod turning_tests;
+#[cfg(test)]
+mod wind_up_tests;

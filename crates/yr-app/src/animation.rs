@@ -3,11 +3,56 @@
 
 use std::collections::BTreeMap;
 use yr_render::sprites::InfantryAnimation;
-use yr_sim::{Fix, Projectile, Sim};
+use yr_sim::{Building, Fix, Projectile, Sim};
 
 pub(crate) mod construction;
 pub(crate) mod history;
 pub(crate) mod power;
+pub(crate) mod wind_up;
+
+pub(crate) const BUILDING_START_RECORD: usize = 4 + 8;
+pub(crate) type BuildingStarts = BTreeMap<u32, u64>;
+
+fn read_building_starts(
+    sim: &Sim,
+    data: &[u8],
+    cancelled: Option<&dyn Fn() -> bool>,
+    invalid: &str,
+    active: impl Fn(u32, u64) -> bool,
+) -> Result<BuildingStarts, String> {
+    let (rows, tail) = data.as_chunks::<BUILDING_START_RECORD>();
+    if !tail.is_empty() || rows.len() > sim.buildings().len() {
+        return Err(invalid.into());
+    }
+    let mut started = BuildingStarts::new();
+    let mut last = 0;
+    for (i, row) in rows.iter().enumerate() {
+        if i.is_multiple_of(256) && cancelled.is_some_and(|f| f()) {
+            return Err("Loading cancelled".into());
+        }
+        let id = u32::from_le_bytes(row[..4].try_into().unwrap());
+        let tick = u64::from_le_bytes(row[4..].try_into().unwrap());
+        if id <= last || !active(id, tick) {
+            return Err(invalid.into());
+        }
+        started.insert(id, tick);
+        last = id;
+    }
+    Ok(started)
+}
+
+// Simulation and save validation keep live buildings in ascending ID order.
+fn live_building_clip<'a, T>(
+    clips: &'a [Option<T>],
+    sim: &'a Sim,
+    id: u32,
+    start: u64,
+) -> Option<(&'a T, &'a Building, u64)> {
+    let buildings = sim.buildings();
+    let building = &buildings[buildings.binary_search_by_key(&id, |b| b.id).ok()?];
+    let clip = clips.get(usize::from(building.kind))?.as_ref()?;
+    Some((clip, building, sim.tick().checked_sub(start)?))
+}
 
 /// The occupied body can still use the neutral colour on the map and radar.
 pub fn garrison_owner(sim: &Sim, building: &yr_sim::Building) -> Option<u8> {
@@ -50,6 +95,7 @@ pub fn building_animation(
         garrison_owner: garrison_owner(sim, building),
         production,
         unloading: sim.refinery_unloading(building.id).map(u64::from),
+        wind_up: sim.defence_wind_up_elapsed(building.id).map(u64::from),
         red_health: sim.red_health(building),
         damaged: i128::from(building.hp) * 2 <= i128::from(building.max_hp),
         powered: produced >= drained,
@@ -129,6 +175,10 @@ impl<'a> BuildingAnimations<'a> {
                 host.and_then(|h| h.2)
             },
             unloading: self.unloading.get(&b.id).copied(),
+            wind_up: self.session.map_or_else(
+                || self.sim.defence_wind_up_elapsed(b.id).map(u64::from),
+                |s| s.wind_ups.age(b, self.sim),
+            ),
             red_health: self.sim.red_health(b),
             damaged: i128::from(b.hp) * 2 <= i128::from(b.max_hp),
             powered: owner.is_none_or(|o| o.power.0 >= o.power.1),

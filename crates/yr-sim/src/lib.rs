@@ -404,6 +404,11 @@ pub enum Event {
         id: u32,
         deploying: bool,
     },
+    /// A building began its pre-firing wind-up (`IsAnimDelayedFire=yes`).
+    DefenceWindUp {
+        shooter: u32,
+        target: u32,
+    },
     Fired {
         /// Select the alternate firing point for this round.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]

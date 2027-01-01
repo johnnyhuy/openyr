@@ -2655,3 +2655,90 @@ fn retail_tesla_trooper_walks_to_a_coil_and_charges_it() {
     assert_eq!(sim.units()[1].hp, 100_000 - charged);
     assert_eq!(sim.buildings()[0].hp, 100_000, "charging never hurts");
 }
+
+#[test]
+fn retail_prism_tower_and_tesla_coil_wind_up_before_firing() {
+    let Some((rules, kinds, base)) = retail_defence_match() else {
+        return;
+    };
+    let site = |id, x, y| retail_own_site(&rules, &kinds, id, x, y);
+    for (building, weapon, period) in [
+        ("ATESLA", "PrismShot", 45 + 28),
+        ("TESLA", "CoilBolt", 80 + 28),
+    ] {
+        let mut sim = base.clone();
+        sim.configure_defence_wind_ups(&kinds, &rules);
+        assert!(sim.winds_up_defences());
+        sim.step(&[site(building, 20, 9), site("GAPOWR", 2, 2)]);
+        sim.drain_events();
+        let expected_damage = WeaponSpec::from_rules(&rules, weapon)
+            .unwrap()
+            .damage_against(0);
+        let enemy = retail_unit(
+            &sim,
+            &kinds,
+            "MTNK",
+            26,
+            Fix::ZERO,
+            None,
+            yr_sim::OWNER_ENEMY,
+        );
+        let mut wind_ups = Vec::new();
+        let mut shots = Vec::new();
+        let mut hp = 100_000;
+        for tick in 0..=period + 28 {
+            sim.step(if tick == 0 { &enemy } else { &[] });
+            for e in sim.drain_events() {
+                match e {
+                    yr_sim::Event::DefenceWindUp { shooter: 1, .. } => wind_ups.push(tick),
+                    yr_sim::Event::Fired { shooter: 1, .. } => shots.push(tick),
+                    _ => {}
+                }
+            }
+            let now = sim.units()[0].hp;
+            if tick == 28 {
+                assert_eq!(hp - now, expected_damage, "{building}");
+            }
+            hp = now;
+        }
+        assert_eq!(wind_ups, [0, period], "{building}");
+        assert_eq!(shots, [28, 28 + period], "{building}");
+    }
+
+    // Three installed Prism Towers with wind-up combine every volley for five volleys.
+    let mut sim = base.clone();
+    sim.configure_defence_wind_ups(&kinds, &rules);
+    sim.step(&[
+        site("ATESLA", 20, 9),
+        site("ATESLA", 20, 7),
+        site("ATESLA", 20, 11),
+        site("GAPOWR", 2, 2),
+        site("GAPOWR", 4, 2),
+    ]);
+    let alone = WeaponSpec::from_rules(&rules, "PrismShot")
+        .unwrap()
+        .damage_against(0);
+    let enemy = retail_unit(
+        &sim,
+        &kinds,
+        "MTNK",
+        26,
+        Fix::ZERO,
+        None,
+        yr_sim::OWNER_ENEMY,
+    );
+    let mut volleys = Vec::new();
+    let mut hp = 100_000;
+    for tick in 0..=320 {
+        sim.step(if tick == 0 { &enemy } else { &[] });
+        let now = sim.units()[0].hp;
+        if now != hp {
+            volleys.push((tick, hp - now));
+        }
+        hp = now;
+    }
+    assert_eq!(
+        volleys,
+        [28, 101, 174, 247, 320].map(|tick| (tick, alone * 4))
+    );
+}

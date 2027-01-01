@@ -12,7 +12,7 @@ All header integers are little-endian. A match file has this layout:
 | Offset | Bytes | Value |
 | --- | --- | --- |
 | 0 | 8 | ASCII `OYRMATCH` |
-| 8 | 4 | Match format version, 1 through 14 |
+| 8 | 4 | Match format version, 1 through 15 |
 | 12 | 8 | Original setup seed |
 | 20 | 8 | Setup compatibility fingerprint |
 | 28 | 8 | Saved sim state hash |
@@ -291,6 +291,21 @@ infantry kind. A non-empty table enters the state hash under its own tag
 and stays outside the setup fingerprint. Older matches without either
 table keep towers firing alone and coils on grid power, with every byte
 and hash unchanged. Invalid weapons and support values fail validation.
+
+New matches for #1835 save an optional `wind_up` delay on each defence gun
+whose art sets `IsAnimDelayedFire=yes` and a positive `DelayedFireDelay`,
+and an optional running `wind_up` (`target` and `remaining`) on an active
+defence battery. Both fields are omitted when absent and hashed under their
+own tags (`WINDUP01` and `WINDUP02`) only when present. Validation requires
+a bounded gun delay, a remaining count in `1..=gun.wind_up`, a valid
+target id, no concurrent reload, pending burst or turning aim, and
+agreement with any explicit attack order. `setup_fingerprint_bytes` clears
+defences and `Event::DefenceWindUp`, so running wind-ups never change the
+setup key. Older saves omit both fields, keep identical bytes, hashes and
+events, and stay without wind-up after a restart. Loading a save mid-wind-up
+reconstructs the `SpecialAnim` playback clock from the saved elapsed wait
+without extending the envelope. After a shot, the remaining frames use the
+[version 15 presentation history](#post-shot-wind-up-1844).
 
 Version numbers stay 4, 5 and 6. Existing snapshots still load, including
 legacy versions with absent provenance. A snapshot written after the retail
@@ -1107,6 +1122,21 @@ An infantry record keeps `kind`, `owner`, `facing` and `weapon` at the
 fatal hit. The renderer resolves the sequence and its lifetime from the
 installed data. No victim, building, animation frames or audio are added
 to the simulation. See [playback](effects.md#resuming-visible-effects).
+
+## Post-shot wind-up (#1844)
+
+Version 15 writes a little-endian u32 byte length and a nonempty list
+of 12-byte records after the particle block. Each record has a u32
+building ID and a u64 animation start tick. IDs must be unique and
+ascending. The loader bounds the record count by the number of live
+buildings and checks that each building has delayed fire enabled, has
+no shot pending, and still has frames to play after the configured
+firing delay. These clocks affect drawing only. Loading one does not
+emit a new shot or replay the wind-up sound.
+
+A save without a still-playing post-shot clip uses its previous format.
+Versions 1 through 14 load as before. In particular, a save from an
+earlier build made after the shot has no record of the remaining frames.
 
 ## Primary production buildings (#1004)
 

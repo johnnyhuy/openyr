@@ -138,6 +138,7 @@ impl Sim {
                 crate::Event::Impact { .. }
                     | crate::Event::ProjectileMoved { .. }
                     | crate::Event::HarvesterDamaged { .. }
+                    | crate::Event::DefenceWindUp { .. }
             )
         });
         let mut bytes = setup.save_bytes()?;

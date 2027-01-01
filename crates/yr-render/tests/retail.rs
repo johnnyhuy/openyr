@@ -582,6 +582,7 @@ fn building_layers_match_retail_canvases() {
                         powered_elapsed: None,
                         production,
                         unloading: None,
+                        wind_up: None,
                         damaged,
                         red_health: damaged,
                         powered: true,
@@ -838,6 +839,62 @@ fn building_layers_match_retail_canvases() {
             if phase < 19 {
                 check(sprites.layers[4], "GGREFNOR.SHP", phase, false, (4, 3));
             }
+        }
+    }
+    // Prism Tower and Tesla Coil SpecialAnim wind-up replaces ActiveAnim for
+    // its 10 frames (30 ticks at Rate=300), in both normal and damaged states.
+    for (id, special_file, active_file) in [
+        ("ATESLA", "GGPRIS_A.SHP", "GGPRIS_B.SHP"),
+        ("TESLA", "NGTSLA_B.SHP", "NGTSLA_A.SHP"),
+    ] {
+        let clip = yr_render::sprites::WindUpClip::load(&fs, &rules, &art, id).unwrap();
+        for damaged in [false, true] {
+            let start = if damaged { 10 } else { 0 };
+            for elapsed in 0..30u64 {
+                assert!(
+                    clip.playing(elapsed, damaged),
+                    "{id} damaged={damaged} tick {elapsed}"
+                );
+                let sprites = bank
+                    .get_building(
+                        id,
+                        remap,
+                        BuildingAnimation {
+                            wind_up: Some(elapsed),
+                            damaged,
+                            powered: true,
+                            ..Default::default()
+                        },
+                    )
+                    .unwrap();
+                assert_eq!(sprites.layers.len(), 2, "{id} replaces ActiveAnim");
+                let frame = start + (elapsed / 3) as usize;
+                check(sprites.layers[1], special_file, frame, true, (1, 1));
+            }
+            assert!(!clip.playing(30, damaged), "{id} ends at tick 30");
+            let after = bank
+                .get_building(
+                    id,
+                    remap,
+                    BuildingAnimation {
+                        wind_up: Some(30),
+                        damaged,
+                        powered: true,
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            assert_eq!(after.layers.len(), 2);
+            let active_frame = if damaged {
+                if id == "ATESLA" {
+                    9
+                } else {
+                    10
+                }
+            } else {
+                0
+            };
+            check(after.layers[1], active_file, active_frame, true, (1, 1));
         }
     }
     assert!(bank

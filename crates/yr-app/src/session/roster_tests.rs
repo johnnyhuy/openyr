@@ -325,6 +325,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             prism_support: false,
             tesla_charge: false,
             reachable_ore: false,
+            defence_wind_up: false,
             force_shield: true,
             walk_out: true,
             roll_out: true,

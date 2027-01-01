@@ -88,6 +88,7 @@ pub struct Session {
     pub(crate) blast_kinds: Vec<bool>,
     pub(crate) effect_history: crate::effects::history::History,
     pub(crate) construction: crate::animation::construction::Construction,
+    pub(crate) wind_ups: crate::animation::wind_up::WindUps,
     /// IDs below this boundary existed before the first player order.
     pub(crate) initial_id_limit: u32,
     pub outcome: Outcome,
@@ -902,6 +903,7 @@ pub struct SetupMode {
     prism_support: bool,
     tesla_charge: bool,
     reachable_ore: bool,
+    defence_wind_up: bool,
     force_shield: bool,
     walk_out: bool,
     roll_out: bool,
@@ -933,6 +935,7 @@ impl From<MatchRules> for SetupMode {
             prism_support: true,
             tesla_charge: true,
             reachable_ore: true,
+            defence_wind_up: true,
             force_shield: true,
             walk_out: true,
             roll_out: true,
@@ -1019,6 +1022,7 @@ pub(crate) fn load_with_setup(
         prism_support: mode.prism_support,
         tesla_charge: mode.tesla_charge,
         reachable_ore: mode.reachable_ore,
+        defence_wind_up: mode.defence_wind_up,
         force_shield: mode.force_shield,
         walk_out: mode.walk_out,
         roll_out: mode.roll_out,
@@ -1212,6 +1216,7 @@ pub fn setup(
             prism_support: true,
             tesla_charge: true,
             reachable_ore: true,
+            defence_wind_up: true,
             force_shield: true,
             walk_out: true,
             roll_out: true,
@@ -1324,6 +1329,7 @@ struct MatchSetup<'a> {
     prism_support: bool,
     tesla_charge: bool,
     reachable_ore: bool,
+    defence_wind_up: bool,
     force_shield: bool,
     walk_out: bool,
     roll_out: bool,
@@ -1367,6 +1373,7 @@ fn setup_profile(
         prism_support,
         tesla_charge,
         reachable_ore,
+        defence_wind_up,
         force_shield,
         walk_out,
         roll_out,
@@ -1861,6 +1868,10 @@ fn setup_profile(
         if defence_turns {
             sim.configure_defence_turns(&kinds, rules);
         }
+        // Older matches fired Prism Towers and Tesla Coils at once.
+        if defence_wind_up {
+            sim.configure_defence_wind_ups(&kinds, rules);
+        }
         // Part two of #1785 saved ranks that kept the ordinary weapons.
         if elite_weapons {
             sim.configure_elite_weapons(&kinds, rules);
@@ -1952,6 +1963,7 @@ fn setup_profile(
         construction: crate::animation::construction::Construction::load(
             fs, rules, art_ini, &kinds, cancelled,
         )?,
+        wind_ups: crate::animation::wind_up::WindUps::load(fs, rules, art_ini, &kinds, cancelled)?,
         initial_id_limit: sim.next_id_peek(),
         building_ui: crate::selection::BuildingUi::load(fs, rules, &map.ini, &kinds, &names),
         transport_rules: sim.transport_rules().cloned(),
@@ -2861,6 +2873,7 @@ impl Session {
                 prism_support: self.sim.lends_prism_support(),
                 tesla_charge: self.sim.charges_coils(),
                 reachable_ore: self.sim.uses_reachable_ore(),
+                defence_wind_up: self.sim.winds_up_defences(),
                 force_shield: self.sim.force_shield_enabled(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
                 roll_out: self
@@ -3127,6 +3140,7 @@ impl Session {
         self.force_shield_flash
             .advance(self.sim.force_shield_ready(PLAYER));
         self.construction.update(&self.sim, first_event);
+        self.wind_ups.update(&self.sim, first_event);
         self.powered_loops.update(&self.sim);
         let sight = crate::visibility::Sight::new(&self.sim, self.explored_terrain_fog);
         self.effect_history.update(
@@ -3581,6 +3595,7 @@ pub(crate) mod save_tests {
             particle_sources: Default::default(),
             powered_loops: Default::default(),
             construction: Default::default(),
+            wind_ups: Default::default(),
             initial_id_limit: sim.next_id_peek(),
             civilian_sites: Vec::new(),
             building_ui: Default::default(),
@@ -4326,6 +4341,37 @@ pub(crate) mod save_tests {
             crate::snapshot::restore(&mut restored, &saved).unwrap();
             assert_eq!(restored.sim.charges_coils(), current);
             assert_eq!(restored.restart_mode().tesla_charge, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_defence_wind_up() {
+        assert!(SetupMode::from(MatchRules::Current).defence_wind_up);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[BuildingTypes]\n0=Tower\n[Tower]\nPrimary=Shot\n[Shot]\nDamage=100\nROF=45\nRange=8\nProjectile=BeamP\nWarhead=BeamWH\nIsLaser=yes\n[BeamP]\nInviso=yes\n[BeamWH]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%",
+            ),
+            &yr_formats::IniFile::parse("[Tower]\nIsAnimDelayedFire=yes\nDelayedFireDelay=28\n"),
+        );
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        session
+            .sim
+            .configure_target_rules(&["Tower".into()], &rules);
+        session.sim.configure_defences(&["Tower".into()], &rules);
+        for current in [false, true] {
+            if current {
+                session
+                    .sim
+                    .configure_defence_wind_ups(&["Tower".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.winds_up_defences(), current);
+            assert_eq!(restored.restart_mode().defence_wind_up, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }
