@@ -2132,9 +2132,13 @@ it. A new owner starts a separate clock. As for the Force Shield, multiply
 of operations have no original match comparison.
 
 [ModEnc on IsPowered](https://modenc.renegadeprojects.com/IsPowered)
-describes a pause and loss of use on low power. Here a shortage or shield
-blackout pauses powered clocks. A full clock stays usable pending an
-original observation. Clearing Superweapons disables the dedicated
+describes a pause and loss of use on low power. A shortage or a shield
+blackout pauses powered clocks and refuses a full one until power is back.
+A [Yuri's Revenge guide](https://gamefaqs.gamespot.com/pc/476890-command-and-conquer-red-alert-2-yuris-revenge/faqs/18220)
+agrees. It tells Soviet players to use the Iron Curtain before the Force
+Shield, because afterwards there is no power to use it. The Force Shield
+follows the same rule in matches that have these clocks, and older saves
+let it fire on low power. Clearing Superweapons disables the dedicated
 `DisableableFromShell` devices without renumbering production slots.
 The shield keeps its own charge and lab rules. Support powers can remain
 available. Only implemented orders get a button.
@@ -2143,9 +2147,11 @@ available. Only implemented orders get a button.
 
 [The Yuri structures guide](https://cncnz.com/games/yuris-revenge/yuris-structures/)
 describes clearing shroud. Use `[CombatDamage] PsychicRevealRadius` for a
-circle clipped to present map cells. A valid click needs a viewpoint, even
-on unexplored ground. Only the issuer gets current sight for the firing
-refresh. Explored cells remain under the match's existing fog policy. The
+circle clipped to present map cells. The installed value is 15, and
+[ModEnc](https://modenc.renegadeprojects.com/PsychicRevealRadius) gives 10
+as the most the engine reaches, so 10 is used. A valid click needs a
+viewpoint, even on unexplored ground. Only the issuer gets current sight
+for the firing refresh. Explored cells remain under the match's existing fog policy. The
 local activation cue comes from `[AudioVisual] PsychicRevealActivateSound`.
 The one-refresh duration, shape and first recharge tick on firing are
 choices pending a comparison.
@@ -2178,7 +2184,8 @@ Give neighbouring cells no extra sight. A lost foundation stays explored.
 Compare standing providers before orders and after combat. The first one
 per owner and type starts a warning, including after capture. Additional
 providers share the clock. The display rounds up to whole seconds at match
-speed and marks a paused clock. A full clock stays ready.
+speed and marks a clock on hold, full or not. ModEnc says that the text
+has its owner's colour and blinks once charged, which is not drawn yet.
 
 The warning label lasts three seconds and a matching detection entry in
 `EVAMD.INI` supplies speech. The weather device has no confirmed detection
@@ -2193,7 +2200,8 @@ superweapon gives its owner one charge. Extra labs do not add a second
 charge. The recharge lasts `RechargeTime` minutes, converted at 900 ticks
 per minute with the same integer maths as build times. That conversion is
 an assumption. With `IsPowered=true` the charge pauses, without losing
-progress, while the owner is low on power.
+progress, while the owner is low on power, and in new matches it cannot be
+used until power is back (see Device clocks).
 
 `FireForceShield` carries the owner and a target cell. The simulation
 refuses the order unless the charge is ready, a lab still stands and one

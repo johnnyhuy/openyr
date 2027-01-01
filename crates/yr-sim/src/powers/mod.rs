@@ -127,6 +127,8 @@ impl Powers {
 }
 
 const MAX_TICKS: u32 = 1_000_000;
+/// ModEnc gives ten cells as the most that `PsychicRevealRadius` reaches.
+const MAX_REVEAL: i64 = 10;
 
 impl Sim {
     pub fn configure_powers(&mut self, kinds: &[String], rules: &Rules, enabled: bool) {
@@ -171,8 +173,8 @@ impl Sim {
                 let Some(radius) = rules
                     .globals
                     .psychic_reveal_radius
-                    .and_then(|r| u8::try_from(r).ok())
-                    .filter(|r| (1..=crate::exploration::MAX_SIGHT).contains(r))
+                    .filter(|&r| r > 0)
+                    .and_then(|r| u8::try_from(r.min(MAX_REVEAL)).ok())
                 else {
                     continue;
                 };
@@ -229,6 +231,19 @@ impl Sim {
     pub fn power_ready(&self, owner: u8, power: Power) -> bool {
         self.power_charge(owner, power)
             .is_some_and(|(elapsed, ticks)| elapsed == ticks)
+            && !self.power_held(owner, power)
+    }
+
+    /// Whether low power stops `owner` from charging and using `power`.
+    pub fn power_held(&self, owner: u8, power: Power) -> bool {
+        self.powers.as_ref().is_some_and(|p| {
+            let powered = if power == Power::Shield {
+                self.force_shield_needs_power()
+            } else {
+                p.clocks.get(&power).is_some_and(|c| c.powered)
+            };
+            powered && self.devices_lack_power(owner)
+        })
     }
 
     pub fn power_shots(&self) -> &[PowerShot] {
@@ -297,7 +312,7 @@ impl Sim {
                 if c.public && p.warnings.binary_search(&(power, owner)).is_err() {
                     warnings.push((power, owner));
                 }
-                if self.power_paused(owner, c) {
+                if c.powered && self.devices_lack_power(owner) {
                     continue;
                 }
                 let t = c.elapsed.entry(owner).or_default();

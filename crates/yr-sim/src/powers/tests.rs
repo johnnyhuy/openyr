@@ -114,9 +114,17 @@ fn powers_charge_once_per_owner_pause_and_follow_live_grants() {
         s = reload(&s);
         s.step(&[]);
     }
+    assert!(s.power_ready(A, Power::Curtain));
     s.buildings[3].power = -1;
     s.step(&[]);
+    assert_eq!(s.power_charge(A, Power::Curtain), Some((4, 4)));
+    assert!(
+        !s.power_ready(A, Power::Curtain),
+        "a full clock waits for power"
+    );
+    s.buildings[3].power = 0;
     assert!(s.power_ready(A, Power::Curtain));
+    s.buildings[3].power = -1;
     s.buildings[3].owner = B;
     assert!(!s.power_ready(A, Power::Curtain));
     s.step(&[]);
@@ -157,6 +165,51 @@ fn powers_reject_invalid_clocks_and_hash_charge() {
 
 fn fire(owner: u8, power: Power, x: u16, y: u16) -> Command {
     Command::FirePower { owner, power, x, y }
+}
+
+#[test]
+fn a_charged_device_needs_power_to_fire_and_an_unpowered_one_does_not() {
+    let mut s = setup(true);
+    s.enable_exploration(vec![0; 4]);
+    s.step(&[grant(A, 0, 1, 0), grant(A, 2, 3, 0)]);
+    for _ in 0..4 {
+        s.step(&[]);
+    }
+    assert!(s.power_ready(A, Power::Curtain) && s.power_ready(A, Power::Reveal));
+    s.buildings[1].power = -1;
+    assert!(s.power_held(A, Power::Curtain) && !s.power_held(A, Power::Reveal));
+    assert!(s.public_timers()[0].held);
+    s.step(&[fire(A, Power::Curtain, 1, 1), fire(A, Power::Reveal, 1, 1)]);
+    assert_eq!(s.power_shots().len(), 1, "only the reveal went off");
+    assert_eq!(s.power_charge(A, Power::Curtain), Some((4, 4)));
+    s.buildings[1].power = 0;
+    s.step(&[fire(A, Power::Curtain, 1, 1)]);
+    assert_eq!(s.power_charge(A, Power::Curtain), Some((1, 4)));
+}
+
+#[test]
+fn a_reveal_reaches_ten_cells_at_most() {
+    let ini = INI.replace("PsychicRevealRadius=2", "PsychicRevealRadius=15");
+    assert_ne!(ini, INI);
+    let mut s = Sim::new(42);
+    s.set_terrain(TerrainGrid::new(0, 0, 24, 24));
+    s.configure_powers(
+        &["Tower", "Post", "Scout", "Dummy"].map(String::from),
+        &Rules::load(&IniFile::parse(&ini), &IniFile::default()),
+        true,
+    );
+    s.enable_exploration(vec![0; 4]);
+    s.step(&[grant(A, 2, 23, 0)]);
+    s.step(&[]);
+    s.step(&[fire(A, Power::Reveal, 0, 12)]);
+    assert_eq!(
+        s.cell_knowledge(A, 10, 12),
+        Some(crate::CellKnowledge::Visible)
+    );
+    assert_eq!(
+        s.cell_knowledge(A, 11, 12),
+        Some(crate::CellKnowledge::Unexplored)
+    );
 }
 
 #[test]
@@ -243,7 +296,6 @@ fn iron_curtain_protects_both_sides_through_the_last_tick() {
     s.step(&[Command::AssignOwner { id: tank, owner: B }]);
     s.step(&[]);
     s.step(&[]);
-    s.buildings[0].power = -1;
     s.step(&[
         fire(A, Power::Curtain, 10, 4),
         Command::Destroy { id: tower },
@@ -381,9 +433,10 @@ fn public_powers_reveal_only_the_device_and_warn_once() {
     assert_eq!(s.public_timers().len(), 1);
     s.step(&[]);
     assert_eq!(s.public_timers()[0].left, 0);
+    assert!(!s.public_timers()[0].held);
     s.buildings[0].power = -1;
     s.step(&[]);
-    assert!(!s.public_timers()[0].held);
+    assert!(s.public_timers()[0].held);
     assert!(reload(&s).power_warnings().is_empty());
     s.step(&[grant(B, 0, 18, -1)]);
     assert_eq!(s.power_warnings(), &[(Power::Curtain, B)]);

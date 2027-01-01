@@ -462,7 +462,21 @@ fn blackout_zeros_power_then_recharge_starts_from_zero() {
 }
 
 #[test]
-fn firing_is_allowed_while_the_owner_is_already_low_on_power() {
+fn a_new_match_refuses_the_shield_while_its_owner_is_low_on_power() {
+    let (mut sim, _, house_id) = ready_base();
+    sim.configure_powers(&[], &yr_rules::Rules::default(), true);
+    sim.step(&[place(HOUSE, (8, 8), (1, 1), 200, -400, OWNER_PLAYER)]);
+    assert!(sim.low_power());
+    assert!(!sim.force_shield_ready(OWNER_PLAYER));
+    sim.step(&[fire(OWNER_PLAYER, 6, 4)]);
+    sim.apply_impact(house_id, 20, None, None);
+    assert_eq!(hp(&sim, house_id), Some(180), "no cover went up");
+    let (charge, full) = sim.force_shield_charge(OWNER_PLAYER);
+    assert_eq!(charge, full, "the charge is kept");
+}
+
+#[test]
+fn an_older_match_still_fires_while_its_owner_is_low_on_power() {
     let (mut sim, _, house_id) = ready_base();
     sim.step(&[place(HOUSE, (8, 8), (1, 1), 200, -400, OWNER_PLAYER)]);
     assert!(sim.low_power());

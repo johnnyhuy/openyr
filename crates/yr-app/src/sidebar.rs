@@ -395,8 +395,9 @@ fn draw_power_entry(
     let Some((charged, recharge)) = session.sim.power_charge(yr_sim::OWNER_PLAYER, power) else {
         return;
     };
+    let held = session.sim.power_held(yr_sim::OWNER_PLAYER, power);
     if charged == recharge {
-        let label = "Ready";
+        let label = if held { "On Hold" } else { "Ready" };
         let w = canvas.face.width(label);
         let x = sx + (SLOT_W - w) / 2;
         let h = canvas.face.line_height() + 2;

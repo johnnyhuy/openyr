@@ -183,7 +183,14 @@ impl Sim {
 
     pub fn force_shield_ready(&self, owner: u8) -> bool {
         let (charged, recharge) = self.force_shield_charge(owner);
-        recharge > 0 && charged >= recharge && self.owns_force_shield_lab(owner)
+        recharge > 0
+            && charged >= recharge
+            && self.owns_force_shield_lab(owner)
+            && !self.power_held(owner, crate::Power::Shield)
+    }
+
+    pub(crate) fn force_shield_needs_power(&self) -> bool {
+        self.force_shield.powered
     }
 
     /// Whether `owner` may aim the shield at this cell. The game's manual

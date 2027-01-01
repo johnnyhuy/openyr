@@ -4510,7 +4510,25 @@ target = "yr-app --lib"
 test = "shared_building_state_tracks_unloading_at_a_second_refinery"
 
 [[scenario]]
-scope = "Devices share charge by type and owner through duplicate grants, capture and low power. The full clock rule is unmeasured"
+scope = "A charged device cannot fire while its owner is low on power unless its rules say IsPowered=no, as ModEnc and a player guide describe. The Force Shield follows in new matches. The original game has not been measured"
+state = "approximate"
+issue = 687
+groups = ["combat"]
+evidence = "docs/formats/rules.md"
+target = "yr-sim --lib"
+test = "a_charged_device_needs_power_to_fire_and_an_unpowered_one_does_not"
+
+[[scenario]]
+scope = "Psychic Reveal clears at most ten cells around its target whatever the rules ask for, as ModEnc describes. The original game has not been measured"
+state = "approximate"
+issue = 687
+groups = ["rendering"]
+evidence = "docs/formats/rules.md"
+target = "yr-sim --lib"
+test = "a_reveal_reaches_ten_cells_at_most"
+
+[[scenario]]
+scope = "Devices share charge by type and owner through duplicate grants, capture and low power"
 state = "approximate"
 issue = 687
 groups = ["combat","save-load"]

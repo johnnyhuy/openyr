@@ -3,7 +3,7 @@ use super::*;
 
 fn remaining(left: u32, held: bool, speed: GameSpeed) -> String {
     if left == 0 {
-        return "Ready".into();
+        return if held { "Hold" } else { "Ready" }.into();
     }
     let seconds = left.div_ceil(speed.ticks_per_second());
     let suffix = if held { " Hold" } else { "" };
@@ -73,6 +73,7 @@ fn public_powers_round_up_and_distinguish_hold_from_ready() {
         assert_eq!(remaining(minute + 1, false, speed), "1:01");
         assert_eq!(remaining(minute, true, speed), "1:00 Hold");
         assert_eq!(remaining(1, false, speed), "0:01");
-        assert_eq!(remaining(0, true, speed), "Ready");
+        assert_eq!(remaining(0, false, speed), "Ready");
+        assert_eq!(remaining(0, true, speed), "Hold");
     }
 }

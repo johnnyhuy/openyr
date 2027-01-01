@@ -53,15 +53,15 @@ impl Sim {
                     power,
                     owner,
                     left,
-                    held: left > 0 && self.power_paused(owner, c),
+                    held: self.power_held(owner, power),
                 });
             }
         }
         timers
     }
 
-    pub(super) fn power_paused(&self, owner: u8, c: &Clock) -> bool {
+    pub(super) fn devices_lack_power(&self, owner: u8) -> bool {
         let (produced, drained) = self.power_of(owner);
-        c.powered && (drained > produced || self.force_shield_blacked_out(owner))
+        drained > produced || self.force_shield_blacked_out(owner)
     }
 }
