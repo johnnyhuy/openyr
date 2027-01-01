@@ -246,6 +246,70 @@ target = "yr-sim --lib"
 test = "a_skipped_step_can_compete_from_its_first_priority_tie"
 
 [[scenario]]
+scope = "Unreachable attack-move, chase and harvest orders skip whole-map searches across ticks"
+state = "implemented"
+issue = 1828
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "unreachable_orders_do_not_search_every_tick"
+
+[[scenario]]
+scope = "Derived connectivity labels match a full route search across 3,200 mutated maps and every movement kind"
+state = "implemented"
+issue = 1828
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "connectivity_labels_match_full_search_across_3200_mutated_maps"
+
+[[scenario]]
+scope = "A unit waiting behind a wall or structure sets off on the tick the obstacle is removed and matches a reload"
+state = "implemented"
+issue = 1828
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "unit_waiting_behind_wall_or_building_sets_off_on_destruction_tick"
+
+[[scenario]]
+scope = "Terrain invalidation relabels only affected connectivity layers and skips resource bails"
+state = "implemented"
+issue = 1828
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "invalidation_relabels_only_what_changed_and_skips_bails"
+
+[[scenario]]
+scope = "Failed routes keep player building approaches while computer and legacy matches clear the target"
+state = "implemented"
+issue = 1828
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "player_approach_obstruction_computer_and_legacy_keep_exact_behaviour"
+
+[[scenario]]
+scope = "A harvester whose refinery is cut off by water skips repeated full-map dock searches"
+state = "implemented"
+issue = 1828
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "cut_off_refinery_skips_full_map_searches"
+
+[[scenario]]
+scope = "Blocked starts, diagonal corners, height ramps and absent tiles agree with full route searches"
+state = "implemented"
+issue = 1828
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "blocked_start_corners_ramps_and_absent_cells_match_full_search"
+
+[[scenario]]
+scope = "Unreachable boarding and garrison orders skip whole-map route searches"
+state = "implemented"
+issue = 1828
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "unreachable_boarding_and_garrison_skip_full_map_searches"
+
+[[scenario]]
 scope = "A walker surrounded by parked teammates takes a free place on the approach after reload. The choice of place needs measurement"
 state = "approximate"
 issue = 1631

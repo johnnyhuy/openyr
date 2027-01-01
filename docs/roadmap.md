@@ -1119,6 +1119,11 @@ Johnny on 2026-10-31.
 - [x] Keep sharing a detour when a fast road ends at a cliff. Check
       whether the first skipped step could have reached the front of
       the queue before retrying the search. Count ties (#1638).
+- [x] Cache derived connected-component labels on `TerrainGrid` so
+      unreachable orders stop searching the whole map on every tick
+      (#1828). Keep every match hash, event and save byte unchanged,
+      relabel lazily when passability or buildings change and skip
+      relabeling on resource bails (`docs/formats/rules.md`).
 - [x] Turn moving vehicles using each type's configured rate (#885).
 - [x] Keep equal displacements on both axes when a straight diagonal
       crosses a cell centre with one lepton left (#1573). Compare movement
