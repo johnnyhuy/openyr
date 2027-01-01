@@ -2073,7 +2073,7 @@ target = "yr-app --lib"
 test = "installed_infantry_firing_points_follow_primary_fire_flh"
 
 [[scenario]]
-scope = "An Allied country builds Tanya with BuildLimit=1, shoots infantry without firing Sapper, ranks up, rides an IFV in mode 4 and resists crushing. Mind control does not exist yet, so a shot by Yuri Prime deals her 1 damage. Not compared with the original"
+scope = "An Allied country builds Tanya with BuildLimit=1, shoots infantry without firing Sapper, ranks up, rides an IFV in mode 4 and resists crushing. Yuri Prime cannot take her mind. Not compared with the original"
 state = "approximate"
 issue = 1814
 evidence = "docs/formats/skirmish-setup.md"
@@ -2330,7 +2330,7 @@ target = "yr-app --lib"
 test = "stuck_structures_leave_the_setup_key_alone_and_restart_keeps_them"
 
 [[scenario]]
-scope = "Yuri computers building Psychic Towers and Tank Bunkers, which cannot fire yet"
+scope = "Yuri computers building Psychic Towers, and Tank Bunkers, which cannot fire yet"
 state = "missing"
 issue = 1813
 groups = ["combat"]
@@ -6577,3 +6577,277 @@ issue = 1847
 groups = ["save-load"]
 target = "yr-app --lib"
 test = "plant_owner_pays_the_discount_once_and_cancels_for_what_was_drawn"
+
+[[scenario]]
+scope = "A weapon with MindControl=yes takes its target without hurting it, and the death of the controller returns it. Not compared with the original"
+state = "approximate"
+issue = 964
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_shot_takes_the_unit_without_hurting_it_and_the_death_of_its_controller_returns_it"
+
+[[scenario]]
+scope = "A match from before mind control keeps the old shot of 1 damage, its bytes and its setup key"
+state = "implemented"
+issue = 964
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_match_without_the_table_keeps_the_old_shot"
+
+[[scenario]]
+scope = "A build limit counts a held unit for the side that has it"
+state = "implemented"
+issue = 964
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_held_unit_counts_toward_the_build_limit_of_the_new_side"
+
+[[scenario]]
+scope = "A controller without a limit takes the damage of its overload step at the interval of the rules. Not compared with the original"
+state = "approximate"
+issue = 964
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "too_many_minds_hurt_the_one_without_a_limit"
+
+[[scenario]]
+scope = "Deploying a soldier with a psychic wave hurts everybody around once, spares whom the rules spare and packs up by itself. Not compared with the original"
+state = "approximate"
+issue = 964
+evidence = "docs/formats/rules.md"
+groups = ["combat", "determinism"]
+target = "yr-sim --lib"
+test = "deploying_hurts_everybody_around_once_and_then_packs_up"
+
+[[scenario]]
+scope = "A Terrorist or Demolition Truck under control goes off for the side that holds it and leaves no link"
+state = "implemented"
+issue = 964
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_held_bomber_that_goes_off_leaves_no_link_and_hurts_its_old_side"
+
+[[scenario]]
+scope = "A controller that destroys itself frees its mind on that tick"
+state = "implemented"
+issue = 964
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_controller_that_goes_off_frees_its_mind_on_that_tick"
+
+[[scenario]]
+scope = "An order at the ground is forgotten when the bomber changes sides, both ways"
+state = "implemented"
+issue = 964
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_bomber_drops_its_order_at_the_ground_when_it_changes_sides"
+
+[[scenario]]
+scope = "A save refuses links between minds that cannot be"
+state = "implemented"
+issue = 964
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_save_refuses_links_that_cannot_be"
+
+[[scenario]]
+scope = "A held tank in the Grinder pays the side that holds it and ends the link. Not compared with the original"
+state = "approximate"
+issue = 964
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_held_tank_pays_its_holder_in_the_grinder_and_frees_the_place"
+
+[[scenario]]
+scope = "A controller that is ground frees its mind on that tick"
+state = "implemented"
+issue = 964
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_controller_that_is_ground_frees_its_mind_on_that_tick"
+
+[[scenario]]
+scope = "A held soldier in a Bio Reactor frees the controller and comes out on the first side, evacuated, sold or destroyed. Not compared with the original"
+state = "approximate"
+issue = 964
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_held_soldier_in_a_reactor_frees_the_controller_and_comes_out_on_the_old_side"
+
+[[scenario]]
+scope = "A soldier whose first side is gone leaves the Bio Reactor as a neutral"
+state = "implemented"
+issue = 964
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_soldier_whose_side_is_gone_leaves_the_reactor_for_nobody"
+
+[[scenario]]
+scope = "A Bio Reactor that is taken lets its soldiers out and turns others away"
+state = "implemented"
+issue = 964
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_controlled_reactor_lets_its_soldiers_out_and_turns_others_away"
+
+[[scenario]]
+scope = "A save refuses a side to go back to that cannot be"
+state = "implemented"
+issue = 964
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_save_refuses_a_home_that_cannot_be"
+
+[[scenario]]
+scope = "Nobody takes a mind under the Iron Curtain. Not compared with the original"
+state = "approximate"
+issue = 964
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "nobody_takes_a_mind_under_the_iron_curtain"
+
+[[scenario]]
+scope = "An overload does not hurt a Master Mind under the Iron Curtain. Not compared with the original"
+state = "approximate"
+issue = 964
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "an_overload_does_no_harm_under_the_iron_curtain"
+
+[[scenario]]
+scope = "Nobody takes a building under a Force Shield. Not compared with the original"
+state = "approximate"
+issue = 964
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "nobody_takes_a_building_under_a_force_shield"
+
+[[scenario]]
+scope = "A held controller that goes into a Bio Reactor lets go of everybody, even when the reactor falls on that tick"
+state = "implemented"
+issue = 964
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_controller_that_falls_out_of_a_reactor_at_once_holds_nobody"
+
+[[scenario]]
+scope = "The hash of a match knows how long a psychic wave takes"
+state = "implemented"
+issue = 964
+groups = ["determinism"]
+target = "yr-sim --lib"
+test = "the_hash_knows_how_long_a_wave_takes"
+
+[[scenario]]
+scope = "Only an area weapon with a psychic warhead makes a soldier deploy for a wave"
+state = "implemented"
+issue = 964
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "only_an_area_weapon_with_a_psychic_warhead_makes_a_wave"
+
+[[scenario]]
+scope = "A restart keeps whether the saved match has mind control"
+state = "implemented"
+issue = 964
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_the_saved_mind_control"
+
+[[scenario]]
+scope = "A side whose last unit is under control has lost"
+state = "implemented"
+issue = 964
+groups = ["combat"]
+target = "yr-app --lib"
+test = "the_last_unit_of_a_side_under_control_ends_the_match"
+
+[[scenario]]
+scope = "New matches offer the Yuri Clone and the Master Mind after every earlier slot, with icons, costs and prerequisites of the installed rules"
+state = "implemented"
+issue = 964
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "installed_rules_offer_the_two_mind_controllers_last"
+
+[[scenario]]
+scope = "The line of a new link shows to everybody for the frames in the rules, then only for a selected end. Its arc is an OpenYR choice"
+state = "approximate"
+issue = 964
+evidence = "docs/formats/rules.md"
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "a_new_link_shows_a_line_and_later_only_for_a_selected_end"
+
+[[scenario]]
+scope = "A unit that is taken leaves the selection of the player"
+state = "implemented"
+issue = 964
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "a_unit_that_is_taken_leaves_the_selection_of_the_player"
+
+[[scenario]]
+scope = "The installed clip over a victim plays until its link ends"
+state = "approximate"
+issue = 964
+evidence = "docs/formats/rules.md"
+groups = ["rendering", "animation"]
+target = "yr-app --bin openyr"
+test = "retail_mind_control_draws_its_line_and_its_clip"
+
+[[scenario]]
+scope = "A Yuri Clone is trained, holds one mind, trades it on an order, plays its sounds and deploys for its wave in an installed match. Not compared with the original"
+state = "approximate"
+issue = 964
+evidence = "docs/formats/rules.md"
+groups = ["combat", "audio", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_yuri_clone_is_trained_and_holds_one_mind"
+
+[[scenario]]
+scope = "Yuri Prime also takes a building on an order, and his wave hurts vehicles. Not compared with the original"
+state = "approximate"
+issue = 964
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_yuri_prime_also_takes_a_building_on_an_order"
+
+[[scenario]]
+scope = "The Master Mind takes everybody in range and pays 50 health each 60 frames for the fourth. Not compared with the original"
+state = "approximate"
+issue = 964
+evidence = "docs/formats/rules.md"
+groups = ["combat", "audio", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_master_mind_takes_everybody_and_pays_for_more_than_three"
+
+[[scenario]]
+scope = "The Psychic Tower holds three minds and lets all go without power. Not compared with the original"
+state = "approximate"
+issue = 964
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_psychic_tower_holds_three_and_lets_go_without_power"
+
+[[scenario]]
+scope = "Pips that count the minds a controller holds, and the sparks and shaking of an overloaded Master Mind"
+state = "missing"
+issue = 964
+groups = ["rendering"]
+
+[[scenario]]
+scope = "An IFV with a Yuri Clone or Yuri Prime fires its wave around itself. It fires one shot at its target for now"
+state = "missing"
+issue = 964
+groups = ["combat"]

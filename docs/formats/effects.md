@@ -318,10 +318,10 @@ explode. `[General] InfantryHeadPop=YURIDIE` selects the generic art.
 `YURI` declares `Secondary=PsiWave`, which uses `PsiPulse` and selector 6.
 `SuperPsiWave` and `CRSuperMindBlast` use `SuperPsiPulse`, also selector 6.
 Both warheads declare `PsychicDamage=yes`; the death selector determines
-the clip independently of that flag. The current native combat model
-supports targeted lethal hits, not Yuri deployment or the declared area
-damage. The controlled proof equips Yuri with his retail secondary and
-orders a one-cell attack; it does not establish original deployment behavior.
+the clip independently of that flag. The controlled proof deploys a Yuri
+Clone one cell from its victim, and the wave kills it, as
+[rules.md](rules.md#psychic-waves) describes. It has not been compared with
+the original.
 
 `ARTMD.INI` declares `[YURIDIE]` with `Scorch=yes`, `Layer=ground` and
 `Report=InfantryPsyCrush`. Its `AltPalette=yes` line is commented out.
@@ -1093,7 +1093,7 @@ Twelve of the 15 building primaries specify `Inviso=yes` in the installed
 projectile section. Three have a warhead with `Bullets=yes`. One has
 `FlakScatter=yes`, `AA=yes` and `AG=no` on its projectile. Seven carry
 `IsLaser=yes` or `IsElectricBolt=yes` on the weapon, and five of those are
-civilian monuments. The last is mind control, which stays separate. OpenYR
+civilian monuments. The last is [mind control](rules.md#mind-control-964). OpenYR
 enables the first four guns and the two beams that are not on monuments,
 for new matches. A zero speed alone does not qualify.
 
@@ -2033,3 +2033,23 @@ buildable beam table checks, and `cargo test -p yr-app --bin openyr --
 beam_tests::` for authored end-to-end tests. Setting
 `OPENYR_WORLD_FEEDBACK_PROOF` writes authored mid-life proof PNGs for house
 and fixed lasers, normal and alternate bolts, and radiation and temporal waves.
+
+## Lines and marks of mind control (#964)
+
+A new link draws a line from the controller to its victim for
+`MindControlAttackLineFrames=` frames, which everybody sees. After that it
+shows while either end is selected. The line starts at `PrimaryFireFLH` and
+has the colour of the side that controls. The notes of patch 1.001 and the
+comments in `rulesmd.ini` describe those times. That the line is a thin arc is
+an OpenYR choice, as are its height and width.
+
+`ControlledAnimationType=` plays over the victim until the link ends. The
+installed clip sets `LoopCount=-1`, which means that it never ends by itself.
+Ordinary effects still refuse that value, because nothing would remove them.
+
+`YuriMindControlSound` plays when a mind is taken, `MindClearedSound` when it
+is free again and `MasterMindOverloadDeathSound` when a controller starts to
+hold too many. Each needs the unit to be in sight. A psychic wave plays
+`Report=` and `Anim=` of its weapon like any other shot.
+
+Nothing here has been compared with the original game.

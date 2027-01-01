@@ -44,11 +44,12 @@ fn ids(slots: &[Buildable]) -> Vec<&str> {
 }
 
 /// Two old vehicles, an engineer, a structure, all seven roster-1 vehicles,
-/// all four roster-2 infantry and all three roster-3 types.
+/// all four roster-2 infantry, all three roster-3 types and both roster-4
+/// types.
 fn authored(changes: &str) -> Rules {
     let mut ini = IniFile::parse(
-        "[VehicleTypes]\n0=MTNK\n1=YTNK\n2=TNKD\n3=TTNK\n4=MGTK\n5=AMCV\n6=SMCV\n7=PCV\n8=SREF\n9=PACK\n10=V3\n11=DTRUCK\n\
-         [InfantryTypes]\n0=ENGINEER\n1=TANY\n2=GHOST\n3=BORIS\n4=VIRUS\n5=TERROR\n\
+        "[VehicleTypes]\n0=MTNK\n1=YTNK\n2=TNKD\n3=TTNK\n4=MGTK\n5=AMCV\n6=SMCV\n7=PCV\n8=SREF\n9=PACK\n10=V3\n11=DTRUCK\n12=MIND\n\
+         [InfantryTypes]\n0=ENGINEER\n1=TANY\n2=GHOST\n3=BORIS\n4=VIRUS\n5=TERROR\n6=YURI\n\
          [BuildingTypes]\n0=GAPOWR\n\
          [ENGINEER]\nEngineer=yes\nOwner=Americans,Germans\nTechLevel=1\nCost=500\n\
          [GAPOWR]\nPrerequisite=GACNST\nTechLevel=1\nCost=800\n\
@@ -67,7 +68,9 @@ fn authored(changes: &str) -> Rules {
          [VIRUS]\nOwner=YuriCountry\nPrerequisite=YABRCK,RADAR\nTechLevel=1\nCost=700\n\
          [V3]\nOwner=Russians,Confederation,Africans,Arabs\nPrerequisite=NAWEAP,NARADR\nTechLevel=3\nCost=800\n\
          [TERROR]\nOwner=Russians,Confederation,Africans,Arabs\nRequiredHouses=Confederation\nPrerequisite=NAHAND,RADAR\nTechLevel=5\nCost=200\n\
-         [DTRUCK]\nOwner=Russians,Confederation,Africans,Arabs\nRequiredHouses=Africans\nPrerequisite=NAWEAP,RADAR\nTechLevel=10\nCost=1500\n",
+         [DTRUCK]\nOwner=Russians,Confederation,Africans,Arabs\nRequiredHouses=Africans\nPrerequisite=NAWEAP,RADAR\nTechLevel=10\nCost=1500\n\
+         [YURI]\nOwner=YuriCountry,Germans,Confederation\nPrerequisite=YABRCK,NAPSIS\nTechLevel=3\nCost=800\n\
+         [MIND]\nOwner=YuriCountry\nPrerequisite=YAWEAP,YATECH\nTechLevel=8\nCost=1750\n",
     );
     ini.merge_from(&IniFile::parse(changes));
     Rules::load(&ini, &IniFile::parse("[GAPOWR]\nFoundation=2x2\n"))
@@ -77,11 +80,12 @@ fn authored(changes: &str) -> Rules {
 fn the_rules_decide_which_country_gets_each_added_vehicle() {
     let fs = AssetFs::from_files(Vec::new());
     let rules = authored("");
-    for (country, vehicles, infantry, ordnance) in [
+    for (country, vehicles, infantry, ordnance, minds) in [
         (
             Country::America,
             vec!["MGTK", "AMCV"],
             vec!["TANY", "GHOST"],
+            vec![],
             vec![],
         ),
         (
@@ -89,27 +93,43 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
             vec!["TNKD", "MGTK", "AMCV"],
             vec!["TANY", "GHOST"],
             vec![],
+            vec!["YURI"],
         ),
         (
             Country::Russia,
             vec!["TTNK", "SMCV"],
             vec!["BORIS"],
             vec!["V3"],
+            vec![],
         ),
         (
             Country::Cuba,
             vec!["SMCV"],
             vec!["BORIS"],
             vec!["V3", "TERROR"],
+            vec!["YURI"],
         ),
         (
             Country::Libya,
             vec!["SMCV"],
             vec!["BORIS"],
             vec!["V3", "DTRUCK"],
+            vec![],
         ),
-        (Country::Iraq, vec!["SMCV"], vec!["BORIS"], vec!["V3"]),
-        (Country::Yuri, vec!["YTNK", "PCV"], vec!["VIRUS"], vec![]),
+        (
+            Country::Iraq,
+            vec!["SMCV"],
+            vec!["BORIS"],
+            vec!["V3"],
+            vec![],
+        ),
+        (
+            Country::Yuri,
+            vec!["YTNK", "PCV"],
+            vec!["VIRUS"],
+            vec![],
+            vec!["YURI", "MIND"],
+        ),
     ] {
         let r0 = catalog(&fs, &rules, country, 0, &["PACK"]);
         let r1 = catalog(&fs, &rules, country, 1, &["PACK"]);
@@ -127,7 +147,7 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
         assert!(ids(&r2)
             .iter()
             .all(|id| !ROSTER_ROCKETS_AND_BOMBERS.contains(id)));
-        // Every earlier slot, add-on vehicle and engineer stays in its place across all four lists.
+        // Every earlier slot, add-on vehicle and engineer stays in its place across all five lists.
         assert_eq!(ids(&r1)[..r0.len()], ids(&r0), "{country:?}");
         assert_eq!(ids(&r1)[r0.len()..], vehicles, "{country:?}");
         assert!(r1[r0.len()..].iter().all(
@@ -141,6 +161,17 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
                 && slot.category == BuildCategory::Infantry));
         assert_eq!(ids(&r3)[..r2.len()], ids(&r2), "{country:?}");
         assert_eq!(ids(&r3)[r2.len()..], ordnance, "{country:?}");
+        let r4 = catalog(&fs, &rules, country, 4, &["PACK"]);
+        assert_eq!(ids(&r4)[..r3.len()], ids(&r3), "{country:?}");
+        assert_eq!(ids(&r4)[r3.len()..], minds, "{country:?}");
+        for slot in &r4[r3.len()..] {
+            let (factory, category) = if slot.id == "MIND" {
+                (Factory::Vehicle, BuildCategory::Vehicles)
+            } else {
+                (Factory::Infantry, BuildCategory::Infantry)
+            };
+            assert_eq!((slot.factory, slot.category), (factory, category));
+        }
     }
     // Every earlier list is the same list, not only the same names.
     let text = |country, roster, len| {
@@ -151,6 +182,8 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
     assert_eq!(text(Country::Germany, 0, 5), text(Country::Germany, 2, 5));
     assert_eq!(text(Country::Germany, 1, 8), text(Country::Germany, 2, 8));
     assert_eq!(text(Country::Cuba, 2, 3), text(Country::Cuba, 3, 3));
+    assert_eq!(text(Country::Germany, 2, 10), text(Country::Germany, 4, 10));
+    assert_eq!(text(Country::Cuba, 3, 5), text(Country::Cuba, 4, 5));
 }
 
 #[test]
@@ -616,6 +649,41 @@ fn installed_rules_offer_v3_terrorist_and_demo_truck_with_icons_and_prerequisite
 }
 
 #[test]
+fn installed_rules_offer_the_two_mind_controllers_last() {
+    let Some(directory) = installed() else { return };
+    let fs = AssetFs::open(&directory).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    for country in Country::ALL {
+        let before = catalog(&fs, &rules, country, 3, NO_PACK);
+        let new = catalog(&fs, &rules, country, 4, NO_PACK);
+        // The rules let every country train the clone. The others need the
+        // barracks and the sensor of Yuri's side first.
+        let clone = ("YURI", "Yuri Clone", 800, &["YABRCK", "NAPSIS"]);
+        let tank = ("MIND", "Master Mind", 1750, &["YAWEAP", "YATECH"]);
+        let expected = match country.side() {
+            Side::Yuri => vec![clone, tank],
+            _ => vec![clone],
+        };
+        assert_eq!(ids(&new)[..before.len()], ids(&before), "{country:?}");
+        assert_eq!(new.len(), before.len() + expected.len(), "{country:?}");
+        for (slot, (id, name, cost, needs)) in new[before.len()..].iter().zip(expected) {
+            assert_eq!((slot.id.as_str(), slot.cost), (id, cost), "{country:?}");
+            assert_eq!(slot.name, name);
+            assert_eq!(slot.prerequisite, *needs);
+            let (w, h, _) = slot.cameo.as_ref().expect("an icon");
+            assert_eq!((*w, *h), (60, 48), "{id}");
+            for token in needs {
+                let here = first_catalog_id(&rules, &new, token).is_some();
+                assert_eq!(here, country == Country::Yuri, "{country:?} {token}");
+            }
+        }
+    }
+}
+
+#[test]
 fn installed_infantry_firing_points_follow_primary_fire_flh() {
     let Some(directory) = installed() else { return };
     let root = directory.to_str().unwrap();
@@ -837,6 +905,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             defence_wind_up: false,
             suicide_rules: false,
             support_buildings: false,
+            mind_control: false,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -1046,8 +1115,8 @@ fn a_new_match_has_the_addon_vehicle_and_the_longer_list() {
     let ids = ids(&new.buildables);
     assert_eq!(ids.iter().filter(|id| **id == "OYRPC").count(), 1);
     assert_eq!(
-        ids[ids.len() - 5..],
-        ["TNKD", "MGTK", "AMCV", "TANY", "GHOST"]
+        ids[ids.len() - 6..],
+        ["TNKD", "MGTK", "AMCV", "TANY", "GHOST", "YURI"]
     );
 }
 
@@ -1060,6 +1129,10 @@ fn a_new_match_keeps_the_longer_list_through_saves_and_restarts() {
     for (country, roster, mobile_start) in [
         (Country::Yuri, 0, true),
         (Country::Yuri, 1, true),
+        (Country::Yuri, 2, true),
+        (Country::Yuri, 3, true),
+        (Country::Yuri, CURRENT_ROSTER, true),
+        (Country::Cuba, 3, true),
         (Country::Cuba, 2, true),
         (Country::Cuba, CURRENT_ROSTER, true),
         (Country::Libya, CURRENT_ROSTER, false),
@@ -1074,6 +1147,9 @@ fn a_new_match_keeps_the_longer_list_through_saves_and_restarts() {
         if country == Country::Yuri {
             assert_eq!(ids(&start.buildables).contains(&"YTNK"), roster >= 1);
             assert_eq!(ids(&start.buildables).contains(&"VIRUS"), roster >= 2);
+            for id in ["YURI", "MIND"] {
+                assert_eq!(ids(&start.buildables).contains(&id), roster >= 4, "{id}");
+            }
         } else if country == Country::Cuba {
             assert_eq!(ids(&start.buildables).contains(&"V3"), roster >= 3);
             assert_eq!(ids(&start.buildables).contains(&"TERROR"), roster >= 3);
@@ -1133,6 +1209,8 @@ fn each_missing_building_closes_the_slot_and_each_present_one_opens_it() {
         (Country::Yuri, "PCV", "YAGRND"),
         (Country::Yuri, "YTNK", "YAWEAP"),
         (Country::Yuri, "VIRUS", "NAPSIS"),
+        (Country::Yuri, "YURI", "NAPSIS"),
+        (Country::Yuri, "MIND", "YATECH"),
     ] {
         let mut config = MatchConfig::default();
         config.players[0].country = country;
@@ -1214,6 +1292,7 @@ fn the_computer_offers_the_same_builds_with_either_list() {
         assert!(r0.0.contains(&country.side().force()[2].to_string()));
         assert_eq!(trace(1), r0, "{country:?} roster 1");
         assert_eq!(trace(2), r0, "{country:?} roster 2");
-        assert_eq!(trace(CURRENT_ROSTER), r0, "{country:?} roster 3");
+        assert_eq!(trace(3), r0, "{country:?} roster 3");
+        assert_eq!(trace(CURRENT_ROSTER), r0, "{country:?} roster 4");
     }
 }

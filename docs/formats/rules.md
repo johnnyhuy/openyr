@@ -1214,8 +1214,9 @@ waits the regen interval before it can be released again. Removing the
 structure, including packing it back into `SMIN`, dismisses its slaves
 without a death and drops any ore they were carrying. The mobile miner
 does not release slaves while it is still a vehicle. These intervals are
-the rules integers counted in sim ticks. The original frame clock, the
-slave dock cell and mind control are still open.
+the rules integers counted in sim ticks. The original frame clock and
+the slave dock cell are still open. Mind control cannot take a slave or
+its refinery.
 
 A building with `BuildCat=Combat` uses the Defences queue. Other buildable
 structures use the Structures queue. Each accepts one order at a time
@@ -2753,3 +2754,145 @@ Busy 18,000-tick two-computer mobile-start matches changed building footprints
 on 10 to 12 ticks. All 25 random 600-tick seeds and all six 18,000-tick
 installed maps matched commit `8e158723` in every tick hash, event and saved
 byte, including loading snapshots saved by `8e158723`.
+
+## Sight
+
+`Sight` reaches ten cells at most. [ModEnc](https://modenc.renegadeprojects.com/Sight)
+says that a higher value works like ten. In the installed rules that concerns
+the Yuri Clone, which has 12. New matches use the limit. A save keeps the
+numbers it was written with.
+
+## Mind control (#964)
+
+A weapon whose warhead sets `MindControl=yes` takes its target over and does
+no damage. Only matches that start with this change have it. In an older
+match such a shot still lands for its printed damage of 1.
+
+### Who owns a controlled unit
+
+`owner` is always the side that gives the orders now. Every question about
+sides asks that field, such as who may shoot, who is paid, who sees what and
+who is still in the match. Only the link remembers the first owner, and only
+to hand the unit back.
+
+A link ends when its controller dies, leaves the field, is taken over, trades
+its victim for another or loses the power it needs. The victim then goes back
+to its first side. If that side has nothing left at all, the victim becomes
+neutral. An engineer who captures a controlled building keeps it for good,
+and selling one ends its link.
+
+A controlled unit may go into the Grinder of the side that holds it, which
+pays that side and ends the link. A controlled soldier may also sit in a Bio
+Reactor. The controller is free at once, and the soldier goes back to the
+first side on coming out, for whatever reason. The
+[Bio Reactor](https://cnc.fandom.com/wiki/Bio_reactor) and
+[Grinder](https://cnc.fandom.com/wiki/Grinder_(Yuri%27s_Revenge)) pages
+describe both. A controller that enters either one frees its own minds.
+
+### Keys
+
+| Key | Where | Meaning |
+| --- | --- | --- |
+| `MindControl` | warhead | The weapon takes minds |
+| `Damage` | weapon | How many it holds at once |
+| `InfiniteMindControl` | weapon | It may hold more and is hurt for it |
+| `ImmuneToPsionics` | type | Cannot be taken. Buildings default to yes |
+| `OverloadCount`, `OverloadDamage`, `OverloadFrames` | `[CombatDamage]` | Steps of that damage |
+| `ControlledAnimationType` | `[CombatDamage]` | Plays over the victim |
+| `MindControlAttackLineFrames` | `[CombatDamage]` | How long everybody sees the line |
+
+A warhead also has to touch the armour of the target. That is why a Yuri
+Clone, whose warhead has 0% against every building, takes units only, while
+Yuri Prime also takes buildings that say `ImmuneToPsionics=no`.
+
+| Type | Holds | Range | Reload |
+| --- | ---: | ---: | ---: |
+| Yuri Clone `YURI` | 1 | 7 | 200 |
+| Yuri Prime `YURIPR` | 1, also buildings | 7 | 200 |
+| Psychic Tower `YAPSYT` | 3, needs power | 7 | 100 |
+| Master Mind `MIND` | any number | 6 | 10 |
+
+The values are those of the installed `rulesmd.ini`, read on 2 January 2027.
+OpenYR names none of them in code. A controller with more minds than the
+first step of the overload list takes the damage of its step once per
+interval. The installed list costs nothing up to 3, then 50 each 60 frames up
+to 6, 100 up to 10 and 500 beyond that.
+
+Public descriptions support these rules. ModEnc describes
+[MindControl](https://modenc.renegadeprojects.com/MindControl),
+[InfiniteMindControl](https://modenc.renegadeprojects.com/InfiniteMindControl),
+[OverloadCount](https://modenc.renegadeprojects.com/OverloadCount),
+[ImmuneToPsionics](https://modenc.renegadeprojects.com/ImmuneToPsionics) and
+[BuildLimit](https://modenc.renegadeprojects.com/BuildLimit), which counts a
+mind-controlled unit for the side that has it. The
+[1.001 notes](https://cnc-comm.com/red-alert-2/downloads/patches/yuris-revenge-1.001)
+say that all players see the first line, and that a side whose last unit is
+taken loses.
+
+### What OpenYR chose
+
+Nothing public settles these points, so they are the simplest sensible
+behaviour.
+
+- A controller of one trades its victim only on an order. The old one goes
+  home first. One with room for several refuses an order when it is full.
+- Without an order a controller looks for units of an enemy, never for
+  buildings or neutral ones.
+- Shots of one tick resolve in the order of the shooters, after the damage
+  of that tick. A controller killed in the same tick takes nobody.
+- The victim keeps its health, rank, cargo and passengers and forgets its
+  orders. Passengers keep their own side, and the carrier can neither load
+  nor unload while somebody holds it.
+- A unit at either end of a link enters no transport and takes no place in
+  a building to shoot from.
+- A controlled Bio Reactor lets its soldiers out first. The installed one
+  cannot be taken.
+- A controlled construction vehicle cannot deploy and a controlled yard
+  cannot pack up.
+- A unit that walks out of a door, a slave, a refinery with slaves, an
+  occupied building and one under a Force Shield cannot be taken. Neither
+  can anything under the Iron Curtain.
+- The overload waits one interval before each hit. It does nothing to a
+  controller under the Iron Curtain.
+- A Terrorist or Demolition Truck under control goes off for the side that
+  holds it, and its place is free again. An order at the ground is forgotten
+  with every other order when the side changes.
+
+### Psychic waves
+
+Yuri Clones and Yuri Prime deploy to hurt everybody around them. The
+secondary weapon has to set `AreaFire=yes`, its warhead `PsychicDamage=yes`
+and the soldier `UndeployDelay=`. The wave goes off once, when the deploy
+frames end. The soldier then waits `UndeployDelay=` frames and packs up
+without an order. Nothing can cut it short except death or a new owner.
+
+Distance weakens the wave through `CellSpread=` and `PercentAtMax=`.
+`AffectsAllies=no` spares the side of the soldier. `TypeImmune=yes` spares
+its own type on its own side. `ImmuneToPsionicWeapons=yes` spares a type, and
+without that key `ImmuneToPsionics=` decides. A psychic weapon without
+`UndeployDelay=` makes no wave, and `DeployFireWeapon=` is not read, because
+the installed rules never set it. ModEnc describes
+[UndeployDelay](https://modenc.renegadeprojects.com/UndeployDelay),
+[PsychicDamage](https://modenc.renegadeprojects.com/PsychicDamage),
+[ImmuneToPsionicWeapons](https://modenc.renegadeprojects.com/ImmuneToPsionicWeapons),
+[TypeImmune](https://modenc.renegadeprojects.com/TypeImmune) and
+[AreaFire](https://modenc.renegadeprojects.com/AreaFire).
+
+### Still missing
+
+- The pips that count the minds a controller holds (`PipScale=MindControl`).
+- The sparks and the shaking of an overloaded Master Mind.
+- The separate line positions of the Master Mind (`AlternateFLH`).
+- An IFV with a Yuri Clone or Yuri Prime fires its wave as a single shot.
+- Ranks do not make a wave stronger.
+- Computers use a controller they own, but do not plan Psychic Towers, do
+  not deploy Yuri Clones and do not send a unit they took to the Grinder or
+  the Bio Reactor.
+
+None of this has been compared with a running copy of the original game.
+
+```sh
+cargo test -p yr-sim --lib mind::
+cargo test -p yr-app --bin openyr beam_tests::mind
+cargo test -p yr-app --bin openyr roster::minds
+```

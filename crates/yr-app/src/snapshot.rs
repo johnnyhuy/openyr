@@ -496,7 +496,8 @@ fn restore_with_cancel(
     }
     for u in sim.units() {
         if let Some(saved) = u.firing_stance() {
-            if session.stances.get(&u.kind) != Some(saved) {
+            let known = session.stances.get(&u.kind).copied();
+            if known.or_else(|| sim.area_stance(u.kind)) != Some(*saved) {
                 return Err("save infantry stance does not match this setup".into());
             }
         }

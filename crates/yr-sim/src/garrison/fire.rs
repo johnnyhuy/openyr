@@ -263,7 +263,7 @@ impl Sim {
             w,
             tables.minimum_ranges.occupant(shooter.kind),
             order,
-            |air| tables.target_rules.occupant(shooter.kind, air),
+            |_, air| tables.target_rules.occupant(shooter.kind, air),
         )
     }
 
@@ -274,7 +274,7 @@ impl Sim {
         w: &WeaponSpec,
         minimum: i64,
         order: Option<u32>,
-        permits: impl Fn(bool) -> bool,
+        permits: impl Fn(u32, bool) -> bool,
     ) -> Option<(u32, u8)> {
         self.site_target_scored(b, owner, w, minimum, order, permits, false)
             .map(|(_, id, armor)| (id, armor))
@@ -292,12 +292,11 @@ impl Sim {
         w: &WeaponSpec,
         minimum: i64,
         order: Option<u32>,
-        permits: impl Fn(bool) -> bool,
+        permits: impl Fn(u32, bool) -> bool,
         zero: bool,
     ) -> Option<(i64, u32, u8)> {
         let candidate = |id, side, x: Fix, y: Fix, armor, air| {
-            if !permits(air)
-                || side == owner
+            if side == owner
                 || side == OWNER_NEUTRAL
                 || order.is_some_and(|t| t != id)
                 || (!zero && w.damage_against(armor) <= 0)
@@ -322,9 +321,9 @@ impl Sim {
                 return None;
             }
             let distance = dx * dx + dy * dy;
-            (minimum.pow(2)..=i64::from(w.range.raw()).pow(2))
-                .contains(&distance)
-                .then_some((distance, id, armor))
+            ((minimum.pow(2)..=i64::from(w.range.raw()).pow(2)).contains(&distance)
+                && permits(id, air))
+            .then_some((distance, id, armor))
         };
         if let Some(id) = order {
             if let Ok(i) = self.buildings.binary_search_by_key(&id, |b| b.id) {

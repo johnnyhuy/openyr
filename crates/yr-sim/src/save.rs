@@ -96,6 +96,7 @@ impl Sim {
         setup.charge_turrets = Default::default();
         setup.prism_support = Default::default();
         setup.overpower = Default::default();
+        setup.mind = Default::default();
         setup.gattlings = Default::default();
         for building in &mut setup.buildings {
             building.experience = 0;
@@ -654,6 +655,7 @@ impl Sim {
         self.charge_turrets.validate()?;
         self.prism_support.validate()?;
         self.overpower.validate()?;
+        self.validate_mind_control()?;
         self.validate_force_shield()?;
         self.validate_powers()?;
         self.validate_build_limits()?;

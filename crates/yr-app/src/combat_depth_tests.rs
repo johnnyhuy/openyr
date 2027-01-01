@@ -449,7 +449,7 @@ fn building_mask(app: &App) -> Vec<u8> {
     mask
 }
 
-fn flat_patch(grid: &yr_sim::TerrainGrid) -> (u16, u16) {
+pub(crate) fn flat_patch(grid: &yr_sim::TerrainGrid) -> (u16, u16) {
     (8..grid.height().saturating_sub(8))
         .find_map(|ly| {
             (8..grid.width().saturating_sub(8))

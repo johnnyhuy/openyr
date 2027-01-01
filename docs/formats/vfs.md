@@ -152,7 +152,7 @@ Opening the full install (memory-mapped, 27 mounts) takes about 0.4 s.
   refinery back up, and save. The deployed refinery releases `SLAV` to
   gather. The Yuri sidebar resolves missing names in `SIDEC02.MIX` for
   the production controls, retaining the expansion radar and its palette
-  (#1007). Mind control is still unsupported.
+  (#1007).
 - **Per-file exceptions.** ModEnc notes the engine expects some files only
   from specific archives (e.g. `unit*.pal` from cached mixes, not
   `EXPANDMD##`). The VFS applies one global order; exceptions will be added

@@ -12,6 +12,10 @@ pub struct FiringStance {
     deploy_ticks: u8,
     pack_ticks: u8,
     weapon: WeaponSpec,
+    /// `UndeployDelay=` of a weapon that is not aimed. It goes off once, and
+    /// the soldier packs up on its own after this many ticks.
+    #[serde(default, skip_serializing_if = "crate::force_shield::is_zero_u16")]
+    hold: u16,
 }
 
 impl FiringStance {
@@ -24,8 +28,49 @@ impl FiringStance {
             deploy_ticks,
             pack_ticks,
             weapon,
+            hold: 0,
         };
         spec.valid().then_some(spec)
+    }
+
+    /// The stance of a weapon that goes off around the soldier.
+    pub(crate) fn area(
+        rules: &yr_rules::Rules,
+        t: &yr_rules::TechnoType,
+        kind: u16,
+    ) -> Option<Self> {
+        let (deploy_ticks, pack_ticks) = t.area_stance?;
+        let spec = Self {
+            kind,
+            deploy_ticks,
+            pack_ticks,
+            weapon: WeaponSpec::from_rules(rules, t.secondary.as_deref()?)?,
+            hold: u16::try_from(t.undeploy_delay?).ok().filter(|&n| n > 0)?,
+        };
+        spec.valid().then_some(spec)
+    }
+
+    pub(crate) fn goes_off(&self) -> bool {
+        self.hold > 0
+    }
+
+    pub(crate) fn valid_area(&self, kind: u16) -> bool {
+        self.kind == kind && self.goes_off() && self.valid()
+    }
+
+    pub(crate) fn weapon(&self) -> WeaponSpec {
+        self.weapon
+    }
+
+    fn hash(&self, h: &mut Hasher) {
+        h.write_u64(self.deploy_ticks.into());
+        h.write_u64(self.pack_ticks.into());
+        self.weapon.hash(h);
+    }
+
+    pub(crate) fn hash_area(&self, h: &mut Hasher) {
+        self.hash(h);
+        h.write_u64(self.hold.into());
     }
 
     fn valid(&self) -> bool {
@@ -51,11 +96,14 @@ pub enum InfantryPhase {
 pub(super) struct Position {
     spec: FiringStance,
     phase: InfantryPhase,
+    /// Ticks since a weapon that is not aimed went off.
+    #[serde(default, skip_serializing_if = "crate::force_shield::is_zero_u16")]
+    held: u16,
 }
 
 impl Position {
     pub(super) fn weapon(&self) -> Option<WeaponSpec> {
-        (self.phase == InfantryPhase::Deployed).then_some(self.spec.weapon)
+        (self.phase == InfantryPhase::Deployed && !self.spec.goes_off()).then_some(self.spec.weapon)
     }
 
     pub(super) fn valid(&self, u: &Unit) -> bool {
@@ -70,18 +118,26 @@ impl Position {
                 InfantryPhase::Packing(t) => t < self.spec.pack_ticks && u.attack.is_none(),
                 InfantryPhase::Deployed => true,
             }
+            && if self.spec.goes_off() && self.phase == InfantryPhase::Deployed {
+                self.held < self.spec.hold && u.attack.is_none()
+            } else {
+                self.held == 0
+            }
     }
 
     pub(super) fn hash(&self, h: &mut Hasher) {
         h.write_u64(u64::from_be_bytes(*b"STANCE01"));
-        h.write_u64(self.spec.deploy_ticks.into());
-        h.write_u64(self.spec.pack_ticks.into());
-        self.spec.weapon.hash(h);
+        self.spec.hash(h);
         h.write_u64(match self.phase {
             InfantryPhase::Deploying(t) => u64::from(t),
             InfantryPhase::Deployed => 256,
             InfantryPhase::Packing(t) => 512 + u64::from(t),
         });
+        if self.spec.goes_off() {
+            h.write_u64(u64::from_be_bytes(*b"AREAWAVE"));
+            h.write_u64(self.spec.hold.into());
+            h.write_u64(self.held.into());
+        }
     }
 }
 
@@ -110,7 +166,12 @@ impl Unit {
         }
         let stance = match self.infantry_phase() {
             None => Some(spec),
-            Some(InfantryPhase::Deployed) if self.firing_stance() == Some(&spec) => None,
+            // A weapon that is not aimed has to run its course.
+            Some(InfantryPhase::Deployed)
+                if self.firing_stance() == Some(&spec) && !spec.goes_off() =>
+            {
+                None
+            }
             _ => return None,
         };
         Some(Command::SetStance {
@@ -119,13 +180,30 @@ impl Unit {
         })
     }
 
-    pub(super) fn advance_stance(&mut self) {
-        let Some(p) = &mut self.stance else { return };
+    /// On the one tick on which a weapon that is not aimed goes off.
+    pub(crate) fn goes_off_now(&self) -> bool {
+        (self.stance.as_ref())
+            .is_some_and(|p| p.spec.goes_off() && p.phase == InfantryPhase::Deployed && p.held == 0)
+    }
+
+    /// True when the soldier starts to pack up without an order.
+    pub(super) fn advance_stance(&mut self) -> bool {
+        let Some(p) = &mut self.stance else {
+            return false;
+        };
         match &mut p.phase {
             InfantryPhase::Deploying(t) => {
                 *t += 1;
                 if *t == p.spec.deploy_ticks {
                     p.phase = InfantryPhase::Deployed;
+                }
+            }
+            InfantryPhase::Deployed if p.spec.goes_off() => {
+                p.held += 1;
+                if p.held == p.spec.hold {
+                    p.held = 0;
+                    p.phase = InfantryPhase::Packing(0);
+                    return true;
                 }
             }
             InfantryPhase::Deployed => {}
@@ -136,13 +214,16 @@ impl Unit {
                 }
             }
         }
+        false
     }
 }
 
 impl Sim {
     fn secondary_for_target(&self, u: &Unit, target: u32) -> Option<bool> {
         let (mode, w) = self.armament(u).filter(|(_, w)| w.damage > 0)?;
-        let t = self.target_info(target)?;
+        let t = self
+            .target_info(target)
+            .filter(|_| self.mind_accepts(u, target, true))?;
         let r = self.targeting(u, mode, &w)(t.pos, t.air)?;
         (!r.too_close && (u.stance.is_none() || r.in_range)).then_some(r.secondary)
     }
@@ -165,7 +246,9 @@ impl Sim {
         let Some(spec) = stance.or_else(|| u.firing_stance().copied()) else {
             return;
         };
-        if u.stance_order(spec) != Some(Command::SetStance { id, stance }) {
+        if u.stance_order(spec) != Some(Command::SetStance { id, stance })
+            || (spec.goes_off() && self.area_stance(spec.kind) != Some(spec))
+        {
             return;
         }
         let u = self.interrupt_unit(id).unwrap();
@@ -179,7 +262,11 @@ impl Sim {
         } else {
             InfantryPhase::Packing(0)
         };
-        u.stance = Some(Box::new(Position { spec, phase }));
+        u.stance = Some(Box::new(Position {
+            spec,
+            phase,
+            held: 0,
+        }));
         self.events.push(Event::StanceChanged { id, deploying });
     }
 }

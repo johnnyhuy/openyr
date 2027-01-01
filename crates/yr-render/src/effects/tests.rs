@@ -409,9 +409,16 @@ fn hostile_optional_effects_are_rejected_before_canvas_decoding() {
         std::fs::write(dir.join("SAFE.SHP"), fixture(w, h, count)).unwrap();
         let fs = AssetFs::open(&dir).unwrap();
         assert_eq!(
-            Clip::load(&fs, &IniFile::parse(ini), "SAFE").is_some(),
+            Clip::load(&fs, &IniFile::parse(ini), "SAFE", false).is_some(),
             valid
         );
+        // Somebody else ends a lasting clip, so it alone may loop for ever.
+        let lasting = Clip::load(&fs, &IniFile::parse(ini), "SAFE", true);
+        let endless = ini.ends_with("LoopCount=-1");
+        assert_eq!(lasting.is_some(), valid || endless, "{ini}");
+        if endless {
+            assert!(lasting.unwrap().frame(1 << 60).is_some());
+        }
     }
     std::fs::remove_dir_all(dir).unwrap();
     let clip = Clip {
@@ -468,7 +475,7 @@ fn art_effect_frame_delays_hold_source_pixels_and_expire() {
     ]);
     for (rate, delay) in [("", 1), ("Rate=200", 4), ("Rate=450", 2), ("Rate=9000", 1)] {
         let ini = IniFile::parse(&format!("[PUFF]\nImage=SMOKE\n{rate}"));
-        let clip = Clip::load(&fs, &ini, "PUFF").unwrap();
+        let clip = Clip::load(&fs, &ini, "PUFF", false).unwrap();
         let mut bank = Effects::default();
         let first = bank.get(&fs, &ini, "PUFF", 0).unwrap().rgba.clone();
         assert_eq!(clip.frame(delay - 1), Some(0));
@@ -772,7 +779,7 @@ fn flaming_collapse_layout_rejects_invalid_or_overflowing_ranges() {
         ] {
             let art = IniFile::parse(&format!("[SAFE]\nIsFlamingGuy=true\n{options}"));
             assert_eq!(
-                Clip::load(&fs, &art, "SAFE").is_some(),
+                Clip::load(&fs, &art, "SAFE", false).is_some(),
                 valid && count == 20,
                 "count {count}, {options}"
             );
@@ -793,7 +800,7 @@ fn retail_flaming_collapse_matches_every_source_frame_and_excludes_running_group
     assert_eq!((shp.width, shp.height, shp.frames.len()), (52, 102, 216));
     assert_eq!(art.value("FLAMEGUY", "RunningFrames"), Some("6"));
     assert!(shp.frames[108..].iter().all(|frame| frame.is_empty()));
-    let clip = Clip::load(&fs, &art, "FLAMEGUY").unwrap();
+    let clip = Clip::load(&fs, &art, "FLAMEGUY", false).unwrap();
     let mut effects = Effects::default();
     for age in 0..=60 {
         let frame = 48 + age;

@@ -158,6 +158,7 @@ impl Sim {
         let limits = tables.minimum_ranges.0.get(&u.kind);
         let profile = tables.target_rules.get(u.kind);
         let pair = self.gattling_pair(u, self.rank(u));
+        let takes_minds = self.takes_minds(u);
         move |to, air| {
             let (mode, weapon) = match pair {
                 Some(pair) => pair[usize::from(air)].map(|(slot, w)| (Some(slot), w))?,
@@ -171,7 +172,9 @@ impl Sim {
                 secondary,
                 launcher.map_or(weapon, |l| &l.weapon),
                 air,
-            )?;
+            )
+            // The second weapon of a controller is its deployed wave.
+            .filter(|(_, secondary)| !(takes_minds && *secondary))?;
             let minimum = limits.map_or(0, |l| l.minimum(mode, secondary));
             let (dx, dy) = (to.0 - u.x, to.1 - u.y);
             // The boundary is inclusive, even at a fractional cell.
@@ -207,6 +210,7 @@ impl Sim {
         if self
             .target_info(id)
             .map_or(self.uses_field_timing(), |t| self.rejects_target(u, t))
+            || !self.mind_accepts(u, id, true)
         {
             let u = &mut self.units[index];
             u.abandon_target();

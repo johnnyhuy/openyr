@@ -305,7 +305,8 @@ refineries with four miners at the far side of the map.
 
 - Walls in place of a gun (`AIPickWallDefensePercent`).
 - Sending units home to answer an attack.
-- The Psychic Tower and the Tank Bunker on the third list, once they work.
+- The Psychic Tower on the third list, which works in the hands of a player
+  (#964), and the Tank Bunker, once it works.
 - A difficulty setting, which would choose the other two counts.
 
 ```sh
@@ -370,9 +371,8 @@ Yuri's miner vehicle cannot gather as a vehicle in OpenYR. It carries
 no harvester role in a match, and a player's harvest click on it does
 nothing today, which a session probe on EB1 confirmed. The look leaves
 it standing, and a Yuri computer earns through the slaves of its
-deployed refinery as before. Mind control is not in the engine yet, so
-nothing here handles it. A miner that changes owner by the owner
-commands the engine does have follows its new owner at the next look.
+deployed refinery as before. A miner that changes owner, also by mind
+control (#964), follows its new owner at the next look.
 
 None of this has been compared with the original game. The original
 sends its miners out by itself, and the 150 tick interval is an OpenYR

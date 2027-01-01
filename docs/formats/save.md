@@ -53,16 +53,17 @@ yard uses the vehicle's existing target and route fields. Selection and
 pending mouse clicks stay local to the window.
 
 The optional number `roster` says which list of units the match offers
-(#1814). New matches write 3, which adds the V3 Launcher, Terrorist and
-Demolition Truck after the four infantry types of roster 2 and the seven
-vehicles of roster 1. Without `roster` the match has the list from before
-#1814, and it stays absent when the save is written again. Rosters 1 and 2
-stay 1 and 2 when written again. The list sets the kind number of every unit
+(#1814). New matches write 4, which adds the Yuri Clone and the Master Mind
+(#964) after the V3 Launcher, Terrorist and Demolition Truck of roster 3, the
+four infantry types of roster 2 and the seven vehicles of roster 1. Without
+`roster` the match has the list from before #1814, and it stays absent when
+the save is written again. Rosters 1 to 3 keep their number when written
+again. The list sets the kind number of every unit
 and is part of the setup key, so the loader reads it first and rebuilds that
 list. It makes no extra attempt for any other list. Versions 1 to 3 have no
 configuration and always mean the first list. A new match therefore writes
 version 4 or 5 even with every other setting at its version 3 value. A number
-above 3 is refused as a newer save, and an OpenYR from before #1814 refuses
+above 4 is refused as a newer save, and an OpenYR from before #1814 refuses
 the field.
 
 Only roster 2 and later lists carry `PrerequisiteOverride`, and a sidebar
@@ -329,6 +330,21 @@ fire a suicide weapon or holds a conflicting `attack`, `guard` or
 `pending_yard` order. Older saves omit both fields, keep identical bytes,
 hashes and events, refuse `AttackGround`, and stay without suicide or
 passive-acquire rules after a restart.
+
+New matches for #964 save a `mind` table. It holds the controllers by kind
+with their capacity and the armours they touch, the immune kinds, the steps
+of the overload and the psychic waves. It also holds the live links by victim,
+each with its controller, the first owner and the tick it began, and the ticks
+since each overloaded controller was last hurt. A table with controllers
+enters the state hash under `MINDCTL1` and stays outside the setup
+fingerprint. A tower that takes minds marks its gun with `control`, hashed
+under `GUNMINDS`. A soldier who deploys for a wave saves the wait as `hold`
+and the ticks since the wave as `held`, hashed under `AREAWAVE`. Each field is
+left out when it is empty. Validation refuses a link to somebody who is gone,
+between two sides, to a neutral or to itself, one that began later than the
+save, more victims than a controller can hold, and a wave the table does not
+know. A save without the table keeps its bytes, hash and events, and a match
+restarted from it goes on without mind control.
 
 Version numbers stay 4, 5 and 6. Existing snapshots still load, including
 legacy versions with absent provenance. A snapshot written after the retail
@@ -730,13 +746,15 @@ elite, or gain one, so no other difference between the two tables is refused.
 
 New matches store a support table with the purifier bonus, factory
 plant shares, cloning, grinder and bio reactor kinds, the `Soylent`
-values, pending entry orders and the infantry inside each reactor.
+values, pending entry orders, the infantry inside each reactor and,
+for those who came in under mind control, the side they go back to.
 The table is left out of the save while it is empty, is in the state
 hash only when it is present, with its own hash tags, and is checked
 on loading. The setup fingerprint clears it, so a match restarted
 from an older save keeps its old behaviour and bytes. Entry orders
 and reactor occupants follow the same one-place rule as garrisons. A
-unit appears once, on the ground or inside a reactor.
+unit appears once, on the ground or inside a reactor. A side to go
+back to needs a soldier inside who belongs to another side.
 
 ## Building occupants
 

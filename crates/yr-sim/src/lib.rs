@@ -43,6 +43,8 @@ mod burst;
 mod charge;
 mod explode;
 mod force_shield;
+mod mind;
+pub use mind::MindLink;
 mod native;
 mod overpower;
 pub mod path;
@@ -328,6 +330,8 @@ pub enum Command {
 struct Shots {
     spawned: Vec<Projectile>,
     instant: Vec<InstantHit>,
+    /// Controller and victim of each shot that takes a mind.
+    minds: Vec<(u32, u32)>,
 }
 
 struct InstantHit {
@@ -519,6 +523,19 @@ pub enum Event {
         before: i64,
         after: i64,
         max_hp: i64,
+    },
+    /// This unit or building now obeys the side of its controller.
+    MindControlled {
+        controller: u32,
+        victim: u32,
+    },
+    /// The link ended and the victim went back to its first owner.
+    MindReleased {
+        id: u32,
+    },
+    /// A controller took more minds than it can bear.
+    MindOverloaded {
+        id: u32,
     },
     /// A harvester took positive damage, including a lethal hit.
     HarvesterDamaged {
@@ -872,6 +889,9 @@ pub struct Sim {
     prism_support: prism::PrismSupport,
     #[serde(default, skip_serializing_if = "overpower::Overpower::empty")]
     overpower: overpower::Overpower,
+    /// Saves without this table never change sides under mind control.
+    #[serde(default, skip_serializing_if = "mind::MindControl::empty")]
+    mind: mind::MindControl,
     /// Saves without this table fire the first weapon of a gattling only.
     #[serde(default, skip_serializing_if = "gattling::Gattlings::empty")]
     gattlings: gattling::Gattlings,
@@ -997,6 +1017,7 @@ impl Sim {
             charge_turrets: Default::default(),
             prism_support: Default::default(),
             overpower: Default::default(),
+            mind: Default::default(),
             gattlings: Default::default(),
             force_shield: Default::default(),
             powers: None,
@@ -1085,7 +1106,10 @@ impl Sim {
         self.force_shield_begin();
         self.powers_begin();
         for u in &mut self.units {
-            u.advance_stance();
+            if u.advance_stance() {
+                let (id, deploying) = (u.id, false);
+                self.events.push(Event::StanceChanged { id, deploying });
+            }
         }
         let group_moves = self.group_moves(commands, sight);
         let mut limits_dirty = false;
@@ -1274,6 +1298,7 @@ impl Sim {
                         }
                     }
                     self.forget_refinery(id);
+                    self.settle_mind(id);
                 }
                 Command::Destroy { id } => {
                     if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
@@ -1313,8 +1338,10 @@ impl Sim {
                             if u.stance.is_some() {
                                 !self.can_attack_target(u, target)
                             } else {
-                                self.target_info(target)
-                                    .is_some_and(|t| self.rejects_target(u, t))
+                                !self.mind_accepts(u, target, true)
+                                    || self
+                                        .target_info(target)
+                                        .is_some_and(|t| self.rejects_target(u, t))
                             }
                         })
                     {
@@ -1641,7 +1668,9 @@ impl Sim {
         self.fire_phase(&mut split_budget);
         self.projectile_phase(&mut split_budget);
         self.evacuate_damaged_garrisons();
+        self.mind_overload_phase();
         self.resolve_death_explosions();
+        self.mind_release_phase();
         self.force_shield_phase();
         self.powers_phase();
         self.refresh_exploration();
@@ -1739,7 +1768,7 @@ impl Sim {
     /// Neutral and unarmed units never acquire.
     fn nearest_hostile_in_range(&self, i: usize) -> Option<u32> {
         let me = &self.units[i];
-        if me.owner == OWNER_NEUTRAL {
+        if me.owner == OWNER_NEUTRAL || self.mind_is_full(me) {
             return None;
         }
         let (mode, w) = self.armament(me).filter(|(_, w)| w.damage > 0)?;
@@ -1759,7 +1788,7 @@ impl Sim {
             } else {
                 i64::from(native::lepton_distance(dx.raw(), dy.raw()))
             };
-            if best.is_none_or(|(bd, _)| d < bd) {
+            if best.is_none_or(|(bd, _)| d < bd) && self.mind_accepts(me, id, false) {
                 best = Some((d, id));
             }
         };
@@ -2566,6 +2595,10 @@ impl Sim {
                 if target.hp == target.max_hp {
                     self.end_repair(i);
                 }
+            } else if self.takes_minds(u) {
+                shots.minds.push((u.id, enemy_id));
+                // One shot is the whole order.
+                self.units[i].attack = None;
             } else if let Some(slot) = suicide_slot {
                 let damage = w.damage_against(earmor);
                 let origin = ShotOrigin {
@@ -2645,7 +2678,8 @@ impl Sim {
                 self.apply_impact_at(hit.target, hit.damage, origin, None, hit.impact_at)
             };
             if let (Some((profile, skip_owner)), Some(pos)) = (hit.suicide_blast, centre) {
-                self.apply_profile_filtered(profile, hit.target, pos, origin, skip_owner);
+                let spares = |_, owner| skip_owner == Some(owner);
+                self.apply_profile_filtered(profile, hit.target, pos, origin, spares);
             } else if let (Some(key), Some(pos)) = (hit.blast, centre) {
                 self.apply_blast(key, hit.target, pos, origin);
             }
@@ -2661,7 +2695,9 @@ impl Sim {
             }
             self.credit_kills(seen, hit.origin.shooter);
         }
+        self.area_stance_phase();
         self.reap_dead_with(&suicides, None);
+        self.take_minds(shots.minds);
     }
 
     /// The homing step toward the current target position, also available after load.
@@ -3275,6 +3311,7 @@ impl Sim {
     ) -> Option<(u16, u16)> {
         if unit.kind != kind
             || unit.walking_out()
+            || self.mind.holds(unit.id)
             || self.transport_capacity(unit).is_some()
             || unit.owner != owner
             || unit.loco != terrain::Loco::Track
@@ -3354,6 +3391,7 @@ impl Sim {
     ) -> Option<(u16, u16)> {
         if building.kind != kind
             || building.owner != OWNER_PLAYER
+            || self.mind.holds(building.id)
             || building.hp <= 0
             || building.max_hp <= 0
             || vehicle.hp <= 0

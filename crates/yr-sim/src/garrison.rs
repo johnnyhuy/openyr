@@ -237,6 +237,7 @@ impl Sim {
             && u.loco == Loco::Foot
             && u.role == Role::Combat
             && u.master().is_none()
+            && !self.mind_linked(u)
             && self.garrisons.types.get(usize::from(u.kind)) == Some(&GarrisonType::Infantry)
     }
 

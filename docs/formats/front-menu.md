@@ -159,8 +159,8 @@ nine Allied and Soviet countries. Yuri uses YACNST,
 YAPOWR, YAREFN, YAWEAP and YABRCK, with PCV, SMIN, four LTNKs and four INITs
 in the ten-unit force. SMIN deploys into YAREFN, and that refinery packs
 back into SMIN. The deployed refinery releases SLAV gatherers. The mobile
-miner is not itself a dock harvester. Mind control remains a later faction
-mechanic.
+miner is not itself a dock harvester. New matches have
+[mind control](rules.md#mind-control-964).
 Team Alliance, difficulty and random maps remain unavailable.
 Its form layout is provisional. A valid authored thumbnail takes priority.
 The map title beneath that thumbnail preserves the distinguishing suffix

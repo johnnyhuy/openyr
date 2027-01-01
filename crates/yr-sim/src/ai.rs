@@ -52,7 +52,7 @@ pub struct SkirmishAi {
     next_attack: u64,
     groups_sent: u64,
     scout_sent: bool,
-    attackers: Vec<u32>,
+    pub(crate) attackers: Vec<u32>,
     /// Retail script armed for this controller. Boxed so the unset
     /// controller keeps its previous size. Absent on older saves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -141,6 +141,20 @@ impl ComputerPlayers {
                 for player in players {
                     player.project_legacy_setup();
                 }
+            }
+        }
+    }
+
+    /// Take a unit that changes sides out of every group.
+    pub(crate) fn forget_unit(&mut self, id: u32) {
+        let players = match self {
+            Self::Single(player) => std::slice::from_mut(player),
+            Self::FreeForAll(players) => players,
+        };
+        for player in players {
+            player.attackers.retain(|&other| other != id);
+            if let Some(team) = player.attack_team.as_deref_mut() {
+                team.keep(|other| other != id);
             }
         }
     }
@@ -460,10 +474,13 @@ impl SkirmishAi {
             let reach = armament
                 .as_ref()
                 .map(|(mode, w)| sim.targeting(u, *mode, w));
+            let full = sim.mind_is_full(u);
             let nearest = targets
                 .iter()
-                .filter(|(_, pos, air)| {
-                    reach.is_none_or(|check| check(*pos, *air).is_some_and(|r| !r.too_close))
+                .filter(|(target, pos, air)| {
+                    !full
+                        && reach.is_none_or(|check| check(*pos, *air).is_some_and(|r| !r.too_close))
+                        && sim.mind_accepts(u, *target, false)
                 })
                 .min_by_key(|(target, (x, y), _)| {
                     let dx = i64::from(x.raw()) - i64::from(u.x.raw());
@@ -1235,14 +1252,13 @@ impl AttackTeam {
     }
 
     fn retain_living(&mut self, sim: &Sim) {
-        let living: Vec<u32> = self
-            .ids
-            .iter()
-            .copied()
-            .filter(|id| sim.units.iter().any(|unit| unit.id == *id && unit.hp > 0))
-            .collect();
-        if living.len() != self.ids.len() {
-            self.ids = living;
+        self.keep(|id| sim.units.iter().any(|unit| unit.id == id && unit.hp > 0));
+    }
+
+    fn keep(&mut self, stays: impl Fn(u32) -> bool) {
+        let before = self.ids.len();
+        self.ids.retain(|&id| stays(id));
+        if self.ids.len() != before {
             self.posts.clear();
         }
     }
@@ -1503,14 +1519,10 @@ pub(crate) fn attack_quarry(
         let reach = armament
             .as_ref()
             .map(|(mode, w)| sim.targeting(shooter, *mode, w));
-        let Some(target) = nearest_quarry(
-            sim,
-            origin,
-            argument,
-            defense_kinds,
-            &is_rival,
-            |pos, air| reach.is_none_or(|check| check(pos, air).is_some_and(|r| !r.too_close)),
-        ) else {
+        let Some(target) = nearest_quarry(sim, origin, argument, defense_kinds, &is_rival, |q| {
+            reach.is_none_or(|check| check(q.aim, q.air).is_some_and(|r| !r.too_close))
+                && sim.mind_accepts(shooter, q.id, false)
+        }) else {
             continue;
         };
         engaged = true;
@@ -1573,12 +1585,12 @@ fn nearest_quarry(
     argument: i64,
     defense_kinds: &[u16],
     is_rival: impl Fn(u8) -> bool,
-    accepts: impl Fn((crate::Fix, crate::Fix), bool) -> bool,
+    accepts: impl Fn(&Quarry) -> bool,
 ) -> Option<u32> {
     let mut best: Option<(i32, u32)> = None;
     for q in quarry(sim, argument, defense_kinds, &is_rival) {
         let dist = (origin.0 - q.cell.0).abs().max((origin.1 - q.cell.1).abs());
-        if best.is_none_or(|kept| (dist, q.id) < kept) && accepts(q.aim, q.air) {
+        if best.is_none_or(|kept| (dist, q.id) < kept) && accepts(&q) {
             best = Some((dist, q.id));
         }
     }

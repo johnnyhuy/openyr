@@ -340,8 +340,8 @@ Johnny on 2026-10-31.
       clip in world painter order. All source frames, eligibility, expiry,
       general-setting overrides, saved flights after shooter loss and unchanged
       sim/save bytes are checked. Original timing, lighting, scorch and reports
-      remain unverified; Yuri deployment and area damage are separate simulation
-      work (`docs/formats/effects.md`).
+      remain unverified (`docs/formats/effects.md`). Deploying for the wave came
+      with #964.
 - [x] Human infantry Virus deaths (#102, #187): lethal `InfDeath=8`
       resolves `[General] InfantryVirus` to the 35-frame retail VIRUSD clip
       in world painter order. All source frames, eligibility, expiry,
@@ -2220,8 +2220,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Start a retail skirmish as Yuri (#686). The tenth country uses the
       retail yard, power, refinery, war factory and barracks, with PCV, SMIN,
       LTNK and INIT. EVA reads the `Yuri` speech key. Authored checks cover
-      production of an Initiate, a move order and save reload. Mind control
-      stays open (`docs/formats/front-menu.md`).
+      production of an Initiate, a move order and save reload
+      (`docs/formats/front-menu.md`).
 - [x] Allow a mobile Slave Miner to satisfy player production's PROC
       prerequisite (#738, #686). Authored checks cover owner changes, loss,
       a real queue order and exact saved-session restoration
@@ -2250,7 +2250,6 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       blocked center cell, health transfer, one consumption of a repeated
       order and the pack sound. A retail EB1 check keeps `PROC` on the
       mobile miner and reloads the packed match (`docs/formats/rules.md`).
-      Mind control stays open.
 - [x] Keep one walkable entrance clear when placing starting forces
       around a worker refinery (#890). Older saves retain their layout.
 - [x] Let a deployed Yuri refinery gather with slaves (#686). Retail
@@ -2258,7 +2257,7 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       carrying `Storage=4` bails, and replaces a loss after
       `SlaveRegenRate`. They unload at that refinery. Packing or losing
       the structure dismisses them. The mobile `SMIN` does not gather
-      until it deploys. Mind control stays open (`docs/formats/rules.md`).
+      until it deploys (`docs/formats/rules.md`).
 - [x] Use Yuri's authored pause plates and radar in Yuri matches (#734, #686).
       Fixture checks cover all three plate canvases and all 33 radar frames
       with their independent palettes (`docs/formats/menus.md`,
@@ -2397,8 +2396,16 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep tall Skirmish participant labels inside their fields (#1347, #96).
       Keep closed field borders, selector arrows and focus cues readable at
       nominal and compact sizes (`docs/formats/front-menu.md`).
-- [ ] Complete broader Skirmish modes, Yuri mind control (#964),
-      country special abilities and remaining game rules. Original
+- [x] Take control of minds in new matches (#964). Yuri Clones, Yuri Prime,
+      the Psychic Tower and the Master Mind take over what the rules let
+      them, hand it back when the link ends, and show the line, the
+      animation and the sounds. The Master Mind pays for too many, and both
+      Yuris deploy for their psychic wave. New matches offer the clone and
+      the Master Mind. Older saves keep their list, bytes and hashes
+      (`docs/formats/rules.md`).
+- [ ] Draw the pips of a controller and the strain of an overloaded Master
+      Mind, and let an IFV with a Yuri fire its wave around itself (#964).
+- [ ] Complete broader Skirmish modes, country special abilities and remaining game rules. Original
       starting-force composition, speed and timing calibration remain part
       of #96.
 - [ ] Calibrate the chooser start projection without map-specific offsets
@@ -3801,8 +3808,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Older saves keep their bytes and hashes. How the original game
       chooses in this case has not been measured, so the rule is an
       OpenYR choice (`docs/formats/rules.md`).
-- [ ] Give a Yuri computer the Psychic Tower and the Tank Bunker once they
-      work. It builds Gattling Cannons for now (#1813).
+- [ ] Give a Yuri computer the Psychic Tower, which works for a player since
+      #964, and the Tank Bunker once it works. It builds Gattling Cannons
+      for now (#1813).
 - [ ] Let a computer build walls in place of a gun and send units home to
       answer an attack (#1813).
 - [x] Let a computer give up on a finished ordinary structure that finds no

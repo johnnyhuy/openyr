@@ -591,11 +591,9 @@ game.
   play the `VIRUSD` death clip (`InfDeath=8`), without spawning clouds.
 - Unconditional `SelfHealing=yes` (#1799) on Tanya and Boris is missing,
   though elite `SELF_HEAL` works once promoted.
-- Psionic immunities (`ImmuneToPsionics=yes` on Tanya and Boris,
-  `ImmuneToPsionicWeapons=no` on Boris) are not parsed yet. Mind control
-  itself is unimplemented in OpenYR, so Yuri Prime cannot take control of
-  Tanya today; `SuperMindControl` lands as 1 damage and leaves her owner
-  unchanged.
+
+Tanya and Boris set `ImmuneToPsionics=yes`, so nobody can take their minds.
+Boris also sets `ImmuneToPsionicWeapons=no`, so a psychic wave hurts him.
 
 ```sh
 cargo test -p yr-app --lib roster -- --nocapture
@@ -670,7 +668,7 @@ parsed, though open-topped transports (such as the Battle Fortress) are not
 implemented yet; closed transports (`HTK`) never fire passenger weapons.
 
 The computer does not build `V3`, `TERROR` or `DTRUCK`. Its offered builds,
-produced units and random draws stay identical across rosters 0, 1, 2 and 3.
+produced units and random draws stay identical across rosters 0, 1, 2, 3 and 4.
 
 Several behaviours remain unimplemented and none of this has been compared
 with a running copy of the original game.
@@ -690,6 +688,25 @@ with a running copy of the original game.
 ```sh
 cargo test -p yr-app --lib roster -- --nocapture
 cargo test -p yr-app --bin openyr ownership::roster::bombers -- --nocapture
+```
+
+## The two mind controllers (#964)
+
+Roster 4 adds one soldier and one vehicle after the rockets and bombers of
+roster 3, so each earlier slot keeps its number.
+
+| Type | Countries | Needs | TechLevel | Cost |
+| --- | --- | --- | ---: | ---: |
+| Yuri Clone `YURI` | all ten | `YABRCK`, `NAPSIS`, or `CARUS03` alone | 10 | 800 |
+| Master Mind `MIND` | Yuri | `YAWEAP`, `YATECH` | 2 | 1750 |
+
+The values come from the installed `rulesmd.ini`, read on 2 January 2027. The
+other nine countries cannot build either building the Yuri Clone needs. They
+have to capture them, or hold the Kremlin that `CARUS03` stands for. What the
+two can do is described in [mind control](rules.md#mind-control-964).
+
+```sh
+cargo test -p yr-app --lib installed_rules_offer_the_two_mind_controllers_last
 ```
 
 ## Demonstration sessions

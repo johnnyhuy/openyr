@@ -113,6 +113,16 @@ pub struct TechnoType {
     /// `Overpowerable=yes`: troopers with an electric assault weapon can
     /// charge this building instead of hurting it.
     pub overpowerable: Option<bool>,
+    /// `ImmuneToPsionics=`: cannot be mind controlled. Buildings default to
+    /// yes, everything else to no.
+    pub immune_to_psionics: bool,
+    /// `ImmuneToPsionicWeapons=`: takes no damage from a warhead with
+    /// `PsychicDamage=yes`. Without it `ImmuneToPsionics=` decides.
+    pub immune_to_psionic_weapons: bool,
+    /// `TypeImmune=`: takes no damage from its own type on its own side.
+    pub type_immune: bool,
+    /// `UndeployDelay=`: frames before it packs up on its own.
+    pub undeploy_delay: Option<i64>,
     pub armor: Option<Armor>,
     pub cost: Option<i64>,
     /// `BuildLimit=`: positive caps owned plus queued, negative caps match
@@ -256,6 +266,8 @@ pub struct TechnoType {
     pub can_retaliate: Option<bool>,
     /// Lengths of Deploy and Undeploy for a directional secondary weapon.
     pub firing_stance: Option<(u8, u8)>,
+    /// The same lengths for a secondary weapon that is not aimed.
+    pub area_stance: Option<(u8, u8)>,
     pub elite_primary: Option<String>,
     pub elite_secondary: Option<String>,
     /// An aimed mounting. Continuously spinning tops have their own motion.
@@ -355,6 +367,10 @@ pub struct WeaponType {
     pub fire_in_transport: Option<bool>,
     /// `RadLevel=`: radiation left by this weapon. Parsed, not yet simulated.
     pub rad_level: Option<i64>,
+    /// `InfiniteMindControl=`: takes victims past its number and pays for it.
+    pub infinite_mind_control: bool,
+    /// `AreaFire=`: goes off where the shooter stands.
+    pub area_fire: bool,
     pub is_laser: Option<bool>,
     pub laser_duration: Option<i64>,
     pub laser_inner_color: Option<[u8; 3]>,
@@ -416,6 +432,8 @@ pub struct WarheadType {
     pub bullets: Option<bool>,
     pub mind_control: Option<bool>,
     pub temporal: Option<bool>,
+    /// `PsychicDamage=`.
+    pub psychic_damage: bool,
     pub wall: Option<bool>,
     /// Warheads carrying any of these never let a hit split (#1804).
     pub ivan_bomb: Option<bool>,
@@ -780,6 +798,16 @@ pub struct Globals {
     /// `[General] PrismSupportHeight=`: leptons above the firing tower a
     /// support beam ends at.
     pub prism_support_height: Option<i64>,
+    /// `[CombatDamage] OverloadCount=`, `OverloadDamage=` and
+    /// `OverloadFrames=`: victims held, damage and frames between hits.
+    pub overload_count: Vec<i64>,
+    pub overload_damage: Vec<i64>,
+    pub overload_frames: Vec<i64>,
+    /// `[CombatDamage] ControlledAnimationType=`: plays over a victim.
+    pub controlled_animation_type: Option<String>,
+    /// `[CombatDamage] MindControlAttackLineFrames=`: how long everybody
+    /// sees the line to a new victim.
+    pub mind_control_attack_line_frames: Option<i64>,
     pub ore_growth_rate: Option<Decimal>,
     pub tiberium_grows: Option<bool>,
     pub tiberium_spreads: Option<bool>,
@@ -1286,7 +1314,7 @@ fn load_techno(
     }
     let image = reference(sec, "Image").unwrap_or_else(|| id.to_string());
     let art_sec = art.section(&image);
-    let firing_stance = (|| {
+    let (firing_stance, area_stance) = (|| {
         let section = sec?;
         if kind != TechnoKind::Infantry
             || section.get_bool("Deployer") != Some(true)
@@ -1305,12 +1333,16 @@ fn load_techno(
                 .checked_add(count.into())?;
             (count > 0).then_some((count, stride))
         };
+        let lengths = (clip("Deploy")?.0, clip("Undeploy")?.0);
         // Area powers also set DeployFire but lack directional firing poses.
-        if clip("Deployed")?.1 == 0 || clip("DeployedFire")?.1 == 0 {
-            return None;
-        }
-        Some((clip("Deploy")?.0, clip("Undeploy")?.0))
-    })();
+        let aimed = clip("Deployed")?.1 != 0 && clip("DeployedFire").is_some_and(|c| c.1 != 0);
+        Some(if aimed {
+            (Some(lengths), None)
+        } else {
+            (None, Some(lengths))
+        })
+    })()
+    .unwrap_or_default();
     let art_info = art_sec.map(|a| ArtInfo {
         section: a.name.clone(),
         voxel: a.get_bool("Voxel").unwrap_or(false),
@@ -1346,6 +1378,14 @@ fn load_techno(
         power: int(sec, "Power"),
         powered: sec.and_then(|s| s.get_bool("Powered")),
         overpowerable: sec.and_then(|s| s.get_bool("Overpowerable")),
+        immune_to_psionics: sec
+            .and_then(|s| s.get_bool("ImmuneToPsionics"))
+            .unwrap_or(kind == TechnoKind::Building),
+        immune_to_psionic_weapons: (sec.and_then(|s| s.get_bool("ImmuneToPsionicWeapons")))
+            .or_else(|| sec?.get_bool("ImmuneToPsionics"))
+            .unwrap_or(kind == TechnoKind::Building),
+        type_immune: sec.and_then(|s| s.get_bool("TypeImmune")) == Some(true),
+        undeploy_delay: int(sec, "UndeployDelay"),
         armor: armor.flatten(),
         cost: int(sec, "Cost"),
         build_limit: int(sec, "BuildLimit"),
@@ -1392,6 +1432,7 @@ fn load_techno(
         can_be_occupied: sec.and_then(|x| x.get_bool("CanBeOccupied")),
         max_number_occupants: int(sec, "MaxNumberOccupants"),
         firing_stance,
+        area_stance,
         deploys_into: reference(sec, "DeploysInto"),
         undeploys_into: reference(sec, "UndeploysInto"),
         points: int(sec, "Points"),
@@ -1535,6 +1576,8 @@ fn load_weapon(rules: &IniFile, id: &str) -> WeaponType {
         suicide: sec.and_then(|s| s.get_bool("Suicide")),
         fire_in_transport: sec.and_then(|s| s.get_bool("FireInTransport")),
         rad_level: int(sec, "RadLevel"),
+        area_fire: sec.and_then(|s| s.get_bool("AreaFire")) == Some(true),
+        infinite_mind_control: sec.and_then(|s| s.get_bool("InfiniteMindControl")) == Some(true),
         is_laser: sec.and_then(|s| s.get_bool("IsLaser")),
         laser_duration: int(sec, "LaserDuration"),
         laser_inner_color: rgb(sec, "LaserInnerColor"),
@@ -1588,6 +1631,7 @@ fn load_warhead(rules: &IniFile, id: &str, issues: &mut Vec<Issue>) -> WarheadTy
         bullets: sec.and_then(|s| s.get_bool("Bullets")),
         mind_control: sec.and_then(|s| s.get_bool("MindControl")),
         temporal: sec.and_then(|s| s.get_bool("Temporal")),
+        psychic_damage: sec.and_then(|s| s.get_bool("PsychicDamage")) == Some(true),
         wall: sec.and_then(|s| s.get_bool("Wall")),
         ivan_bomb: sec.and_then(|s| s.get_bool("IvanBomb")),
         bomb_disarm: sec.and_then(|s| s.get_bool("BombDisarm")),
@@ -1729,6 +1773,7 @@ fn load_globals(rules: &IniFile) -> Globals {
     let dec = |s: Option<&IniSection>, k: &str| s.and_then(|x| x.get(k)).and_then(Decimal::parse);
     let int = |s: Option<&IniSection>, k: &str| s.and_then(|x| x.get_i64(k));
     let boolean = |s: Option<&IniSection>, k: &str| s.and_then(|x| x.get_bool(k));
+    let ints = |s, k: &str| list(s, k).iter().map_while(|v| v.parse().ok()).collect();
     Globals {
         land: LandRules::load(rules),
         occupy_damage_multiplier: dec(c, "OccupyDamageMultiplier"),
@@ -1769,6 +1814,11 @@ fn load_globals(rules: &IniFile) -> Globals {
         prism_support_delay: int(g, "PrismSupportDelay"),
         prism_support_duration: int(g, "PrismSupportDuration"),
         prism_support_height: int(g, "PrismSupportHeight"),
+        overload_count: ints(c, "OverloadCount"),
+        overload_damage: ints(c, "OverloadDamage"),
+        overload_frames: ints(c, "OverloadFrames"),
+        controlled_animation_type: reference(c, "ControlledAnimationType"),
+        mind_control_attack_line_frames: int(c, "MindControlAttackLineFrames"),
         ore_growth_rate: dec(g, "GrowthRate"),
         tiberium_grows: boolean(g, "TiberiumGrows"),
         tiberium_spreads: boolean(g, "TiberiumSpreads"),
@@ -2476,6 +2526,73 @@ VShift=10
                 fade_sound: None,
                 fade_time: None,
             }
+        );
+    }
+
+    #[test]
+    fn mind_control_fields_take_their_defaults_by_kind() {
+        let rules = Rules::load(
+            &IniFile::parse(
+                "[BuildingTypes]\n0=Hut\n1=Lab\n[InfantryTypes]\n0=Man\n1=Dog\n\
+                 [Hut]\nPrimary=Wave\n[Lab]\nImmuneToPsionics=no\n[Man]\nPrimary=Ray\n\
+                 [Dog]\nImmuneToPsionics=yes\n[Wave]\nInfiniteMindControl=yes\n[Ray]\nDamage=1\n\
+                 [CombatDamage]\nOverloadCount=3, 6\nOverloadDamage=0,50,x,9\n\
+                 ControlledAnimationType=RING\nMindControlAttackLineFrames=20\n",
+            ),
+            &IniFile::default(),
+        );
+        let immune = |id: &str| rules.techno(id).unwrap().immune_to_psionics;
+        assert_eq!(
+            ["Hut", "Lab", "Man", "Dog"].map(immune),
+            [true, false, false, true]
+        );
+        assert!(rules.weapons.get("Wave").unwrap().infinite_mind_control);
+        assert!(!rules.weapons.get("Ray").unwrap().infinite_mind_control);
+        let g = &rules.globals;
+        assert_eq!(
+            (&g.overload_count[..], &g.overload_damage[..]),
+            (&[3, 6][..], &[0, 50][..])
+        );
+        assert!(g.overload_frames.is_empty());
+        assert_eq!(g.controlled_animation_type.as_deref(), Some("RING"));
+        assert_eq!(g.mind_control_attack_line_frames, Some(20));
+    }
+
+    #[test]
+    fn a_secondary_weapon_without_aimed_frames_is_an_area_stance() {
+        let load = |sequence: &str| {
+            Rules::load(
+                &IniFile::parse(
+                    "[InfantryTypes]\n0=Mage\n1=Dog\n[Warheads]\n0=Hum\n1=Bang\n\
+                     [Mage]\nDeployer=yes\nDeployFire=yes\nSecondary=Wave\nUndeployDelay=75\n\
+                     TypeImmune=yes\nImmuneToPsionics=yes\nImmuneToPsionicWeapons=no\n\
+                     [Dog]\nImmuneToPsionics=yes\n[Wave]\nAreaFire=yes\nWarhead=Hum\n\
+                     [Hum]\nPsychicDamage=yes\nAffectsAllies=no\n[Bang]\nVerses=100%\n",
+                ),
+                &IniFile::parse(&format!("[Mage]\nSequence=S\n[S]\n{sequence}")),
+            )
+        };
+        let area = load("Deploy=0,7,0\nDeployed=7,2,0\nUndeploy=9,6,0\n");
+        let mage = area.techno("Mage").unwrap();
+        assert_eq!((mage.firing_stance, mage.area_stance), (None, Some((7, 6))));
+        assert_eq!(mage.undeploy_delay, Some(75));
+        assert!(mage.type_immune && mage.immune_to_psionics && !mage.immune_to_psionic_weapons);
+        let dog = area.techno("Dog").unwrap();
+        assert!(dog.immune_to_psionic_weapons && !dog.type_immune);
+        assert!(area.weapons.get("Wave").unwrap().area_fire);
+        let warhead = |id| area.warheads.get(id).unwrap();
+        let (hum, bang) = (warhead("Hum"), warhead("Bang"));
+        assert_eq!(
+            (hum.psychic_damage, hum.affects_allies),
+            (true, Some(false))
+        );
+        assert_eq!((bang.psychic_damage, bang.affects_allies), (false, None));
+        let aimed = load("Deploy=0,7,0\nDeployed=7,1,1\nDeployedFire=15,1,1\nUndeploy=23,6,0\n");
+        let mage = aimed.techno("Mage").unwrap();
+        assert_eq!((mage.firing_stance, mage.area_stance), (Some((7, 6)), None));
+        assert_eq!(
+            load("Deploy=0,7,0\n").techno("Mage").unwrap().area_stance,
+            None
         );
     }
 
