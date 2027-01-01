@@ -9,7 +9,11 @@
 //! New skirmishes share the merged land rules across starts, movement
 //! and path search. Older snapshots retain their original costs.
 
+mod connectivity;
 mod land;
+
+#[cfg(test)]
+pub(crate) use connectivity::RELABELS;
 
 use crate::Fix;
 
@@ -125,7 +129,7 @@ pub struct TerrainGrid {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     land: Option<land::LandMovement>,
     #[serde(skip)]
-    fingerprint: std::cell::Cell<Option<u64>>,
+    cache: connectivity::TerrainCache,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy)]
@@ -138,7 +142,7 @@ impl TerrainGrid {
     pub(crate) fn reset_movement(&mut self) {
         self.infantry = None;
         self.land = None;
-        self.fingerprint.set(None);
+        self.cache.invalidate_all();
     }
 
     pub(crate) fn set_rough_foot(&mut self, rough: Fix) {
@@ -147,7 +151,7 @@ impl TerrainGrid {
         } else {
             self.infantry = Some(InfantryMovement { rough });
         }
-        self.fingerprint.set(None);
+        self.cache.invalidate_all();
     }
 
     pub(crate) fn uses_infantry_routes(&self) -> bool {
@@ -198,7 +202,7 @@ impl TerrainGrid {
             cells: vec![Cell::default(); width * height],
             infantry: None,
             land: None,
-            fingerprint: std::cell::Cell::new(None),
+            cache: connectivity::TerrainCache::default(),
         }
     }
 
@@ -241,23 +245,42 @@ impl TerrainGrid {
     }
 
     pub fn cell_mut(&mut self, x: u16, y: u16) -> Option<&mut Cell> {
-        self.fingerprint.set(None);
-        self.index(x, y)
-            .map(|i| &mut self.cells[i])
-            .filter(|c| c.ground != Ground::Absent)
+        let i = self.local_index(x, y)?;
+        self.cache.invalidate_all();
+        Some(&mut self.cells[i])
     }
 
     pub fn set_overlay(&mut self, x: u16, y: u16, overlay: Overlay) {
-        if let Some(c) = self.cell_mut(x, y) {
-            c.overlay = overlay;
+        let Some(i) = self.local_index(x, y) else {
+            return;
+        };
+        let previous = self.cells[i].overlay;
+        if previous == overlay {
+            return;
+        }
+        self.cells[i].overlay = overlay;
+        if previous == Overlay::Wall || overlay == Overlay::Wall {
+            self.cache.invalidate_all();
+        } else {
+            self.cache.invalidate_resource_only();
         }
     }
 
     /// Place (or clear) a resource cell with `bails` harvestable loads.
     pub fn set_resource(&mut self, x: u16, y: u16, kind: Overlay, bails: u8) {
-        if let Some(c) = self.cell_mut(x, y) {
-            c.overlay = kind;
-            c.resource = bails;
+        let Some(i) = self.local_index(x, y) else {
+            return;
+        };
+        let previous = self.cells[i].overlay;
+        if previous == kind && self.cells[i].resource == bails {
+            return;
+        }
+        self.cells[i].overlay = kind;
+        self.cells[i].resource = bails;
+        if previous == Overlay::Wall || kind == Overlay::Wall {
+            self.cache.invalidate_all();
+        } else {
+            self.cache.invalidate_resource_only();
         }
     }
 
@@ -265,16 +288,17 @@ impl TerrainGrid {
     /// Returns the overlay kind taken, if any remained.
     pub fn take_bail(&mut self, x: u16, y: u16) -> Option<Overlay> {
         // An empty patch must not invalidate the cached terrain hash.
-        let c = self.cell(x, y)?;
+        let i = self.local_index(x, y)?;
+        let c = &mut self.cells[i];
         if c.resource == 0 || !matches!(c.overlay, Overlay::Ore | Overlay::Gem) {
             return None;
         }
         let kind = c.overlay;
-        let c = self.cell_mut(x, y)?;
         c.resource -= 1;
         if c.resource == 0 {
             c.overlay = Overlay::None;
         }
+        self.cache.invalidate_resource_only();
         Some(kind)
     }
 
@@ -313,12 +337,20 @@ impl TerrainGrid {
 
     /// Mark a building footprint (or clear it with `false`).
     pub fn set_building(&mut self, x: u16, y: u16, w: u16, h: u16, present: bool) {
+        let mut changed = false;
         for dy in 0..h {
             for dx in 0..w {
-                if let Some(c) = self.cell_mut(x + dx, y + dy) {
-                    c.building = present;
+                if let Some(i) = self.local_index(x + dx, y + dy) {
+                    let c = &mut self.cells[i];
+                    if c.building != present {
+                        c.building = present;
+                        changed = true;
+                    }
                 }
             }
+        }
+        if changed {
+            self.cache.invalidate_buildings();
         }
     }
 
@@ -350,7 +382,7 @@ impl TerrainGrid {
 
     /// Hash the current cells, including edits through `cell_mut`.
     pub fn hash(&self) -> u64 {
-        if let Some(hash) = self.fingerprint.get() {
+        if let Some(hash) = self.cache.fingerprint() {
             return hash;
         }
         let mut h = crate::hash::Hasher::new();
@@ -375,7 +407,7 @@ impl TerrainGrid {
             land.hash(&mut h);
         }
         let hash = h.finish();
-        self.fingerprint.set(Some(hash));
+        self.cache.set_fingerprint(hash);
         hash
     }
 
@@ -546,13 +578,13 @@ mod tests {
         g.set_resource(0, 0, Overlay::Gem, 1);
         let full = g.hash();
         assert_eq!(g.take_bail(1, 0), None);
-        assert_eq!(g.fingerprint.get(), Some(full));
+        assert_eq!(g.cache.fingerprint(), Some(full));
         assert_eq!(g.take_bail(0, 0), Some(Overlay::Gem));
-        assert_eq!(g.fingerprint.get(), None);
+        assert_eq!(g.cache.fingerprint(), None);
         let empty = g.hash();
         assert_ne!(full, empty);
         assert_eq!(g.take_bail(0, 0), None);
-        assert_eq!(g.fingerprint.get(), Some(empty));
+        assert_eq!(g.cache.fingerprint(), Some(empty));
     }
 
     #[test]

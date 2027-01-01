@@ -107,7 +107,7 @@ impl TerrainGrid {
             walk_out,
             roll_out,
         });
-        self.fingerprint.set(None);
+        self.cache.invalidate_all();
     }
 
     /// A zero rate on dry ground rejects the order. Water and shore clicks
