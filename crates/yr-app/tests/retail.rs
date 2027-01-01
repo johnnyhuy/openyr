@@ -1000,86 +1000,50 @@ fn play_production(session: &mut yr_app::session::Session) {
         .filter_map(|&i| session.produce(i))
         .collect();
     session.step(&more);
-    // At the current speed the scripted human also sends its own miner out
-    // with a click, as a player does. Without that income the army is
-    // capped by the starting credits while the computer's miner pays for
-    // replacements (#1826). The legacy run below wins before that matters.
-    if session.sim.uses_field_timing() {
-        if let Some(id) = session
-            .sim
-            .units()
-            .iter()
-            .find(|u| u.owner == yr_sim::OWNER_PLAYER && u.role == yr_sim::Role::Harvester)
-            .map(|u| u.id)
-        {
-            session.step(&[Command::Harvest { id }]);
-        }
-    }
-    // The computer defends its base, so a few units at a time do not win at
-    // this speed. They gather first. Its miner now funds those defences
-    // (#1826), so the gathering takes longer than it did for #1813.
-    let first = if session.sim.uses_field_timing() {
-        2700
+    // The scripted human sends its own miner out with a click, as a player
+    // does, because the computer's miner pays for replacements (#1826).
+    let miner = (session.sim.units().iter())
+        .find(|u| u.owner == yr_sim::OWNER_PLAYER && u.role == yr_sim::Role::Harvester)
+        .map(|u| Command::Harvest { id: u.id });
+    session.step(&miner.into_iter().collect::<Vec<_>>());
+    // The computer defends its base, so at the current speed a few units at
+    // a time do not win. Ten have to gather before any leave, and three stay
+    // where the computer's waves arrive in the meantime. At the older speed
+    // the waves are at the gates before that, so everyone leaves at once.
+    let (first, enough, home) = if session.sim.uses_field_timing() {
+        (2700, 10, 3)
     } else {
-        0
+        (0, 1, 0)
     };
     let mut ticks = 0u64;
     while session.outcome == Outcome::Ongoing && ticks < 10 * 60 * 15 {
         ticks += 1;
-        let target = session
-            .sim
-            .buildings()
-            .iter()
-            .find(|b| b.owner == yr_sim::OWNER_ENEMY)
-            .map(|b| b.centre());
-        // The gathered army leaves only once ten armed units stand, so the
-        // rest hold the base against the computer's waves in the meantime.
-        let army = session
-            .sim
-            .units()
-            .iter()
-            .filter(|u| {
-                u.owner == yr_sim::OWNER_PLAYER
-                    && u.weapon.is_some()
-                    && u.role == yr_sim::Role::Combat
-            })
-            .count();
-        let mut orders: Vec<Command> = match target {
-            Some((x, y))
-                if ticks.is_multiple_of(450)
-                    && ticks >= first
-                    && (!session.sim.uses_field_timing() || army >= 10) =>
-            {
-                let ids: Vec<_> = session
-                    .sim
-                    .units()
-                    .iter()
-                    .filter(|u| {
-                        u.owner == yr_sim::OWNER_PLAYER
-                            && u.weapon.is_some()
-                            && u.role == yr_sim::Role::Combat
-                    })
-                    .map(|u| u.id)
-                    .collect();
-                // Three stay home at the current speed, where the computer's
-                // waves arrive while the army is away.
-                let away = if session.sim.uses_field_timing() {
-                    ids.len().saturating_sub(3)
-                } else {
-                    ids.len()
-                };
-                ids.iter()
-                    .take(away)
-                    .map(|&id| Command::AttackMove { id, x, y })
-                    .collect()
+        let mut orders = Vec::new();
+        if ticks.is_multiple_of(450) {
+            let sim = &session.sim;
+            // Losing its base does not defeat the computer. The units that
+            // are left have to be found as well.
+            let target = (sim.buildings().iter())
+                .find(|b| b.owner == yr_sim::OWNER_ENEMY)
+                .map(|b| b.centre())
+                .or_else(|| {
+                    (sim.units().iter())
+                        .find(|u| u.owner == yr_sim::OWNER_ENEMY)
+                        .map(|u| (u.x, u.y))
+                });
+            let army: Vec<u32> = (sim.units().iter())
+                .filter(|u| {
+                    u.owner == yr_sim::OWNER_PLAYER
+                        && u.weapon.is_some()
+                        && u.role == yr_sim::Role::Combat
+                })
+                .map(|u| u.id)
+                .collect();
+            if let Some((x, y)) = target.filter(|_| ticks >= first && army.len() >= enough) {
+                let away = &army[..army.len() - home];
+                orders.extend(away.iter().map(|&id| Command::AttackMove { id, x, y }));
             }
-            _ => Vec::new(),
-        };
-        // At 60 Hz a trip spans more production cycles. Continue
-        // funding both queues while the army crosses the map.
-        if session.sim.uses_field_timing() && ticks.is_multiple_of(450) {
-            // The computer's miner now funds its defences (#1826), so the
-            // scripted army brings one more tank each cycle.
+            // Keep both queues busy while the army crosses the map.
             orders.extend([0, 4, 4, 4].into_iter().filter_map(|i| session.produce(i)));
         }
         session.step(&orders);
