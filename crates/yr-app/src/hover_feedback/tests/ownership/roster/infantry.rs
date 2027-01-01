@@ -15,7 +15,7 @@ use yr_sim::{
 
 /// Order the soldier from the barracks, check its build limit while queued and
 /// alive, capture the created sound, and wait until it walks clear.
-fn build_infantry(
+pub(super) fn build_infantry(
     root: &str,
     country: Country,
     id: &str,
@@ -1031,7 +1031,7 @@ fn retail_tanya_is_built_walks_fires_ranks_and_rides() {
         ifv_turret_variant: 1,
     });
 
-    // Also verify Yuri Prime cannot take control of Tanya today (mind control is unimplemented).
+    // The rules make Tanya immune to mind control, and the shot does no damage.
     let Some(dir) = retail_directory() else {
         return;
     };
@@ -1101,8 +1101,7 @@ fn retail_tanya_is_built_walks_fires_ranks_and_rides() {
         s.step(&[]);
     }
     let t = unit(&s, tanya);
-    assert_eq!(t.owner, OWNER_PLAYER, "Yuri Prime cannot convert Tanya");
-    assert_eq!(t.hp, 199, "SuperMindControl currently lands as 1 damage");
+    assert_eq!((t.owner, t.hp), (OWNER_PLAYER, 200));
 }
 
 #[test]
@@ -1480,6 +1479,8 @@ fn retail_infantry_tab_lists_the_added_types_last() {
             },
         };
         assert_eq!(added, expected_added, "{country:?}");
-        assert_eq!(listed[listed.len() - added.len()..], added, "{country:?}");
+        let clone = listed.len() - 1;
+        assert_eq!(listed[clone], "YURI", "{country:?}");
+        assert_eq!(listed[clone - added.len()..clone], added, "{country:?}");
     }
 }

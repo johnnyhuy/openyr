@@ -174,7 +174,8 @@ fn safe_name(name: &str) -> bool {
 }
 
 impl Clip {
-    fn load(fs: &AssetFs, art: &IniFile, name: &str) -> Option<Self> {
+    /// Only a clip that somebody else ends may loop without one.
+    fn load(fs: &AssetFs, art: &IniFile, name: &str, endless: bool) -> Option<Self> {
         if !safe_name(name) {
             return None;
         }
@@ -217,7 +218,12 @@ impl Clip {
         let end = usize::try_from(number("End", limit as u64)?).ok()?;
         let loop_start = usize::try_from(number("LoopStart", start as u64)?).ok()?;
         let loop_end = usize::try_from(number("LoopEnd", end as u64)?).ok()?;
-        let loop_count = number("LoopCount", 1)?;
+        let forever = section.and_then(|s| s.get("LoopCount")) == Some("-1");
+        let loop_count = if endless && forever {
+            u64::MAX
+        } else {
+            number("LoopCount", 1).filter(|count| (1..=1024).contains(count))?
+        };
         let delay = crate::anim_clock::frame_delay(section.and_then(|s| s.get("Rate")))?;
         let translucent = section
             .and_then(|s| s.get_bool("Translucent"))
@@ -229,7 +235,6 @@ impl Clip {
             || loop_start < start
             || loop_start >= loop_end
             || loop_end > end
-            || !(1..=1024).contains(&loop_count)
             || transparency > 100
         {
             return None;
@@ -345,7 +350,7 @@ impl Effects {
         if !safe_name(name) {
             return None;
         }
-        self.cached_clip(name.into(), || Clip::load(fs, art, name))
+        self.cached_clip(name.into(), || Clip::load(fs, art, name, false))
     }
 
     pub fn alive(&mut self, fs: &AssetFs, art: &IniFile, name: &str, ticks: u64) -> bool {
@@ -356,6 +361,23 @@ impl Effects {
 
     pub fn get(&mut self, fs: &AssetFs, art: &IniFile, name: &str, ticks: u64) -> Option<&Sprite> {
         let clip = self.clip(fs, art, name)?;
+        let frame = clip.frame(ticks)?;
+        let file = clip.file.clone();
+        let alpha = clip.alpha;
+        self.sprite(fs, name, frame, &file, alpha)
+    }
+
+    /// A clip that lasts as long as its cause, such as mind control.
+    pub fn lasting(
+        &mut self,
+        fs: &AssetFs,
+        art: &IniFile,
+        name: &str,
+        ticks: u64,
+    ) -> Option<&Sprite> {
+        let clip = (self.cached_clip(format!("lasting:{name}"), || {
+            Clip::load(fs, art, name, true)
+        }))?;
         let frame = clip.frame(ticks)?;
         let file = clip.file.clone();
         let alpha = clip.alpha;

@@ -2,6 +2,7 @@
 use super::*;
 mod bombers;
 mod infantry;
+mod minds;
 mod support;
 use yr_app::{
     audio::AudioScene,
@@ -532,8 +533,12 @@ fn retail_vehicle_tab_draws_every_slot_and_its_prerequisites() {
             .map(|b| b.id.as_str())
             .filter(|id| ROSTER_VEHICLES.contains(id) || ROSTER_ROCKETS_AND_BOMBERS.contains(id))
             .collect();
+        let minds: &[&str] = match country {
+            Country::Yuri => &["MIND"],
+            _ => &[],
+        };
         assert_eq!(listed[..4], *country.side().vehicles());
-        assert_eq!(listed[4..], added, "{country:?}");
+        assert_eq!(listed[4..], [&added, minds].concat(), "{country:?}");
     }
 }
 

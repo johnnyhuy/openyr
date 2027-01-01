@@ -1,9 +1,11 @@
-//! Bounded world-segment rasterisation for laser, electric bolt and radiation beams.
+//! Bounded world-segment rasterisation for laser, electric bolt and radiation
+//! beams and for the lines of mind control.
 
 use crate::effects::Beam;
 use yr_render::{beam_hash, BeamStyle, RenderedMap};
 
 const BOLT_SEGMENTS: usize = 8;
+const ARC_SEGMENTS: usize = 24;
 /// Native pixels per lepton along the horizontal map axis (`HALF_W * sqrt(2) / 256`).
 const LEPTONS_TO_NATIVE_PX: f64 = 30.0 * std::f64::consts::SQRT_2 / 256.0;
 
@@ -188,6 +190,26 @@ pub fn draw(
                 &ts,
                 radius,
                 color,
+                &visible_at,
+            );
+            flush_pixels(frame, &mut pixels);
+        }
+        BeamStyle::MindLink => {
+            // The height of the arc and its width are presentation choices.
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let rise = dx.hypot(dy) * 0.25;
+            let ts: [f64; ARC_SEGMENTS + 1] =
+                std::array::from_fn(|i| i as f64 / ARC_SEGMENTS as f64);
+            let pts = ts.map(|t| (a.0 + dx * t, a.1 + dy * t - rise * 4.0 * t * (1.0 - t)));
+            let mut pixels = Vec::new();
+            raster_polyline(
+                &mut pixels,
+                size,
+                clip_w,
+                &pts,
+                &ts,
+                (0.75 * scale).clamp(0.75, 12.0),
+                light(house_color),
                 &visible_at,
             );
             flush_pixels(frame, &mut pixels);

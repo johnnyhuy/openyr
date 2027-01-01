@@ -763,6 +763,11 @@ impl SpriteBank {
         self.rules.globals.force_shield_invoke_anim.as_deref()
     }
 
+    /// A frame of a clip that plays until its cause ends.
+    pub fn get_lasting_effect(&mut self, name: &str, ticks: u64) -> Option<&Sprite> {
+        self.effects.lasting(&self.vfs, &self.art_ini, name, ticks)
+    }
+
     pub fn get_window_effect(&mut self, name: &str, ticks: u64) -> Option<&Sprite> {
         self.effects.window(&self.vfs, &self.art_ini, name, ticks)
     }

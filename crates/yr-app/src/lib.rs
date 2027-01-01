@@ -11,6 +11,7 @@ pub mod loading;
 mod localization;
 pub mod match_config;
 pub mod menu;
+pub mod mind;
 pub mod selection;
 mod service;
 pub mod session;

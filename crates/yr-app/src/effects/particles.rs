@@ -90,6 +90,10 @@ pub(crate) struct Sources {
     wind_up_reports: BTreeMap<u16, (Option<String>, Option<String>)>,
     /// Impact `Report=` cue for an `Explodes=yes` type's `DeathWeapon` warhead.
     death_reports: BTreeMap<u16, String>,
+    /// `[CombatDamage] ControlledAnimationType`.
+    pub(crate) controlled_animation: Option<String>,
+    /// `[CombatDamage] MindControlAttackLineFrames`.
+    pub(crate) mind_line_frames: u64,
 }
 
 pub(crate) struct PowerEffect {
@@ -219,6 +223,10 @@ impl Sources {
                 .and_then(|height| i16::try_from(height).ok())
                 .filter(|height| height.unsigned_abs() <= 4096)
                 .map(|height| yr_render::firing_offset(0, [0, 0, height])),
+            controlled_animation: rules.globals.controlled_animation_type.clone(),
+            mind_line_frames: (rules.globals.mind_control_attack_line_frames)
+                .and_then(|frames| u64::try_from(frames).ok())
+                .unwrap_or(0),
             ..Self::default()
         };
         for (i, id) in kinds.iter().enumerate() {

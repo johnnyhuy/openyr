@@ -1,4 +1,5 @@
 use super::*;
+mod mind;
 use yr_assets::AssetFs;
 use yr_formats::{IniFile, MapFile};
 use yr_render::{BeamStyle, LaserColor};
@@ -18,6 +19,9 @@ PrismSupportModifier=150%
 PrismSupportMax=8
 PrismSupportDelay=45
 PrismSupportHeight=420
+[CombatDamage]
+ControlledAnimationType=HALO
+MindControlAttackLineFrames=20
 [Radiation]
 RadColor=0,255,0
 [AudioVisual]
@@ -40,6 +44,7 @@ ChronoBeamColor=128,200,255
 5=RADU
 6=GUNNER
 7=BADBEAM
+8=MINDER
 [InfantryTypes]
 0=E1
 1=GARR
@@ -190,6 +195,14 @@ Speed=4
 TechLevel=1
 Prerequisite=GAWEAP
 Primary=HostileLaser
+[MINDER]
+Owner=Americans
+Strength=200
+Cost=100
+Speed=4
+TechLevel=1
+Prerequisite=GAWEAP
+Primary=TakeMind
 [GARR]
 Owner=Americans
 Strength=100
@@ -265,6 +278,12 @@ Range=10
 Projectile=BeamP
 Warhead=ChronoWH
 IsRadBeam=yes
+[TakeMind]
+Damage=1
+ROF=30
+Range=10
+Projectile=BeamP
+Warhead=MindWH
 [HostileLaser]
 Damage=30
 ROF=30
@@ -277,6 +296,9 @@ LaserInnerColor=999,0,0
 [BeamP]
 Inviso=yes
 [BeamWH]
+Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%
+[MindWH]
+MindControl=yes
 Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%
 [ChargeWH]
 ElectricAssault=yes
@@ -309,6 +331,11 @@ PrimaryFireFLH=0,0,300
 SecondaryFireFLH=0,0,300
 [LASERH]
 PrimaryFireFLH=0,0,32
+[MINDER]
+PrimaryFireFLH=0,0,32
+[HALO]
+LoopCount=-1
+Rate=450
 [BOLTU]
 PrimaryFireFLH=0,0,32
 [RADU]
@@ -347,8 +374,8 @@ fn authored_session(include_palette: bool) -> (Session, yr_rules::Rules) {
     shp.push(1);
     for id in [
         "GACNST", "GAPOWR", "GAREFN", "GAWEAP", "GAPILE", "TOWER", "HELPER", "COIL", "AMCV",
-        "CMIN", "MTNK", "LASERH", "BOLTU", "RADU", "GUNNER", "BADBEAM", "E1", "GARR", "SHOCK",
-        "ORCA",
+        "CMIN", "MTNK", "LASERH", "BOLTU", "RADU", "GUNNER", "BADBEAM", "MINDER", "HALO", "E1",
+        "GARR", "SHOCK", "ORCA",
     ] {
         files.push((format!("{id}.SHP"), shp.clone()));
     }
@@ -372,6 +399,7 @@ fn authored_session(include_palette: bool) -> (Session, yr_rules::Rules) {
          2=Americans,RADU,256,3,1,0,Guard,None\n\
          3=Americans,GUNNER,256,4,1,0,Guard,None\n\
          4=Americans,BADBEAM,256,5,1,0,Guard,None\n\
+         5=Americans,MINDER,256,8,1,0,Guard,None\n\
          [Infantry]\n\
          0=Americans,GARR,256,6,1,0,Guard,0,None\n\
          1=Americans,SHOCK,256,7,1,0,Guard,0,None\n",

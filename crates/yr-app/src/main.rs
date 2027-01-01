@@ -1105,6 +1105,19 @@ impl App {
                 }
             }
         }
+        // A unit that changes sides also leaves the hands of the player.
+        for event in &events {
+            if let yr_sim::Event::MindControlled { victim: id, .. }
+            | yr_sim::Event::MindReleased { id } = event
+            {
+                let (units, buildings) = (session.sim.units(), session.sim.buildings());
+                let ours = (units.iter()).any(|u| u.id == *id && u.owner == OWNER_PLAYER)
+                    || (buildings.iter()).any(|b| b.id == *id && b.owner == OWNER_PLAYER);
+                if !ours {
+                    self.selected.remove(id);
+                }
+            }
+        }
         self.selected.retain(|id| {
             session
                 .sim
@@ -1670,6 +1683,8 @@ impl App {
             Entity(usize),
             Projectile(&'a yr_app::animation::ProjectileFrame),
             Effect(&'a yr_app::effects::Effect),
+            /// An animation that lasts as long as its cause.
+            Mark(&'a yr_app::effects::Effect),
             Beam(&'a yr_app::effects::Beam),
             Trail(&'a yr_app::effects::Trail, (f32, f32)),
             Smoke(&'a yr_app::effects::DamageSmoke),
@@ -1759,6 +1774,31 @@ impl App {
                 .iter()
                 .filter(|beam| tick >= beam.born && beam.style.alive(tick - beam.born))
                 .map(|beam| (beam.footprint(), WorldArt::Beam(beam))),
+        );
+        let (mind_lines, mind_marks) = (self.session.as_ref())
+            .map(|session| {
+                (
+                    yr_app::mind::lines(session, &self.selected),
+                    yr_app::mind::marks(session),
+                )
+            })
+            .unwrap_or_default();
+        world.extend(mind_marks.iter().map(|mark| {
+            let footprint = mark.foundation.map_or_else(
+                || point(mark.x, mark.y),
+                |f| yr_render::depth::Footprint {
+                    x: f32::from(f.cell.0),
+                    y: f32::from(f.cell.1),
+                    w: f32::from(f.size.0),
+                    h: f32::from(f.size.1),
+                },
+            );
+            (footprint, WorldArt::Mark(mark))
+        }));
+        world.extend(
+            mind_lines
+                .iter()
+                .map(|line| (line.footprint(), WorldArt::Beam(line))),
         );
         world.extend(
             self.session
@@ -1922,6 +1962,12 @@ impl App {
                             effect
                                 .window
                                 .map_or(effect.offset, |(x, y)| (f32::from(x), f32::from(y))),
+                        ),
+                        WorldArt::Mark(mark) => (
+                            bank.get_lasting_effect(&mark.name, tick.saturating_sub(mark.born)),
+                            (mark.x.raw() as f32 / 256.0, mark.y.raw() as f32 / 256.0),
+                            0.0,
+                            mark.offset,
                         ),
                         WorldArt::Smoke(p) => (
                             bank.get_damage_smoke(&p.particle, tick.saturating_sub(p.born)),

@@ -15,8 +15,8 @@ mod opening;
 mod roster_tests;
 
 use crate::match_config::{
-    Country, MatchConfig, Side, COLOR_NAMES, ROSTER_INFANTRY, ROSTER_ROCKETS_AND_BOMBERS,
-    ROSTER_VEHICLES, SECOND_COMPUTER,
+    Country, MatchConfig, Side, COLOR_NAMES, ROSTER_INFANTRY, ROSTER_MINDS,
+    ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES, SECOND_COMPUTER,
 };
 use std::collections::{HashMap, HashSet};
 use yr_assets::{AssetFs, Theater};
@@ -915,6 +915,7 @@ pub struct SetupMode {
     defence_wind_up: bool,
     suicide_rules: bool,
     support_buildings: bool,
+    mind_control: bool,
     force_shield: bool,
     powers: Option<bool>,
     walk_out: bool,
@@ -951,6 +952,7 @@ impl From<MatchRules> for SetupMode {
             defence_wind_up: true,
             suicide_rules: true,
             support_buildings: true,
+            mind_control: true,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -1043,6 +1045,7 @@ pub(crate) fn load_with_setup(
         defence_wind_up: mode.defence_wind_up,
         suicide_rules: mode.suicide_rules,
         support_buildings: mode.support_buildings,
+        mind_control: mode.mind_control,
         force_shield: mode.force_shield,
         powers: mode.powers,
         walk_out: mode.walk_out,
@@ -1241,6 +1244,7 @@ pub fn setup(
             defence_wind_up: true,
             suicide_rules: true,
             support_buildings: true,
+            mind_control: true,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -1358,6 +1362,7 @@ struct MatchSetup<'a> {
     defence_wind_up: bool,
     suicide_rules: bool,
     support_buildings: bool,
+    mind_control: bool,
     force_shield: bool,
     powers: Option<bool>,
     walk_out: bool,
@@ -1406,6 +1411,7 @@ fn setup_profile(
         defence_wind_up,
         suicide_rules,
         support_buildings,
+        mind_control,
         force_shield,
         powers,
         walk_out,
@@ -1902,6 +1908,11 @@ fn setup_profile(
                 controller.set_stuck_structures(true);
             }
             install_computers(&mut sim, &controllers)?;
+        }
+        // In older matches these weapons hit for their printed damage and
+        // Psychic Towers do nothing.
+        if mind_control {
+            sim.configure_mind_control(&kinds, rules);
         }
         // Once every gun is in the table. Guns of older matches jump.
         if defence_turns {
@@ -2609,24 +2620,24 @@ fn catalog_buildables(
             let eligible = !in_pack(t) && open_vehicle(t);
             (t.id.as_str(), Factory::Vehicle, eligible)
         });
+    let open_infantry = |t: &yr_rules::TechnoType| {
+        // A specialist already has a slot.
+        t.defined
+            && t.kind == TechnoKind::Infantry
+            && !(engineers && t.engineer == Some(true))
+            && t.owner
+                .iter()
+                .any(|owner| owner.eq_ignore_ascii_case(country))
+            && t.tech_level
+                .is_some_and(|level| (1..=tech_level).contains(&level))
+            && t.cost
+                .is_some_and(|cost| (0..=i64::from(i32::MAX)).contains(&cost))
+    };
     let added_infantry = ROSTER_INFANTRY
         .iter()
         .filter(|_| roster >= 2)
         .filter_map(|id| rules.techno(id))
-        .map(|t| {
-            // A specialist already has a slot.
-            let eligible = t.defined
-                && t.kind == TechnoKind::Infantry
-                && !(engineers && t.engineer == Some(true))
-                && t.owner
-                    .iter()
-                    .any(|owner| owner.eq_ignore_ascii_case(country))
-                && t.tech_level
-                    .is_some_and(|level| (1..=tech_level).contains(&level))
-                && t.cost
-                    .is_some_and(|cost| (0..=i64::from(i32::MAX)).contains(&cost));
-            (t.id.as_str(), Factory::Infantry, eligible)
-        });
+        .map(|t| (t.id.as_str(), Factory::Infantry, open_infantry(t)));
     let added_ordnance = ROSTER_ROCKETS_AND_BOMBERS
         .iter()
         .filter(|_| roster >= 3)
@@ -2637,22 +2648,26 @@ fn catalog_buildables(
                 (t.id.as_str(), Factory::Vehicle, eligible)
             }
             TechnoKind::Infantry => {
-                let eligible = t.defined
-                    && !(engineers && t.engineer == Some(true))
+                let eligible = open_infantry(t)
                     && !side
                         .infantry()
                         .iter()
-                        .any(|id| id.eq_ignore_ascii_case(&t.id))
-                    && t.owner
-                        .iter()
-                        .any(|owner| owner.eq_ignore_ascii_case(country))
-                    && t.tech_level
-                        .is_some_and(|level| (1..=tech_level).contains(&level))
-                    && t.cost
-                        .is_some_and(|cost| (0..=i64::from(i32::MAX)).contains(&cost));
+                        .any(|id| id.eq_ignore_ascii_case(&t.id));
                 (t.id.as_str(), Factory::Infantry, eligible)
             }
             _ => (t.id.as_str(), Factory::Vehicle, false),
+        });
+    let added_minds = ROSTER_MINDS
+        .iter()
+        .filter(|_| roster >= 4)
+        .filter_map(|id| rules.techno(id))
+        .map(|t| {
+            if t.kind == TechnoKind::Infantry {
+                (t.id.as_str(), Factory::Infantry, open_infantry(t))
+            } else {
+                let eligible = !in_pack(t) && open_vehicle(t);
+                (t.id.as_str(), Factory::Vehicle, eligible)
+            }
         });
     let specialists = rules
         .infantry
@@ -2674,6 +2689,7 @@ fn catalog_buildables(
         .chain(added)
         .chain(added_infantry)
         .chain(added_ordnance)
+        .chain(added_minds)
         .enumerate()
     {
         check_batch(index)?;
@@ -2875,13 +2891,19 @@ impl Session {
     }
 
     pub fn supports_deployment(&self, kind: u16) -> bool {
-        self.deployment_for_kind(kind).is_some() || self.stances.contains_key(&kind)
+        self.deployment_for_kind(kind).is_some() || self.stance(kind).is_some()
+    }
+
+    /// How this type of soldier deploys. Only a match with mind control has
+    /// the weapons that go off around one.
+    pub(crate) fn stance(&self, kind: u16) -> Option<yr_sim::FiringStance> {
+        (self.stances.get(&kind).copied()).or_else(|| self.sim.area_stance(kind))
     }
 
     pub fn deploy(&self, id: u32) -> Option<Command> {
         let unit = self.sim.units().iter().find(|u| u.id == id)?;
-        if let Some(spec) = self.stances.get(&unit.kind) {
-            return unit.stance_order(*spec);
+        if let Some(spec) = self.stance(unit.kind) {
+            return unit.stance_order(spec);
         }
         let deployment = self.deployment_for_kind(unit.kind)?;
         self.sim
@@ -3020,6 +3042,7 @@ impl Session {
                 defence_wind_up: self.sim.winds_up_defences(),
                 suicide_rules: self.sim.has_suicide_rules(),
                 support_buildings: self.sim.has_support(),
+                mind_control: self.sim.controls_minds(),
                 force_shield: self.sim.force_shield_enabled(),
                 powers: self.sim.power_profile(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
@@ -4551,6 +4574,127 @@ pub(crate) mod save_tests {
             assert_eq!(restored.restart_mode().defence_wind_up, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
+    }
+
+    const MINDS: &str = "[InfantryTypes]\n0=Yuri\n1=Man\n[Yuri]\nPrimary=Ray\n[Man]\n\
+         [Ray]\nDamage=1\nROF=10\nRange=8\nProjectile=P\nWarhead=W\n[P]\nInviso=yes\n\
+         [W]\nMindControl=yes\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n";
+
+    fn minds() -> Rules {
+        Rules::load(
+            &yr_formats::IniFile::parse(MINDS),
+            &yr_formats::IniFile::default(),
+        )
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_mind_control() {
+        assert!(SetupMode::from(MatchRules::Current).mind_control);
+        let rules = minds();
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session.sim.configure_mind_control(&["Yuri".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.controls_minds(), current);
+            assert_eq!(restored.restart_mode().mind_control, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    /// The side that gives the orders owns the unit, also when it is the
+    /// last one of the other side.
+    #[test]
+    fn the_last_unit_of_a_side_under_control_ends_the_match() {
+        let rules = minds();
+        for (side, other, outcome) in [
+            (PLAYER, ENEMY, Outcome::Won),
+            (ENEMY, PLAYER, Outcome::Lost),
+        ] {
+            let mut session = fresh("GI", 200, None);
+            session.match_config.short_game = false;
+            session.had_enemy = true;
+            session.sim = Sim::new(1);
+            let kinds = ["Yuri".to_string(), "Man".to_string()];
+            session.sim.configure_mind_control(&kinds, &rules);
+            let spawn = |kind: u16, x| Command::Spawn {
+                kind,
+                x: Fix::from_int(x),
+                y: Fix::from_int(5),
+                loco: Loco::Foot,
+                speed: Fix::ONE,
+                hp: 100,
+                armor: 0,
+                weapon: (kind == 0)
+                    .then(|| yr_sim::WeaponSpec::from_rules(&rules, "Ray"))
+                    .flatten(),
+            };
+            // The victim first, far away, so that both sides exist.
+            session.step(&[
+                spawn(1, 30),
+                Command::AssignOwner {
+                    id: 1,
+                    owner: other,
+                },
+                spawn(0, 5),
+                Command::AssignOwner { id: 2, owner: side },
+            ]);
+            assert_eq!(session.outcome, Outcome::Ongoing);
+            session.step(&[Command::Attack { id: 2, target: 1 }]);
+            for _ in 0..200 {
+                if session.sim.mind_controller(1).is_some() {
+                    break;
+                }
+                assert_eq!(session.outcome, Outcome::Ongoing);
+                session.step(&[]);
+            }
+            assert_eq!(session.sim.mind_controller(1), Some(2));
+            assert_eq!(session.outcome, outcome);
+        }
+    }
+
+    #[test]
+    fn mind_control_leaves_the_setup_key_alone() {
+        let directory = crate::retail_directory();
+        if !directory.is_dir() {
+            eprintln!("skip: retail install not present");
+            return;
+        }
+        let load = |mind_control| {
+            let mode = SetupMode {
+                mind_control,
+                ..MatchRules::Current.into()
+            };
+            let mut config = MatchConfig::default();
+            config.players[0].country = Country::Yuri;
+            load_with_setup(
+                || AssetFs::open(&directory).map_err(|e| e.to_string()),
+                "EB1.MMX",
+                11,
+                StartOptions::default(),
+                config,
+                mode,
+                &|| false,
+            )
+            .unwrap()
+            .session
+        };
+        let [older, current] = [false, true].map(load);
+        assert!(current.sim.controls_minds());
+        assert!(!older.sim.controls_minds());
+        // Older saves are matched to their setup by this key.
+        assert_eq!(current.setup_hash, older.setup_hash);
+        // A Yuri Prime of an older match cannot deploy.
+        let kind = |s: &Session| {
+            let i = s.kinds.iter().position(|k| k == "YURIPR").unwrap();
+            s.supports_deployment(i as u16)
+        };
+        assert_eq!((kind(&older), kind(&current)), (false, true));
     }
 
     #[test]

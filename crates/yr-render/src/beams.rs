@@ -33,6 +33,8 @@ pub enum BeamStyle {
         duration: u64,
         amplitude: u16,
     },
+    /// From a controller to the mind it holds, in the colour of its side.
+    MindLink,
 }
 
 /// Deterministic mixer for presentation-only beam variation. Never uses the
@@ -157,6 +159,8 @@ impl BeamStyle {
             Self::Laser { duration, .. }
             | Self::ElectricBolt { duration, .. }
             | Self::RadBeam { duration, .. } => duration,
+            // The link decides how long it lasts.
+            Self::MindLink => u64::MAX,
         }
     }
 

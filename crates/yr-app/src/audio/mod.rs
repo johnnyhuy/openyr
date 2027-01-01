@@ -893,6 +893,18 @@ impl AudioScene {
                         self.spatial_effect(tick, &name, balance);
                     }
                 }
+                Event::MindControlled { victim: id, .. }
+                | Event::MindReleased { id }
+                | Event::MindOverloaded { id }
+                    if self.entities.get(&id).is_some_and(|e| e.in_sight) =>
+                {
+                    let key = match event {
+                        Event::MindControlled { .. } => "YuriMindControlSound",
+                        Event::MindReleased { .. } => "MindClearedSound",
+                        _ => "MasterMindOverloadDeathSound",
+                    };
+                    self.audio_visual_effect_at(tick, key, pan(id, None));
+                }
                 Event::ProductionHeld => self.event(tick, "EVA_OnHold", Bus::Eva, 0),
                 Event::ProductionCancelled { .. } => self.event(tick, "EVA_Canceled", Bus::Eva, 0),
                 Event::BuildingCaptured { kind, .. } => {
