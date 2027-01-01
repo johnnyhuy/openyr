@@ -1498,9 +1498,9 @@ mod tests {
                 role: Role::Combat,
             },
         ]);
-        let ff = |sel: &[u32], cell: (i32, i32)| {
+        let ff = |sim: &Sim, sel: &[u32], cell: (i32, i32)| {
             frame_orders(
-                crate::visibility::Sight::new(&sim, true),
+                crate::visibility::Sight::new(sim, true),
                 UnitPositions::Animated(&Default::default()),
                 &sel.iter().copied().collect(),
                 (cell.0 as f32 + 0.5, cell.1 as f32 + 0.5).into(),
@@ -1510,7 +1510,7 @@ mod tests {
             )
         };
         // Force-fire bomber on bare ground emits AttackGround.
-        let ground = ff(&[1], (5, 2));
+        let ground = ff(&sim, &[1], (5, 2));
         assert_eq!(ground.cursor, Kind::Attack);
         assert_eq!(
             ground.commands,
@@ -1521,18 +1521,18 @@ mod tests {
             }]
         );
         // Force-fire non-suicide rifle on bare ground is blocked.
-        let rifle_ground = ff(&[2], (5, 2));
+        let rifle_ground = ff(&sim, &[2], (5, 2));
         assert_eq!(rifle_ground.cursor, Kind::Blocked);
         assert!(rifle_ground.commands.is_empty());
         // Force-fire bomber on friendly unit or building emits Attack.
-        let friend_unit = ff(&[1], (4, 2));
+        let friend_unit = ff(&sim, &[1], (4, 2));
         assert_eq!(friend_unit.cursor, Kind::Attack);
         assert_eq!(friend_unit.commands, [Command::Attack { id: 1, target: 2 }]);
-        let friend_bldg = ff(&[1], (6, 2));
+        let friend_bldg = ff(&sim, &[1], (6, 2));
         assert_eq!(friend_bldg.cursor, Kind::Attack);
         assert_eq!(friend_bldg.commands, [Command::Attack { id: 1, target: 3 }]);
         // Force-fire bomber on itself detonates in place via AttackGround.
-        let self_det = ff(&[1], (2, 2));
+        let self_det = ff(&sim, &[1], (2, 2));
         assert_eq!(self_det.cursor, Kind::Attack);
         assert_eq!(
             self_det.commands,
@@ -1542,5 +1542,20 @@ mod tests {
                 y: centre(2)
             }]
         );
+
+        sim.enable_ground_fire();
+        let mixed = ff(&sim, &[1, 2], (5, 2));
+        assert_eq!(mixed.cursor, Kind::Attack);
+        assert_eq!(
+            mixed.commands,
+            [1, 2].map(|id| Command::AttackGround {
+                id,
+                x: centre(5),
+                y: centre(2),
+            })
+        );
+        let self_fire = ff(&sim, &[2], (4, 2));
+        assert_eq!(self_fire.cursor, Kind::Blocked);
+        assert!(self_fire.commands.is_empty());
     }
 }

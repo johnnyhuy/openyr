@@ -1203,7 +1203,10 @@ Johnny on 2026-10-31.
 - [ ] Let anti-air weapons shoot down V3 rockets and ship missiles (#1868).
 - [ ] Turn a unit that is hit on its attacker, unless its type sets
       `CanRetaliate=no` (#1866).
-- [ ] Fire ordinary weapons at bare ground with `Ctrl` (#1867).
+- [x] Fire ordinary weapons at bare ground with `Ctrl` (#1867).
+      Keep the fixed point through approach, flight and reload. The same
+      range limits and area hits apply. The original game's order duration
+      still needs measurement.
 - [ ] Offer the remaining infantry and vehicles that need a new system
       (#1814). Each system has its own issue.
   - [ ] Mind control for Yuri, Yuri Prime, the Mastermind and the Psychic

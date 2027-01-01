@@ -998,6 +998,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             naval: older.naval,
             parasites: false,
             suicide_rules: false,
+            ground_fire: false,
             support_buildings: false,
             mind_control: false,
             vision: false,

@@ -353,6 +353,9 @@ impl Sim {
     fn engages(&self, u: &Unit) -> bool {
         !u.walking_out()
             && (|| {
+                if let Some(pos) = u.attack_ground {
+                    return self.ground_reach(u, pos).map(|(_, near)| near);
+                }
                 let target = self.target_info(u.attack?)?;
                 let (mode, w) = self.armament(u)?;
                 Some(self.targeting(u, mode, &w)(target.pos, target.class)?.in_range)

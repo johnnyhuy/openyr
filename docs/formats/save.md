@@ -328,10 +328,17 @@ unused, hashed under their own tags (`SUICID01` and `ATKGRND1`) only when
 present, and cleared in `setup_fingerprint_bytes`. Validation rejects
 `suicides` on legacy kernels, empty slot maps, invalid slot numbers,
 out-of-range blast parameters, and any `attack_ground` on a unit that cannot
-fire a suicide weapon or holds a conflicting `attack`, `guard` or
+fire at the point or holds a conflicting `attack`, `guard` or
 `pending_yard` order. Older saves omit both fields, keep identical bytes,
 hashes and events, refuse `AttackGround`, and stay without suicide or
 passive-acquire rules after a restart.
+
+New matches for #1867 save `ground_fire` to allow ordinary ground attacks.
+A travelling round to a fixed point saves its coordinates in `ground`
+and uses object ID zero. The point is hashed and checked against the
+saved map. A round aimed at a unit or building keeps its previous layout.
+The option is outside the setup fingerprint and older saves omit it.
+Restarting a saved match uses its saved ground-fire rules.
 
 New matches for #964 save a `mind` table. It holds the controllers by kind
 with their capacity and the armours they touch, the immune kinds, the steps

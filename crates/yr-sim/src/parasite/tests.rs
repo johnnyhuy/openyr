@@ -301,15 +301,25 @@ fn a_dog_takes_nothing_but_natural_prey() {
 }
 
 #[test]
-fn a_dog_cannot_force_fire_the_ground() {
+fn nobody_leaps_at_bare_ground() {
     let mut w = World::new();
+    w.sim.enable_ground_fire();
     let dog = w.unit(PUP, P, 10, 10);
-    let events = w.step(&[Command::AttackGround {
-        id: dog,
+    let drone = w.unit(BOT, P, 10, 12);
+    let man = w.unit(MAN, P, 10, 14);
+    let orders = [(dog, 10), (drone, 12), (man, 14)].map(|(id, y)| Command::AttackGround {
+        id,
         x: centre(11),
-        y: centre(10),
-    }]);
-    assert!(!fired_by(&events, dog) && w.there(dog));
+        y: centre(y),
+    });
+    let mut events = w.step(&orders);
+    assert_eq!(w.get(man).attack_ground, Some((centre(11), centre(14))));
+    events.extend(w.run(20));
+    assert!(fired_by(&events, man), "a gun does shoot at the ground");
+    for leaper in [dog, drone] {
+        assert!(!fired_by(&events, leaper) && w.there(leaper));
+        assert_eq!(w.get(leaper).attack_ground, None);
+    }
 }
 
 #[test]

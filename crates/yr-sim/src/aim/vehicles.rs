@@ -146,7 +146,7 @@ impl Sim {
             return None;
         }
         if let Some(pos) = u.attack_ground {
-            let (_, _, w, _, in_range) = self.suicide_ground_reach(u, pos)?;
+            let (w, in_range) = self.ground_reach(u, pos)?;
             return Some(((pos.0 - u.x, pos.1 - u.y), in_range.then_some(w)));
         }
         let target_id = u.attack?;

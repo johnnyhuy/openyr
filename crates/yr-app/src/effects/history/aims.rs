@@ -52,8 +52,15 @@ fn visible(sight: Sight<'_>, shot: &Projectile) -> bool {
 
 impl Session {
     pub(crate) fn flight_course(&self, shot: &Projectile) -> Option<Course> {
-        let id = shot.target_id();
         let sight = self.sight();
+        if let Some(endpoint) = shot.ground_target() {
+            return sight.point(endpoint.0, endpoint.1).then_some(Course {
+                endpoint,
+                observed_step: None,
+                previous_arc: None,
+            });
+        }
+        let id = shot.target_id();
         let aims = &self.effect_history.aims;
         let matches = |i: u32| {
             self.sim.projectiles().get(i as usize).is_some_and(|p| {

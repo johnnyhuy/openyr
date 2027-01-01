@@ -432,6 +432,27 @@ fn an_ivan_picks_its_own_targets_like_any_soldier() {
 }
 
 #[test]
+fn nobody_sticks_a_bomb_on_bare_ground() {
+    let mut s = Scene::new();
+    s.sim.enable_ground_fire();
+    let ground = crate::garrison::centre((8, 4));
+    let [seal, ivan, engineer] =
+        [(SEAL, 4), (IVAN, 6), (ENG, 8)].map(|(kind, y)| s.unit(kind, (7, y), ME));
+    let order = |id| Command::AttackGround {
+        id,
+        x: ground.0,
+        y: ground.1,
+    };
+    s.run(&[seal, ivan, engineer].map(order));
+    s.wait(30);
+    let fired =
+        |id| (s.events.iter()).any(|e| matches!(e, Event::Fired { shooter, .. } if *shooter == id));
+    assert!(fired(seal), "a gun does shoot at the ground");
+    assert!(!fired(ivan) && !fired(engineer));
+    assert_eq!((s.cell(ivan), s.cell(engineer)), ((7, 6), (7, 8)));
+}
+
+#[test]
 fn an_ivan_can_bomb_a_building_and_its_own_side() {
     let mut s = Scene::new();
     let hut = s.building(HUT, (10, 4), FOE);
