@@ -543,6 +543,12 @@ pub enum Event {
         id: u32,
         kind: u16,
     },
+    /// A free copy of a trained soldier left the cloning building `vats`.
+    Cloned {
+        id: u32,
+        kind: u16,
+        vats: u32,
+    },
     /// A structure finished building and waits to be placed.
     Ready {
         kind: u16,
@@ -3117,6 +3123,9 @@ impl Sim {
                     id,
                     kind: order.kind,
                 });
+                if order.factory == Factory::Infantry {
+                    self.clone_infantry(owner, order.kind, &spec);
+                }
             }
         }
         if player_shortfall {

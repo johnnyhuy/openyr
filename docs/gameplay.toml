@@ -6487,3 +6487,11 @@ issue = 1847
 groups = ["save-load", "determinism"]
 target = "yr-sim --lib"
 test = "plant_discounts_each_category_by_its_own_bonus"
+
+[[scenario]]
+scope = "Infantry trained at a barracks also leaves the owner's cloning building once, free, in new matches"
+state = "implemented"
+issue = 1847
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "trained_infantry_also_walks_out_of_the_vats_for_free"

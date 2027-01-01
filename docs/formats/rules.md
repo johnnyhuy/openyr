@@ -2067,6 +2067,18 @@ plant with `Powered=yes` would count only while its owner is not on low
 power, under the same choice as the purifier. None of this has been
 compared with the original game.
 
+Cloning vats (`Cloning=yes`, NACLON in the installed rules) copy each
+infantry unit their owner trains at a barracks. The copy leaves the
+first standing vats of that owner on the same tick as the original,
+with the same type and health, and costs nothing. One order makes one
+copy however many vats stand, and vehicles are never copied. Infantry
+under a `BuildLimit`, such as Tanya and Boris, are copied as well,
+because the copy is not a new order and the limit counts orders and
+living units rather than births. That last point is an OpenYR choice.
+The vats play their `CreateUnitSound`, `CloningVatsCreate` in the
+installed rules, when a copy leaves. None of this has been compared
+with the original game.
+
 ## Manual gathering orders
 
 A resource click chooses the first deposit of a trip (#1584). In the

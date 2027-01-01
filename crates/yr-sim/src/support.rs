@@ -4,7 +4,7 @@
 //! table is omitted from saves and hashes while it is empty.
 
 use crate::{Building, Factory, Sim};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use yr_rules::{Decimal, Rules, TechnoKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -29,11 +29,13 @@ pub(crate) struct Support {
     pub purifiers: BTreeMap<u16, Purifier>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub plants: BTreeMap<u16, Plant>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub clones: BTreeSet<u16>,
 }
 
 impl Support {
     pub(crate) fn empty(&self) -> bool {
-        self.purifiers.is_empty() && self.plants.is_empty()
+        self.purifiers.is_empty() && self.plants.is_empty() && self.clones.is_empty()
     }
 
     pub(crate) fn hash(&self, h: &mut crate::hash::Hasher) {
@@ -46,6 +48,13 @@ impl Support {
             h.write_u64(u64::from(kind));
             h.write_i64(p.bonus.units());
             h.write_u64(u64::from(p.powered));
+        }
+        if !self.clones.is_empty() {
+            h.write_u64(u64::from_be_bytes(*b"SUPCLN01"));
+            h.write_u64(self.clones.len() as u64);
+            for &kind in &self.clones {
+                h.write_u64(u64::from(kind));
+            }
         }
         if !self.plants.is_empty() {
             h.write_u64(u64::from_be_bytes(*b"SUPPLT01"));
@@ -89,6 +98,9 @@ impl Sim {
                         powered: t.powered == Some(true),
                     },
                 );
+            }
+            if t.cloning == Some(true) {
+                support.clones.insert(kind);
             }
             if t.factory_plant == Some(true) {
                 support.plants.insert(
@@ -165,6 +177,32 @@ impl Sim {
             .find(|p| !p.powered || self.support_grid_online(owner))
             .map_or(Decimal::ONE, |p| p.bonuses[slot]);
         factor.mul_int(cost).max(0)
+    }
+
+    /// Spawn a free copy of a finished infantry order at the first live
+    /// cloning building of `owner`, if one stands. One copy per order.
+    pub(crate) fn clone_infantry(
+        &mut self,
+        owner: u8,
+        kind: u16,
+        spec: &crate::UnitSpec,
+    ) -> Option<u32> {
+        if self.support.clones.is_empty() {
+            return None;
+        }
+        let vats = self
+            .buildings
+            .iter()
+            .find(|b| b.owner == owner && b.hp > 0 && self.support.clones.contains(&b.kind))?;
+        let (cell, size, vats_id) = (vats.cell, vats.size, vats.id);
+        let exit = self.exit_cell(spec.loco, cell, size)?;
+        let id = self.spawn_owned(kind, spec, exit, owner);
+        self.events.push(crate::Event::Cloned {
+            id,
+            kind,
+            vats: vats_id,
+        });
+        Some(id)
     }
 
     pub(crate) fn validate_support(&self) -> Result<(), crate::save::SaveError> {

@@ -1059,6 +1059,16 @@ impl AudioScene {
                         self.event(tick, "EVA_UnitReady", Bus::Eva, 15);
                     }
                 }
+                Event::Cloned { vats, .. } => {
+                    let sound = self
+                        .entities
+                        .get(&vats)
+                        .and_then(|e| self.bank.rules.value(&e.kind, "CreateUnitSound"))
+                        .map(str::to_owned);
+                    if let Some(name) = sound {
+                        self.effect(tick, &name);
+                    }
+                }
                 Event::Ready { .. } => {
                     self.event(tick, "EVA_ConstructionComplete", Bus::Eva, 15);
                 }

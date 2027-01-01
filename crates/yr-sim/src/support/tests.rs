@@ -231,3 +231,141 @@ fn cancelling_a_discounted_order_never_refunds_more_than_it_drew() {
     assert_eq!(sim.credits(), before + paid);
     assert!(sim.credits() <= 750);
 }
+
+pub(crate) const CLONE_RULES: &str = "\
+[General]\n\
+[BuildingTypes]\n0=BARR\n1=VATS\n\
+[InfantryTypes]\n0=SOLD\n\
+[BARR]\nStrength=1000\n\
+[VATS]\nStrength=1000\nCloning=yes\nCreateUnitSound=CloningVatsCreate\n\
+[SOLD]\nStrength=100\n";
+
+fn clone_kinds() -> Vec<String> {
+    ["BARR", "VATS", "SOLD"].map(String::from).to_vec()
+}
+
+fn foot_product() -> Product {
+    Product::Unit(UnitSpec {
+        loco: Loco::Foot,
+        speed: Fix::from_raw(128),
+        hp: 100,
+        armor: 0,
+        weapon: None,
+        role: Role::Combat,
+    })
+}
+
+fn clone_scene(configure: bool, vats: bool) -> Sim {
+    let r = rules(CLONE_RULES);
+    let mut sim = Sim::new(7);
+    sim.set_terrain(TerrainGrid::new(0, 0, 24, 24));
+    if configure {
+        sim.configure_support(&clone_kinds(), &r);
+    }
+    let mut cmds = vec![building(0, 1, 1, 0, OWNER_PLAYER, Role::Barracks)];
+    if vats {
+        cmds.push(building(1, 6, 1, 0, OWNER_PLAYER, Role::Combat));
+    }
+    sim.step(&cmds);
+    sim.set_credits(100_000);
+    sim.drain_events();
+    sim
+}
+
+fn train(sim: &mut Sim) -> Vec<Event> {
+    sim.step(&[Command::Produce {
+        factory: Factory::Infantry,
+        kind: 2,
+        product: foot_product(),
+        cost: 100,
+        ticks: 2,
+    }]);
+    let mut events = Vec::new();
+    for _ in 0..30 {
+        sim.step(&[]);
+        events.extend(sim.drain_events());
+        if events.iter().any(|e| matches!(e, Event::Produced { .. })) {
+            break;
+        }
+    }
+    events
+}
+
+#[test]
+fn trained_infantry_also_walks_out_of_the_vats_for_free() {
+    let mut sim = clone_scene(true, true);
+    let before = sim.credits();
+    let events = train(&mut sim);
+    let soldiers: Vec<u32> = sim.units().iter().map(|u| u.id).collect();
+    assert_eq!(soldiers.len(), 2, "barracks soldier plus clone");
+    assert!(sim
+        .units()
+        .iter()
+        .all(|u| u.kind == 2 && u.owner == OWNER_PLAYER));
+    assert_eq!(sim.credits(), before - 100, "the clone drew no credits");
+    assert!(events.iter().any(|e| matches!(e, Event::Cloned { .. })));
+    let vats = sim.buildings().iter().find(|b| b.kind == 1).unwrap();
+    let clone = sim
+        .units()
+        .iter()
+        .find(|u| {
+            matches!(events.iter().find_map(|e| match e {
+            Event::Cloned { id, .. } => Some(*id),
+            _ => None,
+        }), Some(id) if id == u.id)
+        })
+        .unwrap();
+    let cell = (clone.x.to_int_floor(), clone.y.to_int_floor());
+    assert!(
+        (i32::from(vats.cell.0) - 1..=i32::from(vats.cell.0) + 2).contains(&cell.0)
+            && (i32::from(vats.cell.1) - 1..=i32::from(vats.cell.1) + 2).contains(&cell.1),
+        "clone stands beside the vats, got {cell:?}"
+    );
+}
+
+#[test]
+fn without_vats_or_configuration_infantry_comes_alone() {
+    for (configure, vats) in [(true, false), (false, true)] {
+        let mut sim = clone_scene(configure, vats);
+        train(&mut sim);
+        assert_eq!(sim.units().len(), 1, "configure={configure} vats={vats}");
+    }
+}
+
+#[test]
+fn two_vats_still_make_one_clone() {
+    let mut sim = clone_scene(true, true);
+    sim.step(&[building(1, 11, 1, 0, OWNER_PLAYER, Role::Combat)]);
+    train(&mut sim);
+    assert_eq!(sim.units().len(), 2);
+}
+
+#[test]
+fn vehicles_are_not_cloned_and_a_fallen_vats_clones_nobody() {
+    let mut sim = clone_scene(true, true);
+    sim.step(&[building(0, 16, 1, 0, OWNER_PLAYER, Role::WarFactory)]);
+    sim.queue_produce(OWNER_PLAYER, Factory::Vehicle, 2, unit_product(), 100, 2);
+    for _ in 0..30 {
+        sim.step(&[]);
+        if sim.units().len() == 1 {
+            break;
+        }
+    }
+    assert_eq!(sim.units().len(), 1, "vehicle left alone");
+
+    let mut sim = clone_scene(true, true);
+    let vats = sim.buildings().iter().find(|b| b.kind == 1).unwrap().id;
+    // Queue first, then lose the vats before the soldier is ready.
+    sim.step(&[Command::Produce {
+        factory: Factory::Infantry,
+        kind: 2,
+        product: foot_product(),
+        cost: 100,
+        ticks: 5,
+    }]);
+    sim.step(&[Command::Destroy { id: vats }]);
+    for _ in 0..30 {
+        sim.step(&[]);
+    }
+    assert_eq!(sim.units().len(), 1, "only the barracks soldier");
+}

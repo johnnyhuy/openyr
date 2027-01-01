@@ -2882,3 +2882,74 @@ fn retail_industrial_plant_discounts_vehicle_cost_by_the_rules_bonus() {
         bonus.mul_int(1000)
     );
 }
+
+#[test]
+fn retail_cloning_vats_copy_trained_infantry_for_free() {
+    use yr_sim::{terrain::Loco, Factory, Product, Role, TerrainGrid, UnitSpec, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).expect("install opens");
+    let ini = |n: &str| yr_formats::IniFile::parse(&String::from_utf8_lossy(fs.read(n).expect(n)));
+    let rules = Rules::load(&ini("RULESMD.INI"), &ini("ARTMD.INI"));
+    let vats = rules.techno("NACLON").expect("NACLON exists");
+    assert_eq!(vats.cloning, Some(true));
+    assert_eq!(vats.create_unit_sound.as_deref(), Some("CloningVatsCreate"));
+    let kinds: Vec<String> = ["YABARR", "NACLON", "E1"].map(String::from).to_vec();
+    let mut sim = Sim::new(9);
+    sim.set_terrain(TerrainGrid::new(0, 0, 24, 24));
+    sim.configure_support(&kinds, &rules);
+    let site = |kind: u16, x: u16, id: &str, role: Role| Command::PlaceBuilding {
+        kind,
+        x,
+        y: 2,
+        w: 2,
+        h: 2,
+        hp: rules.techno(id).and_then(|t| t.strength).unwrap_or(500),
+        armor: 0,
+        power: rules.techno(id).and_then(|t| t.power).unwrap_or(0),
+        owner: OWNER_PLAYER,
+        role,
+    };
+    sim.step(&[
+        site(0, 2, "YABARR", Role::Barracks),
+        site(1, 8, "NACLON", Role::Combat),
+    ]);
+    sim.set_credits(10_000);
+    let product = Product::Unit(UnitSpec {
+        loco: Loco::Foot,
+        speed: Fix::from_raw(128),
+        hp: rules.techno("E1").and_then(|t| t.strength).unwrap_or(100),
+        armor: 0,
+        weapon: None,
+        role: Role::Combat,
+    });
+    sim.step(&[Command::Produce {
+        factory: Factory::Infantry,
+        kind: 2,
+        product,
+        cost: 100,
+        ticks: 2,
+    }]);
+    let mut cloned = false;
+    for _ in 0..60 {
+        sim.step(&[]);
+        cloned |= sim
+            .drain_events()
+            .iter()
+            .any(|e| matches!(e, Event::Cloned { .. }));
+        if sim.units().len() == 2 {
+            break;
+        }
+    }
+    assert!(cloned, "the vats announced a clone");
+    assert_eq!(sim.units().len(), 2);
+    assert!(sim.units().iter().all(|u| u.kind == 2));
+    assert_eq!(
+        sim.credits(),
+        10_000 - 100,
+        "only the trained soldier was paid for"
+    );
+    println!("NACLON cloned E1 for free; credits {}", sim.credits());
+}
