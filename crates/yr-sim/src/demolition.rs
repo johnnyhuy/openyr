@@ -36,6 +36,8 @@ struct DemolitionRules {
     disarmers: BTreeSet<u16>,
     /// `Bombable=no`.
     unbombable: BTreeSet<u16>,
+    /// `AttackCursorOnFriendlies=yes` bombers.
+    on_friends: BTreeSet<u16>,
     /// `BombSight=` in cells.
     sight: BTreeMap<u16, u16>,
     bomb_fuse: u32,
@@ -136,6 +138,7 @@ impl Demolitions {
                 &r.bombers,
                 &r.disarmers,
                 &r.unbombable,
+                &r.on_friends,
             ] {
                 h.write_u64(kinds.len() as u64);
                 kinds.iter().for_each(|&k| h.write_u64(k.into()));
@@ -220,6 +223,7 @@ impl DemolitionRules {
             bombers: BTreeSet::new(),
             disarmers: BTreeSet::new(),
             unbombable: BTreeSet::new(),
+            on_friends: BTreeSet::new(),
             sight: BTreeMap::new(),
             bomb_fuse: bomb.map_or(0, |(fuse, _)| fuse),
             bomb: bomb.map(|(_, profile)| profile),
@@ -258,6 +262,9 @@ impl DemolitionRules {
                 out.disarmers.insert(kind);
             } else if is(|w| w.ivan_bomb) && t.kind == TechnoKind::Infantry {
                 out.bombers.insert(kind);
+                if t.attack_cursor_on_friendlies {
+                    out.on_friends.insert(kind);
+                }
                 // A weapon's `Damage=` on a bomber is only for its death.
                 let modifier = t.death_weapon_damage_modifier.unwrap_or(Decimal::ONE);
                 let death = (weapon.damage)
@@ -313,6 +320,14 @@ impl Sim {
                 }
             })
             .collect()
+    }
+
+    /// Whether an ordinary click on its own side orders an attack.
+    pub fn attacks_friends(&self, id: u32) -> bool {
+        self.demolitions.rules.as_deref().is_some_and(|r| {
+            self.ground_unit(id)
+                .is_some_and(|u| r.on_friends.contains(&u.kind))
+        })
     }
 
     /// What ordering `id` against `target` would do, if it is not a shot.
@@ -532,18 +547,26 @@ impl Sim {
         }
     }
 
-    /// The player setting off a bomb early, where the rules allow it.
-    pub(crate) fn detonate_bomb(&mut self, carrier: u32) {
-        let Some(rules) = self.demolitions.rules.as_deref() else {
-            return;
+    /// Whether the player may set off the bomb on `carrier` by hand, which
+    /// `CanDetonateTimeBomb=` and `CanDetonateDeathBomb=` decide.
+    pub fn can_detonate_bomb(&self, carrier: u32) -> bool {
+        let (Some(rules), Some(bomb)) = (
+            self.demolitions.rules.as_deref(),
+            self.demolitions.bombs.get(&carrier),
+        ) else {
+            return false;
         };
         let owner = (self.ground_unit(carrier).map(|u| u.owner))
             .or_else(|| self.building(carrier).map(|b| b.owner));
-        let Some(bomb) = self.demolitions.bombs.get_mut(&carrier) else {
+        bomb.side == OWNER_PLAYER
+            && (rules.detonate_timed || (rules.detonate_death && owner == Some(bomb.side)))
+    }
+
+    pub(crate) fn detonate_bomb(&mut self, carrier: u32) {
+        if !self.can_detonate_bomb(carrier) {
             return;
-        };
-        let allowed = rules.detonate_timed || (rules.detonate_death && owner == Some(bomb.side));
-        if bomb.side == OWNER_PLAYER && allowed {
+        }
+        if let Some(bomb) = self.demolitions.bombs.get_mut(&carrier) {
             bomb.at = self.tick;
         }
     }
@@ -590,6 +613,7 @@ impl Sim {
         self.burn_bombs();
         self.resolve_demolition_blasts();
         self.reap_dead();
+        self.drop_lost_orders();
         // Whatever was sold, ground up or died inside a carrier takes its
         // charge or bomb with it.
         let mut charges = std::mem::take(&mut self.demolitions.charges);
@@ -605,6 +629,29 @@ impl Sim {
             });
         }
         self.demolitions.bombs = bombs;
+    }
+
+    /// Whether a planter is still on its way to a standing building.
+    fn walking_to_plant(&self, planter: u32, building: u32) -> bool {
+        (self.ground_unit(planter))
+            .is_some_and(|u| u.target.is_some() && u.attack.is_none() && u.guard.is_none())
+            && self.building(building).is_some()
+    }
+
+    /// The end of a tick can lose a planter or its building, and a save must
+    /// not hold the order.
+    fn drop_lost_orders(&mut self) {
+        let mut orders = std::mem::take(&mut self.demolitions.orders);
+        orders.retain(|&id, &mut building| {
+            let keep = self.walking_to_plant(id, building);
+            if !keep && self.building(building).is_none() {
+                if let Ok(i) = self.units.binary_search_by_key(&id, |u| u.id) {
+                    stop_entry(&mut self.units[i]);
+                }
+            }
+            keep
+        });
+        self.demolitions.orders = orders;
     }
 
     /// An idle Engineer goes to the nearest bomb another side has put on its
@@ -747,16 +794,10 @@ impl Sim {
             "invalid bomb rules",
         )?;
         for (&id, &target) in &state.orders {
-            let u = self.ground_unit(id);
             require(
-                u.is_some_and(|u| {
-                    rules.planters.contains(&u.kind)
-                        && u.target.is_some()
-                        && u.attack.is_none()
-                        && u.guard.is_none()
-                }) && self
-                    .building(target)
-                    .is_some_and(|b| !rules.sealed.contains(&b.kind)),
+                self.walking_to_plant(id, target)
+                    && (self.ground_unit(id)).is_some_and(|u| rules.planters.contains(&u.kind))
+                    && (self.building(target)).is_some_and(|b| !rules.sealed.contains(&b.kind)),
                 "invalid order to plant a charge",
             )?;
         }

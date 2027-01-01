@@ -744,3 +744,136 @@ fn an_older_match_only_shoots() {
     assert_eq!(s.planted(), 0);
     assert!(s.hp(hut).unwrap() < 1000);
 }
+
+/// A save taken after every tick loads as the same match.
+fn saves_through(s: &mut Scene, ticks: u32) {
+    for _ in 0..ticks {
+        let bytes = s.sim.save_bytes().unwrap();
+        let tick = s.sim.tick();
+        let copy = Sim::from_save_bytes(&bytes).unwrap_or_else(|e| panic!("tick {tick}: {e}"));
+        assert_eq!(copy.state_hash(), s.sim.state_hash(), "tick {tick}");
+        s.wait(1);
+    }
+}
+
+#[test]
+fn a_planter_that_dies_on_the_way_leaves_a_save_that_loads() {
+    let mut s = Scene::new();
+    let hut = s.building(HUT, (20, 4), FOE);
+    let seal = s.unit(SEAL, (4, 4), ME);
+    for x in [8, 9, 10, 11] {
+        s.unit(GI, (x, 6), FOE);
+    }
+    s.attack(seal, hut);
+    saves_through(&mut s, 200);
+    assert_eq!(s.unit_hp(seal), None);
+}
+
+#[test]
+fn a_second_planter_outlives_its_building_and_the_save_still_loads() {
+    let mut s = Scene::new();
+    let hut = s.building(HUT, (10, 4), FOE);
+    let first = s.unit(SEAL, (8, 4), ME);
+    let second = s.unit(SEAL, (2, 28), ME);
+    s.run(&[
+        Command::Attack {
+            id: first,
+            target: hut,
+        },
+        Command::Attack {
+            id: second,
+            target: hut,
+        },
+    ]);
+    saves_through(&mut s, 120);
+    assert_eq!(s.hp(hut), None);
+}
+
+#[test]
+fn a_planter_blown_up_on_the_way_leaves_a_save_that_loads() {
+    let mut s = Scene::new();
+    let hut = s.building(HUT, (26, 4), FOE);
+    let seal = s.unit(SEAL, (4, 4), ME);
+    let ivan = s.bomb(FOE, (3, 4), seal);
+    s.run(&[Command::Remove { id: ivan }]);
+    s.wait(430);
+    assert_eq!(s.unit_hp(seal), Some(125));
+    s.attack(seal, hut);
+    saves_through(&mut s, 60);
+    assert_eq!(s.unit_hp(seal), None);
+}
+
+#[test]
+fn hostile_charge_and_bomb_saves_are_refused() {
+    let mut s = Scene::new();
+    let hut = s.building(HUT, (10, 4), FOE);
+    let seal = s.unit(SEAL, (8, 4), ME);
+    let walker = s.unit(SEAL, (2, 28), ME);
+    let tank = s.unit(TANK, (8, 14), FOE);
+    s.bomb(ME, (7, 14), tank);
+    s.run(&[
+        Command::Attack {
+            id: seal,
+            target: hut,
+        },
+        Command::Attack {
+            id: walker,
+            target: hut,
+        },
+    ]);
+    assert!(s.until(100, |sim, _| sim.charge_on(hut).is_some()));
+    let bytes = s.sim.save_bytes().unwrap();
+    let base: serde_json::Value = serde_json::from_slice(&bytes[12..]).unwrap();
+    let loads = |json: &serde_json::Value| {
+        let mut raw = bytes[..12].to_vec();
+        raw.extend(serde_json::to_vec(json).unwrap());
+        Sim::from_save_bytes(&raw).is_ok()
+    };
+    assert!(loads(&base));
+    let hash = |json: &serde_json::Value| {
+        let mut raw = bytes[..12].to_vec();
+        raw.extend(serde_json::to_vec(json).unwrap());
+        Sim::from_save_bytes(&raw).unwrap().state_hash()
+    };
+    assert_eq!(hash(&base), s.sim.state_hash());
+    let table = &base["demolitions"];
+    let (hut, walker, tank) = (hut.to_string(), walker.to_string(), tank.to_string());
+    let charge = &table["charges"][&hut];
+    let bomb = &table["bombs"][&tank];
+    let edits = [
+        ("charges", "999", charge.clone()),
+        ("charges", &tank, charge.clone()),
+        ("bombs", "999", bomb.clone()),
+        ("orders", "999", table["orders"][&walker].clone()),
+        ("orders", &tank, table["orders"][&walker].clone()),
+    ];
+    for (name, key, value) in edits {
+        let mut json = base.clone();
+        json["demolitions"][name][key] = value;
+        assert!(!loads(&json), "accepted {name}.{key}");
+    }
+    for (name, key, field) in [("charges", &hut, "at"), ("bombs", &tank, "at")] {
+        let mut json = base.clone();
+        json["demolitions"][name][key][field] = u64::MAX.into();
+        assert!(!loads(&json), "accepted a late {name}");
+        json["demolitions"][name][key][field] = 2_000_000.into();
+        assert!(!loads(&json), "accepted a fuse longer than the rules give");
+    }
+    for (name, key) in [("charges", &hut), ("bombs", &tank)] {
+        let mut json = base.clone();
+        json["demolitions"][name][key]["planter"] = 999_999.into();
+        assert!(!loads(&json), "accepted a planter of {name} that never was");
+    }
+    let mut json = base.clone();
+    (json["demolitions"].as_object_mut().unwrap()).remove("rules");
+    assert!(!loads(&json), "accepted bombs without rules");
+    // Every part of the table is in the state hash.
+    for (name, key, field) in [("charges", &hut, "side"), ("bombs", &tank, "side")] {
+        let mut json = base.clone();
+        json["demolitions"][name][key][field] = 1.into();
+        assert_ne!(hash(&json), s.sim.state_hash(), "{name} is not hashed");
+    }
+    let mut json = base.clone();
+    (json["demolitions"].as_object_mut().unwrap()).remove("orders");
+    assert_ne!(hash(&json), s.sim.state_hash(), "orders are not hashed");
+}
