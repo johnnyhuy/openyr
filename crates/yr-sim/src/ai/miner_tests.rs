@@ -409,8 +409,8 @@ fn no_reachable_ore_costs_one_shared_search_per_miner_group_and_look() {
         look(&mut sim, &mut ai, tick);
         assert_eq!(
             crate::path::SEARCHES.get() - before,
-            2,
-            "tick {tick}: one reach check and one outward search, shared by all four"
+            1,
+            "tick {tick}: one outward search shared by all four, and no reach check"
         );
         for id in &ids {
             assert_eq!(harvest_of(&sim, *id), Harvest::Idle, "tick {tick}");

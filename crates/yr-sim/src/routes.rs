@@ -100,7 +100,16 @@ impl Routes<'_> {
                     )
             })
             && view.passable(unit.loco, x, y)
-            && (start == goal || self.moves.can_reach(view, unit.loco, start, goal))
+            && (start == goal
+                || match view.buildings {
+                    path::Buildings::All => grid.can_reach(unit.loco, false, start, goal),
+                    path::Buildings::Ignore => grid.can_reach(unit.loco, true, start, goal),
+                    path::Buildings::Visible(_) => {
+                        grid.can_reach(unit.loco, false, start, goal)
+                            || (grid.can_reach(unit.loco, true, start, goal)
+                                && self.moves.can_reach(view, unit.loco, start, goal))
+                    }
+                })
     }
 
     /// The nearest ore or gem cell this gatherer can step onto, searching

@@ -350,16 +350,16 @@ miner then waits for it for good, and counts as busy, so the look skips
 it. A miner fresh from the factory does the same, on either side. The
 fault is in the harvester loop and not in this look, and it is #1830.
 
-The reach check shares the flood search that move previews use, through
-`Routes::can_harvest_at`. It used to run a full path search for every
-miner, and on a 200x200 map with eight miners and ore walled into a
-corner one look took 262 ms in an optimised build. With the shared
-search the whole tick that carries that look takes 4.2 ms at worst, and
-twenty such looks take 60 ms together. A failed outward search is
+The reach check goes through `Routes::can_harvest_at`. A full path search
+for every miner was too slow. On a 200x200 map with eight miners and ore
+walled into a corner, one look took 262 ms in an optimised build. Sharing
+one flood search between them brought the whole tick that carries the look
+to 4.2 ms at worst, and twenty such looks to 60 ms together. Since #1828
+the check is a lookup and needs no search. A failed outward search is
 shared by every miner in the same enclosed area, so four miners behind
-one wall cost two searches a look between them on a small map. That
-was measured with the ignored `measure_the_miner_look_on_a_large_map`
-test in `yr-app` and the search count test in `yr-sim`.
+one wall cost one search a look between them. The times come from the
+ignored `measure_the_miner_look_on_a_large_map` test in `yr-app`, before
+#1828, and the count from a test in `yr-sim`.
 
 A live miner still holds back the stand-in income a refinery without a
 miner would get, even while it stands idle with nothing to gather.

@@ -1,0 +1,282 @@
+//! Derived connected-component labels for fast unreachability checks.
+//!
+//! Labels are never serialised, hashed, compared or copied into clones.
+//! Every passable cell receives a non-zero component identifier shared with
+//! every cell it can reach using the exact same eight-neighbour, height, ramp
+//! and diagonal-corner rules as `path::legal_step`. Impassable and absent
+//! cells carry label zero.
+
+use super::{Cell, Ground, Loco, Overlay, TerrainGrid};
+use std::cell::{Cell as StdCell, RefCell};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(usize)]
+enum Layer {
+    FootBuildings = 0,
+    FootGround = 1,
+    TrackBuildings = 2,
+    TrackGround = 3,
+    ShipBuildings = 4,
+    ShipGround = 5,
+    Fly = 6,
+}
+
+const LAYER_COUNT: usize = 7;
+
+const ALL_GROUNDS: [Ground; 8] = [
+    Ground::Clear,
+    Ground::Water,
+    Ground::Beach,
+    Ground::Paved,
+    Ground::Road,
+    Ground::Rough,
+    Ground::Cliff,
+    Ground::Absent,
+];
+
+const fn ground_index(ground: Ground) -> usize {
+    match ground {
+        Ground::Clear => 0,
+        Ground::Water => 1,
+        Ground::Beach => 2,
+        Ground::Paved => 3,
+        Ground::Road => 4,
+        Ground::Rough => 5,
+        Ground::Cliff => 6,
+        Ground::Absent => 7,
+    }
+}
+
+#[cfg(test)]
+std::thread_local! {
+    pub(crate) static RELABELS: StdCell<usize> = const { StdCell::new(0) };
+}
+
+#[derive(Debug, Default)]
+pub(super) struct TerrainCache {
+    fingerprint: StdCell<Option<u64>>,
+    layers: RefCell<[Option<Vec<u32>>; LAYER_COUNT]>,
+}
+
+impl Clone for TerrainCache {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl TerrainCache {
+    pub(super) fn fingerprint(&self) -> Option<u64> {
+        self.fingerprint.get()
+    }
+
+    pub(super) fn set_fingerprint(&self, hash: u64) {
+        self.fingerprint.set(Some(hash));
+    }
+
+    pub(super) fn invalidate_all(&mut self) {
+        self.fingerprint.set(None);
+        self.layers.get_mut().fill(None);
+    }
+
+    pub(super) fn invalidate_buildings(&mut self) {
+        self.fingerprint.set(None);
+        let layers = self.layers.get_mut();
+        layers[Layer::FootBuildings as usize] = None;
+        layers[Layer::TrackBuildings as usize] = None;
+        layers[Layer::ShipBuildings as usize] = None;
+    }
+
+    pub(super) fn invalidate_resource_only(&mut self) {
+        self.fingerprint.set(None);
+    }
+}
+
+#[inline]
+fn height_allows(loco: Loco, a: &Cell, b: &Cell) -> bool {
+    if matches!(loco, Loco::Fly | Loco::Ship) {
+        return true;
+    }
+    a.height.abs_diff(b.height) <= 1 || a.ramp != 0 || b.ramp != 0
+}
+
+#[inline]
+fn find_root(parent: &mut [u32], mut x: u32) -> u32 {
+    while parent[x as usize] != x {
+        let grand = parent[parent[x as usize] as usize];
+        parent[x as usize] = grand;
+        x = grand;
+    }
+    x
+}
+
+#[inline]
+fn merge_root(parent: &mut [u32], root: &mut u32, other: u32) {
+    let r = find_root(parent, other);
+    if *root == 0 {
+        *root = r;
+    } else if *root != r {
+        let (lo, hi) = if *root < r { (*root, r) } else { (r, *root) };
+        parent[hi as usize] = lo;
+        *root = lo;
+    }
+}
+
+impl TerrainGrid {
+    fn foot_and_track_share_passability(&self) -> bool {
+        ALL_GROUNDS.iter().all(|&g| {
+            self.ground_speed(g, Loco::Foot).is_some()
+                == self.ground_speed(g, Loco::Track).is_some()
+        })
+    }
+
+    fn layer_for(&self, loco: Loco, ignore_buildings: bool) -> Layer {
+        match loco {
+            Loco::Fly => Layer::Fly,
+            Loco::Ship => {
+                if ignore_buildings {
+                    Layer::ShipGround
+                } else {
+                    Layer::ShipBuildings
+                }
+            }
+            Loco::Foot => {
+                if ignore_buildings {
+                    Layer::FootGround
+                } else {
+                    Layer::FootBuildings
+                }
+            }
+            Loco::Track => {
+                if self.foot_and_track_share_passability() {
+                    if ignore_buildings {
+                        Layer::FootGround
+                    } else {
+                        Layer::FootBuildings
+                    }
+                } else if ignore_buildings {
+                    Layer::TrackGround
+                } else {
+                    Layer::TrackBuildings
+                }
+            }
+        }
+    }
+
+    fn build_labels(&self, loco: Loco, ignore_buildings: bool) -> Vec<u32> {
+        #[cfg(test)]
+        RELABELS.set(RELABELS.get() + 1);
+        let (w, h) = (self.width, self.height);
+        let mut labels = vec![0u32; self.cells.len()];
+        let mut ground_ok = [false; 8];
+        for g in ALL_GROUNDS {
+            ground_ok[ground_index(g)] = self.ground_speed(g, loco).is_some();
+        }
+        let is_fly = loco == Loco::Fly;
+        let cell_passable = |c: &Cell| -> bool {
+            ground_ok[ground_index(c.ground)]
+                && (is_fly || (c.overlay != Overlay::Wall && (ignore_buildings || !c.building)))
+        };
+        let mut parent = Vec::with_capacity((w + h).max(64));
+        parent.push(0);
+
+        for y in 0..h {
+            let row = y * w;
+            for x in 0..w {
+                let i = row + x;
+                let c = &self.cells[i];
+                if !cell_passable(c) {
+                    continue;
+                }
+                let mut root = 0u32;
+                let west = if x > 0 { labels[i - 1] } else { 0 };
+                if west != 0 && height_allows(loco, c, &self.cells[i - 1]) {
+                    root = find_root(&mut parent, west);
+                }
+                let north = if y > 0 { labels[i - w] } else { 0 };
+                if north != 0 && north != root && height_allows(loco, c, &self.cells[i - w]) {
+                    merge_root(&mut parent, &mut root, north);
+                }
+                if west != 0 && north != 0 {
+                    let nw = labels[i - w - 1];
+                    if nw != 0 && nw != root && height_allows(loco, c, &self.cells[i - w - 1]) {
+                        merge_root(&mut parent, &mut root, nw);
+                    }
+                }
+                if north != 0 && x + 1 < w {
+                    let ne = labels[i - w + 1];
+                    if ne != 0
+                        && ne != root
+                        && cell_passable(&self.cells[i + 1])
+                        && height_allows(loco, c, &self.cells[i - w + 1])
+                    {
+                        merge_root(&mut parent, &mut root, ne);
+                    }
+                }
+                if root == 0 {
+                    root = parent.len() as u32;
+                    parent.push(root);
+                }
+                labels[i] = root;
+            }
+        }
+        for k in 1..parent.len() {
+            parent[k] = parent[parent[k] as usize];
+        }
+        for label in &mut labels {
+            *label = parent[*label as usize];
+        }
+        labels
+    }
+
+    /// Exact connectivity check matching `path::legal_step` without running A*.
+    /// Handles blocked starting cells by checking every legal first step.
+    pub(crate) fn can_reach(
+        &self,
+        loco: Loco,
+        ignore_buildings: bool,
+        from: (u16, u16),
+        to: (u16, u16),
+    ) -> bool {
+        let (Some(start), Some(goal)) = (
+            self.local_index(from.0, from.1),
+            self.local_index(to.0, to.1),
+        ) else {
+            return false;
+        };
+        if start == goal {
+            return true;
+        }
+        let slot = self.layer_for(loco, ignore_buildings) as usize;
+        let mut layers = self.cache.layers.borrow_mut();
+        let labels = layers[slot].get_or_insert_with(|| self.build_labels(loco, ignore_buildings));
+        let goal_label = labels[goal];
+        if goal_label == 0 {
+            return false;
+        }
+        let start_label = labels[start];
+        if start_label != 0 {
+            return start_label == goal_label;
+        }
+        let (w, h) = (self.width, self.height);
+        let (cx, cy) = (start % w, start / w);
+        let origin = &self.cells[start];
+        for (dx, dy) in crate::path::DIRS {
+            let (nx, ny) = (cx as i32 + dx, cy as i32 + dy);
+            if nx < 0 || ny < 0 || nx as usize >= w || ny as usize >= h {
+                continue;
+            }
+            let (nx, ny) = (nx as usize, ny as usize);
+            let ni = ny * w + nx;
+            if labels[ni] != goal_label {
+                continue;
+            }
+            if dx != 0 && dy != 0 && (labels[cy * w + nx] == 0 || labels[ny * w + cx] == 0) {
+                continue;
+            }
+            if height_allows(loco, origin, &self.cells[ni]) {
+                return true;
+            }
+        }
+        false
+    }
+}

@@ -68,6 +68,15 @@ impl<'a> Grid<'a> {
     pub fn passable(self, loco: Loco, x: u16, y: u16) -> bool {
         self.speed_factor(loco, x, y).is_some()
     }
+
+    pub(crate) fn may_reach(self, loco: Loco, from: (u16, u16), to: (u16, u16)) -> bool {
+        match self.buildings {
+            Buildings::All => self.terrain.can_reach(loco, false, from, to),
+            Buildings::Ignore | Buildings::Visible(_) => {
+                self.terrain.can_reach(loco, true, from, to)
+            }
+        }
+    }
 }
 
 // Reuse the destination speed for the cost calculation after checking the step.
@@ -165,6 +174,9 @@ pub fn find_path_avoiding(
         return Some(Vec::new());
     }
     if !grid.passable(loco, to.0, to.1) {
+        return None;
+    }
+    if !grid.can_reach(loco, false, from, to) {
         return None;
     }
     search(grid.into(), loco, from, to, avoid, Target::Exact).map(|route| route.path)

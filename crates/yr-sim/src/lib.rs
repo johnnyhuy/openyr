@@ -1957,9 +1957,10 @@ impl Sim {
             (b.id != chosen, dist2(x - u.x, y - u.y), b.id)
         });
         let open = hosts.iter().find(|b| {
-            let beside = |cell| beside_footprint(b.cell, b.size, cell);
             let dock = Self::building_cell(b.cell, b.size);
-            path::find_path_until(grid.into(), u.loco, start, dock, &[], beside).is_some()
+            grid.cell(dock.0, dock.1).is_some()
+                && footprint_perimeter(b.cell, b.size)
+                    .any(|p| grid.can_reach(u.loco, false, start, p))
         });
         if let Some(id) = open.map(|b| b.id).filter(|&id| id != chosen) {
             self.units[i].refinery = Some(id);
@@ -1999,10 +2000,17 @@ impl Sim {
                 self.units[i].blocked -= 1;
                 return;
             }
-            let avoid = self.occupied_cells_except(i);
-            let route = path::find_path_until(grid.into(), u.loco, start, dock, &avoid, |cell| {
-                self.at_dock(i, cell)
+            let reachable = self.dock_bounds(i).is_some_and(|(origin, size)| {
+                footprint_perimeter(origin, size).any(|p| grid.can_reach(u.loco, false, start, p))
             });
+            let route = if reachable {
+                let avoid = self.occupied_cells_except(i);
+                path::find_path_until(grid.into(), u.loco, start, dock, &avoid, |cell| {
+                    self.at_dock(i, cell)
+                })
+            } else {
+                None
+            };
             self.units[i].path = route.unwrap_or_default().into();
             // A surrounded refinery can make the search visit the whole map.
             if self.units[i].path.is_empty() {
@@ -2019,6 +2027,25 @@ impl Sim {
                 Fix::from_int(i32::from(y)) + Fix::from_raw(128),
             )
         });
+    }
+
+    fn dock_bounds(&self, index: usize) -> Option<((u16, u16), (u16, u16))> {
+        let unit = &self.units[index];
+        if let Some(id) = unit.enslaver {
+            let building = self
+                .buildings
+                .iter()
+                .find(|b| b.id == id && b.owner == unit.owner && b.hp > 0)?;
+            return Some((building.cell, building.size));
+        }
+        if self.uses_nearest_refinery() {
+            return self.live_refinery(unit.owner, unit.refinery?);
+        }
+        self.buildings
+            .iter()
+            .find(|b| b.owner == unit.owner && b.role == Role::Refinery)
+            .map(|b| (b.cell, b.size))
+            .or_else(|| self.refinery_cell(unit.owner).map(|c| (c, (1, 1))))
     }
 
     fn at_dock(&self, index: usize, cell: (u16, u16)) -> bool {
@@ -3120,10 +3147,6 @@ impl Sim {
             u.blocked = 0;
         }
         if u.path.is_empty() && start != goal {
-            if routes.disconnected(loco, start, goal) {
-                u.target = None;
-                return;
-            }
             if let Some(route) = routes.route(loco, start, goal) {
                 u.path = route.into();
             } else if !self.rng.is_legacy() && requested == goal {

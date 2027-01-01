@@ -1,6 +1,6 @@
 //! Share the cost of a long detour during one movement phase. Only terrain
 //! is fixed for the phase. Replans around mobile units still search afresh.
-use super::{clear_edge, enter_cost, search, Grid, Loco, MovePreviews, Target, TerrainGrid, DIRS};
+use super::{clear_edge, enter_cost, search, Loco, Target, TerrainGrid, DIRS};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
@@ -19,8 +19,6 @@ pub(crate) struct MoveRoutes<'a> {
     // Keep at most two distance fields, regardless of the number of stops.
     walkers: Detour,
     others: Detour,
-    failed: Option<(Loco, Cell)>,
-    ground: MovePreviews,
 }
 
 impl<'a> MoveRoutes<'a> {
@@ -29,8 +27,6 @@ impl<'a> MoveRoutes<'a> {
             grid,
             walkers: Detour::default(),
             others: Detour::default(),
-            failed: None,
-            ground: MovePreviews::default(),
         }
     }
 
@@ -40,15 +36,16 @@ impl<'a> MoveRoutes<'a> {
 
     // A failed route can still approach a building. Only reject another
     // start if it cannot reach the goal even with all foundations removed.
+    #[cfg(test)]
     pub(crate) fn disconnected(&self, loco: Loco, from: Cell, to: Cell) -> bool {
-        self.failed == Some((loco, to))
-            && !self
-                .ground
-                .can_reach(Grid::ground(self.grid), loco, from, to)
+        !self.grid.can_reach(loco, true, from, to)
     }
 
     pub(crate) fn route(&mut self, loco: Loco, from: Cell, to: Cell) -> Option<Vec<Cell>> {
         let grid = self.grid;
+        if !grid.can_reach(loco, false, from, to) {
+            return None;
+        }
         let detour = if loco == Loco::Foot {
             &mut self.walkers
         } else {
@@ -86,14 +83,10 @@ impl<'a> MoveRoutes<'a> {
             } else if anchor == to {
                 // Failure to reach the reference says nothing about a
                 // different destination across a wall.
-                self.failed.get_or_insert((loco, to));
                 return None;
             }
         }
-        let Some(route) = search(grid.into(), loco, from, to, &[], Target::Exact) else {
-            self.failed.get_or_insert((loco, to));
-            return None;
-        };
+        let route = search(grid.into(), loco, from, to, &[], Target::Exact)?;
         // Only allocate distances after one route has already
         // explored a substantial part of the map.
         if detour.costs.is_none()

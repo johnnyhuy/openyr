@@ -105,6 +105,7 @@ impl Unit {
         if self.owner != crate::OWNER_PLAYER
             || self.attack.is_some()
             || self.harvest != crate::Harvest::Idle
+            || !grid.can_reach(self.loco, true, start, goal)
         {
             return None;
         }

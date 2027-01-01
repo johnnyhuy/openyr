@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 mod arrival;
 mod detours;
 mod surrounded;
+mod unreachable;
 
 type Tile = (u16, u16);
 

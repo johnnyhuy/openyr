@@ -355,6 +355,11 @@ impl crate::Routes<'_> {
         if stand(cell(u)) {
             return Some(Vec::new());
         }
+        if !crate::footprint_perimeter(b.cell, b.size)
+            .any(|p| stand(p) && grid.may_reach(u.loco, cell(u), p))
+        {
+            return None;
+        }
         let avoid: Vec<_> = self
             .sim
             .units

@@ -2374,3 +2374,46 @@ range before it comes round.
 The rate is part of the match. An older match has no rates in its gun table,
 so it keeps its bytes and hash, its guns point at once, and a restart does not
 add any. `TurretRotateSound` on the cannon is not played.
+
+## Unreachable route checks (#1828)
+
+OpenYR caches derived connected-component labels on `TerrainGrid` so a unit
+whose goal cannot be reached rejects the query without searching the map on
+every tick. This is an internal OpenYR optimisation and does not describe how
+the original game checked routes.
+
+Labels are derived on demand and are never serialised, hashed, compared or
+copied into clones. A loaded snapshot or cloned grid rebuilds labels lazily on
+first use. Up to seven layers exist: infantry and tracked vehicles share one
+layer when their ground-class passability matches and split when land rules
+make them differ, ships keep their own layers, and aircraft ignore walls,
+buildings and heights while still respecting absent map tiles. Building-aware
+and ground-only layers are tracked separately so player obstruction approaches
+still walk up to a blocking building while computer units, attackers,
+harvesters and legacy matches preserve their exact earlier responses. A unit
+standing on a blocked cell checks its eight legal exits (including diagonal
+corner passability and height or ramp rules) against the goal label.
+
+Any terrain mutation invalidates the derived cache through a single internal
+cache type that owns both the terrain fingerprint and the component layers.
+General edits (`cell_mut`), wall overlay toggles (`set_overlay`,
+`set_resource` involving `Overlay::Wall`) and movement-profile changes
+(`configure_land`, `set_rough_foot`, `reset_movement`) clear every layer.
+Building placement and removal (`set_building`) clear only building-respecting
+layers when a cell actually flips, leaving ground-only and aircraft layers
+intact. Taking an ore or gem bail (`take_bail`) and non-wall resource edits
+clear only the terrain hash and leave all connectivity labels valid.
+
+In local release measurements on six installed maps (seed 1, Soviet computer,
+built base, 4,500 ticks), passive-player mean tick times dropped from 6.74 ms
+to 0.020 ms on `XMP23T4.MAP`, 5.29 ms to 0.036 ms on `XMP30S6.MAP`, 3.62 ms to
+0.051 ms on `EB3.MMX` and 2.29 ms to 0.029 ms on `XMP26S6.MAP`. With four
+player tanks sent to attack every 3,600 ticks, mean tick times dropped from
+10.88 ms to 0.033 ms on `XMP23T4.MAP`, 8.48 ms to 0.027 ms on `XMP30S6.MAP`,
+7.34 ms to 0.049 ms on `EB3.MMX` and 3.41 ms to 0.024 ms on `XMP26S6.MAP`. One
+relabel measured a median of 0.106 ms on a 200x200 map (`XMP23T4.MAP`) and
+0.425 ms on a coherent 277x277 map (0.648 ms on a noisy 277x277 stress map).
+Busy 18,000-tick two-computer mobile-start matches changed building footprints
+on 10 to 12 ticks. All 25 random 600-tick seeds and all six 18,000-tick
+installed maps matched commit `8e158723` in every tick hash, event and saved
+byte, including loading snapshots saved by `8e158723`.

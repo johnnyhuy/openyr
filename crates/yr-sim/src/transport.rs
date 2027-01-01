@@ -194,9 +194,12 @@ fn route_to_carrier(
     let avoid: Vec<_> = occupied.into_iter().collect();
     // Even a route onto the carrier's own tile must pass through a
     // usable neighbour. Skip the search if every approach is blocked.
-    if !crate::footprint_perimeter(goal, (1, 1))
-        .any(|p| grid.passable(Loco::Foot, p.0, p.1) && arrived(p) && !avoid.contains(&p))
-    {
+    if !crate::footprint_perimeter(goal, (1, 1)).any(|p| {
+        grid.passable(Loco::Foot, p.0, p.1)
+            && arrived(p)
+            && !avoid.contains(&p)
+            && grid.may_reach(Loco::Foot, start, p)
+    }) {
         return None;
     }
     path::find_path_until(grid, Loco::Foot, start, goal, &avoid, arrived)
