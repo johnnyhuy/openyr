@@ -103,7 +103,7 @@ impl ForceShield {
     }
 }
 
-fn minutes_to_ticks(minutes: Decimal) -> Option<u32> {
+pub(crate) fn minutes_to_ticks(minutes: Decimal) -> Option<u32> {
     if minutes.units() <= 0 {
         return None;
     }
@@ -183,7 +183,14 @@ impl Sim {
 
     pub fn force_shield_ready(&self, owner: u8) -> bool {
         let (charged, recharge) = self.force_shield_charge(owner);
-        recharge > 0 && charged >= recharge && self.owns_force_shield_lab(owner)
+        recharge > 0
+            && charged >= recharge
+            && self.owns_force_shield_lab(owner)
+            && !self.power_held(owner, crate::Power::Shield)
+    }
+
+    pub(crate) fn force_shield_needs_power(&self) -> bool {
+        self.force_shield.powered
     }
 
     /// Whether `owner` may aim the shield at this cell. The game's manual
@@ -363,7 +370,7 @@ impl Sim {
     }
 }
 
-fn footprint_in_radius(building: &Building, target: (u16, u16), radius: i32) -> bool {
+pub(crate) fn footprint_in_radius(building: &Building, target: (u16, u16), radius: i32) -> bool {
     let (tx, ty) = (i32::from(target.0), i32::from(target.1));
     for dy in 0..building.size.1 {
         for dx in 0..building.size.0 {

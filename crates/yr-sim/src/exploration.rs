@@ -402,6 +402,18 @@ impl Sim {
         for player in exploration.players_mut() {
             player.visible.fill(0);
         }
+        if let Some(powers) = &self.powers {
+            for (shot, radius) in powers.surveys() {
+                let cell = (i32::from(shot.cell.0), i32::from(shot.cell.1));
+                exploration.reveal(
+                    grid,
+                    shot.owner,
+                    radius.into(),
+                    [cell; 2],
+                    SightGeometry::Circular,
+                );
+            }
+        }
         for unit in &self.units {
             if unit.hp > 0 {
                 let cell = (unit.x.to_int_floor(), unit.y.to_int_floor());
@@ -425,6 +437,15 @@ impl Sim {
                     (x, y),
                     (x + i32::from(b.size.0) - 1, y + i32::from(b.size.1) - 1),
                 ];
+                if self.powers.as_ref().is_some_and(|p| p.public_device(b)) {
+                    visit_sight(grid, 0, bounds, SightGeometry::Circular, |i| {
+                        let mask = 1u64 << (i % 64);
+                        for player in exploration.players_mut() {
+                            player.explored[i / 64] |= mask;
+                            player.visible[i / 64] |= mask;
+                        }
+                    });
+                }
                 if exploration.geometry == SightGeometry::BuildingOrigin {
                     if self.garrisons.neutral_bunker(b) {
                         // Each side inside can see the foundation. Neither gains

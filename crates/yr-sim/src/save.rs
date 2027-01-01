@@ -100,6 +100,7 @@ impl Sim {
             building.experience = 0;
         }
         setup.force_shield = Default::default();
+        setup.powers = None;
         setup.build_limits = Default::default();
         setup.suicides = Default::default();
         setup.reachable_ore = false;
@@ -652,6 +653,7 @@ impl Sim {
         self.prism_support.validate()?;
         self.overpower.validate()?;
         self.validate_force_shield()?;
+        self.validate_powers()?;
         self.validate_build_limits()?;
         self.validate_splits()?;
         self.suicides.validate(self.uses_legacy_kernels())?;

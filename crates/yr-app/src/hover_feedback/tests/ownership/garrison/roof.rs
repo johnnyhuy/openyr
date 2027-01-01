@@ -214,7 +214,7 @@ fn roof_pointer_tracks_the_top_body_without_claiming_shadows() {
         0.,
         0.,
         1.,
-        SpritePass::Object(&mut ids, 1),
+        SpritePass::Object(&mut ids, 1, None),
     );
     assert_eq!(ids, [9, 9, 1, 1]);
     // A nearer unit covers the right side. Transparent and shadow
@@ -227,7 +227,7 @@ fn roof_pointer_tracks_the_top_body_without_claiming_shadows() {
         0.,
         0.,
         1.,
-        SpritePass::Object(&mut ids, 0),
+        SpritePass::Object(&mut ids, 0, None),
     );
     assert_eq!(ids, [9, 9, 0, 0]);
     draw_diamond(&mut pixels, (4, 1), (0., 0.), 1., [0; 4], Some(&mut ids));

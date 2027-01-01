@@ -2112,3 +2112,105 @@ fn an_order_after_a_sale_in_the_same_tick_is_accepted_and_spoken() {
         assert_eq!(sim.production().len(), spoken, "{commands:?}");
     }
 }
+
+#[test]
+fn psychic_reveal_and_iron_curtain_play_the_authored_reports_once() {
+    use yr_formats::{
+        audio::{encode_wav, Pcm},
+        IniFile,
+    };
+    use yr_sim::{Power, Role};
+    let dir = CaptureDir::new();
+    let ini = "[BuildingTypes]\n0=Scout\n1=Tower\n\
+         [Scout]\nSuperWeapon=Survey\n\
+         [Tower]\nSuperWeapon=Cover\n\
+         [Survey]\nType=PsychicReveal\nRechargeTime=.003\n\
+         [Cover]\nType=IronCurtain\nRechargeTime=.003\nRange=1.4\nShowTimer=yes\n\
+         [CombatDamage]\nIronCurtainDuration=3\nPsychicRevealRadius=2\n\
+         [AudioVisual]\nPsychicRevealActivateSound=Look\n\
+         [General]\nIronCurtainInvokeAnim=Dome\nWeaponNullifyAnim=Spark";
+    let art = IniFile::parse("[Dome]\nReport=Strike\n[Spark]\nReport=Bounce");
+    let rules = yr_rules::Rules::load(&IniFile::parse(ini), &art);
+    std::fs::write(dir.0.join("RULESMD.INI"), ini).unwrap();
+    std::fs::write(
+        dir.0.join("SOUNDMD.INI"),
+        "[Look]\nSounds=survey\n[Strike]\nSounds=cover\n[Bounce]\nSounds=deflect",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.0.join("EVAMD.INI"),
+        "[EVA_IronCurtainDetected]\nAllied=alert",
+    )
+    .unwrap();
+    for stem in ["survey", "cover", "deflect", "alert"] {
+        let wav = encode_wav(&Pcm {
+            sample_rate: 22050,
+            channels: 1,
+            samples: vec![500; 16],
+        })
+        .unwrap();
+        std::fs::write(dir.0.join(format!("{stem}.WAV")), wav).unwrap();
+    }
+    let mut s = crate::session::save_tests::fresh("GI", 200, None);
+    s.match_config.players[0].country = Country::America;
+    s.kinds = vec!["Scout".into(), "Tower".into()];
+    s.sim.set_terrain(yr_sim::TerrainGrid::new(0, 0, 20, 20));
+    s.sim.enable_exploration(vec![0; 2]);
+    s.sim.configure_powers(&s.kinds, &rules, true);
+    s.particle_sources = crate::effects::particles::Sources::load(
+        &AssetFs::from_files(vec![]),
+        &rules,
+        &IniFile::parse(ini),
+        &art,
+        &s.kinds,
+        &|| false,
+    )
+    .unwrap();
+    let out = dir.0.join("powers");
+    std::fs::create_dir(&out).unwrap();
+    let mut scene =
+        AudioScene::capture(dir.0.to_str().unwrap(), "", &s, out.to_str().unwrap()).unwrap();
+    let place = |kind, x| Command::PlaceBuilding {
+        kind,
+        x,
+        y: 3,
+        w: 1,
+        h: 1,
+        hp: 100,
+        armor: 0,
+        power: 0,
+        owner: OWNER_PLAYER,
+        role: Role::Combat,
+    };
+    let id = s.sim.next_id_peek();
+    s.step(&[place(0, 3), place(1, 5)]);
+    scene.update(&s, &[]);
+    scene.update(&s, &[]);
+    s.step(&[]);
+    scene.update(&s, &[]);
+    let fire = |power| Command::FirePower {
+        owner: OWNER_PLAYER,
+        power,
+        x: 3,
+        y: 3,
+    };
+    s.step(&[fire(Power::Reveal), fire(Power::Curtain)]);
+    scene.update(&s, &[]);
+    scene.update(&s, &[]);
+    let point = yr_sim::Fix::from_int(3);
+    scene.update(
+        &s,
+        &[Event::Impact {
+            target: id,
+            x: point,
+            y: point,
+            origin: None,
+            flight_from: None,
+        }],
+    );
+    scene.finish().unwrap();
+    let cues = std::fs::read_to_string(out.join("audio-cues.tsv")).unwrap();
+    for name in ["Look", "Strike", "Bounce", "EVA_IronCurtainDetected"] {
+        assert_eq!(cues.matches(name).count(), 1, "{cues}");
+    }
+}

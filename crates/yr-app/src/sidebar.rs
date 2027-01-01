@@ -6,6 +6,7 @@ pub(crate) mod credits;
 pub use controls::{control_at, draw_controls, ServiceMode};
 mod power;
 mod scroll;
+mod timers;
 pub use scroll::View;
 pub mod radar;
 pub(crate) mod text;
@@ -135,21 +136,29 @@ impl Category {
     }
 }
 
-/// One entry in a sidebar page list. The Force Shield button is the
-/// first Defences entry, ahead of the production slots on that page.
+/// Abilities scroll with production without changing any production index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Entry {
-    Shield,
+    Power(yr_sim::Power),
     Slot(usize),
 }
 
 /// Entries of one page, in display order. The shield comes first on the
 /// Defences page while a lab stands. Other pages are production only.
 pub fn entries(session: &Session, category: Category) -> impl Iterator<Item = Entry> + '_ {
-    let shield =
-        (category == Category::Defences && force_shield_visible(session)).then_some(Entry::Shield);
-    shield
-        .into_iter()
+    yr_sim::Power::CLICKABLE
+        .iter()
+        .copied()
+        .filter(move |&power| {
+            category == Category::Defences
+                && (power != yr_sim::Power::Reveal
+                    || session.sim.player_knowledge(yr_sim::OWNER_PLAYER).is_some())
+                && session
+                    .sim
+                    .power_charge(yr_sim::OWNER_PLAYER, power)
+                    .is_some()
+        })
+        .map(Entry::Power)
         .chain(slots(session, category).map(Entry::Slot))
 }
 
@@ -178,24 +187,27 @@ pub fn force_shield_visible(session: &Session) -> bool {
     session.sim.force_shield_enabled() && session.sim.has_force_shield_lab(yr_sim::OWNER_PLAYER)
 }
 
-/// The visible Defences entry at this position is the shield button.
-pub fn force_shield_at(
+pub fn power_at(
     width: u32,
     height: u32,
     session: &Session,
     view: impl Into<View>,
     pos: (f64, f64),
-) -> bool {
+) -> Option<yr_sim::Power> {
     view.into()
         .visible_entries(session, height)
-        .any(|(i, entry)| {
-            entry == Entry::Shield && contains(slot_origin(width, i), (SLOT_W, SLOT_H), pos)
+        .find_map(|(i, entry)| {
+            let Entry::Power(power) = entry else {
+                return None;
+            };
+            contains(slot_origin(width, i), (SLOT_W, SLOT_H), pos).then_some(power)
         })
 }
 
 /// A white border marks the button while the player is targeting, at
 /// whatever position the Defences list has scrolled it to.
-pub fn draw_force_shield_target(
+pub fn draw_power_target(
+    power: yr_sim::Power,
     frame: &mut [u8],
     width: u32,
     height: u32,
@@ -205,7 +217,7 @@ pub fn draw_force_shield_target(
     let Some((i, _)) = view
         .into()
         .visible_entries(session, height)
-        .find(|(_, entry)| *entry == Entry::Shield)
+        .find(|(_, entry)| *entry == Entry::Power(power))
     else {
         return;
     };
@@ -334,15 +346,21 @@ fn clock_phase(done: i64, total: i64, frames: usize) -> usize {
     1 + (i128::from(done.max(0)) * (frames - 1) as i128 / i128::from(total)) as usize
 }
 
-/// The shield entry at one list position. The production clock covers
+/// A power entry at one list position. The production clock covers
 /// the cameo while it charges, and the Ready label shows when charged.
-fn draw_shield_entry(
+fn draw_power_entry(
+    power: yr_sim::Power,
     canvas: &mut Canvas<'_>,
     session: &Session,
     art: &SidebarArt,
     (sx, sy): (i32, i32),
 ) {
-    if let Some((w, h, pixels)) = &session.force_shield_cameo {
+    let cameo = if power == yr_sim::Power::Shield {
+        session.force_shield_cameo.as_ref()
+    } else {
+        session.power_cameos.get(&power)
+    };
+    if let Some((w, h, pixels)) = cameo {
         for y in 0..(*h).min(SLOT_H as u32) {
             for x in 0..(*w).min(SLOT_W as u32) {
                 let at = ((y * w + x) * 4) as usize;
@@ -362,11 +380,24 @@ fn draw_shield_entry(
         canvas.rect((sx, sy + SLOT_H - 1), (SLOT_W, 1), GOLD);
         canvas.rect((sx, sy), (1, SLOT_H), GOLD);
         canvas.rect((sx + SLOT_W - 1, sy), (1, SLOT_H), GOLD);
-        canvas.text((sx + 22, sy + 20), "FS", GOLD, 2);
+        canvas.text(
+            (sx + 22, sy + 20),
+            match power {
+                yr_sim::Power::Shield => "FS",
+                yr_sim::Power::Reveal => "PR",
+                yr_sim::Power::Curtain => "IC",
+                _ => "?",
+            },
+            GOLD,
+            2,
+        );
     }
-    let (charged, recharge) = session.sim.force_shield_charge(yr_sim::OWNER_PLAYER);
-    if session.sim.force_shield_ready(yr_sim::OWNER_PLAYER) {
-        let label = "Ready";
+    let Some((charged, recharge)) = session.sim.power_charge(yr_sim::OWNER_PLAYER, power) else {
+        return;
+    };
+    let held = session.sim.power_held(yr_sim::OWNER_PLAYER, power);
+    if charged == recharge {
+        let label = if held { "On Hold" } else { "Ready" };
         let w = canvas.face.width(label);
         let x = sx + (SLOT_W - w) / 2;
         let h = canvas.face.line_height() + 2;
@@ -406,6 +437,7 @@ pub fn draw(
         height,
         face: Typeface(session.sidebar_art.font.as_ref()),
     };
+    timers::draw(&mut canvas, session);
     let x0 = width.saturating_sub(WIDTH) as i32;
     let art = &session.sidebar_art;
     canvas.rect((x0, 0), (WIDTH as i32, height as i32), PANEL);
@@ -458,8 +490,8 @@ pub fn draw(
     }
     for (i, entry) in view.visible_entries(session, height) {
         let (sx, sy) = slot_origin(width, i);
-        if entry == Entry::Shield {
-            draw_shield_entry(&mut canvas, session, art, (sx, sy));
+        if let Entry::Power(power) = entry {
+            draw_power_entry(power, &mut canvas, session, art, (sx, sy));
             continue;
         }
         let Entry::Slot(slot) = entry else { continue };
@@ -562,9 +594,14 @@ pub fn draw_tooltip(
         for line in power::tooltip(session.sim.power()) {
             add_lines(&line);
         }
-    } else if force_shield_at(width, height, session, view, cursor) {
-        add_lines("Force Shield");
-        add_lines(if session.sim.force_shield_ready(yr_sim::OWNER_PLAYER) {
+    } else if let Some(power) = power_at(width, height, session, view, cursor) {
+        add_lines(
+            session
+                .power_labels
+                .get(&power)
+                .map_or("Power", String::as_str),
+        );
+        add_lines(if session.sim.power_ready(yr_sim::OWNER_PLAYER, power) {
             "Ready"
         } else {
             "Charging"

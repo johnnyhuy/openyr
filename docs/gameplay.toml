@@ -4510,6 +4510,114 @@ target = "yr-app --lib"
 test = "shared_building_state_tracks_unloading_at_a_second_refinery"
 
 [[scenario]]
+scope = "A charged device cannot fire while its owner is low on power unless its rules say IsPowered=no, as ModEnc and a player guide describe. The Force Shield follows in new matches. The original game has not been measured"
+state = "approximate"
+issue = 687
+groups = ["combat"]
+evidence = "docs/formats/rules.md"
+target = "yr-sim --lib"
+test = "a_charged_device_needs_power_to_fire_and_an_unpowered_one_does_not"
+
+[[scenario]]
+scope = "Psychic Reveal clears at most ten cells around its target whatever the rules ask for, as ModEnc describes. The original game has not been measured"
+state = "approximate"
+issue = 687
+groups = ["rendering"]
+evidence = "docs/formats/rules.md"
+target = "yr-sim --lib"
+test = "a_reveal_reaches_ten_cells_at_most"
+
+[[scenario]]
+scope = "Devices share charge by type and owner through duplicate grants, capture and low power"
+state = "approximate"
+issue = 687
+groups = ["combat","save-load"]
+evidence = "docs/formats/rules.md"
+target = "yr-sim --lib"
+test = "powers_charge_once_per_owner_pause_and_follow_live_grants"
+
+[[scenario]]
+scope = "Restart preserves older matches and the saved Superweapons choice before a provider exists"
+state = "implemented"
+issue = 687
+groups = ["save-load"]
+evidence = "docs/formats/rules.md"
+target = "yr-app --lib"
+test = "restarting_keeps_the_saved_powers_profile"
+
+[[scenario]]
+scope = "Psychic Reveal reaches the circular edge and leaves exploration after one refresh. Original fog timing is unmeasured"
+state = "approximate"
+issue = 687
+groups = ["combat","save-load"]
+evidence = "docs/formats/rules.md"
+target = "yr-sim --lib"
+test = "psychic_reveal_surveys_a_clipped_circle_for_one_refresh"
+
+[[scenario]]
+scope = "The second Defences button aims a survey, cancels and blocks duplicate orders while leaving a full shield"
+state = "implemented"
+issue = 687
+groups = ["rendering"]
+evidence = "docs/formats/rules.md"
+target = "yr-app --bin openyr"
+test = "psychic_reveal_click_uses_the_second_cameo_and_keeps_the_shield"
+
+[[scenario]]
+scope = "Iron Curtain protects both sides, kills exposed infantry and expires after the configured ticks. Exact edges remain unmeasured"
+state = "approximate"
+issue = 687
+groups = ["combat","save-load"]
+evidence = "docs/formats/rules.md"
+target = "yr-sim --lib"
+test = "iron_curtain_protects_both_sides_through_the_last_tick"
+
+[[scenario]]
+scope = "At matched ticks, darkened vehicle and building pixels keep their pick IDs. Original blending is unmeasured"
+state = "approximate"
+issue = 687
+groups = ["rendering"]
+evidence = "docs/formats/rules.md"
+target = "yr-app --bin openyr"
+test = "iron_curtain_changes_bodies_without_changing_pick_ids"
+
+[[scenario]]
+scope = "Survey, activation and deflection use authored cue names. The original audience and mix remain unmeasured"
+state = "approximate"
+issue = 687
+groups = ["audio"]
+evidence = "docs/formats/rules.md"
+target = "yr-app --lib"
+test = "psychic_reveal_and_iron_curtain_play_the_authored_reports_once"
+
+[[scenario]]
+scope = "Public clocks show a warning once, share foundation sight and stop on loss. Original reveal extent is unmeasured"
+state = "approximate"
+issue = 687
+groups = ["combat","save-load"]
+evidence = "docs/formats/rules.md"
+target = "yr-sim --lib"
+test = "public_powers_reveal_only_the_device_and_warn_once"
+
+[[scenario]]
+scope = "The timer appears on another tab and a third clickable power stays selectable after scrolling"
+state = "implemented"
+issue = 687
+groups = ["rendering"]
+evidence = "docs/formats/rules.md"
+target = "yr-app --bin openyr"
+test = "public_powers_warn_off_tab_and_scroll_past_two_clickable_slots"
+
+[[scenario]]
+scope = "Public timers round up to seconds at two speeds. Original rounding remains unmeasured"
+state = "approximate"
+issue = 687
+groups = ["rendering"]
+evidence = "docs/formats/rules.md"
+target = "yr-app --lib"
+test = "public_powers_round_up_and_distinguish_hold_from_ready"
+
+[[scenario]]
 scope = "A battle lab charges one Force Shield. A second lab does not add another charge"
 state = "implemented"
 issue = 687
@@ -4606,12 +4714,21 @@ target = "yr-sim --lib"
 test = "blackout_zeros_power_then_recharge_starts_from_zero"
 
 [[scenario]]
-scope = "Firing is allowed while the owner is already low on power"
-state = "implemented"
+scope = "A new match keeps the charge of the Force Shield and refuses it while its owner is low on power"
+state = "approximate"
 issue = 687
 groups = ["combat"]
+evidence = "docs/formats/rules.md"
 target = "yr-sim --lib"
-test = "firing_is_allowed_while_the_owner_is_already_low_on_power"
+test = "a_new_match_refuses_the_shield_while_its_owner_is_low_on_power"
+
+[[scenario]]
+scope = "A match from before the shared powers table still fires the Force Shield on low power"
+state = "implemented"
+issue = 687
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "an_older_match_still_fires_while_its_owner_is_low_on_power"
 
 [[scenario]]
 scope = "Two owners charge and fire their own labs"

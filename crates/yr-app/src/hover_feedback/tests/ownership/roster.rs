@@ -535,3 +535,65 @@ fn retail_vehicle_tab_draws_every_slot_and_its_prerequisites() {
         assert_eq!(listed[4..], added, "{country:?}");
     }
 }
+
+fn installed_power(country: Country, building: &str, power: yr_sim::Power) {
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let root = dir.to_str().unwrap();
+    let mut s = start(root, country);
+    let index = slot(&s, building);
+    assert_eq!(s.kinds[index], building);
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = yr_rules::Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    let sw = rules
+        .superweapons
+        .get(
+            rules
+                .buildings
+                .get(building)
+                .unwrap()
+                .super_weapon
+                .as_ref()
+                .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(yr_sim::Power::from_rules(sw), Some(power));
+    assert!(s.power_cameos[&power]
+        .2
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .any(|p| p[3] != 0));
+    own(&mut s, building);
+    let public = sw.show_timer == Some(true);
+    assert_eq!(
+        s.sim.power_warnings().contains(&(power, OWNER_PLAYER)),
+        public
+    );
+    assert_eq!(
+        s.sim
+            .public_timers()
+            .iter()
+            .any(|t| t.owner == OWNER_PLAYER && t.power == power),
+        public
+    );
+    let ticks = (sw.recharge_time.unwrap().units() * 900 / 1_000_000) as u32;
+    assert_eq!(s.sim.power_charge(OWNER_PLAYER, power), Some((1, ticks)));
+    assert!(sidebar::entries(&s, sidebar::Category::Defences)
+        .any(|e| e == sidebar::Entry::Power(power)));
+    resume(root, country, &mut s);
+}
+
+#[test]
+fn retail_psychic_reveal_charges_from_the_sensor() {
+    installed_power(Country::Yuri, "NAPSIS", yr_sim::Power::Reveal);
+}
+
+#[test]
+fn retail_iron_curtain_charges_from_its_device() {
+    installed_power(Country::Russia, "NAIRON", yr_sim::Power::Curtain);
+}

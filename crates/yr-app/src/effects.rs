@@ -406,6 +406,34 @@ impl EffectScene {
         let mut fatal_hits = BTreeMap::new();
         let mut impact_shooters = std::collections::BTreeSet::new();
         for event in events {
+            if let Event::Impact { target, x, y, .. } | Event::SplitImpact { target, x, y, .. } =
+                *event
+            {
+                if session.sim.curtain_ticks(target) > 0 {
+                    if let Some(fx) = session
+                        .particle_sources
+                        .deflect
+                        .as_ref()
+                        .filter(|_| session.sight().point(x, y))
+                    {
+                        self.push(
+                            bank,
+                            Effect {
+                                shooter: None,
+                                impact_target: Some(target),
+                                offset: (0., 0.),
+                                window: None,
+                                name: fx.name.clone(),
+                                x,
+                                y,
+                                born: tick,
+                                foundation: entities.get(&target).and_then(|e| e.foundation),
+                            },
+                        );
+                    }
+                    continue;
+                }
+            }
             if let Event::GarrisonFired {
                 building,
                 kind,
@@ -670,6 +698,34 @@ impl EffectScene {
             }
         }
         if self.last_force_shield_tick.replace(tick) != Some(tick) {
+            if let Some(fx) = &session.particle_sources.curtain {
+                for shot in session
+                    .sim
+                    .power_shots()
+                    .iter()
+                    .filter(|s| s.power == yr_sim::Power::Curtain)
+                {
+                    let (x, y) = shot.cell;
+                    if !session.sight().cell(x.into(), y.into()) {
+                        continue;
+                    }
+                    let centre = |n: u16| Fix::from_int(n.into()) + Fix::from_raw(128);
+                    self.push(
+                        bank,
+                        Effect {
+                            shooter: None,
+                            impact_target: None,
+                            offset: (0., 0.),
+                            window: None,
+                            name: fx.name.clone(),
+                            x: centre(x),
+                            y: centre(y),
+                            born: tick,
+                            foundation: None,
+                        },
+                    );
+                }
+            }
             for shot in session.sim.force_shield_shots() {
                 if !session
                     .sight()

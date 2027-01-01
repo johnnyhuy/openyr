@@ -140,6 +140,7 @@ impl Sim {
     pub(crate) fn drives_over(&self, vehicle: &Unit, other: &Unit) -> bool {
         let t = &self.crushing;
         if vehicle.loco != Loco::Track
+            || self.curtain_ticks(other.id) > 0
             || other.landing.is_some()
             || other.owner == vehicle.owner
             || [vehicle.owner, other.owner].contains(&OWNER_NEUTRAL)

@@ -98,6 +98,10 @@ pub struct Session {
     pub buildables: Vec<Buildable>,
     /// Force Shield cameo as RGBA (w, h, pixels) when the art resolved.
     pub force_shield_cameo: Option<(u32, u32, Vec<u8>)>,
+    pub(crate) device_alerts: std::collections::BTreeMap<(yr_sim::Power, u8), u64>,
+    pub power_labels: std::collections::BTreeMap<yr_sim::Power, String>,
+    pub power_cameos: std::collections::BTreeMap<yr_sim::Power, (u32, u32, Vec<u8>)>,
+    pub curtain_color: Option<[u8; 3]>,
     pub force_shield_flash: crate::sidebar::ShieldFlash,
     pub sidebar_art: crate::sidebar::SidebarArt,
     pub(crate) credit_counter: crate::sidebar::credits::Counter,
@@ -911,6 +915,7 @@ pub struct SetupMode {
     defence_wind_up: bool,
     suicide_rules: bool,
     force_shield: bool,
+    powers: Option<bool>,
     walk_out: bool,
     roll_out: bool,
 }
@@ -945,6 +950,7 @@ impl From<MatchRules> for SetupMode {
             defence_wind_up: true,
             suicide_rules: true,
             force_shield: true,
+            powers: Some(true),
             walk_out: true,
             roll_out: true,
         }
@@ -954,11 +960,12 @@ impl From<MatchRules> for SetupMode {
 impl SetupMode {
     pub fn with_superweapons(mut self, enabled: bool) -> Self {
         self.force_shield = enabled;
+        self.powers = self.powers.map(|_| enabled);
         self
     }
 
     pub fn superweapons_enabled(&self) -> bool {
-        self.force_shield
+        self.powers.unwrap_or(self.force_shield)
     }
 
     pub(crate) fn saved(hash: u64) -> Self {
@@ -1034,6 +1041,7 @@ pub(crate) fn load_with_setup(
         defence_wind_up: mode.defence_wind_up,
         suicide_rules: mode.suicide_rules,
         force_shield: mode.force_shield,
+        powers: mode.powers,
         walk_out: mode.walk_out,
         roll_out: mode.roll_out,
         legacy_auto_starts: false,
@@ -1230,6 +1238,7 @@ pub fn setup(
             defence_wind_up: true,
             suicide_rules: true,
             force_shield: true,
+            powers: Some(true),
             walk_out: true,
             roll_out: true,
             legacy_auto_starts: false,
@@ -1345,6 +1354,7 @@ struct MatchSetup<'a> {
     defence_wind_up: bool,
     suicide_rules: bool,
     force_shield: bool,
+    powers: Option<bool>,
     walk_out: bool,
     roll_out: bool,
     legacy_auto_starts: bool,
@@ -1391,6 +1401,7 @@ fn setup_profile(
         defence_wind_up,
         suicide_rules,
         force_shield,
+        powers,
         walk_out,
         roll_out,
         legacy_auto_starts,
@@ -1791,6 +1802,9 @@ fn setup_profile(
                 sim.configure_rank_bonuses(&kinds, rules);
             }
         }
+        if let Some(enabled) = powers {
+            sim.configure_powers(&kinds, rules, enabled);
+        }
         if force_shield {
             sim.configure_force_shield(&kinds, rules);
         }
@@ -1953,6 +1967,26 @@ fn setup_profile(
     let general = merged_rules.section("General");
     let mut radar = crate::sidebar::radar::Radar::load(fs, map, rules, owner_colors, cancelled)?;
     radar.reset(&sim, &kinds);
+    let power_labels = rules
+        .superweapons
+        .iter()
+        .filter_map(|sw| Some((yr_sim::Power::from_rules(sw)?, names.power_label(sw))))
+        .collect();
+    let mut power_cameos = std::collections::BTreeMap::new();
+    for &power in yr_sim::Power::CLICKABLE {
+        if power == yr_sim::Power::Shield {
+            continue;
+        }
+        let image = kinds
+            .iter()
+            .filter_map(|name| rules.buildings.get(name)?.super_weapon.as_ref())
+            .filter_map(|id| rules.superweapons.get(id))
+            .find(|sw| yr_sim::Power::from_rules(sw) == Some(power))
+            .and_then(|sw| sw.sidebar_image.as_deref());
+        if let Some(cameo) = load_power_cameo(fs, image, cancelled)? {
+            power_cameos.insert(power, cameo);
+        }
+    }
     let force_shield_cameo = if force_shield {
         load_force_shield_cameo(fs, rules, &kinds, cancelled)?
     } else {
@@ -2036,6 +2070,21 @@ fn setup_profile(
         had_enemy,
         buildables,
         force_shield_cameo,
+        device_alerts: Default::default(),
+        power_labels,
+        power_cameos,
+        curtain_color: rules
+            .globals
+            .iron_curtain_color
+            .and_then(|i| {
+                rules
+                    .globals
+                    .color_add
+                    .get(usize::try_from(i).ok()?)
+                    .copied()
+                    .flatten()
+            })
+            .map(yr_render::color_add_rgb),
         force_shield_flash: crate::sidebar::ShieldFlash::new(
             force_shield_type(rules, &kinds).and_then(|sw| sw.flash_sidebar_tab_frames),
         ),
@@ -2716,7 +2765,15 @@ fn load_force_shield_cameo(
     kinds: &[String],
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Option<(u32, u32, Vec<u8>)>, String> {
-    let image = force_shield_type(rules, kinds).and_then(|sw| sw.sidebar_image.clone());
+    let image = force_shield_type(rules, kinds).and_then(|sw| sw.sidebar_image.as_deref());
+    load_power_cameo(fs, image, cancelled)
+}
+
+fn load_power_cameo(
+    fs: &AssetFs,
+    image: Option<&str>,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Option<(u32, u32, Vec<u8>)>, String> {
     let Some(image) = image else { return Ok(None) };
     let palette = ["CAMEO.PAL", "CAMEOMD.PAL"]
         .iter()
@@ -2953,6 +3010,7 @@ impl Session {
                 defence_wind_up: self.sim.winds_up_defences(),
                 suicide_rules: self.sim.has_suicide_rules(),
                 force_shield: self.sim.force_shield_enabled(),
+                powers: self.sim.power_profile(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
                 roll_out: self
                     .sim
@@ -2969,6 +3027,7 @@ impl Session {
         };
         let mut mode: SetupMode = rules.into();
         mode.force_shield = self.sim.force_shield_enabled();
+        mode.powers = self.sim.power_profile();
         mode
     }
 
@@ -2985,7 +3044,9 @@ impl Session {
 
     /// Show newly unlocked icons and keep existing orders reachable for cancellation.
     pub(crate) fn slot_visible(&self, slot: usize) -> bool {
-        if u16::try_from(slot).is_ok_and(|kind| self.sim.build_limit_hides(PLAYER, kind)) {
+        if u16::try_from(slot).is_ok_and(|kind| {
+            !self.sim.power_build_allowed(kind) || self.sim.build_limit_hides(PLAYER, kind)
+        }) {
             return false;
         }
         !self.match_config.mobile_start
@@ -3217,6 +3278,14 @@ impl Session {
         let displayed = self.displayed_credits();
         self.sim
             .step_with_player_sight(commands, self.sight().policy);
+        let tick = self.sim.tick();
+        self.device_alerts.retain(|_, until| *until > tick);
+        for &device in self.sim.power_warnings() {
+            self.device_alerts.insert(
+                device,
+                tick.saturating_add(3 * u64::from(self.match_config.speed.ticks_per_second())),
+            );
+        }
         self.credit_counter.advance(displayed, self.sim.credits());
         self.force_shield_flash
             .advance(self.sim.force_shield_ready(PLAYER));
@@ -3696,6 +3765,10 @@ pub(crate) mod save_tests {
             had_enemy: false,
             buildables,
             force_shield_cameo: None,
+            device_alerts: Default::default(),
+            power_labels: Default::default(),
+            power_cameos: Default::default(),
+            curtain_color: None,
             force_shield_flash: Default::default(),
             deployments: Vec::new(),
             stances: HashMap::new(),
@@ -4668,6 +4741,29 @@ pub(crate) mod save_tests {
             assert_eq!(restored.sim.explodes_on_death(), current);
             assert_eq!(restored.restart_mode().explosions, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_powers_profile() {
+        for yard in [false, true] {
+            for profile in [None, Some(false), Some(true)] {
+                let mut session = fresh("GI", 200, None);
+                if yard {
+                    session.sim.set_field_timing(vec![5]);
+                    session.sim.enable_yard_turns([]);
+                }
+                if let Some(enabled) = profile {
+                    session
+                        .sim
+                        .configure_powers(&[], &Rules::default(), enabled);
+                }
+                let saved = crate::snapshot::encode(&session).unwrap();
+                let mut restored = fresh("GI", 200, None);
+                crate::snapshot::restore(&mut restored, &saved).unwrap();
+                assert_eq!(restored.restart_mode().powers, profile);
+                assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+            }
         }
     }
 

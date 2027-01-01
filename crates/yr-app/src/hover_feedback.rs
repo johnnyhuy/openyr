@@ -18,7 +18,7 @@ impl App {
             || self.menu.visible()
             || session.outcome != Outcome::Ongoing
             || self.placing.is_some()
-            || self.force_shield_targeting
+            || self.aiming_power.is_some()
             || self.service_mode != ServiceMode::None
         {
             return BTreeSet::new();
@@ -75,7 +75,7 @@ impl App {
             || self.in_sidebar(self.cursor)
             || self.world_pointer_busy()
             || self.placing.is_some()
-            || self.force_shield_targeting
+            || self.aiming_power.is_some()
             || self.edge_cursor(size).is_some()
             || self.session.as_ref()?.outcome != Outcome::Ongoing
         {

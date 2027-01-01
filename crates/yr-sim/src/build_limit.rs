@@ -162,6 +162,9 @@ impl Sim {
         queue: &[BuildOrder],
         sold: u32,
     ) -> bool {
+        if !self.power_build_allowed(kind) {
+            return false;
+        }
         if owner != OWNER_PLAYER {
             return true;
         }

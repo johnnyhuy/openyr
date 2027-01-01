@@ -32,6 +32,18 @@ impl SidebarNames {
         self.resolve(techno, true)
     }
 
+    pub(crate) fn power_label(&self, sw: &yr_rules::SuperWeaponType) -> String {
+        sw.ui_name
+            .as_deref()
+            .and_then(|key| self.0.as_ref()?.get(key))
+            .filter(|s| !s.trim().is_empty())
+            .or(sw.name.as_deref())
+            .unwrap_or(&sw.id)
+            .chars()
+            .take(80)
+            .collect()
+    }
+
     pub(crate) fn primary_label(&self) -> String {
         self.0
             .as_ref()

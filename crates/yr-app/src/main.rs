@@ -179,8 +179,8 @@ struct App {
     announced: bool,
     /// Sidebar slot of the finished structure being placed.
     placing: Option<usize>,
-    /// The next world click fires the Force Shield. Never saved.
-    force_shield_targeting: bool,
+    /// The next world click fires the selected power. Never saved.
+    aiming_power: Option<yr_sim::Power>,
     sidebar_view: sidebar::View,
     service_mode: ServiceMode,
     load_path: Option<PathBuf>,
@@ -378,8 +378,8 @@ impl App {
         }
         let immediate = if self.service_mode != ServiceMode::None {
             Some(Click::Service(self.cursor, self.service_mode))
-        } else if self.force_shield_targeting {
-            Some(Click::Shield(self.cursor))
+        } else if let Some(power) = self.aiming_power {
+            Some(Click::Power(self.cursor, power))
         } else {
             self.placing.map(|slot| Click::Place(self.cursor, slot))
         };
@@ -416,7 +416,9 @@ impl App {
             Click::Release(point) => self.left_click(point),
             Click::Service(point, mode) if self.service_mode == mode => self.service_click(point),
             Click::Place(point, slot) if self.placing == Some(slot) => self.try_place(point),
-            Click::Shield(point) if self.force_shield_targeting => self.force_shield_click(point),
+            Click::Power(point, power) if self.aiming_power == Some(power) => {
+                self.power_click(point, power)
+            }
             _ => {}
         }
     }
@@ -466,14 +468,14 @@ impl App {
         self.order_feedback.clear();
         if self.placing.take().is_none()
             && self.service_mode == ServiceMode::None
-            && !self.force_shield_targeting
+            && self.aiming_power.is_none()
             && !self.attack_move
         {
             self.selected.clear();
             self.groups.reset_selection_order();
         }
         self.service_mode = ServiceMode::None;
-        self.force_shield_targeting = false;
+        self.aiming_power = None;
         self.attack_move = false;
         self.view.dirty = true;
     }
@@ -483,7 +485,7 @@ impl App {
     fn end_sidebar_modes(&mut self) {
         self.placing = None;
         self.service_mode = ServiceMode::None;
-        self.force_shield_targeting = false;
+        self.aiming_power = None;
     }
 
     /// End those and attack-move, so the next click is an ordinary one.
@@ -535,11 +537,12 @@ impl App {
         if self.world_pointer_busy() {
             return Kind::Pointer;
         }
-        if self.force_shield_targeting {
-            return if self.force_shield_target_cell(self.cursor).is_some() {
-                Kind::ForceShield
-            } else {
-                Kind::NoForceShield
+        if let Some(power) = self.aiming_power {
+            return match (power, self.power_target_cell(self.cursor, power).is_some()) {
+                (yr_sim::Power::Shield, true) => Kind::ForceShield,
+                (yr_sim::Power::Shield, false) => Kind::NoForceShield,
+                (_, true) => Kind::Attack,
+                (_, false) => Kind::Blocked,
             };
         }
         if self.placing.is_some() {
@@ -557,7 +560,7 @@ impl App {
         use yr_app::cursor::Kind;
         if self.selected.is_empty()
             || self.individual_selection()
-            || self.force_shield_targeting
+            || self.aiming_power.is_some()
             || self.menu.visible()
             || !self.pointer.active(size, self.cursor)
             || self.left_down.is_some()
@@ -722,46 +725,51 @@ impl App {
         self.view.dirty = true;
     }
 
-    /// Clicking the ready shield button starts targeting. A click does
+    /// Clicking the ready power button starts targeting. A click does
     /// nothing while it charges or while the last shot waits for its tick.
-    fn force_shield_press(&mut self) {
-        let ready = self.session.as_ref().is_some_and(|session| {
-            session.sim.force_shield_enabled()
-                && session.sim.force_shield_ready(yr_sim::OWNER_PLAYER)
+    fn power_press(&mut self, power: yr_sim::Power) {
+        let ready = self
+            .session
+            .as_ref()
+            .is_some_and(|session| session.sim.power_ready(yr_sim::OWNER_PLAYER, power));
+        let fired = self.pending.iter().any(|command| match *command {
+            Command::FireForceShield { .. } => power == yr_sim::Power::Shield,
+            Command::FirePower { power: p, .. } => power == p,
+            _ => false,
         });
-        let fired = self
-            .pending
-            .iter()
-            .any(|command| matches!(command, Command::FireForceShield { .. }));
         if !ready || fired {
             return;
         }
         self.order_feedback.clear();
         self.camera.follow = None;
         self.end_click_modes();
-        self.force_shield_targeting = true;
+        self.aiming_power = Some(power);
         self.view.dirty = true;
     }
 
-    /// The cell a Force Shield click at `point` would aim at. The cursor uses
+    /// The cell a power click at `point` would aim at. The cursor uses
     /// the same rule, so it never promises a click that is refused.
-    fn force_shield_target_cell(&self, point: (f64, f64)) -> Option<(u16, u16)> {
-        shield_site(self.session.as_ref()?, self.order_point(point)?.ground)
+    fn power_target_cell(&self, point: (f64, f64), power: yr_sim::Power) -> Option<(u16, u16)> {
+        power_site(
+            self.session.as_ref()?,
+            power,
+            self.order_point(point)?.ground,
+        )
     }
 
-    /// Fire at the clicked building. A click the simulation would refuse,
-    /// such as bare ground, keeps the player in targeting.
-    fn force_shield_click(&mut self, point: (f64, f64)) {
-        let Some((x, y)) = self.force_shield_target_cell(point) else {
+    /// A refused click keeps the selected power armed.
+    fn power_click(&mut self, point: (f64, f64), power: yr_sim::Power) {
+        let Some((x, y)) = self.power_target_cell(point, power) else {
             return;
         };
         // The simulation trusts this owner, so send only the player's own.
-        self.pending.push(Command::FireForceShield {
-            owner: yr_sim::OWNER_PLAYER,
-            x,
-            y,
+        let owner = yr_sim::OWNER_PLAYER;
+        self.pending.push(if power == yr_sim::Power::Shield {
+            Command::FireForceShield { owner, x, y }
+        } else {
+            Command::FirePower { owner, power, x, y }
         });
-        self.force_shield_targeting = false;
+        self.aiming_power = None;
         self.view.dirty = true;
     }
 
@@ -825,7 +833,7 @@ impl App {
     /// resume held work or queue the slot.
     fn sidebar_click(&mut self, slot: usize) {
         self.service_mode = ServiceMode::None;
-        self.force_shield_targeting = false;
+        self.aiming_power = None;
         let Some(session) = self.session.as_ref() else {
             self.order_feedback.clear();
             return;
@@ -845,7 +853,7 @@ impl App {
 
     fn sidebar_right_click(&mut self, slot: usize) {
         self.service_mode = ServiceMode::None;
-        self.force_shield_targeting = false;
+        self.aiming_power = None;
         if self.placing == Some(slot) {
             self.placing = None;
         }
@@ -881,10 +889,12 @@ impl App {
             self.toggle_service(mode);
             return;
         }
-        if self.session.as_ref().is_some_and(|s| {
-            sidebar::force_shield_at(size.0, size.1, s, self.sidebar_view, self.cursor)
-        }) {
-            self.force_shield_press();
+        if let Some(power) = self
+            .session
+            .as_ref()
+            .and_then(|s| sidebar::power_at(size.0, size.1, s, self.sidebar_view, self.cursor))
+        {
+            self.power_press(power);
             return;
         }
         if let Some(category) = self
@@ -902,10 +912,10 @@ impl App {
             self.sidebar_click(slot);
             return;
         }
-        if self.force_shield_targeting {
+        if self.aiming_power.is_some() {
             // A sidebar or radar click cancels targeting. It never fires
             // the shield at whatever cell sits under the panel.
-            self.force_shield_targeting = false;
+            self.aiming_power = None;
             self.view.dirty = true;
             return;
         }
@@ -915,8 +925,8 @@ impl App {
     }
 
     fn sidebar_right_press(&mut self, size: (u32, u32)) {
-        if self.force_shield_targeting {
-            self.force_shield_targeting = false;
+        if self.aiming_power.is_some() {
+            self.aiming_power = None;
             self.order_feedback.clear();
             self.view.dirty = true;
             return;
@@ -1114,9 +1124,12 @@ impl App {
             self.placing = None;
             self.order_feedback.clear();
         }
-        if self.force_shield_targeting && !session.sim.force_shield_ready(OWNER_PLAYER) {
+        if self
+            .aiming_power
+            .is_some_and(|p| !session.sim.power_ready(OWNER_PLAYER, p))
+        {
             // The lab is gone or the charge is spent, so nothing is left to aim.
-            self.force_shield_targeting = false;
+            self.aiming_power = None;
             self.order_feedback.clear();
         }
         if session.outcome != Outcome::Ongoing && !self.announced {
@@ -1951,6 +1964,12 @@ impl App {
                 continue;
             };
             let m = &markers[index];
+            let curtain = |id| {
+                self.session
+                    .as_ref()
+                    .filter(|s| s.sim.curtain_ticks(id) > 0)
+                    .map(|s| s.curtain_color.unwrap_or_default())
+            };
             let drawn = match (&m.art, bank.as_mut()) {
                 (Some((id, facing, owner)), Some(bank)) => {
                     let remap = marker_remap(bank, m, *owner);
@@ -1973,7 +1992,7 @@ impl App {
                                     m.ax,
                                     m.ay,
                                     k,
-                                    SpritePass::Object(ids, m.object_id),
+                                    SpritePass::Object(ids, m.object_id, curtain(m.object_id)),
                                 );
                             }
                             true
@@ -1987,7 +2006,7 @@ impl App {
                                 SpritePass::Effect(map.lighting.as_deref())
                             } else {
                                 // Live units claim their pixels. Death poses clear them.
-                                SpritePass::Object(ids, m.object_id)
+                                SpritePass::Object(ids, m.object_id, curtain(m.object_id))
                             };
                             blit_sprite(frame, fw, fh, s, m.ax, m.ay, k, pass);
                             true
@@ -2029,7 +2048,11 @@ impl App {
                                     host.ax,
                                     host.ay,
                                     k,
-                                    SpritePass::Object(ids, host.object_id),
+                                    SpritePass::Object(
+                                        ids,
+                                        host.object_id,
+                                        curtain(host.object_id),
+                                    ),
                                 );
                             }
                         }
@@ -2079,8 +2102,8 @@ impl App {
         if let Some(session) = &self.session {
             sidebar::draw(frame, fw, fh, session, self.sidebar_view, self.placing);
             sidebar::draw_controls(frame, fw, fh, session, self.service_mode);
-            if self.force_shield_targeting {
-                sidebar::draw_force_shield_target(frame, fw, fh, session, self.sidebar_view);
+            if let Some(power) = self.aiming_power {
+                sidebar::draw_power_target(power, frame, fw, fh, session, self.sidebar_view);
             }
             if fw > SIDEBAR_W && fh > 0 {
                 let corners = [
@@ -2133,15 +2156,15 @@ struct PreparedBoundary {
     level: u8,
 }
 
-/// The cell the player may aim the Force Shield at from this ground point.
-fn shield_site(session: &Session, ground: (f32, f32)) -> Option<(u16, u16)> {
+/// The cell the player may aim the power at from this ground point.
+fn power_site(session: &Session, power: yr_sim::Power, ground: (f32, f32)) -> Option<(u16, u16)> {
     let cell = (
         u16::try_from(ground.0.floor() as i32).ok()?,
         u16::try_from(ground.1.floor() as i32).ok()?,
     );
     session
         .sim
-        .force_shield_target(yr_sim::OWNER_PLAYER, cell)
+        .power_target(yr_sim::OWNER_PLAYER, power, cell)
         .then_some(cell)
 }
 
@@ -2203,7 +2226,7 @@ fn beam_house_color(
 
 enum SpritePass<'a> {
     Body,
-    Object(&'a mut [u32], u32),
+    Object(&'a mut [u32], u32, Option<[u8; 3]>),
     Effect(Option<&'a yr_render::MapLighting>),
     Shadow(&'a mut [bool]),
 }
@@ -2319,12 +2342,19 @@ fn blit_samples(
     let pixels = frame.as_chunks_mut::<4>().0;
     for (py, sy) in rows {
         for &(px, sx) in &columns {
-            let src = source[(sy * s.w + sx) as usize];
+            let mut src = source[(sy * s.w + sx) as usize];
             let dst = (py * fw + px) as usize;
             let alpha = src[3];
-            if let SpritePass::Object(ids, id) = &mut pass {
+            if let SpritePass::Object(ids, id, tint) = &mut pass {
                 if alpha != 0 && alpha != yr_render::sprites::SHADOW_ALPHA {
                     ids[dst] = *id;
+                    if let Some(color) = *tint {
+                        // The installed curtain selects no additive colour.
+                        // Darken the body first so even that setting remains visible.
+                        for i in 0..3 {
+                            src[i] = (src[i] / 2).saturating_add(color[i]);
+                        }
+                    }
                 }
             }
             match (alpha, &mut pass) {
@@ -2747,7 +2777,7 @@ fn new_app(gamedir: String, map_name: String, scale: u32) -> App {
         last_title: None,
         announced: false,
         placing: None,
-        force_shield_targeting: false,
+        aiming_power: None,
         sidebar_view: Default::default(),
         service_mode: ServiceMode::None,
         load_path: None,

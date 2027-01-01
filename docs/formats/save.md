@@ -1186,6 +1186,29 @@ same bytes and hash. Loading rejects a charge without a living lab, a
 timer past its rules length, and a shield on a missing building. Restart
 keeps the table the save already had.
 
+## Device clocks (#687)
+
+The optional `powers` table distinguishes older matches from new matches
+with Superweapons on or off, even before construction. It records disabled
+building kinds and one clock definition per supported type. Each definition
+holds its provider kinds, recharge ticks, power and public timer flags and
+positive elapsed ticks by owner. Loading rejects duplicate provider
+assignments, a second shield clock, invalid durations and charge without a
+standing provider. The app also checks every provider and disabled kind
+against the roster. The hash includes these fields under `POWERS01`. The
+setup projection drops the table. A restart keeps the saved switch and
+leaves the table absent for older games. `FSHLD001` is unchanged.
+
+The survey radius is required with a reveal clock and bounded by the
+sight limit. The existing sight layers store the survey result. Firing
+cues last one step and are excluded from saves and hashes.
+
+A curtain clock requires a validated square radius and positive duration.
+`CURTAIN1` covers these settings and the non-empty protection timers by
+object ID. Only live buildings and ground vehicles can hold protection.
+Losing the device leaves the timers running. Reload keeps the remaining
+ticks and omits presentation cues.
+
 ## Build limits (#1815)
 
 A new match stores a `build_limits` table after the setup fingerprint when

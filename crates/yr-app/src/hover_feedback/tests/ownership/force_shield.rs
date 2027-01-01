@@ -629,10 +629,10 @@ fn force_shield_targeting_ends_on_every_selection_and_order_key() {
         let (mut app, _lab, _house) = shield_app();
         charge(&mut app);
         click_shield(&mut app);
-        assert!(app.force_shield_targeting);
+        assert!(app.aiming_power.is_some());
         key(&mut app, code, ElementState::Pressed);
         key(&mut app, code, ElementState::Released);
-        assert!(!app.force_shield_targeting, "{name} left targeting active");
+        assert!(!app.aiming_power.is_some(), "{name} left targeting active");
         assert_eq!(app.attack_move, code == KeyCode::KeyA, "{name}");
         point_cell(&mut app, (22.0, 20.0), SIZE);
         click(&mut app);
@@ -644,7 +644,7 @@ fn force_shield_targeting_ends_on_every_selection_and_order_key() {
         app.pending.clear();
         app.camera.follow = app.selected.first().copied();
         click_shield(&mut app);
-        assert!(app.force_shield_targeting, "{name}");
+        assert!(app.aiming_power.is_some(), "{name}");
         assert!(!app.attack_move, "{name}: attack-move survived the button");
         assert_eq!(app.camera.follow, None, "{name}: the view kept following");
     }
@@ -660,7 +660,7 @@ fn a_right_press_ends_force_shield_targeting_before_any_drag() {
     assert!(!selected.is_empty());
     point_cell(&mut app, (22.0, 20.0), SIZE);
     app.pointer_button(ElementState::Pressed, MouseButton::Right);
-    assert!(!app.force_shield_targeting);
+    assert!(!app.aiming_power.is_some());
     let (x, y) = app.cursor;
     app.pointer_moved((x + 30.0, y + 10.0));
     app.pointer_button(ElementState::Released, MouseButton::Right);
@@ -680,22 +680,22 @@ fn force_shield_targeting_needs_a_charge_that_is_not_already_spent() {
     assert!(fire_pending(&app));
     // The order is waiting for the next tick, so the button still says Ready.
     click_shield(&mut app);
-    assert!(!app.force_shield_targeting, "one charge was aimed twice");
+    assert!(!app.aiming_power.is_some(), "one charge was aimed twice");
     app.tick_session();
-    assert!(!app.force_shield_targeting);
+    assert!(!app.aiming_power.is_some());
 
     // A charge spent some other way ends the targeting too.
     let (mut app, _lab, _house) = shield_app();
     charge(&mut app);
     click_shield(&mut app);
-    assert!(app.force_shield_targeting);
+    assert!(app.aiming_power.is_some());
     app.pending.push(Command::FireForceShield {
         owner: yr_sim::OWNER_PLAYER,
         x: 22,
         y: 20,
     });
     app.tick_session();
-    assert!(!app.force_shield_targeting, "nothing is left to fire");
+    assert!(!app.aiming_power.is_some(), "nothing is left to fire");
     println!("Force Shield targeting needs a charge that is not already spent.");
 }
 
@@ -750,7 +750,7 @@ fn a_live_radar_click_cancels_the_force_shield_and_orders_nothing() {
     let view = (app.view.cam_x, app.view.cam_y);
     click_at(&mut app, radar);
     assert!(app.pending.is_empty(), "{:?}", app.pending);
-    assert!(!app.force_shield_targeting);
+    assert!(!app.aiming_power.is_some());
     assert_eq!((app.view.cam_x, app.view.cam_y), view);
     // The same click is an ordinary radar order once targeting has ended.
     click_at(&mut app, radar);
@@ -846,12 +846,12 @@ fn a_force_shield_press_waits_when_only_one_frame_shows_the_roof() {
             time.set(Some(1.0));
             app.check_click_before_event(&WindowEvent::Occluded(false));
             assert_eq!(app.pending, [PLANT_SHOT]);
-            assert!(!app.force_shield_targeting);
+            assert!(!app.aiming_power.is_some());
         } else {
             // The roof was never confirmed, so the next tick uses bare ground.
             app.tick_session();
             assert!(app.pending.is_empty());
-            assert!(app.force_shield_targeting);
+            assert!(app.aiming_power.is_some());
         }
     }
     println!("A Force Shield press waits for the frame the player saw.");
@@ -866,7 +866,7 @@ fn force_shield_cursor_shows_valid_over_own_building_refused_elsewhere_and_clear
     let hash = app.session.as_ref().unwrap().sim.state_hash();
 
     click_shield(&mut app);
-    assert!(app.force_shield_targeting);
+    assert!(app.aiming_power.is_some());
     for (cell, expected, label) in [
         ((22.0, 20.0), Kind::ForceShield, "own building"),
         ((20.0, 20.0), Kind::ForceShield, "own lab"),
@@ -885,7 +885,7 @@ fn force_shield_cursor_shows_valid_over_own_building_refused_elsewhere_and_clear
     point_cell(&mut app, (22.0, 20.0), SIZE);
     assert_eq!(app.cursor_kind(SIZE), Kind::ForceShield);
     key(&mut app, KeyCode::Escape, ElementState::Pressed);
-    assert!(!app.force_shield_targeting);
+    assert!(!app.aiming_power.is_some());
     assert_ne!(app.cursor_kind(SIZE), Kind::ForceShield);
     assert_ne!(app.cursor_kind(SIZE), Kind::NoForceShield);
 
@@ -894,7 +894,7 @@ fn force_shield_cursor_shows_valid_over_own_building_refused_elsewhere_and_clear
     point_cell(&mut app, (14.0, 14.0), SIZE);
     assert_eq!(app.cursor_kind(SIZE), Kind::NoForceShield);
     click(&mut app);
-    assert!(app.force_shield_targeting);
+    assert!(app.aiming_power.is_some());
     assert_eq!(app.cursor_kind(SIZE), Kind::NoForceShield);
     assert_eq!(app.session.as_ref().unwrap().sim.state_hash(), hash);
     assert_eq!(
@@ -905,7 +905,7 @@ fn force_shield_cursor_shows_valid_over_own_building_refused_elsewhere_and_clear
     point_cell(&mut app, (22.0, 20.0), SIZE);
     assert_eq!(app.cursor_kind(SIZE), Kind::ForceShield);
     click(&mut app);
-    assert!(!app.force_shield_targeting);
+    assert!(!app.aiming_power.is_some());
     assert_ne!(app.cursor_kind(SIZE), Kind::ForceShield);
     assert_ne!(app.cursor_kind(SIZE), Kind::NoForceShield);
 }
@@ -1095,7 +1095,10 @@ fn authored_look_app(duration: u32, include_anim: bool, color_index: Option<i64>
     }
     files.push(("GAWEAP.SHP".into(), bldg(2)));
     files.push(("AMCV.SHP".into(), unit(16)));
-    for id in ["CMIN", "MTNK", "E1", "ENGINEER", "ORCA"] {
+    let mut tank_frames = vec![vec![3; 64]; 8];
+    tank_frames.extend(vec![vec![0; 64]; 8]);
+    files.push(("MTNK.SHP".into(), authored_shp(8, 8, &tank_frames)));
+    for id in ["CMIN", "E1", "ENGINEER", "ORCA"] {
         files.push((format!("{id}.SHP"), unit(8)));
     }
     if include_anim {
@@ -1525,12 +1528,12 @@ fn force_shield_presentation_preserves_simulation_hashes_and_saves() {
     for tick in 0..40 {
         if tick == 10 {
             // Aim over own, enemy and bare ground on the presented app only.
-            presented.force_shield_targeting = true;
+            presented.aiming_power = Some(yr_sim::Power::Shield);
             for cell in [(22.5, 20.5), (14.5, 14.5), (20.5, 20.5)] {
                 point_cell(&mut presented, cell, SIZE);
                 let _ = presented.cursor_kind(SIZE);
             }
-            presented.force_shield_targeting = false;
+            presented.aiming_power = None;
             let fire = Command::FireForceShield {
                 owner: yr_sim::OWNER_PLAYER,
                 x: 22,
@@ -1555,4 +1558,198 @@ fn force_shield_presentation_preserves_simulation_hashes_and_saves() {
             "save bytes diverged on tick {tick}"
         );
     }
+}
+
+#[test]
+fn psychic_reveal_click_uses_the_second_cameo_and_keeps_the_shield() {
+    use yr_sim::{Power, OWNER_PLAYER};
+    let (mut app, _, _) = shield_app();
+    let s = app.session.as_mut().unwrap();
+    let ini = "[BuildingTypes]\n0=GAREFN\n\
+         [GAREFN]\nSuperWeapon=Survey\n\
+         [Survey]\nType=PsychicReveal\nRechargeTime=.003\n\
+         [CombatDamage]\nPsychicRevealRadius=2";
+    let rules = yr_rules::Rules::load(&IniFile::parse(ini), &Default::default());
+    s.sim.configure_powers(&s.kinds, &rules, true);
+    s.sim.enable_exploration(vec![0; s.kinds.len()]);
+    s.power_cameos
+        .insert(Power::Reveal, (60, 48, [17, 83, 115, 255].repeat(60 * 48)));
+    app.sidebar_view.select(sidebar::Category::Defences);
+    charge(&mut app);
+    let (x, y) = sidebar::slot_origin(SIZE.0, 1);
+    let pos = (f64::from(x + 28), f64::from(y + 33));
+    let frame = sidebar_frame(&app);
+    let at = ((y + 33) as usize * SIZE.0 as usize + (x + 28) as usize) * 4;
+    assert_eq!(&frame[at..at + 4], &[17, 83, 115, 255]);
+    click_at(&mut app, pos);
+    assert_eq!(app.aiming_power, Some(Power::Reveal));
+    app.escape_command_or_pause();
+    assert_eq!(app.aiming_power, None);
+    click_at(&mut app, pos);
+    point_cell(&mut app, (16.5, 16.5), SIZE);
+    click(&mut app);
+    assert!(matches!(
+        app.pending.as_slice(),
+        [Command::FirePower {
+            power: Power::Reveal,
+            owner: OWNER_PLAYER,
+            ..
+        }]
+    ));
+    click_at(&mut app, pos);
+    assert_eq!(app.aiming_power, None);
+    app.tick_session();
+    let sim = &app.session.as_ref().unwrap().sim;
+    assert_eq!(sim.power_shots().len(), 1);
+    assert!(sim.force_shield_ready(OWNER_PLAYER));
+}
+
+#[test]
+fn iron_curtain_changes_bodies_without_changing_pick_ids() {
+    use yr_sim::Power;
+    let (mut app, house) = authored_look_app(20, false, None);
+    let session = app.session.as_mut().unwrap();
+    let ini = "[BuildingTypes]\n0=GAPOWR\n\
+         [GAPOWR]\nSuperWeapon=Ward\n\
+         [Ward]\nType=IronCurtain\nRechargeTime=.003\nRange=1.4\n\
+         [CombatDamage]\nIronCurtainDuration=3";
+    let rules = yr_rules::Rules::load(&IniFile::parse(ini), &Default::default());
+    session.sim.configure_powers(&session.kinds, &rules, true);
+    let tank = session.sim.next_id_peek();
+    let kind = session.kinds.iter().position(|s| s == "MTNK").unwrap() as u16;
+    session.step(&[
+        Command::Spawn {
+            kind,
+            x: Fix::from_int(21) + Fix::from_raw(128),
+            y: Fix::from_int(20) + Fix::from_raw(128),
+            loco: yr_sim::terrain::Loco::Track,
+            speed: Fix::ONE,
+            hp: 100,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: tank,
+            owner: yr_sim::OWNER_PLAYER,
+        },
+    ]);
+    charge(&mut app);
+    app.sidebar_view.select(sidebar::Category::Defences);
+    app.center_world_at((21.5, 20.5), (SIZE.0 - SIDEBAR_W, SIZE.1));
+    let samples = |app: &App| {
+        [(22.5, 20.5), (21.5, 20.5)].map(|cell| {
+            let color = pixel_at_cell(app, cell, (0, 0));
+            let px = app.map.as_ref().unwrap().cell_to_px(cell.0, cell.1);
+            let (x, y) = app.camera.screen_point(&app.view, px);
+            (
+                color,
+                app.object_hits.borrow().at(app, (x.into(), y.into())),
+            )
+        })
+    };
+    let before = samples(&app);
+    assert_eq!(before.map(|p| p.1), [Some(house), Some(tank)]);
+    let mut control = app.session.as_ref().unwrap().sim.clone();
+    control.step(&[]);
+    let (x, y) = sidebar::slot_origin(SIZE.0, 1);
+    click_at(&mut app, (f64::from(x + 30), f64::from(y + 20)));
+    assert_eq!(app.aiming_power, Some(Power::Curtain));
+    point_cell(&mut app, (22.5, 20.5), SIZE);
+    click(&mut app);
+    app.tick_session();
+    std::mem::swap(&mut app.session.as_mut().unwrap().sim, &mut control);
+    assert_eq!(samples(&app), before);
+    capture(&app, "curtain-before");
+    std::mem::swap(&mut app.session.as_mut().unwrap().sim, &mut control);
+    let after = samples(&app);
+    for ((color, id), (tinted, pick)) in before.into_iter().zip(after) {
+        assert_eq!(pick, id);
+        assert_eq!(tinted, [color[0] / 2, color[1] / 2, color[2] / 2, 255]);
+    }
+    capture(&app, "curtain-covered");
+    for _ in 0..3 {
+        app.tick_session();
+    }
+    assert_eq!(samples(&app), before);
+}
+
+#[test]
+fn public_powers_warn_off_tab_and_scroll_past_two_clickable_slots() {
+    use yr_sim::{Power, OWNER_ENEMY, OWNER_PLAYER};
+    let mut app = defence_app(8);
+    let s = app.session.as_mut().unwrap();
+    let rules = yr_rules::Rules::load(
+        &IniFile::parse(
+            "[BuildingTypes]\n0=GAREFN\n1=Post\n2=Station\n\
+        [GAREFN]\nSuperWeapon=Survey\n[Post]\nSuperWeapon=Cover\n[Station]\nSuperWeapon=Storm\n\
+        [Survey]\nType=PsychicReveal\nRechargeTime=.003\n\
+        [Cover]\nType=IronCurtain\nRange=1.4\nShowTimer=yes\nRechargeTime=.003\n\
+        [Storm]\nType=LightningStorm\nShowTimer=yes\nRechargeTime=1\n\
+        [CombatDamage]\nIronCurtainDuration=3\nPsychicRevealRadius=2",
+        ),
+        &Default::default(),
+    );
+    s.kinds.extend(["Post".into(), "Station".into()]);
+    s.sim.enable_exploration(vec![0; s.kinds.len()]);
+    s.sim.configure_powers(&s.kinds, &rules, true);
+    s.power_labels.insert(Power::Storm, "Storm".into());
+    s.power_labels.insert(Power::Curtain, "Cover".into());
+    place(&mut app, "Post", (13, 14), 1000);
+    let s = app.session.as_mut().unwrap();
+    let kind = s.kinds.iter().position(|k| k == "Station").unwrap() as u16;
+    let device = s.sim.next_id_peek();
+    s.step(&[Command::PlaceBuilding {
+        kind,
+        x: 10,
+        y: 10,
+        w: 1,
+        h: 1,
+        hp: 100,
+        power: 0,
+        armor: 0,
+        owner: OWNER_ENEMY,
+        role: yr_sim::Role::Combat,
+    }]);
+    assert!(s.sight().contact(device).is_some());
+    assert!(s
+        .sim
+        .power_warnings()
+        .contains(&(Power::Storm, OWNER_ENEMY)));
+    assert_eq!(s.sim.public_timers().len(), 2);
+    assert!(!s.sim.power_ready(OWNER_PLAYER, Power::Storm));
+    let world = |app: &App| {
+        sidebar_frame_on(app, sidebar::Category::Vehicles)
+            .as_chunks::<{ SIZE.0 as usize * 4 }>()
+            .0
+            .iter()
+            .flat_map(|row| row[..(SIZE.0 - SIDEBAR_W) as usize * 4].iter().copied())
+            .collect::<Vec<_>>()
+    };
+    if std::env::var_os("OPENYR_WORLD_FEEDBACK_PROOF").is_some() {
+        app.map.as_mut().unwrap().rgba = [30, 40, 30, 255].repeat(1600 * 1200);
+        app.sidebar_view.select(sidebar::Category::Defences);
+        capture(&app, "device-clock");
+    }
+    let announced = world(&app);
+    assert!(announced.iter().any(|&b| b != 0));
+    charge(&mut app);
+    let s = app.session.as_ref().unwrap();
+    let mut view: sidebar::View = sidebar::Category::Defences.into();
+    let powers: Vec<_> = sidebar::entries(s, sidebar::Category::Defences)
+        .filter_map(|e| match e {
+            sidebar::Entry::Power(p) => Some(p),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(powers, [Power::Shield, Power::Reveal, Power::Curtain]);
+    assert!(view.scroll(s, 352, 1));
+    assert_eq!(
+        sidebar::power_at(SIZE.0, 352, s, view, shield_pos()),
+        Some(Power::Curtain)
+    );
+    let s = app.session.as_mut().unwrap();
+    s.step(&[Command::Destroy { id: device }]);
+    assert!(s.sim.power_warnings().is_empty());
+    assert_eq!(s.sim.public_timers().len(), 1);
+    assert_ne!(world(&app), announced);
 }

@@ -230,11 +230,13 @@ impl Sim {
         if air != profile.airburst {
             return;
         }
+        let covered = |id| self.powers.as_ref().is_some_and(|p| p.covers(id));
         for u in &mut self.units {
             if u.id != target
                 && u.hp > 0
                 && (u.loco == Loco::Fly) == air
                 && skip_owner != Some(u.owner)
+                && !covered(u.id)
             {
                 let damage = profile.damage_at(centre, (u.x, u.y), u.armor);
                 Self::hit_unit(&mut self.events, &self.veterancy, u, damage, origin);
@@ -245,7 +247,12 @@ impl Sim {
         }
         let shield = &self.force_shield;
         for b in &mut self.buildings {
-            if b.id != target && b.hp > 0 && !shield.blocks(b.id) && skip_owner != Some(b.owner) {
+            if b.id != target
+                && b.hp > 0
+                && !shield.blocks(b.id)
+                && skip_owner != Some(b.owner)
+                && !covered(b.id)
+            {
                 let damage = profile.damage_at(centre, nearest_cell(b, centre), b.armor);
                 Self::hit_building(&mut self.events, b, damage, origin);
             }

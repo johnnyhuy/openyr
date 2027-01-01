@@ -46,6 +46,7 @@ mod force_shield;
 mod native;
 mod overpower;
 pub mod path;
+mod powers;
 mod primary;
 mod prism;
 pub mod production;
@@ -70,6 +71,7 @@ pub use fix::Fix;
 pub use force_shield::ShieldShot;
 pub use garrison::{GarrisonFireRules, GarrisonType};
 pub use movement::INFANTRY_OFFSETS;
+pub use powers::{Power, PowerShot, PowerTimer};
 pub use production::{BuildOrder, BuildingSpec, Factory, Product, SlaveSpec, UnitSpec};
 pub use rng::Rng;
 pub use service::RepairSpec;
@@ -309,6 +311,12 @@ pub enum Command {
     /// cell is on the map. A refused order keeps the charge.
     FireForceShield {
         owner: u8,
+        x: u16,
+        y: u16,
+    },
+    FirePower {
+        owner: u8,
+        power: Power,
         x: u16,
         y: u16,
     },
@@ -847,6 +855,8 @@ pub struct Sim {
     /// Saves without this table leave buildings unshielded.
     #[serde(default, skip_serializing_if = "force_shield::ForceShield::empty")]
     force_shield: force_shield::ForceShield,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    powers: Option<powers::Powers>,
     /// Saves without this table keep unlimited construction.
     #[serde(default, skip_serializing_if = "build_limit::BuildLimits::empty")]
     build_limits: build_limit::BuildLimits,
@@ -963,6 +973,7 @@ impl Sim {
             overpower: Default::default(),
             gattlings: Default::default(),
             force_shield: Default::default(),
+            powers: None,
             build_limits: Default::default(),
             splits: Default::default(),
             suicides: Default::default(),
@@ -1044,6 +1055,7 @@ impl Sim {
     pub fn step_with_player_sight(&mut self, commands: &[Command], sight: PlayerSight) {
         let legacy = self.rng.is_legacy();
         self.force_shield_begin();
+        self.powers_begin();
         for u in &mut self.units {
             u.advance_stance();
         }
@@ -1377,6 +1389,7 @@ impl Sim {
                     self.forget_refinery(id);
                     self.units.retain(|u| u.id != id);
                 }
+                Command::FirePower { owner, power, x, y } => self.fire_power(owner, power, (x, y)),
                 Command::FireForceShield { owner, x, y } => {
                     self.fire_force_shield(owner, (x, y));
                 }
@@ -1589,6 +1602,7 @@ impl Sim {
         self.evacuate_damaged_garrisons();
         self.resolve_death_explosions();
         self.force_shield_phase();
+        self.powers_phase();
         self.refresh_exploration();
         self.forget_dropped_targets();
         self.tick += 1;
@@ -2721,6 +2735,9 @@ impl Sim {
                 flight_from,
             });
         }
+        if self.curtain_ticks(target) > 0 {
+            return centre;
+        }
         if let Some(u) = self.units.iter_mut().find(|x| x.id == target) {
             Self::hit_unit(&mut self.events, &self.veterancy, u, damage, origin);
         } else if !self.force_shield.blocks(target) {
@@ -2738,29 +2755,32 @@ impl Sim {
         damage: i64,
         origin: Option<ShotOrigin>,
     ) {
-        let target = u.id;
         if u.hp > 0 && damage > 0 {
-            let damage = ranks.absorbed(u, damage);
-            u.hp -= damage;
-            events.push(Event::Hit {
+            Self::damage_unit(events, u, ranks.absorbed(u, damage), origin);
+        }
+    }
+
+    fn damage_unit(events: &mut Vec<Event>, u: &mut Unit, damage: i64, origin: Option<ShotOrigin>) {
+        let target = u.id;
+        u.hp -= damage;
+        events.push(Event::Hit {
+            target,
+            damage,
+            building_owner: None,
+        });
+        if u.role == Role::Harvester {
+            events.push(Event::HarvesterDamaged { owner: u.owner });
+        }
+        if u.hp <= 0 {
+            events.push(Event::FatalHit {
                 target,
-                damage,
-                building_owner: None,
+                kind: u.kind,
+                owner: u.owner,
+                facing: u.facing,
+                x: u.x,
+                y: u.y,
+                origin,
             });
-            if u.role == Role::Harvester {
-                events.push(Event::HarvesterDamaged { owner: u.owner });
-            }
-            if u.hp <= 0 {
-                events.push(Event::FatalHit {
-                    target,
-                    kind: u.kind,
-                    owner: u.owner,
-                    facing: u.facing,
-                    x: u.x,
-                    y: u.y,
-                    origin,
-                });
-            }
         }
     }
 
