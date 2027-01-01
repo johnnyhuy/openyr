@@ -8,14 +8,15 @@ use yr_rules::Rules;
 type Offset = (Fix, Fix);
 
 impl Sim {
-    /// New matches keep the weapons that need no aim, by source. Older
-    /// matches have no such list and their guns point at once.
+    /// New matches keep the weapons that need no aim, by source. The missile
+    /// an elite launches has a source of its own. Older matches have no such
+    /// list and their guns point at once.
     pub fn configure_vehicle_aim(&mut self, rules: &Rules) {
         if let Some(VehicleTiming::Field { free_aim, .. }) = &mut self.vehicle_turn_rates {
             *free_aim = Some(
                 (rules.weapons.iter())
                     .filter(|w| w.omni_fire)
-                    .map(|w| w.source_id())
+                    .flat_map(|w| [false, true].map(|elite| w.source_id_for(elite)))
                     .collect(),
             );
         }

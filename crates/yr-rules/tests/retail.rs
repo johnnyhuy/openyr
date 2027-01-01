@@ -866,18 +866,27 @@ fn installed_vehicles_have_these_turrets_turn_rates_and_weapons_without_aim() {
         .map(|w| w.id.as_str())
         .collect();
     free.sort_unstable();
-    println!("{free:?}");
-    for id in [
-        "Medusa",
-        "DredLauncher",
-        "MultipleMindControlTank",
-        "HornetLauncher",
-    ] {
-        assert!(free.contains(&id), "{id}");
-    }
-    for id in ["120mm", "V3Launcher", "HoverMissile", "GrandCannonWeapon"] {
-        assert!(!free.contains(&id), "{id}");
-    }
+    assert_eq!(
+        free,
+        [
+            "ASWLauncher",
+            "BlackHawkCannon",
+            "BlackHawkCannonE",
+            "BlimpBomb",
+            "BlimpBombE",
+            "BlimpBombEffect",
+            "ChaosAttack",
+            "CruiseLauncher",
+            "DiskDrain",
+            "DiskLaser",
+            "DiskLaserE",
+            "DredLauncher",
+            "HornetLauncher",
+            "Medusa",
+            "MedusaE",
+            "MultipleMindControlTank",
+        ]
+    );
     // No structure has one, so the guns of structures need no such list.
     let primary = |id: &str| r.techno(id).and_then(|t| t.primary.clone());
     for id in ["GTGCAN", "NALASR", "NASAM", "NAFLAK", "GAPILL", "YAGGUN"] {
