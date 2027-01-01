@@ -495,7 +495,7 @@ pub enum Event {
     HarvesterDamaged {
         owner: u8,
     },
-    /// A harvester finished unloading; `total` is the sim credit pool.
+    /// A harvester delivered `value` in cargo; `total` is the capped credit pool.
     Unloaded {
         id: u32,
         value: i64,
@@ -852,9 +852,9 @@ struct Economy {
 }
 
 impl Economy {
-    /// Pay back an order, up to the most a save can hold.
-    fn refund(&mut self, paid: i64) {
-        self.credits = self.credits.saturating_add(paid).min(save::MAX_STAT);
+    /// Add credits up to the most a save can hold.
+    fn add_credits(&mut self, amount: i64) {
+        self.credits = self.credits.saturating_add(amount).min(save::MAX_STAT);
     }
 }
 
@@ -1330,7 +1330,7 @@ impl Sim {
                     let economy = self.economies.entry(OWNER_PLAYER).or_default();
                     if let Some(event) = production::apply(&mut economy.production, *cmd) {
                         if let Event::ProductionCancelled { refund } = event {
-                            economy.refund(refund);
+                            economy.add_credits(refund);
                         }
                         self.events.push(event);
                     }
@@ -1718,7 +1718,7 @@ impl Sim {
                     } else {
                         let value = self.units[i].cargo;
                         let economy = self.economies.entry(self.units[i].owner).or_default();
-                        economy.credits += value;
+                        economy.add_credits(value);
                         self.units[i].cargo = 0;
                         self.units[i].bails = 0;
                         self.units[i].refinery = None;
@@ -2617,7 +2617,7 @@ impl Sim {
         if let Some(Event::ProductionCancelled { refund }) =
             production::apply(&mut economy.production, cancel)
         {
-            economy.refund(refund);
+            economy.add_credits(refund);
         }
     }
 

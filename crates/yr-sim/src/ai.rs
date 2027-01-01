@@ -391,7 +391,10 @@ impl SkirmishAi {
                 .iter()
                 .any(|b| b.owner == self.owner && b.role == Role::Refinery)
         {
-            sim.set_credits_of(self.owner, sim.credits_of(self.owner).saturating_add(150));
+            sim.economies
+                .entry(self.owner)
+                .or_default()
+                .add_credits(150);
         }
         if base_alive {
             let mut plan = self.base_plan.take();
@@ -1773,6 +1776,39 @@ mod tests {
             credits + 150,
             "legacy economy-lite remains available without a harvester"
         );
+    }
+
+    #[test]
+    fn fallback_income_credits_respect_save_limit() {
+        let limit = crate::save::MAX_STAT;
+        for (starting, expected) in [(1_000, 1_150), (limit - 50, limit)] {
+            let mut sim = scenario();
+            sim.set_ai(Some(SkirmishAi::new(E, P, Vec::new())));
+            sim.set_credits_of(E, starting);
+            sim.tick = 150;
+            sim.step(&[]);
+            let saved = sim.save_bytes();
+            println!(
+                "Computer income on tick 150: {} credits, {}",
+                sim.credits_of(E),
+                saved
+                    .as_ref()
+                    .map_or_else(ToString::to_string, |_| "saved".into()),
+            );
+            assert_eq!(sim.credits_of(E), expected);
+            assert_eq!(sim.credits_of(P), 1_000);
+            let bytes = saved.unwrap();
+            let mut restored = Sim::from_save_bytes(&bytes).unwrap();
+            assert_eq!(sim.state_hash(), restored.state_hash());
+            assert_eq!(bytes, restored.save_bytes().unwrap());
+            while sim.tick() <= 300 {
+                sim.step(&[]);
+                restored.step(&[]);
+            }
+            assert_eq!(sim.credits_of(E), (expected + 150).min(limit));
+            assert_eq!(sim.state_hash(), restored.state_hash());
+            assert_eq!(sim.save_bytes().unwrap(), restored.save_bytes().unwrap());
+        }
     }
 
     fn scenario() -> Sim {

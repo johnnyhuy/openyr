@@ -3691,6 +3691,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       come first. Older saves stay as they were. When it builds, where and
       how it pays are OpenYR choices that have not been compared with the
       original (`docs/formats/ai.md`).
+- [x] Keep earned credits within the save limit (#1832). Deliveries and
+      computer substitute income cap each owner's balance at 2,147,483,647.
+      Authored tests verify the full delivery, reload and continuation
+      (`docs/formats/save.md`).
 - [x] Send a computer's idle miners to harvest in new matches (#1826).
       The look runs every 150 ticks and goes through the player's harvest
       order. Older saves keep their bytes and hashes and send none.
