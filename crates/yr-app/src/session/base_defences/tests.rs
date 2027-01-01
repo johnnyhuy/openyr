@@ -220,6 +220,7 @@ fn armed(changes: &str) -> (Vec<String>, Option<Vec<String>>) {
                 base_normal: false,
                 free_unit: None,
                 slaves: None,
+                water_bound: false,
             }),
         }
     });

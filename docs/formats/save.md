@@ -53,18 +53,19 @@ yard uses the vehicle's existing target and route fields. Selection and
 pending mouse clicks stay local to the window.
 
 The optional number `roster` says which list of units the match offers
-(#1814). New matches write 4, which adds the Yuri Clone and the Master Mind
-(#964) after the V3 Launcher, Terrorist and Demolition Truck of roster 3, the
-four infantry types of roster 2 and the seven vehicles of roster 1. Without
-`roster` the match has the list from before #1814, and it stays absent when
-the save is written again. Rosters 1 to 3 keep their number when written
-again. The list sets the kind number of every unit
-and is part of the setup key, so the loader reads it first and rebuilds that
-list. It makes no extra attempt for any other list. Versions 1 to 3 have no
-configuration and always mean the first list. A new match therefore writes
-version 4 or 5 even with every other setting at its version 3 value. A number
-above 4 is refused as a newer save, and an OpenYR from before #1814 refuses
-the field.
+(#1814). New matches write 5, which adds the three shipyards (`GAYARD`,
+`NAYARD`, `YAYARD`) and the first ship per side (`DEST`, `SUB`, `BSUB`,
+#1850) after the Yuri Clone and Master Mind of roster 4 (#964), the V3
+Launcher, Terrorist and Demolition Truck of roster 3, the four infantry
+types of roster 2 and the seven vehicles of roster 1. Without `roster` the
+match has the list from before #1814, and it stays absent when the save is
+written again. Rosters 1 to 4 keep their number when written again. The list
+sets the kind number of every unit and is part of the setup key, so the
+loader reads it first and rebuilds that list. It makes no extra attempt for
+any other list. Versions 1 to 3 have no configuration and always mean the
+first list. A new match therefore writes version 4 or 5 even with every
+other setting at its version 3 value. A number above 5 is refused as a newer
+save, and an OpenYR from before #1814 refuses the field.
 
 Only roster 2 and later lists carry `PrerequisiteOverride`, and a sidebar
 definition without one omits the field. Rosters 0 and 1 ignore the setting on
@@ -1280,3 +1281,23 @@ the sight table or session roster, sources with no active capability, a
 `powered` flag on a source with neither gap nor sensor radius, radii above
 127, and an `online` bitmask that does not match the standing satellite
 controllers. Restart keeps whether the loaded save configured vision.
+
+## Shipyards and naval targeting (#1850)
+
+`BuildingSpec` adds an optional `water_bound` flag (default `false`, omitted
+when false, hashed under tag `WATERBLD` when true). `Role::Shipyard` and
+`Factory::Naval` are appended after prior enum variants so existing ordinals
+stay unchanged. `Factory::Naval` orders must carry `Product::Unit`, and
+shipyard rally points validate water passability for `Loco::Ship`.
+
+New matches store an optional `naval` table (`NavalRules`, keyed by kind in
+`BTreeMap` order) after the setup fingerprint. Each entry stores `naval`,
+`underwater`, `organic`, `unnatural`, `hover`, `naval_targeting` (0..=6),
+`land_targeting` (0..=2) and an optional direct-fire `secondary` weapon.
+When the table is empty it is omitted from saves and hashes, preserving
+bytes, state hash, setup key and unrestricted targeting on older saves. When
+present, `naval` is hashed under tag `NAVALRU1` and cleared in
+`setup_fingerprint_bytes`. Loading rejects empty default profiles,
+`naval_targeting` above 6, `land_targeting` above 2, secondary weapons on
+profiles that cannot request a secondary, and invalid weapon fields. Restart
+keeps whether the loaded save configured naval targeting.

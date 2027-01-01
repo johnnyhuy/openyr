@@ -6431,6 +6431,15 @@ target = "yr-app --lib"
 test = "changed_rules_can_withdraw_or_deduplicate_roster_3_types"
 
 [[scenario]]
+scope = "A map that withdraws a shipyard offers no ship that needs it, for that side only"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "a_map_that_withdraws_a_shipyard_withdraws_its_ship"
+
+[[scenario]]
 scope = "Installed rules offer V3 Launcher, Terrorist and Demolition Truck to the right countries with icons and reachable prerequisites"
 state = "implemented"
 issue = 1814
@@ -6966,3 +6975,148 @@ issue = 1848
 groups = ["save-load", "determinism"]
 target = "yr-sim --lib"
 test = "vision_save_validation_and_legacy_compatibility"
+
+[[scenario]]
+scope = "Water-bound shipyards require all-water flat footprints within adjacency and reject mixed land, overlays, ramps or occupying ships. Original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["determinism", "save-load"]
+target = "yr-sim --lib"
+test = "water_yard_placement_requires_all_water_within_adjacency"
+
+[[scenario]]
+scope = "Shipyards host the naval production queue, accept water rally points, release ships into water exits and preserve save state on every tick. Original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "shipyard_produces_ship_into_water_rallies_and_saves_every_tick"
+
+[[scenario]]
+scope = "Landlocked shipyards hold completed ships instead of exiting onto land"
+state = "implemented"
+issue = 1850
+groups = ["determinism", "save-load"]
+target = "yr-sim --lib"
+test = "landlocked_shipyard_refuses_to_exit_ship_onto_land"
+
+[[scenario]]
+scope = "Typhoon Sub, Boomer, Destroyer, Aegis, Hydrofoil and a tank fire only at the targets on land, water and in the air that NavalTargeting and LandTargeting allow them, with the right weapon. Original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat", "determinism"]
+target = "yr-sim --lib"
+test = "sub_bsub_aegis_dest_and_hyd_respect_naval_and_land_targeting"
+
+[[scenario]]
+scope = "Every value of NavalTargeting and LandTargeting chooses the weapon ModEnc lists, by the cell the target is on, with values outside the list acting like 5. Original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "land_and_naval_targeting_choose_the_weapon_modenc_lists"
+
+[[scenario]]
+scope = "Tanya, the SEALs and Boris fire their guns at ships as long as their charges and flares do not exist"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_gunman_without_a_charge_fires_at_ships"
+
+[[scenario]]
+scope = "A target on a beach cell counts as one on water"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_target_on_the_beach_counts_as_one_on_water"
+
+[[scenario]]
+scope = "LandTargeting=2 keeps a Boomer from firing at land without an order. Original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_boomer_waits_for_an_order_before_it_shells_the_land"
+
+[[scenario]]
+scope = "A match saves and loads when the target of a second-weapon burst has walked ashore between two shots"
+state = "implemented"
+issue = 1850
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_match_saves_when_the_target_of_a_burst_walks_ashore"
+
+[[scenario]]
+scope = "A computer's tanks fire at a ship within range and do not follow one out to sea. Original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_computers_tanks_do_not_follow_ships_out_to_sea"
+
+[[scenario]]
+scope = "Ships and shipyards leave the setup key of older matches alone"
+state = "implemented"
+issue = 1850
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "ships_and_shipyards_leave_the_setup_key_of_older_matches_alone"
+
+[[scenario]]
+scope = "A ship that the map puts down stays a vehicle in an older match, which keeps its setup key"
+state = "implemented"
+issue = 1850
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "an_older_match_keeps_the_ships_of_its_map_as_they_were"
+
+[[scenario]]
+scope = "Boomer fires torpedoes at ships on water and cruise missiles at land targets beyond minimum range while saving cleanly on every tick. Original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "bsub_fires_torpedo_at_ship_and_cruise_missile_at_land_saving_every_tick"
+
+[[scenario]]
+scope = "Naval secondary weapons fire bursts cleanly and validate mid-burst saves on every tick"
+state = "implemented"
+issue = 1850
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "naval_secondary_weapon_fires_mid_burst_and_saves_every_tick"
+
+[[scenario]]
+scope = "Older saves without naval targeting keep original bytes, hash, setup key and unrestricted targeting, while hostile naval profiles fail validation"
+state = "implemented"
+issue = 1850
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "old_save_without_naval_rules_keeps_unrestricted_targeting_and_bytes"
+
+[[scenario]]
+scope = "Restarting a saved match preserves whether naval targeting rules were active"
+state = "implemented"
+issue = 1850
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_the_saved_naval_rules"
+
+[[scenario]]
+scope = "Installed Allied, Soviet and Yuri shipyards and first ships build on a water map, obey naval targeting, and stay out of the sidebar on a map that switches them off"
+state = "implemented"
+issue = 1850
+groups = ["combat", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_sub_destroyer_and_boomer_obey_naval_and_land_targeting"

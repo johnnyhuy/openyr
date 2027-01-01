@@ -2248,6 +2248,7 @@ fn installed_build_limits_cover_all_rules_entries_and_cap_structure_and_yuri_pri
             base_normal: true,
             free_unit: None,
             slaves: None,
+            water_bound: false,
         }),
         cost: 2500,
         ticks: 2,

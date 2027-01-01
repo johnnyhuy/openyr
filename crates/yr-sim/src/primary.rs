@@ -13,7 +13,10 @@ impl Building {
     pub fn accepts_rally(&self) -> bool {
         self.owner == OWNER_PLAYER
             && self.hp > 0
-            && matches!(self.role, Role::Barracks | Role::WarFactory)
+            && matches!(
+                self.role,
+                Role::Barracks | Role::WarFactory | Role::Shipyard
+            )
     }
 
     pub fn factory(&self) -> Option<Factory> {
@@ -72,10 +75,10 @@ impl Sim {
         {
             return false;
         }
-        let loco = if b.role == Role::Barracks {
-            Loco::Foot
-        } else {
-            Loco::Track
+        let loco = match b.role {
+            Role::Barracks => Loco::Foot,
+            Role::Shipyard => Loco::Ship,
+            _ => Loco::Track,
         };
         self.terrain
             .as_ref()

@@ -70,6 +70,7 @@ fn yard_pair(health: u16, session: Session) -> App {
             base_normal: true,
             free_unit: None,
             slaves: None,
+            water_bound: false,
         },
     };
     s.sim = yr_sim::Sim::new(42);
@@ -346,6 +347,7 @@ fn primary_yard_change_preserves_payment_and_keeps_both_cranes_idle() {
             base_normal: true,
             free_unit: None,
             slaves: None,
+            water_bound: false,
         });
         sim.step(&[Command::Produce {
             kind: 1,

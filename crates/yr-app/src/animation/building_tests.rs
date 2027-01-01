@@ -70,6 +70,7 @@ fn shared_building_state_matches_independent_queries_through_host_churn() {
         base_normal: true,
         free_unit: None,
         slaves: None,
+        water_bound: false,
     });
     sim.set_credits(50);
     sim.step(&[Command::Produce {

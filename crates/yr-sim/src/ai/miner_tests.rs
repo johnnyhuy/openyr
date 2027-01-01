@@ -161,6 +161,7 @@ fn busy_miners_are_not_disturbed() {
             base_normal: true,
             free_unit: None,
             slaves: None,
+            water_bound: false,
         },
     }));
     let enslaved = idle_miner(&mut sim, (18, 9), E);

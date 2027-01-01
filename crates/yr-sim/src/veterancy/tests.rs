@@ -616,6 +616,7 @@ fn camp(id: u32) -> [Command; 2] {
             base_normal: false,
             free_unit: None,
             slaves: None,
+            water_bound: false,
         },
     };
     let pack = Command::Undeploy {

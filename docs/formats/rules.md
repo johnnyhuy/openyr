@@ -2978,3 +2978,87 @@ either endpoint. `DetectDisguise` waits for disguises, `HasRadialIndicator`
 and `ConcentricRadialIndicator` are not drawn yet, and the `[PSIWARN]`
 impact warning waits for `MultiMissile` firing. None of these three
 structures has been compared against the original game yet.
+
+## Shipyards, first ships and naval targeting (#1850)
+
+New matches at roster 5 append the three naval shipyards (`GAYARD`, `NAYARD`,
+`YAYARD`) and the first surface or submerged ship for each side (`DEST`,
+`SUB`, `BSUB`). Earlier rosters omit them and keep their slot indices,
+setup fingerprints, save bytes and hashes unchanged.
+
+### Water placement and naval factories (`WaterBound=`, `Naval=`, `SpeedType=`, `Factory=`)
+
+[ModEnc on WaterBound](https://modenc.renegadeprojects.com/WaterBound),
+[ModEnc on Naval](https://modenc.renegadeprojects.com/Naval),
+[ModEnc on SpeedType](https://modenc.renegadeprojects.com/SpeedType),
+[ModEnc on Factory](https://modenc.renegadeprojects.com/Factory),
+[ModEnc on Adjacent](https://modenc.renegadeprojects.com/Adjacent) and
+[ModEnc on BaseNormal](https://modenc.renegadeprojects.com/BaseNormal) settle
+these rules:
+
+- `WaterBound=yes` or `Naval=yes` on a building restricts placement to tiles
+  whose `Float` speed percentage is above 0 and ignores `Buildable`. On the
+  installed land rules only water tiles satisfy this, and every footprint
+  cell must be flat and free of overlays, buildings and non-air units.
+- `Adjacent=12` and `BaseNormal=no` on all three shipyards allow placement on
+  water up to 12 cells away from owned `BaseNormal=yes` structures without
+  extending the build area from the shipyard itself.
+- `Factory=UnitType` with `Naval=yes` hosts the naval production queue
+  (`Role::Shipyard`, `Factory::Naval`) separately from the land War Factory
+  (`Role::WarFactory`, `Factory::Vehicle`). Shipyards accept water rally
+  points and primary-factory selection.
+- Vehicles with `Naval=yes` and `SpeedType=Float` use `Loco::Ship`, routing
+  only over water and exiting a shipyard into a free water cell. A landlocked
+  shipyard holds its completed ship instead of exiting onto land.
+- Industrial Plant `UnitsCostBonus` discounts `Factory::Naval` orders as well
+  as `Factory::Vehicle` orders because ships belong to `VehicleTypes`.
+- The game does not look for water when it fills the sidebar. A map switches
+  the three shipyards off in its own rules, with a `TechLevel` of -1, 11 or
+  12 ([a modding forum](https://bbs.ra2diy.com/forum.php?mod=viewthread&tid=20433)
+  says so). Of the 91 installed maps in the skirmish list, 27 of the 29
+  without room for a shipyard do that, and so do 15 with a pond. OpenYR
+  follows the map. The other two maps, `XEB1.MAP` and `MonumentValley.MAP`,
+  offer a shipyard that has nowhere to go.
+- Those maps say nothing of the ships. OpenYR lists a unit before its
+  building stands, so it leaves out a ship when the map withdraws the shipyard
+  the ship needs.
+
+### Naval and land targeting (`NavalTargeting=`, `LandTargeting=`, `Underwater=`, `Organic=`, `Unnatural=`)
+
+[ModEnc on NavalTargeting](https://modenc.renegadeprojects.com/NavalTargeting),
+[ModEnc on LandTargeting](https://modenc.renegadeprojects.com/LandTargeting),
+[ModEnc on Underwater](https://modenc.renegadeprojects.com/Underwater),
+[ModEnc on Organic](https://modenc.renegadeprojects.com/Organic) and
+[ModEnc on Unnatural](https://modenc.renegadeprojects.com/Unnatural) settle
+these rules:
+
+- Air targets bypass `LandTargeting` and `NavalTargeting` and stay under
+  projectile `AA`/`AG` selection (`TargetRules`), so AA units such as `AEGIS`
+  (`LandTargeting=1`, `NavalTargeting=6`) and `HYD` still fire at aircraft.
+- `Organic` defaults to `true` on `InfantryTypes` and `false` elsewhere.
+- The cell under the target decides which of the two keys counts.
+  `NavalTargeting` is for a target on water or beach and `LandTargeting` for
+  every other one, a ship on dry land included.
+- `LandTargeting=0` allows land targets and `1` forbids them (`SUB`,
+  `AEGIS`). `2` fires the second weapon at them, and only on an order
+  (`BSUB`, whose missiles need 8 cells of distance).
+- `NavalTargeting=0` forbids targets under water and `1` wants the second
+  weapon for them. Nothing dives yet, so a submarine is always on the
+  surface, where every weapon may hit it. `1` then falls back to the first
+  weapon when there is no second one that works, which is the case for `DEST`
+  until its aircraft fly. `2` allows nothing but submarines. `3` fires the
+  second weapon at `Organic=yes` and `Unnatural=yes` targets. `4` fires the
+  first weapon at organic targets and hovercraft and sets a charge on
+  everything else. Nobody sets charges yet, so the guns of Tanya, the SEALs
+  and Boris stand in. `5` fires the first weapon at all of them (`SUB`) and `6`
+  forbids all of them (`AEGIS`, dogs, Flak Cannon).
+- ModEnc lists no 7 and says that other values act like 5. `BSUB` has a 7.
+- Secondary weapons with `Inviso=yes` and no bullet, laser or electric bolt
+  profile (such as `Sapper`, `Flare` and `VirtualScanner`) are not resolved as
+  direct-fire naval secondaries in this slice. Missile secondaries stay in
+  `Launchers`.
+
+Ship turn and travel timing, diving and sensor detection, Giant Squid grabs,
+hover transports, Carrier and Destroyer aircraft spawners, bridges, shipyard
+repair and naval AI remain later slices and have not been compared with the
+original game.

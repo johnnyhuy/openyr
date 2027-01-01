@@ -12,6 +12,7 @@ fn spec(hp: i64) -> BuildingSpec {
         base_normal: true,
         free_unit: None,
         slaves: None,
+        water_bound: false,
     }
 }
 

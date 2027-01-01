@@ -36,6 +36,7 @@ fn spec(w: u16, h: u16, role: Role, power: i64) -> BuildingSpec {
         base_normal: true,
         free_unit: None,
         slaves: None,
+        water_bound: false,
     }
 }
 

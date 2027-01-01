@@ -15,7 +15,7 @@ mod opening;
 mod roster_tests;
 
 use crate::match_config::{
-    Country, MatchConfig, Side, COLOR_NAMES, ROSTER_INFANTRY, ROSTER_MINDS,
+    Country, MatchConfig, Side, COLOR_NAMES, ROSTER_INFANTRY, ROSTER_MINDS, ROSTER_NAVAL,
     ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES, SECOND_COMPUTER,
 };
 use std::collections::{HashMap, HashSet};
@@ -350,10 +350,18 @@ fn garrison_type(rules: &Rules, id: &str) -> yr_sim::GarrisonType {
     }
 }
 
-fn techno_loco(kind: TechnoKind) -> Loco {
-    match kind {
+fn techno_loco(t: &yr_rules::TechnoType) -> Loco {
+    match t.kind {
         TechnoKind::Infantry => Loco::Foot,
         TechnoKind::Aircraft => Loco::Fly,
+        TechnoKind::Vehicle
+            if t.naval == Some(true)
+                && t.speed_type
+                    .as_deref()
+                    .is_some_and(|s| s.eq_ignore_ascii_case("Float")) =>
+        {
+            Loco::Ship
+        }
         _ => Loco::Track,
     }
 }
@@ -389,7 +397,7 @@ fn place_unit(
         kind: intern(kinds, id),
         x,
         y,
-        loco: techno_loco(t.kind),
+        loco: techno_loco(t),
         speed: techno_speed(t),
         hp: t.strength.unwrap_or(100),
         armor: armor_idx(t),
@@ -466,13 +474,14 @@ fn building_spec(
         base_normal: t.base_normal.unwrap_or(true),
         free_unit: None,
         slaves: slave_roster(rules, kinds, t),
+        water_bound: t.water_bound == Some(true) || t.naval == Some(true),
     }
 }
 
 /// What the sim needs to spawn a unit of rules type `t`.
 fn unit_spec(rules: &Rules, t: &yr_rules::TechnoType) -> UnitSpec {
     UnitSpec {
-        loco: techno_loco(t.kind),
+        loco: techno_loco(t),
         speed: techno_speed(t),
         hp: t.strength.unwrap_or(100),
         armor: armor_idx(t),
@@ -915,6 +924,7 @@ pub struct SetupMode {
     tesla_charge: bool,
     reachable_ore: bool,
     defence_wind_up: bool,
+    naval: bool,
     suicide_rules: bool,
     support_buildings: bool,
     mind_control: bool,
@@ -953,6 +963,7 @@ impl From<MatchRules> for SetupMode {
             tesla_charge: true,
             reachable_ore: true,
             defence_wind_up: true,
+            naval: true,
             suicide_rules: true,
             support_buildings: true,
             mind_control: true,
@@ -1047,6 +1058,7 @@ pub(crate) fn load_with_setup(
         tesla_charge: mode.tesla_charge,
         reachable_ore: mode.reachable_ore,
         defence_wind_up: mode.defence_wind_up,
+        naval: mode.naval,
         suicide_rules: mode.suicide_rules,
         support_buildings: mode.support_buildings,
         mind_control: mode.mind_control,
@@ -1247,6 +1259,7 @@ pub fn setup(
             tesla_charge: true,
             reachable_ore: true,
             defence_wind_up: true,
+            naval: true,
             suicide_rules: true,
             support_buildings: true,
             mind_control: true,
@@ -1366,6 +1379,7 @@ struct MatchSetup<'a> {
     tesla_charge: bool,
     reachable_ore: bool,
     defence_wind_up: bool,
+    naval: bool,
     suicide_rules: bool,
     support_buildings: bool,
     mind_control: bool,
@@ -1416,6 +1430,7 @@ fn setup_profile(
         tesla_charge,
         reachable_ore,
         defence_wind_up,
+        naval,
         suicide_rules,
         support_buildings,
         mind_control,
@@ -1549,11 +1564,13 @@ fn setup_profile(
                 base_normal: true,
                 free_unit: None,
                 slaves: None,
+                water_bound: false,
             },
             health: obj.health,
             owner: NEUTRAL,
         });
     }
+    let afloat = naval && shared_forces && match_rules == MatchRules::Current;
     let mut map_unit_houses = std::collections::BTreeMap::new();
     for (index, obj) in map
         .units
@@ -1574,6 +1591,14 @@ fn setup_profile(
             &mut extra,
         ) {
             map_unit_houses.insert(id, (intern(&mut kinds, &obj.kind), obj.owner.clone()));
+            // Older matches put ships down as vehicles on land.
+            for command in extra.iter_mut().filter(|_| !afloat) {
+                if let Command::Spawn { loco, .. } = command {
+                    if *loco == Loco::Ship {
+                        *loco = Loco::Track;
+                    }
+                }
+            }
             extra.push(Command::SetMapUnitHealth {
                 id,
                 health: obj.health,
@@ -1636,10 +1661,7 @@ fn setup_profile(
         for index in 0..target_count {
             check_placement(true)?;
             let id = starting_kind_for(player_side, index);
-            let loco = rules
-                .techno(id)
-                .map(|t| techno_loco(t.kind))
-                .unwrap_or(Loco::Track);
+            let loco = rules.techno(id).map(techno_loco).unwrap_or(Loco::Track);
             let Some(cell) = free_cell(&grid, loco, player_at, &sim, &taken_cells) else {
                 return Err(format!(
                     "Skirmish setup cannot place all {target_count} starting units near waypoint 0"
@@ -1703,10 +1725,7 @@ fn setup_profile(
                     } else {
                         "MTNK"
                     };
-                    let loco = rules
-                        .techno(id)
-                        .map(|t| techno_loco(t.kind))
-                        .unwrap_or(Loco::Track);
+                    let loco = rules.techno(id).map(techno_loco).unwrap_or(Loco::Track);
                     let Some(cell) = free_cell(&grid, loco, enemy_at, &sim, &taken_cells) else {
                         if !shared_forces {
                             break;
@@ -1929,6 +1948,10 @@ fn setup_profile(
         // Older matches fired Prism Towers and Tesla Coils at once.
         if defence_wind_up {
             sim.configure_defence_wind_ups(&kinds, rules);
+        }
+        // Older matches had no naval/land targeting table.
+        if naval {
+            sim.configure_naval(&kinds, rules);
         }
         // Older matches left support buildings standing idle.
         if support_buildings {
@@ -2594,6 +2617,7 @@ fn catalog_buildables(
             && t.tech_level.is_some_and(|l| (1..=tech_level).contains(&l))
             && t.wall != Some(true)
             && t.water_bound != Some(true)
+            && t.naval != Some(true)
             && t.construction_yard != Some(true);
         (t.id.as_str(), Factory::Building, eligible)
     });
@@ -2677,6 +2701,43 @@ fn catalog_buildables(
                 (t.id.as_str(), Factory::Vehicle, eligible)
             }
         });
+    // A map without water withdraws the shipyards and says nothing of the
+    // ships, which could then never be built.
+    let yard_open = |t: &yr_rules::TechnoType| {
+        (t.prerequisite.iter())
+            .filter_map(|id| rules.techno(id))
+            .filter(|yard| yard.naval == Some(true) || yard.water_bound == Some(true))
+            .all(|yard| {
+                yard.tech_level
+                    .is_some_and(|level| (1..=tech_level).contains(&level))
+            })
+    };
+    let added_naval = ROSTER_NAVAL
+        .iter()
+        .filter(|_| roster >= 5)
+        .filter_map(|id| rules.techno(id))
+        .map(|t| match t.kind {
+            TechnoKind::Building => {
+                let gated =
+                    yard.is_some_and(|y| t.prerequisite.iter().any(|p| p.eq_ignore_ascii_case(y)));
+                let eligible = gated
+                    && t.tech_level.is_some_and(|l| (1..=tech_level).contains(&l))
+                    && t.wall != Some(true)
+                    && t.construction_yard != Some(true)
+                    && (t.water_bound == Some(true) || t.naval == Some(true));
+                (t.id.as_str(), Factory::Building, eligible)
+            }
+            TechnoKind::Vehicle => {
+                let eligible = !in_pack(t) && open_vehicle(t) && yard_open(t);
+                let factory = if t.naval == Some(true) {
+                    Factory::Naval
+                } else {
+                    Factory::Vehicle
+                };
+                (t.id.as_str(), factory, eligible)
+            }
+            _ => (t.id.as_str(), Factory::Vehicle, false),
+        });
     let specialists = rules
         .infantry
         .iter()
@@ -2698,6 +2759,7 @@ fn catalog_buildables(
         .chain(added_infantry)
         .chain(added_ordnance)
         .chain(added_minds)
+        .chain(added_naval)
         .enumerate()
     {
         check_batch(index)?;
@@ -3048,6 +3110,7 @@ impl Session {
                 tesla_charge: self.sim.charges_coils(),
                 reachable_ore: self.sim.uses_reachable_ore(),
                 defence_wind_up: self.sim.winds_up_defences(),
+                naval: self.sim.uses_naval_rules(),
                 suicide_rules: self.sim.has_suicide_rules(),
                 support_buildings: self.sim.has_support(),
                 mind_control: self.sim.controls_minds(),
@@ -4610,6 +4673,31 @@ pub(crate) mod save_tests {
         }
     }
 
+    #[test]
+    fn restarting_keeps_the_saved_naval_rules() {
+        assert!(SetupMode::from(MatchRules::Current).naval);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[VehicleTypes]\n0=Sub\n[Sub]\nNaval=yes\nUnderwater=yes\nNavalTargeting=5\nLandTargeting=1\n",
+            ),
+            &Default::default(),
+        );
+        let mut session = fresh("Sub", 600, None);
+        session.sim.set_field_timing(vec![2]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session.sim.configure_naval(&["Sub".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("Sub", 600, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.uses_naval_rules(), current);
+            assert_eq!(restored.restart_mode().naval, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
     const MINDS: &str = "[InfantryTypes]\n0=Yuri\n1=Man\n[Yuri]\nPrimary=Ray\n[Man]\n\
          [Ray]\nDamage=1\nROF=10\nRange=8\nProjectile=P\nWarhead=W\n[P]\nInviso=yes\n\
          [W]\nMindControl=yes\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n";
@@ -5185,6 +5273,7 @@ pub(crate) mod save_tests {
                 base_normal: true,
                 free_unit: None,
                 slaves: None,
+                water_bound: false,
             };
             session.sim.step(&[if corrected {
                 Command::PlaceMapBuilding {
@@ -5753,6 +5842,7 @@ TaskForce=TF
             base_normal: true,
             free_unit: None,
             slaves: None,
+            water_bound: false,
         })
     }
 

@@ -81,20 +81,24 @@ impl Sim {
             let Some((mode, w)) = self.armament_against(u, rank, air) else {
                 return false;
             };
-            let Some((w, secondary)) = crate::targets::Profile::select(
+            // A target that has moved ashore since leaves the burst as it is.
+            let naval = (self.naval.secondary_weapon(u.kind))
+                .filter(|_| mode.is_none() && u.stance.is_none())
+                .map(|w| (w, true));
+            let usual = crate::targets::Profile::select(
                 tables.target_rules.get(u.kind),
                 mode,
                 u.stance.is_some(),
                 &w,
                 air,
-            ) else {
-                return false;
-            };
-            let selected = slot(mode, secondary);
-            travelling(*w)
-                && self.veterancy.armed_at(u.kind, rank, *w).rof_ticks == u.cooldown
-                && next.slot == selected
-                && (1..tables.bursts.count(u.kind, selected)).contains(&next.fired)
+            );
+            usual.into_iter().chain(naval).any(|(w, secondary)| {
+                let selected = slot(mode, secondary);
+                travelling(*w)
+                    && self.veterancy.armed_at(u.kind, rank, *w).rof_ticks == u.cooldown
+                    && next.slot == selected
+                    && (1..tables.bursts.count(u.kind, selected)).contains(&next.fired)
+            })
         };
         require(
             self.held_ranks(u).any(fired)

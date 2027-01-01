@@ -538,7 +538,7 @@ impl Sim {
                             && (!gun.gattling
                                 || self
                                     .target_info(p.target())
-                                    .is_none_or(|target| (p.slot() % 2 == 1) == target.air))
+                                    .is_none_or(|target| (p.slot() % 2 == 1) == target.class.air))
                             && state.order.is_none_or(|target| target == p.target())
                     })
                     && if gun.gattling {
@@ -583,6 +583,7 @@ impl Sim {
             order,
             |id, air| {
                 self.target_rules.primary(b.kind, air)
+                    && (air || self.naval_allows_primary(b.kind, id))
                     && (!gun.control || self.can_control(b.id, id, order.is_some()))
             },
         )
@@ -616,7 +617,7 @@ impl Sim {
                 weapon,
                 self.minimum_ranges.numbered(b.kind, slot),
                 order,
-                |_, seen| seen == air,
+                |id, seen| seen == air && (air || self.naval_allows_primary(b.kind, id)),
                 true,
             )?;
             Some((
@@ -630,7 +631,7 @@ impl Sim {
             ))
         };
         if let Some(id) = order {
-            let air = self.target_info(id)?.air;
+            let air = self.target_info(id)?.class.air;
             return scored(air, Some(id)).map(|(_, shot)| shot);
         }
         match (scored(false, None), scored(true, None)) {

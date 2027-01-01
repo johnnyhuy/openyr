@@ -441,6 +441,7 @@ fn undeploying_or_packing_a_yard_does_not_explode() {
             base_normal: true,
             free_unit: None,
             slaves: None,
+            water_bound: false,
         },
     }]);
     for _ in 0..40 {

@@ -1006,6 +1006,7 @@ fn random_orders_on_waiting_harvesters_save_on_every_tick() {
                             base_normal: true,
                             free_unit: None,
                             slaves: None,
+                            water_bound: false,
                         },
                     },
                     _ => Command::SetMapUnitFacing {

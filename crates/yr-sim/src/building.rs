@@ -15,6 +15,7 @@ use crate::{Fix, Role};
 pub fn building_role(t: &yr_rules::TechnoType) -> Role {
     match t.factory.as_deref() {
         Some(f) if f.eq_ignore_ascii_case("BuildingType") => Role::ConstructionYard,
+        Some(f) if f.eq_ignore_ascii_case("UnitType") && t.naval == Some(true) => Role::Shipyard,
         Some(f) if f.eq_ignore_ascii_case("UnitType") => Role::WarFactory,
         Some(f) if f.eq_ignore_ascii_case("InfantryType") => Role::Barracks,
         _ if t.refinery == Some(true) || t.resource_destination == Some(true) => Role::Refinery,

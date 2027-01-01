@@ -27,11 +27,19 @@ pub enum Factory {
     Building,
     /// Defences have a separate clock and also await manual placement.
     Defence,
+    /// Shipyard: naval vessels.
+    Naval,
 }
 
 impl Factory {
     // Keep prior discriminants and payment priority stable.
-    pub const ALL: [Factory; 4] = [Self::Vehicle, Self::Infantry, Self::Building, Self::Defence];
+    pub const ALL: [Factory; 5] = [
+        Self::Vehicle,
+        Self::Infantry,
+        Self::Building,
+        Self::Defence,
+        Self::Naval,
+    ];
 
     pub fn uses_yard(self) -> bool {
         matches!(self, Self::Building | Self::Defence)
@@ -57,6 +65,7 @@ impl Factory {
             Factory::Vehicle => Role::WarFactory,
             Factory::Infantry => Role::Barracks,
             Factory::Building | Factory::Defence => Role::ConstructionYard,
+            Factory::Naval => Role::Shipyard,
         }
     }
 }
@@ -139,6 +148,9 @@ pub struct BuildingSpec {
     /// saves that never used it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slaves: Option<SlaveSpec>,
+    /// Rules `WaterBound=yes` or `Naval=yes`: must stand on water tiles.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub water_bound: bool,
 }
 
 /// What a build order turns into when done.

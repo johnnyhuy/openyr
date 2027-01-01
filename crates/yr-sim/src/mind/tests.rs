@@ -501,6 +501,7 @@ fn a_controlled_base_vehicle_cannot_settle_and_a_controlled_yard_cannot_pack() {
         base_normal: true,
         free_unit: None,
         slaves: None,
+        water_bound: false,
     };
     let yuri = w.unit(MIND, P, 10, 10);
     w.run(1);

@@ -44,6 +44,7 @@ fn start(facing: u8, rate: u8) -> (Sim, Command) {
             base_normal: true,
             free_unit: None,
             slaves: None,
+            water_bound: false,
         },
     };
     (sim, order)

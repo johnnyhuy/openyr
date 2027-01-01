@@ -260,6 +260,20 @@ pub struct TechnoType {
     pub wall: Option<bool>,
     /// Building `WaterBound=`: must stand on water (shipyards).
     pub water_bound: Option<bool>,
+    /// `Naval=`: shipyard on BuildingTypes, naval vehicle on VehicleTypes.
+    pub naval: Option<bool>,
+    /// `SpeedType=`: terrain movement class (`Foot`, `Track`, `Wheel`, `Float`, `Hover`).
+    pub speed_type: Option<String>,
+    /// `NavalTargeting=`: what it may shoot on water, and with which weapon.
+    pub naval_targeting: Option<u8>,
+    /// `LandTargeting=`: land target policy (0..=2).
+    pub land_targeting: Option<u8>,
+    /// `Underwater=`: classifies this type as underwater for `NavalTargeting`.
+    pub underwater: Option<bool>,
+    /// `Organic=`: living target (defaults true for InfantryTypes, false elsewhere).
+    pub organic: Option<bool>,
+    /// `Unnatural=`: immune to natural animal attacks and Giant Squid grabs.
+    pub unnatural: Option<bool>,
     pub primary: Option<String>,
     pub secondary: Option<String>,
     /// Separate from the weapon slots a unit can fire on command.
@@ -1501,6 +1515,14 @@ fn load_techno(
         radar_invisible: sec.and_then(|x| x.get_bool("RadarInvisible")),
         wall: sec.and_then(|x| x.get_bool("Wall")),
         water_bound: sec.and_then(|x| x.get_bool("WaterBound")),
+        naval: sec.and_then(|x| x.get_bool("Naval")),
+        speed_type: reference(sec, "SpeedType"),
+        // ModEnc: every value without a meaning of its own acts like 5.
+        naval_targeting: int(sec, "NavalTargeting").map(|v| u8::try_from(v).unwrap_or(5)),
+        land_targeting: int(sec, "LandTargeting").and_then(|v| u8::try_from(v).ok()),
+        underwater: sec.and_then(|x| x.get_bool("Underwater")),
+        organic: sec.and_then(|x| x.get_bool("Organic")),
+        unnatural: sec.and_then(|x| x.get_bool("Unnatural")),
         primary: reference(sec, "Primary"),
         secondary: reference(sec, "Secondary"),
         death_weapon: reference(sec, "DeathWeapon"),
@@ -2913,5 +2935,68 @@ BuildLimit=99999999999999999999999999
         assert_eq!(plain.gap_generator, None);
         assert_eq!(plain.gap_radius_in_cells, None);
         assert_eq!(plain.psychic_detection_radius, None);
+    }
+
+    #[test]
+    fn reads_naval_and_speed_type_keys() {
+        let rules = Rules::load(
+            &IniFile::parse(
+                "[BuildingTypes]\n0=GAYARD\n1=GAWEAP\n\
+                 [VehicleTypes]\n0=DEST\n1=LCRF\n2=MTNK\n\
+                 [GAYARD]\nFactory=UnitType\nNaval=yes\nWaterBound=yes\n\
+                 [GAWEAP]\nFactory=UnitType\n\
+                 [DEST]\nNaval=yes\nSpeedType=Float\n\
+                 [LCRF]\nNaval=yes\nSpeedType=Hover\n\
+                 [MTNK]\nSpeed=6\n",
+            ),
+            &IniFile::default(),
+        );
+        let yard = rules.techno("GAYARD").unwrap();
+        assert_eq!(yard.naval, Some(true));
+        assert_eq!(yard.water_bound, Some(true));
+        assert_eq!(yard.speed_type, None);
+        let weap = rules.techno("GAWEAP").unwrap();
+        assert_eq!(weap.naval, None);
+        assert_eq!(weap.water_bound, None);
+        let dest = rules.techno("DEST").unwrap();
+        assert_eq!(dest.naval, Some(true));
+        assert_eq!(dest.speed_type.as_deref(), Some("Float"));
+        let lcrf = rules.techno("LCRF").unwrap();
+        assert_eq!(lcrf.naval, Some(true));
+        assert_eq!(lcrf.speed_type.as_deref(), Some("Hover"));
+        let mtnk = rules.techno("MTNK").unwrap();
+        assert_eq!(mtnk.naval, None);
+        assert_eq!(mtnk.speed_type, None);
+    }
+
+    #[test]
+    fn reads_naval_targeting_and_classification_keys() {
+        let rules = Rules::load(
+            &IniFile::parse(
+                "[VehicleTypes]\n0=SUB\n1=BSUB\n2=SQD\n3=MTNK\n\
+                 [SUB]\nNaval=yes\nUnderwater=yes\nNavalTargeting=5\nLandTargeting=1\n\
+                 [BSUB]\nNaval=yes\nUnderwater=yes\nUnnatural=yes\nNavalTargeting=7\nLandTargeting=2\n\
+                 [SQD]\nNaval=yes\nUnderwater=yes\nOrganic=yes\nNavalTargeting=3\nLandTargeting=1\n\
+                 [MTNK]\nSpeed=6\n",
+            ),
+            &IniFile::default(),
+        );
+        let sub = rules.techno("SUB").unwrap();
+        assert_eq!(sub.underwater, Some(true));
+        assert_eq!(sub.naval_targeting, Some(5));
+        assert_eq!(sub.land_targeting, Some(1));
+        assert_eq!(sub.organic, None);
+        assert_eq!(sub.unnatural, None);
+        let bsub = rules.techno("BSUB").unwrap();
+        assert_eq!(bsub.unnatural, Some(true));
+        assert_eq!(bsub.naval_targeting, Some(7));
+        assert_eq!(bsub.land_targeting, Some(2));
+        let sqd = rules.techno("SQD").unwrap();
+        assert_eq!(sqd.organic, Some(true));
+        assert_eq!(sqd.naval_targeting, Some(3));
+        let mtnk = rules.techno("MTNK").unwrap();
+        assert_eq!(mtnk.underwater, None);
+        assert_eq!(mtnk.naval_targeting, None);
+        assert_eq!(mtnk.land_targeting, None);
     }
 }

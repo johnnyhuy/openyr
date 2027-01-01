@@ -94,6 +94,7 @@ fn order(kind: u16, factory: Factory, ticks: u32) -> Command {
             base_normal: true,
             free_unit: None,
             slaves: None,
+            water_bound: false,
         }),
     }
 }

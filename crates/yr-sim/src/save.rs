@@ -88,6 +88,7 @@ impl Sim {
         setup.bursts = Default::default();
         setup.blasts = Default::default();
         setup.target_rules = Default::default();
+        setup.naval = Default::default();
         setup.defences = Default::default();
         setup.crushing = Default::default();
         setup.explosions = Default::default();
@@ -100,6 +101,10 @@ impl Sim {
         setup.gattlings = Default::default();
         for building in &mut setup.buildings {
             building.experience = 0;
+            // Saves from before shipyards knew one kind of vehicle factory.
+            if building.role == crate::Role::Shipyard {
+                building.role = crate::Role::WarFactory;
+            }
         }
         setup.force_shield = Default::default();
         setup.powers = None;
@@ -107,6 +112,10 @@ impl Sim {
         setup.suicides = Default::default();
         setup.reachable_ore = false;
         for unit in &mut setup.units {
+            // The same goes for ships that the map itself puts down.
+            if unit.loco == crate::terrain::Loco::Ship {
+                unit.loco = crate::terrain::Loco::Track;
+            }
             unit.rack = None;
             unit.burst = None;
             unit.spin = None;
@@ -645,6 +654,7 @@ impl Sim {
         self.bursts.validate()?;
         self.blasts.validate(&self.veterancy)?;
         self.target_rules.validate()?;
+        self.naval.validate()?;
         // The stage table first, so the defence checks can trust its slots.
         self.validate_gattlings()?;
         self.validate_defences()?;
@@ -824,7 +834,7 @@ pub(crate) fn order(o: &BuildOrder) -> Result<(), SaveError> {
                 crate::Factory::Building | crate::Factory::Defence,
                 Product::Building(_)
             ) | (
-                crate::Factory::Vehicle | crate::Factory::Infantry,
+                crate::Factory::Vehicle | crate::Factory::Infantry | crate::Factory::Naval,
                 Product::Unit(_)
             )
         ),

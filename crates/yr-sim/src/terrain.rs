@@ -502,6 +502,15 @@ impl TerrainGrid {
         })
     }
 
+    /// Check the water terrain under a planned water-bound structure.
+    /// `WaterBound=yes` and `Naval=yes` ignore `Buildable` and require flat
+    /// water tiles free of overlays and buildings.
+    pub fn supports_water_foundation(&self, x: u16, y: u16, w: u16, h: u16) -> bool {
+        self.flat_area(x, y, w, h, |c| {
+            c.overlay == Overlay::None && self.ground_speed(c.ground, Loco::Ship).is_some()
+        })
+    }
+
     /// The vehicle itself must stand on a passable cell in a reserved yard.
     /// The outer cells at its preferred waypoint can include deposits or
     /// dry ground that prevents immediate deployment.

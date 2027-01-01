@@ -371,12 +371,12 @@ impl SkirmishAi {
             .buildings
             .iter()
             .filter(|b| is_rival(sim.visible_controller(b, self.owner)))
-            .map(|b| (b.id, b.centre(), false))
+            .map(|b| (b.id, b.centre(), sim.target_class_building(b)))
             .chain(
                 sim.units
                     .iter()
                     .filter(|u| is_rival(u.owner))
-                    .map(|u| (u.id, (u.x, u.y), u.loco == crate::terrain::Loco::Fly)),
+                    .map(|u| (u.id, (u.x, u.y), sim.target_class_unit(u))),
             )
             .collect();
         if targets.is_empty() {
@@ -477,9 +477,14 @@ impl SkirmishAi {
             let full = sim.mind_is_full(u);
             let nearest = targets
                 .iter()
-                .filter(|(target, pos, air)| {
+                .filter(|(target, pos, class)| {
                     !full
-                        && reach.is_none_or(|check| check(*pos, *air).is_some_and(|r| !r.too_close))
+                        && reach.is_none_or(|check| {
+                            check(*pos, *class).is_some_and(|r| {
+                                let afloat = !r.in_range && sim.ground_unit(*target).is_some();
+                                !r.too_close && !(afloat && sim.out_of_depth(u, *pos, *class))
+                            })
+                        })
                         && sim.mind_accepts(u, *target, false)
                 })
                 .min_by_key(|(target, (x, y), _)| {
@@ -1511,16 +1516,19 @@ pub(crate) fn attack_quarry(
             }
         }
         let turns = sim.vehicle_gun_step(shooter).is_some();
-        let armament = sim
+        let armament = (sim
             .tables_for(shooter)
             .target_rules
             .get(shooter.kind)
-            .and_then(|_| sim.armament(shooter));
+            .is_some()
+            || !sim.naval.empty())
+        .then(|| sim.armament(shooter))
+        .flatten();
         let reach = armament
             .as_ref()
             .map(|(mode, w)| sim.targeting(shooter, *mode, w));
         let Some(target) = nearest_quarry(sim, origin, argument, defense_kinds, &is_rival, |q| {
-            reach.is_none_or(|check| check(q.aim, q.air).is_some_and(|r| !r.too_close))
+            reach.is_none_or(|check| check(q.aim, q.class).is_some_and(|r| !r.too_close))
                 && sim.mind_accepts(shooter, q.id, false)
         }) else {
             continue;
@@ -1546,7 +1554,7 @@ struct Quarry {
     id: u32,
     cell: (i32, i32),
     aim: (crate::Fix, crate::Fix),
-    air: bool,
+    class: crate::naval::TargetClass,
 }
 
 fn quarry<'a>(
@@ -1566,7 +1574,7 @@ fn quarry<'a>(
             id: b.id,
             cell: (i32::from(b.cell.0), i32::from(b.cell.1)),
             aim: b.centre(),
-            air: false,
+            class: sim.target_class_building(b),
         });
     let units = (sim.units.iter())
         .filter(move |u| argument == 1 && u.hp > 0 && is_rival(u.owner))
@@ -1574,7 +1582,7 @@ fn quarry<'a>(
             id: u.id,
             cell: (u.x.to_int_floor(), u.y.to_int_floor()),
             aim: (u.x, u.y),
-            air: u.loco == crate::terrain::Loco::Fly,
+            class: sim.target_class_unit(u),
         });
     buildings.chain(units)
 }
@@ -1688,6 +1696,7 @@ mod tests {
             base_normal: true,
             free_unit: None,
             slaves: None,
+            water_bound: false,
         })
     }
 

@@ -155,7 +155,7 @@ impl Sim {
         if let Some((ax, ay, in_range)) = self.suicide_building_reach(u, mode, &w, target_id) {
             return Some(((ax - u.x, ay - u.y), in_range.then_some(w)));
         }
-        let reach = self.targeting(u, mode, &w)(target.pos, target.air)?;
+        let reach = self.targeting(u, mode, &w)(target.pos, target.class)?;
         let offset = (target.pos.0 - u.x, target.pos.1 - u.y);
         Some((offset, reach.in_range.then_some(*reach.weapon)))
     }
