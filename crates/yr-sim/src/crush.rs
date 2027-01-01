@@ -202,6 +202,7 @@ impl Sim {
                 x: u.x,
                 y: u.y,
             });
+            self.parasites.crush(self.units[j].id);
             self.units[j].hp = 0;
             self.credit_kill(by, kind, owner);
         }

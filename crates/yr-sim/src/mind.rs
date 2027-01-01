@@ -6,7 +6,7 @@ use crate::{
     combat::{types, Types},
     hash::Hasher,
     save::{require, SaveError},
-    Event, FiringStance, ShotOrigin, Sim, Unit, WeaponSpec, OWNER_NEUTRAL, OWNER_PLAYER,
+    Blow, Event, FiringStance, ShotOrigin, Sim, Unit, WeaponSpec, OWNER_NEUTRAL, OWNER_PLAYER,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -558,8 +558,7 @@ impl Sim {
             return;
         }
         for (id, damage) in hurt {
-            let u = self.units.iter_mut().find(|u| u.id == id).unwrap();
-            Self::hit_unit(&mut self.events, &self.veterancy, u, damage, None);
+            self.hit(id, Blow::new(damage, None));
         }
         self.reap_dead();
     }

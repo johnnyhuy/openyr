@@ -57,6 +57,36 @@ fn a_last_blow_no_greater_than_the_suppression_threshold_lets_the_rider_out() {
 }
 
 #[test]
+fn armour_does_not_weaken_what_shakes_the_rider() {
+    // A tenth of 30 gets through to the tank, and 3 is less than the
+    // threshold of 5.
+    for (shot, blast) in [(true, false), (false, true)] {
+        let tenth = "Verses=100%,100%,100%,100%,100%,10%,100%,100%,100%,100%,100%";
+        let mut w = World::with_rules(true, &format!("[Lead]\n{tenth}\n[Boom]\n{tenth}\n"));
+        w.keep_sides();
+        let (tank, drone) = w.infested_tank();
+        let shaken = |w: &World| w.sim.parasites.riders[&tank].shaken;
+        assert_eq!(shaken(&w), 0);
+        let before = w.get(tank).hp;
+        if shot {
+            let gun = w.unit(TANK, N, 20, 23);
+            w.attack(gun, tank);
+        }
+        if blast {
+            // Somebody who blows up next to it, for 80.
+            let bang = w.unit(BANG, N, 20, 21);
+            w.step(&[Command::Destroy { id: bang }]);
+        }
+        let strength = if shot { 30 } else { 80 };
+        let lost = before - w.get(tank).hp;
+        assert!((1..strength).contains(&lost), "{lost}");
+        let held = shaken(&w) - (w.sim.tick() - 1);
+        assert_eq!(held, 2 * strength as u64 - 5);
+        assert!(w.hidden(drone));
+    }
+}
+
+#[test]
 fn a_blow_holds_the_rider_for_twice_its_damage_less_the_threshold() {
     // 30 damage against a threshold of 5 holds it for 55 ticks. The host
     // has 30 health left for it to finish afterwards, or not.

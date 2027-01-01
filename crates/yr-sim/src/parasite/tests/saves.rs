@@ -53,6 +53,8 @@ fn damaged_parasite_saves_are_refused() {
     refused(&|s| s.parasites.riders.get_mut(&tank).unwrap().bite_in = 0);
     refused(&|s| s.parasites.riders.get_mut(&tank).unwrap().bite_in = 99);
     refused(&|s| s.parasites.riders.get_mut(&tank).unwrap().unit.hp = 0);
+    // No blow holds a rider for that long.
+    refused(&|s| s.parasites.riders.get_mut(&tank).unwrap().shaken = u64::MAX);
     refused(&|s| {
         // A host that is not there.
         let rider = s.parasites.riders.remove(&tank).unwrap();

@@ -8,7 +8,7 @@ use crate::{
     hash::Hasher,
     save::{require, SaveError},
     terrain::Loco,
-    Event, Fix, Projectile, ShotOrigin, Sim, Unit, WeaponSpec,
+    Blow, Event, Fix, Projectile, ShotOrigin, Sim, Unit, WeaponSpec,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,6 +22,8 @@ const AREA_SCALE: (i64, i64) = (11, 10);
 const LANDING_RINGS: i32 = 2;
 /// How far to either side a bite appears to come from.
 const BITE_OFFSET: i32 = 128;
+/// Longest a blow can hold a rider, in ticks.
+const MAX_HOLD: u64 = 2 * crate::save::MAX_STAT as u64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -72,9 +74,6 @@ pub(crate) struct Parasites {
     /// Hunters inside, by host id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) riders: BTreeMap<u32, Rider>,
-    /// Events of this tick already read for blows on a host.
-    #[serde(skip)]
-    scanned: usize,
 }
 
 impl Hunter {
@@ -141,8 +140,28 @@ impl Parasites {
         }
     }
 
-    pub(crate) fn begin_tick(&mut self, events: usize) {
-        self.scanned = events;
+    /// A blow is about to land on `host`. The rider's `SuppressionThreshold=`
+    /// is set against its strength before armour, and a heavier one holds the
+    /// rider for twice that less the threshold. Its own bite never does.
+    pub(crate) fn shake(&mut self, tick: u64, host: u32, blow: Blow) {
+        let Some(rider) = self.riders.get_mut(&host) else {
+            return;
+        };
+        if (blow.origin).is_some_and(|o| o.shooter == rider.unit.id) {
+            return;
+        }
+        let threshold = (self.hunters.get(&rider.unit.kind)).map_or(0, |h| h.suppression);
+        if blow.strength > threshold {
+            let held = blow.strength.saturating_mul(2).saturating_sub(threshold);
+            rider.shaken = tick.saturating_add(held.unsigned_abs().min(MAX_HOLD));
+        }
+    }
+
+    /// Nothing climbs out from under a hull that crushed its host.
+    pub(crate) fn crush(&mut self, host: u32) {
+        if let Some(rider) = self.riders.get_mut(&host) {
+            rider.shaken = u64::MAX;
+        }
     }
 }
 
@@ -182,6 +201,11 @@ impl Sim {
     /// Dogs and drones that are off the map, in the air or inside a victim.
     pub fn parasite_units(&self) -> impl Iterator<Item = &Unit> {
         (self.parasites.leaping.values()).chain(self.parasites.riders.values().map(|r| &r.unit))
+    }
+
+    /// A dog or drone in the air, as it was when it leapt.
+    pub fn leaper(&self, id: u32) -> Option<&Unit> {
+        self.parasites.leaping.get(&id)
     }
 
     /// The parasite inside this unit.
@@ -282,7 +306,6 @@ impl Sim {
             self.land(hunter, at);
             return;
         }
-        self.note_blows();
         let rof = hunter.weapon.map_or(1, |w| w.rof_ticks.max(1));
         let host = p.target;
         // Going inside ends an attack-move. A leap does not.
@@ -299,42 +322,6 @@ impl Sim {
         // A conversion yard turning to unpack stays a vehicle.
         self.units[i].pending_yard = None;
         self.apply_impact(host, p.damage, p.origin, Some(from));
-        // Its own bite is not a blow that shakes it.
-        self.parasites.scanned = self.events.len();
-    }
-
-    /// Read this tick's blows on hosts. One heavier than the rider's
-    /// `SuppressionThreshold=` holds it for twice the damage less that.
-    fn note_blows(&mut self) {
-        let table = &mut self.parasites;
-        let from = table.scanned.min(self.events.len());
-        for event in &self.events[from..] {
-            match *event {
-                Event::Hit {
-                    target,
-                    damage,
-                    building_owner: None,
-                } => {
-                    let Some(rider) = table.riders.get_mut(&target) else {
-                        continue;
-                    };
-                    let threshold =
-                        (table.hunters.get(&rider.unit.kind)).map_or(0, |h| h.suppression);
-                    if damage > threshold {
-                        let held = damage.saturating_mul(2).saturating_sub(threshold);
-                        rider.shaken = self.tick.saturating_add(held.unsigned_abs());
-                    }
-                }
-                // Nothing climbs out from under a hull that crushed its host.
-                Event::Crushed { id, .. } => {
-                    if let Some(rider) = table.riders.get_mut(&id) {
-                        rider.shaken = u64::MAX;
-                    }
-                }
-                _ => {}
-            }
-        }
-        table.scanned = self.events.len();
     }
 
     /// Bites fall due before this tick's shots land.
@@ -345,7 +332,6 @@ impl Sim {
         let hosts: Vec<u32> = self.parasites.riders.keys().copied().collect();
         let mut kills = Vec::new();
         for host in hosts {
-            self.note_blows();
             let Some(rider) = self.parasites.riders.get_mut(&host) else {
                 continue;
             };
@@ -382,7 +368,6 @@ impl Sim {
                 Some(origin),
                 Some((x + Fix::from_raw(side), y)),
             );
-            self.parasites.scanned = self.events.len();
             if alive && self.units[i].hp <= 0 {
                 kills.push((parasite, kind, owner));
             }
@@ -390,13 +375,6 @@ impl Sim {
         self.reap_dead();
         for (parasite, kind, owner) in kills {
             self.credit_kill(parasite, kind, owner);
-        }
-    }
-
-    /// Called before the dead are swept, while hosts are still listed.
-    pub(crate) fn before_reaping(&mut self) {
-        if !self.parasites.riders.is_empty() {
-            self.note_blows();
         }
     }
 
@@ -446,7 +424,6 @@ impl Sim {
             return;
         }
         if !self.parasites.riders.is_empty() {
-            self.note_blows();
             let gone: Vec<u32> = (self.parasites.riders.keys().copied())
                 .filter(|&host| self.ground_unit(host).is_none())
                 .collect();
@@ -579,6 +556,7 @@ impl Sim {
         for (&host, rider) in &table.riders {
             require(
                 hunter(&rider.unit)
+                    && rider.shaken.saturating_sub(self.tick) <= MAX_HOLD
                     && rider
                         .unit
                         .weapon

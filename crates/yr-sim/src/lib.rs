@@ -852,6 +852,26 @@ pub struct ShotOrigin {
     pub damage: i64,
 }
 
+/// What is about to reach a unit.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Blow {
+    /// After armour and distance.
+    damage: i64,
+    /// Before either.
+    strength: i64,
+    origin: Option<ShotOrigin>,
+}
+
+impl Blow {
+    pub(crate) fn new(damage: i64, origin: Option<ShotOrigin>) -> Self {
+        Self {
+            damage,
+            strength: origin.map_or(damage, |o| o.damage),
+            origin,
+        }
+    }
+}
+
 /// A homing projectile in flight. Presentation observes the saved position;
 /// it cannot change the flight or advance a separate movement clock.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy)]
@@ -1151,7 +1171,6 @@ impl Sim {
     /// Apply the scenario's sight policy even on ticks without new orders.
     pub fn step_with_player_sight(&mut self, commands: &[Command], sight: PlayerSight) {
         let legacy = self.rng.is_legacy();
-        self.parasites.begin_tick(self.events.len());
         self.force_shield_begin();
         self.powers_begin();
         for u in &mut self.units {
@@ -2911,8 +2930,8 @@ impl Sim {
         if self.curtain_ticks(target) > 0 {
             return centre;
         }
-        if let Some(u) = self.units.iter_mut().find(|x| x.id == target) {
-            Self::hit_unit(&mut self.events, &self.veterancy, u, damage, origin);
+        if self.ground_unit(target).is_some() {
+            self.hit(target, Blow::new(damage, origin));
         } else if !self.force_shield.blocks(target) {
             if let Some(b) = self.buildings.iter_mut().find(|b| b.id == target) {
                 Self::hit_building(&mut self.events, b, damage, origin);
@@ -2921,15 +2940,18 @@ impl Sim {
         centre
     }
 
-    fn hit_unit(
-        events: &mut Vec<Event>,
-        ranks: &veterancy::Veterancy,
-        u: &mut Unit,
-        damage: i64,
-        origin: Option<ShotOrigin>,
-    ) {
-        if u.hp > 0 && damage > 0 {
-            Self::damage_unit(events, u, ranks.absorbed(u, damage), origin);
+    fn hit(&mut self, target: u32, blow: Blow) {
+        if let Ok(i) = self.units.binary_search_by_key(&target, |u| u.id) {
+            self.hit_nth(i, blow);
+        }
+    }
+
+    fn hit_nth(&mut self, i: usize, blow: Blow) {
+        let u = &mut self.units[i];
+        if u.hp > 0 && blow.damage > 0 {
+            self.parasites.shake(self.tick, u.id, blow);
+            let damage = self.veterancy.absorbed(u, blow.damage);
+            Self::damage_unit(&mut self.events, u, damage, blow.origin);
         }
     }
 
@@ -3085,7 +3107,6 @@ impl Sim {
     /// Units in `suicides` died by firing. Their blast already happened, and
     /// whoever they carried dies with them.
     fn reap_dead_with(&mut self, suicides: &[u32], movement_terrain: Option<&TerrainGrid>) {
-        self.before_reaping();
         let dead_buildings: Vec<Building> = self
             .buildings
             .iter()

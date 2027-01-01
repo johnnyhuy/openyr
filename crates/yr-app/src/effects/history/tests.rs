@@ -70,6 +70,22 @@ fn malformed_effect_history_does_not_replace_a_live_session() {
 }
 
 #[test]
+fn a_leap_keeps_the_pose_it_was_fired_from() {
+    let s = crate::session::save_tests::drone_and_tank(yr_sim::OWNER_PLAYER, yr_sim::OWNER_ENEMY);
+    assert!(s.sim.leaper(1).is_some() && s.sim.units().iter().all(|u| u.id != 1));
+    let event = Event::Fired {
+        follow_up: false,
+        elite: false,
+        secondary: false,
+        mode: None,
+        shooter: 1,
+        target: 2,
+    };
+    let cue = Cue::observe(s.sight(), (&s.animations, &s.particles), &[], &event).unwrap();
+    assert_eq!((cue.x, cue.y), (Fix::from_int(5), Fix::from_int(5)));
+}
+
+#[test]
 fn history_expires_without_a_renderer() {
     let mut s = fresh("Scout", 100, None);
     s.step(&[]);

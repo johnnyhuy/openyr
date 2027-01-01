@@ -3246,7 +3246,8 @@ rules:
 - A host that the parasite's own bites destroy leaves it unhurt. A host that
   another weapon finishes within the suppression window takes it along. A
   blow of more than `SuppressionThreshold` opens a window of twice its damage
-  less the threshold, in ticks.
+  less the threshold, in ticks. Both use the damage before armour and distance
+  weaken it.
 - A parasite that cannot go on water is lost when its host dies there.
 - A repair depot (`UnitRepair=yes`) and a repair vehicle destroy it.
 - The drone's `Rocker=yes` warhead tilts the vehicle on each bite.
@@ -3268,12 +3269,15 @@ in mid air lands unharmed.
   `no` as the default and its text says the installed game needs `yes`.
 - The first bite lands as the drone gets in.
 - A dog lands where its prey stood, or on the nearest free cell within two.
-  A drone comes out the same way. It is ready to leap at once, and a dog
-  waits out its reload.
+  If all of those are taken it shares one. A drone comes out the same way. It
+  is ready to leap at once, and a dog waits out its reload.
+- A dog or drone that is told to attack its own side does. `AffectsAllies`
+  defaults to `yes`, and neither warhead sets it.
 - A dog keeps an attack-move through its leap. Getting inside a vehicle ends
   the drone's.
 - A dog or drone follows what it picked until that unit is gone, and does not
-  return to where it stood.
+  return to where it stood. ModEnc says that an attack-move gives up sooner,
+  which no unit here does yet (#1886).
 - A host that changes sides keeps its parasite. A crushed host, or one that
   dies by firing, takes it along.
 - A depot removes the parasite for nothing and does not repair the vehicle.

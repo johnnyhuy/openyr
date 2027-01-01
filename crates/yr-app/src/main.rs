@@ -1087,7 +1087,9 @@ impl App {
                     Some(x + f32::from(dx) / map.scale.max(1) as f32)
                 });
                 let Some(world_x) = window_x.or_else(|| {
-                    let (x, y) = session.sim.target_pos(host)?;
+                    let sim = &session.sim;
+                    let (x, y) =
+                        (sim.target_pos(host)).or_else(|| sim.leaper(host).map(|u| (u.x, u.y)))?;
                     Some(
                         map.cell_to_px(x.raw() as f32 / 256.0, y.raw() as f32 / 256.0)
                             .0,

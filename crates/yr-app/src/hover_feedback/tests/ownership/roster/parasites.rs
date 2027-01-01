@@ -1,8 +1,9 @@
-//! Build the attack dogs and the Terror Drone that roster 6 adds, and let
+//! Build the attack dogs and the Terror Drone that roster 7 adds, and let
 //! each one leap (#1852).
 use super::super::*;
 use super::{beside, build, own, resume, slot, start, unit, MAP};
 use yr_app::{
+    audio::AudioScene,
     match_config::{Country, MatchConfig, ROSTER_PARASITES},
     session, snapshot,
 };
@@ -84,19 +85,31 @@ fn on_map(s: &Session, id: u32) -> bool {
 }
 
 /// Order the hunter at its prey and step until it leaves the map. The shot
-/// that it turned into has art of its own.
-fn leap(root: &str, s: &mut Session, hunter: u32, prey: u32) {
+/// that it turned into has art of its own, and its attack is heard once.
+fn leap(root: &str, s: &mut Session, hunter: u32, prey: u32, report: &str) {
     let mut bank = SpriteBank::open(root, MAP).unwrap();
+    let capture = crate::menu_flow::Scratch::new();
+    let out = capture.0.to_str().unwrap();
+    let mut audio = AudioScene::capture(root, MAP, s, out).unwrap();
+    s.sim.drain_events();
     s.step(&[Command::Attack {
         id: hunter,
         target: prey,
     }]);
     for _ in 0..200 {
+        let events = s.sim.drain_events();
+        audio.update(s, &events);
         if !on_map(s, hunter) {
             break;
         }
         s.step(&[]);
     }
+    audio.finish().unwrap();
+    let cues = std::fs::read_to_string(capture.0.join("audio-cues.tsv")).unwrap();
+    let heard = cues
+        .lines()
+        .filter(|l| l.split('\t').nth(2) == Some(report));
+    assert_eq!(heard.count(), 1, "{cues}");
     assert!(!on_map(s, hunter), "it never leapt");
     let shot = (s.sim.projectiles().iter())
         .filter_map(|p| p.origin)
@@ -114,7 +127,7 @@ fn check_dog(root: &str, mut s: Session, id: &str) {
     resume_as(root, country, foe, &mut s);
     let prey = beside(&s, dog, 3);
     let man = enemy(&mut s, foe.side().force()[3], prey, Loco::Foot, 0);
-    leap(root, &mut s, dog, man);
+    leap(root, &mut s, dog, man, "DogAttack");
     // A save with the dog in the air goes on the same.
     resume_as(root, country, foe, &mut s);
     // The soldier has far more health than the teeth print.
@@ -184,7 +197,7 @@ fn retail_terror_drone_takes_a_tank_apart_from_inside() {
     let (mut s, drone) = build(root, Country::Russia, "DRON", None);
     let prey = beside(&s, drone, 3);
     let tank = enemy(&mut s, "HTNK", prey, Loco::Track, 5);
-    leap(root, &mut s, drone, tank);
+    leap(root, &mut s, drone, tank, "TerrorDroneAttack");
     for _ in 0..60 {
         if s.sim.parasite_in(tank).is_some() {
             break;
@@ -238,7 +251,7 @@ fn retail_sidebar_offers_each_side_its_own_dog_and_drone() {
         assert_eq!(offered, want, "{country:?}");
         // The earlier list keeps its slots and gets none of them.
         let earlier = MatchConfig {
-            roster: 5,
+            roster: 6,
             ..Default::default()
         };
         let before =
@@ -249,7 +262,7 @@ fn retail_sidebar_offers_each_side_its_own_dog_and_drone() {
             .iter()
             .all(|b| !ROSTER_PARASITES.contains(&b.id.as_str())));
     }
-    let s = start(root, Country::America);
+    let s = start(root, Country::Russia);
     assert!(s.sim.has_parasites());
-    assert!(slot(&s, "ADOG") > slot(&s, "DEST"));
+    assert!(slot(&s, "DOG") > slot(&s, "IVAN"));
 }
