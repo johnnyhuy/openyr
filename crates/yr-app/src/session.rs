@@ -15,7 +15,7 @@ mod opening;
 mod roster_tests;
 
 use crate::match_config::{
-    Country, MatchConfig, Side, COLOR_NAMES, ROSTER_VEHICLES, SECOND_COMPUTER,
+    Country, MatchConfig, Side, COLOR_NAMES, ROSTER_INFANTRY, ROSTER_VEHICLES, SECOND_COMPUTER,
 };
 use std::collections::{HashMap, HashSet};
 use yr_assets::{AssetFs, Theater};
@@ -227,6 +227,9 @@ pub struct Buildable {
     pub cameo: Option<(u32, u32, Vec<u8>)>,
     /// Rules `Prerequisite=` tokens (type ids or generic groups).
     prerequisite: Vec<String>,
+    /// Rules `PrerequisiteOverride=` tokens: owning any one suffices.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    prerequisite_override: Vec<String>,
     #[serde(serialize_with = "serialize_setup_product")]
     product: Product,
 }
@@ -2527,6 +2530,28 @@ fn catalog_buildables(
             let eligible = !in_pack(t) && open_vehicle(t);
             (t.id.as_str(), Factory::Vehicle, eligible)
         });
+    let added_infantry = ROSTER_INFANTRY
+        .iter()
+        .filter(|_| roster >= 2)
+        .filter_map(|id| rules.techno(id))
+        .map(|t| {
+            let eligible = t.defined
+                && t.kind == TechnoKind::Infantry
+                && !in_pack(t)
+                && !(engineers && t.engineer == Some(true))
+                && !side
+                    .infantry()
+                    .iter()
+                    .any(|id| id.eq_ignore_ascii_case(&t.id))
+                && t.owner
+                    .iter()
+                    .any(|owner| owner.eq_ignore_ascii_case(country))
+                && t.tech_level
+                    .is_some_and(|level| (1..=tech_level).contains(&level))
+                && t.cost
+                    .is_some_and(|cost| (0..=i64::from(i32::MAX)).contains(&cost));
+            (t.id.as_str(), Factory::Infantry, eligible)
+        });
     let specialists = rules
         .infantry
         .iter()
@@ -2545,6 +2570,7 @@ fn catalog_buildables(
         .chain(pack_vehicles)
         .chain(specialists)
         .chain(added)
+        .chain(added_infantry)
         .enumerate()
     {
         check_batch(index)?;
@@ -2593,6 +2619,7 @@ fn catalog_buildables(
             ticks: build_ticks(cost, speed),
             cameo,
             prerequisite: t.prerequisite.clone(),
+            prerequisite_override: t.prerequisite_override.clone(),
             product,
         });
     }
@@ -2978,7 +3005,7 @@ impl Session {
             .filter(|h| h.owner == PLAYER)
             .filter_map(|h| self.kinds.get(usize::from(h.kind)).map(String::as_str))
             .collect();
-        b.prerequisite.iter().all(|token| {
+        let has_token = |token: &String| {
             let group = self
                 .prerequisite_groups
                 .iter()
@@ -3000,7 +3027,8 @@ impl Session {
                                     .any(|alternate| alternate.eq_ignore_ascii_case(id))
                             })
                     }))
-        })
+        };
+        b.prerequisite_override.iter().any(has_token) || b.prerequisite.iter().all(has_token)
     }
 
     fn has_placement_yard(&self) -> bool {
@@ -3574,6 +3602,7 @@ pub(crate) mod save_tests {
             ticks: 10,
             cameo,
             prerequisite: Vec::new(),
+            prerequisite_override: Vec::new(),
             product: Product::Unit(UnitSpec {
                 loco: Loco::Foot,
                 speed: Fix::ONE,
@@ -4124,6 +4153,8 @@ pub(crate) mod save_tests {
             &Default::default(),
         );
         let mut session = fresh("GI", 200, None);
+        // b510ba8d wrote roster 1; pin that list so the byte hash stays exact.
+        session.match_config.roster = 1;
         session.sim.set_field_timing(vec![5]);
         session.sim.enable_yard_turns([]);
         session.sim.configure_veterancy(&["GI".into()], &rules);
@@ -5290,6 +5321,7 @@ TaskForce=TF
                 .iter()
                 .map(|token| (*token).to_string())
                 .collect(),
+            prerequisite_override: Vec::new(),
             product,
         }
     }

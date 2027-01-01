@@ -208,6 +208,7 @@ fn armed(changes: &str) -> (Vec<String>, Option<Vec<String>>) {
             } else {
                 Vec::new()
             },
+            prerequisite_override: Vec::new(),
             product: yr_sim::Product::Building(yr_sim::BuildingSpec {
                 w: 1,
                 h: 1,

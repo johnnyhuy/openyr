@@ -144,7 +144,7 @@ impl Muzzles {
         self.turrets.get(&kind).copied()
     }
 
-    pub(super) fn point(
+    pub(crate) fn point(
         &self,
         kind: u16,
         facing: u8,
