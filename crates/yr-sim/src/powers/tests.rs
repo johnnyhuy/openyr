@@ -303,6 +303,51 @@ fn iron_curtain_blocks_blast_damage_and_drops_removed_targets() {
 }
 
 #[test]
+fn a_curtained_bomber_still_dies_in_its_own_blast() {
+    use crate::terrain::Loco::Track;
+    let mut s = setup(true);
+    let ini = "[VehicleTypes]\n0=Truck\n[Truck]\nPrimary=Bomb\n\
+         [Bomb]\nDamage=60\nROF=10\nRange=2\nProjectile=Unseen\nWarhead=Boom\nSuicide=yes\n\
+         [Unseen]\nInviso=yes\n[Boom]\nCellSpread=3\nPercentAtMax=1\n\
+         Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%";
+    let rules = Rules::load(&IniFile::parse(ini), &Default::default());
+    let kinds = ["Tower", "Post", "Scout", "Dummy", "Truck"].map(String::from);
+    s.configure_suicides(&kinds, &rules);
+    s.step(&[
+        grant(A, 0, 1, 0),
+        spawn(10, 5, Track),
+        spawn(11, 5, Track),
+        spawn(12, 5, Track),
+    ]);
+    let ids: Vec<_> = s.units.iter().map(|u| u.id).collect();
+    for u in &mut s.units[1..] {
+        u.owner = B;
+    }
+    s.units[0].weapon = crate::WeaponSpec::from_rules(&rules, "Bomb");
+    for _ in 0..3 {
+        s.step(&[]);
+    }
+    // The field covers the truck and its target, and not the third vehicle.
+    s.step(&[fire(A, Power::Curtain, 10, 5)]);
+    assert_eq!(
+        ids.iter()
+            .map(|&i| s.curtain_ticks(i) > 0)
+            .collect::<Vec<_>>(),
+        [true, true, false]
+    );
+    s.step(&[Command::Attack {
+        id: ids[0],
+        target: ids[1],
+    }]);
+    assert!(s.units.iter().all(|u| u.id != ids[0]), "the truck survived");
+    assert_eq!(
+        s.units.iter().map(|u| (u.id, u.hp)).collect::<Vec<_>>(),
+        [(ids[1], 100), (ids[2], 40)]
+    );
+    assert_eq!(reload(&s).curtain_ticks(ids[0]), 0);
+}
+
+#[test]
 fn public_powers_reveal_only_the_device_and_warn_once() {
     use crate::CellKnowledge::*;
     let mut s = setup(true);
