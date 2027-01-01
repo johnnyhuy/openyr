@@ -56,6 +56,7 @@ std::thread_local! {
 pub(super) struct TerrainCache {
     fingerprint: StdCell<Option<u64>>,
     layers: RefCell<[Option<Vec<u32>>; LAYER_COUNT]>,
+    present: RefCell<Option<Vec<u64>>>,
 }
 
 impl Clone for TerrainCache {
@@ -76,6 +77,21 @@ impl TerrainCache {
     pub(super) fn invalidate_all(&mut self) {
         self.fingerprint.set(None);
         self.layers.get_mut().fill(None);
+        *self.present.get_mut() = None;
+    }
+
+    pub(super) fn copy_present(&self, cells: &[Cell], out: &mut [u64]) {
+        let mut slot = self.present.borrow_mut();
+        let bits = slot.get_or_insert_with(|| {
+            let mut words = vec![0u64; cells.len().div_ceil(64)];
+            for (i, cell) in cells.iter().enumerate() {
+                if cell.ground != Ground::Absent {
+                    words[i / 64] |= 1u64 << (i % 64);
+                }
+            }
+            words
+        });
+        out.copy_from_slice(bits);
     }
 
     pub(super) fn invalidate_buildings(&mut self) {

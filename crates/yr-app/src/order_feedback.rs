@@ -576,6 +576,17 @@ pub(super) fn draw_rally_line(
     to: (f32, f32),
     tick: u64,
 ) {
+    draw_dashed_line(frame, size, from, to, tick, [240, 248, 64, 255]);
+}
+
+pub(super) fn draw_dashed_line(
+    frame: &mut [u8],
+    size: (u32, u32),
+    from: (f32, f32),
+    to: (f32, f32),
+    tick: u64,
+    color: [u8; 4],
+) {
     // Bound intermediate products even for invalid camera coordinates.
     if ![from.0, from.1, to.0, to.1]
         .iter()
@@ -614,11 +625,7 @@ pub(super) fn draw_rally_line(
                 continue;
             }
             let index = (cy as usize * size.0 as usize + cx as usize) * 4;
-            let colour = if offset == 2 {
-                [0, 0, 0, 255]
-            } else {
-                [240, 248, 64, 255]
-            };
+            let colour = if offset == 2 { [0, 0, 0, 255] } else { color };
             frame[index..index + 4].copy_from_slice(&colour);
         }
     }

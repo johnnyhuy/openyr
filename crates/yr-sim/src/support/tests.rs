@@ -825,3 +825,91 @@ fn a_deployed_soldier_does_not_enter_and_every_save_loads() {
         assert_eq!(sim.support_occupants(1).len(), 1);
     }
 }
+
+/// Shortage of power for the player, far from the other buildings.
+fn short_of_power(sim: &mut Sim) {
+    sim.step(&[building(7, 18, 18, -900, OWNER_PLAYER, Role::Combat)]);
+    let (made, used) = sim.power_of(OWNER_PLAYER);
+    assert!(used > made, "{made} {used}");
+    sim.drain_events();
+}
+
+#[test]
+fn low_power_stops_neither_the_vats_nor_the_grinder_nor_the_reactor() {
+    let mut vats = clone_scene(true, true);
+    short_of_power(&mut vats);
+    train(&mut vats);
+    assert_eq!(vats.units().len(), 2, "barracks soldier plus clone");
+
+    let mut grinder = grinder_scene(true);
+    short_of_power(&mut grinder);
+    let tank = ground_unit(&mut grinder, 1, Loco::Track, (3, 4), OWNER_PLAYER);
+    absorb(&mut grinder, tank);
+    assert_eq!((grinder.units().len(), grinder.credits()), (0, 300));
+
+    let mut reactor = reactor_scene();
+    short_of_power(&mut reactor);
+    let man = soldier(&mut reactor, (3, 4), OWNER_PLAYER);
+    absorb(&mut reactor, man);
+    assert_eq!(reactor.power_of(OWNER_PLAYER), (250, 900));
+}
+
+#[test]
+fn a_grinder_that_falls_or_is_sold_first_pays_nothing_for_the_tank() {
+    for sell in [false, true] {
+        let mut sim = grinder_scene(true);
+        let tank = ground_unit(&mut sim, 1, Loco::Track, (1, 4), OWNER_PLAYER);
+        let gone = if sell {
+            Command::Sell {
+                id: 1,
+                cost: 0,
+                percent: yr_rules::Decimal::ZERO,
+            }
+        } else {
+            Command::Destroy { id: 1 }
+        };
+        sim.step(&[Command::EnterBuilding {
+            id: tank,
+            building: 1,
+        }]);
+        sim.step(&[gone]);
+        for _ in 0..40 {
+            sim.step(&[]);
+            let bytes = sim.save_bytes().unwrap();
+            assert!(Sim::from_save_bytes(&bytes).is_ok());
+        }
+        assert_eq!((sim.units().len(), sim.credits()), (1, 0), "sell={sell}");
+    }
+}
+
+#[test]
+fn an_engineer_who_takes_a_reactor_finds_it_empty() {
+    let r = rules(
+        "[InfantryTypes]\n0=SOLD\n1=ENGI\n[BuildingTypes]\n0=BIO\n\
+         [BIO]\nStrength=1000\nInfantryAbsorb=yes\nPassengers=5\nExtraPower=100\nPower=150\nCapturable=yes\n\
+         [SOLD]\nStrength=100\n[ENGI]\nStrength=100\nEngineer=yes\n",
+    );
+    let kinds = ["BIO", "SOLD", "ENGI"].map(String::from);
+    let mut sim = Sim::new(7);
+    sim.set_terrain(TerrainGrid::new(0, 0, 24, 24));
+    sim.configure_support(&kinds, &r);
+    sim.configure_engineers(&kinds, &r);
+    sim.step(&[building(0, 4, 4, 150, OWNER_ENEMY, Role::Combat)]);
+    let man = soldier(&mut sim, (3, 4), OWNER_ENEMY);
+    absorb(&mut sim, man);
+    assert_eq!(sim.power_of(OWNER_ENEMY), (250, 0));
+    let engineer = ground_unit(&mut sim, 2, Loco::Foot, (7, 4), OWNER_PLAYER);
+    sim.step(&[Command::Engineer {
+        id: engineer,
+        building: 1,
+        action: crate::engineer::EngineerAction::Capture,
+    }]);
+    for _ in 0..60 {
+        sim.step(&[]);
+    }
+    assert_eq!(sim.buildings()[0].owner, OWNER_PLAYER);
+    assert_eq!(sim.support_occupants(1).len(), 0);
+    assert_eq!(sim.power_of(OWNER_PLAYER), (150, 0));
+    let left: Vec<_> = sim.units().iter().map(|u| (u.kind, u.owner)).collect();
+    assert_eq!(left, [(1, OWNER_ENEMY)], "only the soldier is left");
+}

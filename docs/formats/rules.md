@@ -2896,3 +2896,85 @@ cargo test -p yr-sim --lib mind::
 cargo test -p yr-app --bin openyr beam_tests::mind
 cargo test -p yr-app --bin openyr roster::minds
 ```
+## Vision structures (#1848)
+
+Three building mechanics alter what each participant sees in new matches.
+Older matches omit the vision table and leave these structures passive.
+
+### Spy Satellite (`SpySat=`)
+
+[ModEnc on SpySat](https://modenc.renegadeprojects.com/SpySat) describes
+revealing the whole map for the owner except areas hidden by an enemy Gap
+Generator, separately from `Radar=yes`, and notes that `SpySat=yes` is not
+affected by `Powered=yes` or low power. In installed rules, `GASPYSAT`,
+`CACHIG05` and `CANEWY05` all set `SpySat=yes`. OpenYR tracks the building
+controller (so garrisoning neutral civilian skyscrapers such as `CACHIG05`
+or `CANEWY05` grants the uplink to the occupying side) and keeps the
+satellite online across low power and Force Shield blackouts.
+
+While a viewpoint controls at least one live `SpySat=yes` building, every
+present map cell is marked explored and visible before enemy Gap Generators
+apply. Losing the last `SpySat=yes` building (through destruction, sale,
+capture or garrison evacuation) clears the owner's explored layer once,
+leaving only current sight from remaining units and buildings. A
+[player guide](https://gamefaqs.gamespot.com/pc/476890-command-and-conquer-red-alert-2-yuris-revenge/faqs/14539)
+describes this reset. Losing one of several satellites keeps the map
+revealed. That guide also lists the satellite among the buildings that stop
+without power. ModEnc says otherwise, and OpenYR follows ModEnc.
+
+[ModEnc on SpySatActivationSound](https://modenc.renegadeprojects.com/SpySatActivationSound)
+and
+[ModEnc on SpySatDeactivationSound](https://modenc.renegadeprojects.com/SpySatDeactivationSound)
+name the `[AudioVisual]` sound events (`SpyUplinkOn` and `SpyUplinkOff` in
+installed rules). The app plays them only for the human player's own uplink
+state transitions, and seeds the current state on load so reloading does not
+replay the activation cue.
+
+### Gap Generator (`GapGenerator=`, `GapRadiusInCells=`, `Powered=`)
+
+[ModEnc on GapGenerator](https://modenc.renegadeprojects.com/GapGenerator),
+[ModEnc on GapRadiusInCells](https://modenc.renegadeprojects.com/GapRadiusInCells)
+and
+[ModEnc on Powered](https://modenc.renegadeprojects.com/Powered)
+describe a powered shroud field around the structure for rival houses,
+overriding an enemy Spy Satellite. Values outside `1..=127` produce no
+shroud (matching the vanilla 127-cell ceiling noted on ModEnc).
+
+On every exploration refresh, each active Gap Generator clears both visible
+and explored bits in a circular radius around its centre cell for all rival
+viewpoints (never for its own controller). Local unit sight, building sight
+and temporary Psychic Reveal surveys then draw on top. An enemy unit inside
+the circle sees its own sight radius (including the generator itself), and
+the ground re-shrouds on the next refresh once the unit leaves or dies.
+Because radar reads the player's exploration state, gap-shrouded terrain,
+resources, buildings and enemy units disappear from radar too. A low-power
+shortage or Force Shield blackout disables a `Powered=true` generator.
+ModEnc says that a computer player is not affected, so a gap changes nothing
+of what a computer sees.
+
+Deployable `SuperGapRadiusInCells` with `ExtraPower` (both 10 cells on
+installed `GAGAP`) and selection range rings (`HasRadialIndicator`) are not
+implemented. The [C&C wiki](https://cnc.fandom.com/wiki/Gap_generator_(Red_Alert_2))
+says that the released game gives the deployed generator no wider shroud, so
+only its power use is missing. Gap refresh happens every tick rather than on a staggered
+`GapRegenInterval` timer, which is a choice pending an original comparison.
+
+### Psychic Sensor (`PsychicDetectionRadius=`, `Powered=`)
+
+[ModEnc on PsychicDetectionRadius](https://modenc.renegadeprojects.com/PsychicDetectionRadius)
+describes detecting enemies aiming inside a radius around the sensor and
+drawing a dashed line from each detected enemy to its target in the enemy's
+house colour. The same guide says that moves show as well as attacks, and
+that neutral units are sensed too. OpenYR checks every living unit of
+somebody else whose active target (attack target position, ground attack
+point, move destination or guard target) falls within
+`PsychicDetectionRadius` cells (up to 127) of any active sensor controlled
+by the viewer. It reports each unit once even under overlapping sensors. When `Powered=true`, low power and Force Shield
+blackouts disable detection.
+
+The app draws the dashed lines on the tactical viewport after shroud so
+warnings remain readable across unexplored ground without granting sight of
+either endpoint. `DetectDisguise` waits for disguises, `HasRadialIndicator`
+and `ConcentricRadialIndicator` are not drawn yet, and the `[PSIWARN]`
+impact warning waits for `MultiMissile` firing. None of these three
+structures has been compared against the original game yet.

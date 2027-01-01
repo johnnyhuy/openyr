@@ -2129,6 +2129,7 @@ impl App {
                 session.draw_building_status(frame, (fw, fh), b, pos, k, true);
             }
         }
+        self.draw_psychic_orders(frame, (fw, fh), tick);
         let tint = if ghost_ok { GHOST_OK } else { GHOST_BAD };
         for &(gx, gy) in &ghost {
             blend_diamond(frame, fw, fh, gx, gy, cell_half - 1.0, tint);
@@ -2183,6 +2184,42 @@ impl App {
         self.draw_cursor(frame, (fw, fh));
         #[cfg(test)]
         stage_done("overlays");
+    }
+
+    fn draw_psychic_orders(&self, frame: &mut [u8], size: (u32, u32), tick: u64) {
+        let (Some(map), Some(session)) = (&self.map, &self.session) else {
+            return;
+        };
+        let sight = session.sight();
+        for (unit, target) in session.sim.psychic_orders(yr_sim::OWNER_PLAYER) {
+            let from = if sight.unit(unit) {
+                session.animations.pose(unit).0
+            } else {
+                (unit.x.raw() as f32 / 256.0, unit.y.raw() as f32 / 256.0)
+            };
+            let to = (target.0.raw() as f32 / 256.0, target.1.raw() as f32 / 256.0);
+            let from = self.camera.screen_point(
+                &self.view,
+                yr_app::interaction::ground_point(map, session.sim.terrain(), from),
+            );
+            let to = self.camera.screen_point(
+                &self.view,
+                yr_app::interaction::ground_point(map, session.sim.terrain(), to),
+            );
+            let rgb = session
+                .owner_colors
+                .get(usize::from(unit.owner))
+                .copied()
+                .unwrap_or(session.owner_colors[usize::from(yr_sim::OWNER_NEUTRAL)]);
+            order_feedback::draw_dashed_line(
+                frame,
+                size,
+                from,
+                to,
+                tick,
+                [rgb[0], rgb[1], rgb[2], 255],
+            );
+        }
     }
 }
 

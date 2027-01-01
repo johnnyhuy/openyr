@@ -908,3 +908,88 @@ fn building_light_post_has_no_contact_or_pointer_target() {
         assert!(action.commands.is_empty());
     }
 }
+
+#[test]
+fn gap_generator_hides_satellite_and_scouted_cells_on_radar_until_unpowered_or_scouted() {
+    use crate::session::save_tests::fresh;
+    use yr_sim::{terrain::Loco, Fix, TerrainGrid};
+
+    const CELL: [u8; 3] = [80, 144, 96];
+    const GROUND: [u8; 4] = [80, 144, 96, 255];
+    const BLACK: [u8; 4] = [0, 0, 0, 255];
+    const ENEMY_COLOR: [u8; 4] = [220, 50, 60, 255];
+
+    let ini = IniFile::parse(
+        "[BuildingTypes]\n0=RADAR\n1=SAT\n2=GAP\n3=PLANT\n\
+         [RADAR]\nRadar=yes\nSight=2\n\
+         [SAT]\nSpySat=yes\nSight=2\n\
+         [GAP]\nGapGenerator=yes\nGapRadiusInCells=4\nPowered=true\nSight=2\n\
+         [PLANT]\nSight=2\n",
+    );
+    let rules = Rules::load(&ini, &IniFile::default());
+    let mut session = fresh("RADAR", 100, None);
+    session.kinds = vec!["RADAR".into(), "SAT".into(), "GAP".into(), "PLANT".into()];
+    session.radar = scout_radar(CELL);
+    session.radar.providers.insert("RADAR".into());
+    session.sim.set_terrain(TerrainGrid::new(0, 0, 16, 16));
+    session.sim.enable_exploration(vec![2, 2, 2, 2]);
+    session.sim.configure_vision(&session.kinds, &rules);
+    let place = |kind, x, y, power, owner| Command::PlaceBuilding {
+        kind,
+        x,
+        y,
+        w: 1,
+        h: 1,
+        hp: 100,
+        armor: 0,
+        power,
+        owner,
+        role: Role::Combat,
+    };
+    session.step(&[
+        place(0, 1, 1, 100, OWNER_PLAYER),
+        place(1, 2, 1, 0, OWNER_PLAYER),
+        place(2, 10, 8, -10, OWNER_ENEMY),
+        place(3, 14, 14, 20, OWNER_ENEMY),
+    ]);
+    session.radar.reset(&session.sim, &session.kinds);
+    let pixel = |s: &Session, cell: (f32, f32)| {
+        let mut frame = vec![0; WIDTH as usize * 200 * 4];
+        sidebar::draw(&mut frame, WIDTH, 200, s, Category::Structures, None);
+        let rect = s.radar.terrain.fit(WIDTH).unwrap();
+        let (x, y) = s.radar.point(rect, cell);
+        let i = (y as usize * WIDTH as usize + x as usize) * 4;
+        [frame[i], frame[i + 1], frame[i + 2], frame[i + 3]]
+    };
+    // Satellite reveals distant ground, but powered enemy Gap blanks terrain and itself on radar.
+    assert_eq!(pixel(&session, (14.5, 14.5)), ENEMY_COLOR);
+    assert_eq!(pixel(&session, (10.5, 8.5)), BLACK);
+    assert_eq!(pixel(&session, (11.5, 8.5)), BLACK);
+
+    // A player scout entering the gap reveals the gap on radar; destroying it re-shrouds.
+    let scout = session.sim.next_id_peek();
+    session.step(&[
+        Command::Spawn {
+            kind: 0,
+            x: Fix::from_int(9) + Fix::from_raw(128),
+            y: Fix::from_int(8) + Fix::from_raw(128),
+            loco: Loco::Foot,
+            speed: Fix::ONE,
+            hp: 100,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: scout,
+            owner: OWNER_PLAYER,
+        },
+    ]);
+    assert_eq!(pixel(&session, (10.5, 8.5)), ENEMY_COLOR);
+    session.step(&[Command::Destroy { id: scout }]);
+    assert_eq!(pixel(&session, (10.5, 8.5)), BLACK);
+
+    // Destroying the enemy power plant drops the gap and satellite restores radar immediately.
+    session.step(&[Command::Destroy { id: 4 }]);
+    assert_eq!(pixel(&session, (10.5, 8.5)), ENEMY_COLOR);
+    assert_eq!(pixel(&session, (11.5, 8.5)), GROUND);
+}

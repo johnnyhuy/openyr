@@ -658,6 +658,7 @@ impl Sim {
         self.validate_mind_control()?;
         self.validate_force_shield()?;
         self.validate_powers()?;
+        self.validate_vision()?;
         self.validate_build_limits()?;
         self.validate_splits()?;
         self.suicides.validate(self.uses_legacy_kernels())?;

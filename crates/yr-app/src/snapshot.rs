@@ -473,6 +473,9 @@ fn restore_with_cancel(
     if !sim.power_kinds_fit(session.kinds.len()) {
         return Err("save power providers do not match this setup".into());
     }
+    if !sim.vision_kinds_fit(session.kinds.len()) {
+        return Err("save vision buildings do not match this setup".into());
+    }
     if !sim.fits_defence_turns(&session.sim) {
         return Err("save structure turn rates do not match this setup".into());
     }
@@ -807,6 +810,26 @@ mod tests {
                 "save power providers do not match this setup"
             );
         }
+    }
+
+    #[test]
+    fn vision_rejects_sources_outside_the_saved_roster() {
+        let rules = yr_rules::Rules::load(
+            &yr_formats::IniFile::parse("[BuildingTypes]\n0=Eye\n[Eye]\nSpySat=yes\nSight=4"),
+            &Default::default(),
+        );
+        let fresh = || crate::session::save_tests::fresh("GI", 200, None);
+        let mut s = fresh();
+        let mut kinds = s.kinds.clone();
+        kinds.push("Eye".into());
+        s.sim.set_terrain(yr_sim::TerrainGrid::new(0, 0, 8, 8));
+        s.sim.enable_exploration(vec![4; kinds.len()]);
+        s.sim.configure_vision(&kinds, &rules);
+        let bytes = encode(&s).unwrap();
+        assert_eq!(
+            restore(&mut fresh(), &bytes).unwrap_err(),
+            "save vision buildings do not match this setup"
+        );
     }
 
     #[test]

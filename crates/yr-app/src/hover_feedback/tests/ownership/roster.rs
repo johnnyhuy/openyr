@@ -4,6 +4,7 @@ mod bombers;
 mod infantry;
 mod minds;
 mod support;
+mod vision;
 use yr_app::{
     audio::AudioScene,
     match_config::{Country, MatchConfig, ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES},

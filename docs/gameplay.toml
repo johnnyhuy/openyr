@@ -6579,6 +6579,38 @@ target = "yr-app --lib"
 test = "plant_owner_pays_the_discount_once_and_cancels_for_what_was_drawn"
 
 [[scenario]]
+scope = "Low power stops neither the Cloning Vats nor the Grinder nor the Bio Reactor"
+state = "implemented"
+issue = 1847
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "low_power_stops_neither_the_vats_nor_the_grinder_nor_the_reactor"
+
+[[scenario]]
+scope = "A tank on its way into a Grinder that falls or is sold stays and pays nothing"
+state = "implemented"
+issue = 1847
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_grinder_that_falls_or_is_sold_first_pays_nothing_for_the_tank"
+
+[[scenario]]
+scope = "An engineer who captures a Bio Reactor finds it empty and its soldier stays on the old side"
+state = "implemented"
+issue = 1847
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "an_engineer_who_takes_a_reactor_finds_it_empty"
+
+[[scenario]]
+scope = "A restart keeps whether the saved match has working support buildings"
+state = "implemented"
+issue = 1847
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_the_saved_support_buildings"
+
+[[scenario]]
 scope = "A weapon with MindControl=yes takes its target without hurting it, and the death of the controller returns it. Not compared with the original"
 state = "approximate"
 issue = 964
@@ -6851,3 +6883,86 @@ scope = "An IFV with a Yuri Clone or Yuri Prime fires its wave around itself. It
 state = "missing"
 issue = 964
 groups = ["combat"]
+[[scenario]]
+scope = "SpySat reveals present map cells, stays online on low power and Force Shield blackout per ModEnc, and resets explored memory when the last uplink is lost. Original game not compared"
+state = "approximate"
+issue = 1848
+evidence = "docs/formats/rules.md"
+groups = ["determinism", "save-load"]
+target = "yr-sim --lib"
+test = "satellite_reveals_present_cells_stays_up_on_low_power_and_resets_when_lost"
+
+[[scenario]]
+scope = "Multiple satellites and garrisoned civilian SpySat towers keep the map revealed until the last uplink leaves the owner"
+state = "implemented"
+issue = 1848
+groups = ["determinism"]
+target = "yr-sim --lib"
+test = "only_the_last_satellite_resets_its_owners_map_and_tech_garrison_counts"
+
+[[scenario]]
+scope = "SpySatActivationSound and SpySatDeactivationSound play once on player uplink transitions, stay silent on reload, low power and enemy uplinks"
+state = "implemented"
+issue = 1848
+groups = ["audio"]
+target = "yr-app --lib"
+test = "satellite_activation_and_deactivation_sounds_follow_owner_uplink"
+
+[[scenario]]
+scope = "A powered Gap Generator hides explored and SpySat ground from rivals, obeys the 127-cell ceiling and drops on low power or Force Shield blackout. Original game not compared"
+state = "approximate"
+issue = 1848
+evidence = "docs/formats/rules.md"
+groups = ["determinism"]
+target = "yr-sim --lib"
+test = "gap_hides_explored_and_satellite_view_for_rivals_and_obeys_power_and_radius_limit"
+
+[[scenario]]
+scope = "A rival scout or Psychic Reveal inside a Gap Generator sees locally and the gap re-shrouds once the observer leaves, with identical save and reload state"
+state = "implemented"
+issue = 1848
+groups = ["determinism", "save-load"]
+target = "yr-sim --lib"
+test = "scout_inside_gap_sees_locally_and_gap_reshrouds_on_exit_or_death"
+
+[[scenario]]
+scope = "A Gap Generator hides nothing from a computer player, as ModEnc describes. Original game not compared"
+state = "approximate"
+issue = 1848
+evidence = "docs/formats/rules.md"
+groups = ["determinism"]
+target = "yr-sim --lib"
+test = "a_gap_hides_nothing_from_a_computer"
+
+[[scenario]]
+scope = "A powered enemy Gap Generator hides satellite-revealed terrain and buildings on radar until scouted or unpowered"
+state = "implemented"
+issue = 1848
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "gap_generator_hides_satellite_and_scouted_cells_on_radar_until_unpowered_or_scouted"
+
+[[scenario]]
+scope = "A powered Psychic Sensor detects attack, ground-attack and move orders of everybody else that aim inside its radius once across overlapping sensors and stops on low power or blackout. Original game not compared"
+state = "approximate"
+issue = 1848
+evidence = "docs/formats/rules.md"
+groups = ["determinism"]
+target = "yr-sim --lib"
+test = "psychic_sensor_detects_rival_orders_once_and_obeys_power_and_blackout"
+
+[[scenario]]
+scope = "A powered Psychic Sensor draws dashed warning lines in the enemy house colour across shroud and clears them on low power"
+state = "implemented"
+issue = 1848
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "psychic_sensor_draws_enemy_colored_dashed_line_across_shroud_and_drops_on_low_power"
+
+[[scenario]]
+scope = "Vision save validation rejects malformed tables and preserves legacy match bytes, hashes and restart modes"
+state = "implemented"
+issue = 1848
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "vision_save_validation_and_legacy_compatibility"

@@ -1261,3 +1261,22 @@ and target kind sets. Its hash tag is separate from ordinary infantry
 crushing. When the field is absent, saves retain their previous movement,
 state hashes and encoding. `Crushed` events from vehicles may carry a
 `vehicle_crusher` kind for audio. Infantry events omit the field.
+
+## Vision structures (#1848)
+
+New matches add an optional `vision` record inside `exploration` when the
+match roster contains any building with `SpySat=yes`, `GapGenerator=yes`
+with a valid `GapRadiusInCells` in `1..=127`, or `PsychicDetectionRadius` in
+`1..=127`. The record holds a strictly kind-ordered list of `sources`
+(`kind`, `powered`, `satellite`, `gap`, `sensor`) and the `online` bitmask
+of viewpoints currently holding an active satellite.
+
+When `vision` is absent, older saves keep their original bytes, state hash
+and setup key, and restarting from them leaves vision disabled. When
+present, `vision` is hashed under tag `VISION01` and excluded from the setup
+fingerprint with the rest of `exploration`. Loading rejects `vision` on
+legacy-kernel saves, empty or unsorted or duplicate source lists, kinds past
+the sight table or session roster, sources with no active capability, a
+`powered` flag on a source with neither gap nor sensor radius, radii above
+127, and an `online` bitmask that does not match the standing satellite
+controllers. Restart keeps whether the loaded save configured vision.

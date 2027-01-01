@@ -386,6 +386,14 @@ impl TerrainGrid {
             .filter(|&i| self.cells[i].ground != Ground::Absent)
     }
 
+    pub(crate) fn present_at_local(&self, index: usize) -> bool {
+        self.cells[index].ground != Ground::Absent
+    }
+
+    pub(crate) fn copy_present_bits(&self, out: &mut [u64]) {
+        self.cache.copy_present(&self.cells, out);
+    }
+
     /// Map cell from grid-local coordinates.
     pub fn cell_at_local(&self, lx: usize, ly: usize) -> (u16, u16) {
         (
