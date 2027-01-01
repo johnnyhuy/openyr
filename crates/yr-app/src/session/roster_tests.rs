@@ -45,11 +45,12 @@ fn ids(slots: &[Buildable]) -> Vec<&str> {
 
 /// Two old vehicles, an engineer, a structure, all seven roster-1 vehicles,
 /// all four roster-2 infantry, all three roster-3 types, both roster-4
-/// types, the six roster-5 shipyards and ships and the roster-6 one.
+/// types, the six roster-5 shipyards and ships, the roster-6 one and the five
+/// roster-7 types.
 fn authored(changes: &str) -> Rules {
     let mut ini = IniFile::parse(
-        "[VehicleTypes]\n0=MTNK\n1=YTNK\n2=TNKD\n3=TTNK\n4=MGTK\n5=AMCV\n6=SMCV\n7=PCV\n8=SREF\n9=PACK\n10=V3\n11=DTRUCK\n12=MIND\n13=DEST\n14=SUB\n15=BSUB\n\
-         [InfantryTypes]\n0=ENGINEER\n1=TANY\n2=GHOST\n3=BORIS\n4=VIRUS\n5=TERROR\n6=YURI\n7=IVAN\n\
+        "[VehicleTypes]\n0=MTNK\n1=YTNK\n2=TNKD\n3=TTNK\n4=MGTK\n5=AMCV\n6=SMCV\n7=PCV\n8=SREF\n9=PACK\n10=V3\n11=DTRUCK\n12=MIND\n13=DEST\n14=SUB\n15=BSUB\n16=DRON\n\
+         [InfantryTypes]\n0=ENGINEER\n1=TANY\n2=GHOST\n3=BORIS\n4=VIRUS\n5=TERROR\n6=YURI\n7=IVAN\n8=ADOG\n9=DOG\n10=YADOG\n11=YDOG\n\
          [BuildingTypes]\n0=GAPOWR\n1=GAYARD\n2=NAYARD\n3=YAYARD\n\
          [ENGINEER]\nEngineer=yes\nOwner=Americans,Germans\nTechLevel=1\nCost=500\n\
          [GAPOWR]\nPrerequisite=GACNST\nTechLevel=1\nCost=800\n\
@@ -77,7 +78,12 @@ fn authored(changes: &str) -> Rules {
          [DEST]\nOwner=Americans,Germans\nPrerequisite=GAYARD\nNaval=yes\nSpeedType=Float\nTechLevel=4\nCost=1000\n\
          [SUB]\nOwner=Russians,Confederation,Africans,Arabs\nPrerequisite=NAYARD\nNaval=yes\nSpeedType=Float\nTechLevel=2\nCost=1000\n\
          [BSUB]\nOwner=YuriCountry\nPrerequisite=YAYARD,RADAR\nNaval=yes\nSpeedType=Float\nTechLevel=2\nCost=2000\n\
-         [IVAN]\nOwner=Russians,Confederation,Africans,Arabs\nPrerequisite=NAHAND,NARADR\nTechLevel=5\nCost=600\n",
+         [IVAN]\nOwner=Russians,Confederation,Africans,Arabs\nPrerequisite=NAHAND,NARADR\nTechLevel=5\nCost=600\n\
+         [ADOG]\nOwner=Russians,Confederation,Africans,Arabs,YuriCountry,Americans,Germans\nForbiddenHouses=Russians,Confederation,Africans,Arabs,YuriCountry\nTechLevel=2\nCost=200\n\
+         [DOG]\nOwner=Russians,Confederation,Africans,Arabs\nTechLevel=2\nCost=200\n\
+         [YADOG]\nOwner=Americans,YuriCountry\nRequiredHouses=YuriCountry\nPrerequisite=GAPILE\nTechLevel=2\nCost=200\n\
+         [YDOG]\nOwner=Russians,YuriCountry\nRequiredHouses=YuriCountry\nPrerequisite=NAHAND\nTechLevel=2\nCost=200\n\
+         [DRON]\nOwner=Russians,Confederation,Africans,Arabs\nPrerequisite=NAWEAP\nTechLevel=4\nCost=500\n",
     );
     ini.merge_from(&IniFile::parse(changes));
     Rules::load(
@@ -215,6 +221,19 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
             .iter()
             .all(|slot| slot.factory == Factory::Infantry
                 && slot.category == BuildCategory::Infantry));
+        let r7 = catalog(&fs, &rules, country, 7, &["PACK"]);
+        let hunters: &[&str] = match country.side() {
+            Side::Allied => &["ADOG"],
+            Side::Soviet => &["DOG", "DRON"],
+            Side::Yuri => &["YADOG", "YDOG"],
+        };
+        assert_eq!(ids(&r7)[..r6.len()], ids(&r6), "{country:?}");
+        assert_eq!(ids(&r7)[r6.len()..], *hunters, "{country:?}");
+        for slot in &r7[r6.len()..] {
+            let drone = slot.id == "DRON";
+            assert_eq!(slot.factory == Factory::Vehicle, drone, "{}", slot.id);
+            assert_eq!(slot.factory == Factory::Infantry, !drone, "{}", slot.id);
+        }
     }
     // Every earlier list is the same list, not only the same names.
     let text = |country, roster, len| {
@@ -230,6 +249,7 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
     assert_eq!(text(Country::Germany, 4, 11), text(Country::Germany, 5, 11));
     assert_eq!(text(Country::Yuri, 4, 5), text(Country::Yuri, 5, 5));
     assert_eq!(text(Country::Cuba, 5, 7), text(Country::Cuba, 6, 7));
+    assert_eq!(text(Country::Cuba, 6, 8), text(Country::Cuba, 7, 8));
 }
 
 #[test]

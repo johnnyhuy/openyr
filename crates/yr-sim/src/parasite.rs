@@ -408,7 +408,7 @@ impl Sim {
             return;
         };
         let home = (at.0.to_int_floor(), at.1.to_int_floor());
-        let spot = (!with_it && self.tick >= rider.shaken && self.stands(&rider.unit, home))
+        let spot = (!with_it && self.tick >= rider.shaken && self.can_stand_at(&rider.unit, home))
             .then(|| self.landing_spot(&rider.unit, at))
             .flatten();
         match spot {
@@ -417,7 +417,7 @@ impl Sim {
                 rider.unit.cooldown = 0;
                 self.set_down(rider.unit, spot);
             }
-            None => self.events.push(Event::Died { id: rider.unit.id }),
+            None => self.die_inside(rider.unit.id, at.0, at.1),
         }
     }
 
@@ -426,7 +426,11 @@ impl Sim {
         let Some(rider) = self.parasites.riders.remove(&host) else {
             return;
         };
-        self.events.push(Event::Died { id: rider.unit.id });
+        let id = rider.unit.id;
+        match self.ground_unit(host).map(|u| (u.x, u.y)) {
+            Some((x, y)) => self.die_inside(id, x, y),
+            None => self.events.push(Event::Died { id }),
+        }
         let to_depot = (self.support.orders.get(&host))
             .and_then(|&id| self.buildings.iter().find(|b| b.id == id))
             .is_some_and(|b| self.is_depot(b.kind));
@@ -497,7 +501,7 @@ impl Sim {
         self.units.insert(at, unit);
     }
 
-    fn stands(&self, unit: &Unit, (x, y): (i32, i32)) -> bool {
+    fn can_stand_at(&self, unit: &Unit, (x, y): (i32, i32)) -> bool {
         let Some(grid) = &self.terrain else {
             return true;
         };
@@ -533,9 +537,11 @@ impl Sim {
                 (Fix::from_int(x) + half, Fix::from_int(y) + half)
             }
         };
-        (around.clone().find(|&c| self.stands(unit, c) && empty(c)))
-            .or_else(|| around.clone().find(|&c| self.stands(unit, c)))
-            .map(centre)
+        (around
+            .clone()
+            .find(|&c| self.can_stand_at(unit, c) && empty(c)))
+        .or_else(|| around.clone().find(|&c| self.can_stand_at(unit, c)))
+        .map(centre)
     }
 
     pub(crate) fn validate_parasites(&self) -> Result<(), SaveError> {

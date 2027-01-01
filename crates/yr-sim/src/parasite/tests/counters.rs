@@ -254,3 +254,56 @@ fn a_rider_over_water_is_lost_with_its_host() {
     assert!(died(&events, drone));
     assert!(!w.there(drone) && !w.hidden(drone));
 }
+
+/// One of the drone's own side sticks a bomb on it, and then it goes into a
+/// tank. Returns the tank, the drone and a friend next to the tank.
+fn bombed_rider(hp: i64) -> (World, u32, u32, u32) {
+    let all = ["100%"; 11].join(",");
+    let mut w = World::with_rules(
+        true,
+        &format!(
+            "[Man]\nPrimary=Stick\nIvan=yes\n[Stick]\nDamage=1\nROF=10\nRange=1.5\n\
+             Projectile=Ray\nWarhead=Glue\n[Glue]\nIvanBomb=yes\nVerses={all}\n\
+             [CombatDamage]\nIvanTimedDelay=100\nIvanDamage=90\nIvanWarhead=Boom\n"
+        ),
+    );
+    w.sim.configure_demolitions(&kinds(), &w.rules);
+    w.keep_sides();
+    let drone = w.unit(BOT, E, 22, 20);
+    let man = w.unit(MAN, E, 23, 20);
+    w.attack(man, drone);
+    for _ in 0..20 {
+        w.step(&[]);
+    }
+    assert!(w.sim.bomb_on(drone).is_some());
+    w.step(&[Command::Remove { id: man }]);
+    let tank = w.unit_hp(TANK, P, 20, 20, hp);
+    w.infest(drone, tank);
+    let near = w.unit_hp(HOG, P, 20, 21, 1000);
+    (w, tank, drone, near)
+}
+
+#[test]
+fn a_bomb_on_a_rider_waits_inside_and_goes_off_when_the_rider_dies_there() {
+    // The fuse ends after 100 ticks. Nothing happens while it is inside.
+    let (mut w, tank, drone, near) = bombed_rider(2000);
+    w.run(120);
+    assert_eq!(w.sim.parasite_in(tank), Some(drone));
+    assert!(w.sim.bomb_on(drone).is_some());
+    assert_eq!(w.get(near).hp, 1000);
+    // A repair vehicle, a depot or the Iron Curtain destroys the drone.
+    w.sim.cure(tank);
+    assert!(died(&w.step(&[]), drone));
+    assert!(w.sim.bomb_on(drone).is_none());
+    assert_eq!(w.get(near).hp, 910);
+
+    // A gun that finishes the tank takes the drone along. It is neutral, so it
+    // leaves the friend alone.
+    let (mut w, tank, drone, near) = bombed_rider(100);
+    let gun = w.unit(TANK, N, 20, 23);
+    let events = w.attack(gun, tank);
+    assert!(!survives(&mut w, drone, tank, events));
+    w.step(&[]);
+    assert!(w.sim.bomb_on(drone).is_none());
+    assert_eq!(w.get(near).hp, 910);
+}
