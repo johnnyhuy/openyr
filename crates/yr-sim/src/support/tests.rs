@@ -333,11 +333,11 @@ fn without_vats_or_configuration_infantry_comes_alone() {
 }
 
 #[test]
-fn two_vats_still_make_one_clone() {
+fn two_vats_each_make_a_clone() {
     let mut sim = clone_scene(true, true);
     sim.step(&[building(1, 11, 1, 0, OWNER_PLAYER, Role::Combat)]);
     train(&mut sim);
-    assert_eq!(sim.units().len(), 2);
+    assert_eq!(sim.units().len(), 3);
 }
 
 #[test]
@@ -628,4 +628,130 @@ fn enemy_soldiers_cannot_enter_and_vehicles_cannot_either() {
     }
     assert_eq!(sim.support_occupants(1).len(), 0);
     assert_eq!(sim.units().len(), 1);
+}
+
+#[test]
+fn player_orders_are_discounted_in_the_sim_not_by_the_caller() {
+    let mut sim = plant_scene(true, true);
+    sim.step(&[Command::Produce {
+        factory: Factory::Vehicle,
+        kind: 9,
+        product: unit_product(),
+        cost: 1000,
+        ticks: 10,
+    }]);
+    assert_eq!(sim.production()[0].cost, 750);
+}
+
+#[test]
+fn every_vat_makes_a_copy_in_building_id_order() {
+    let mut sim = clone_scene(true, true);
+    sim.step(&[building(1, 11, 1, 0, OWNER_PLAYER, Role::Combat)]);
+    let events = train(&mut sim);
+    assert_eq!(sim.units().len(), 3, "barracks soldier plus two clones");
+    let vats: Vec<u32> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Cloned { vats, .. } => Some(*vats),
+            _ => None,
+        })
+        .collect();
+    let mut sorted = vats.clone();
+    sorted.sort_unstable();
+    assert_eq!(vats, sorted, "copies leave in building id order");
+    assert_eq!(vats.len(), 2);
+}
+
+#[test]
+fn a_vat_with_no_free_exit_loses_only_its_own_copy() {
+    let r = rules(CLONE_RULES);
+    let mut grid = TerrainGrid::from_tiles(
+        0,
+        0,
+        24,
+        24,
+        (0..24).flat_map(|y| {
+            (0..24).map(move |x| {
+                // Water south-east: the second vat has nowhere to stand a copy.
+                let raw = if x >= 6 && y >= 6 { 9 } else { 13 };
+                (x, y, 0, raw, 0)
+            })
+        }),
+    );
+    let mut sim = Sim::new(7);
+    sim.set_terrain(grid);
+    sim.configure_support(&clone_kinds(), &r);
+    sim.step(&[
+        building(0, 1, 1, 0, OWNER_PLAYER, Role::Barracks),
+        building(1, 6, 1, 0, OWNER_PLAYER, Role::Combat),
+        building(1, 18, 18, 0, OWNER_PLAYER, Role::Combat),
+    ]);
+    sim.set_credits(100_000);
+    sim.drain_events();
+    let events = train(&mut sim);
+    assert_eq!(sim.units().len(), 2, "only the open vat copied");
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e, Event::Cloned { .. }))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn grinding_clears_attackers_that_pointed_at_the_victim() {
+    let mut sim = grinder_scene(true);
+    let tank = ground_unit(&mut sim, 1, Loco::Track, (3, 4), OWNER_PLAYER);
+    let hunter = ground_unit(&mut sim, 1, Loco::Track, (10, 10), OWNER_ENEMY);
+    sim.units
+        .iter_mut()
+        .find(|u| u.id == hunter)
+        .unwrap()
+        .attack = Some(tank);
+    sim.step(&[Command::EnterBuilding {
+        id: tank,
+        building: 1,
+    }]);
+    for _ in 0..30 {
+        sim.step(&[]);
+        if sim.units().iter().all(|u| u.id != tank) {
+            break;
+        }
+    }
+    assert!(sim.units().iter().all(|u| u.id != tank), "tank was ground");
+    let hunter = sim.units().iter().find(|u| u.id == hunter).unwrap();
+    assert_eq!(hunter.attack, None, "the hunter lost its target");
+}
+
+#[test]
+fn saves_refuse_dead_wheeled_duplicated_or_misordered_support_state() {
+    // Dead occupant.
+    let mut sim = reactor_scene();
+    let a = soldier(&mut sim, (3, 4), OWNER_PLAYER);
+    absorb(&mut sim, a);
+    sim.support.inside.get_mut(&1).unwrap()[0].hp = 0;
+    assert!(sim.save_bytes().is_err(), "dead occupant refused");
+
+    // Wheeled occupant.
+    let mut sim = reactor_scene();
+    let a = soldier(&mut sim, (3, 4), OWNER_PLAYER);
+    absorb(&mut sim, a);
+    sim.support.inside.get_mut(&1).unwrap()[0].loco = Loco::Track;
+    assert!(sim.save_bytes().is_err(), "wheeled occupant refused");
+
+    // Occupant also standing outside.
+    let mut sim = reactor_scene();
+    let a = soldier(&mut sim, (3, 4), OWNER_PLAYER);
+    let outside = sim.units().iter().find(|u| u.id == a).unwrap().clone();
+    absorb(&mut sim, a);
+    sim.units.push(outside);
+    sim.units.sort_by_key(|u| u.id);
+    assert!(sim.save_bytes().is_err(), "duplicated occupant refused");
+
+    // Entry order for a unit that cannot enter that building.
+    let mut sim = grinder_scene(true);
+    let enemy = ground_unit(&mut sim, 1, Loco::Track, (3, 4), OWNER_ENEMY);
+    sim.support.orders.insert(enemy, 1);
+    assert!(sim.save_bytes().is_err(), "enemy entry order refused");
 }

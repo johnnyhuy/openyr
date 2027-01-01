@@ -167,7 +167,7 @@ impl Sim {
                     },
                 );
             }
-            if t.infantry_absorb == Some(true) && t.kind == TechnoKind::Building {
+            if t.infantry_absorb == Some(true) {
                 if let (Some(cap), Some(extra)) = (
                     t.passengers
                         .and_then(|n| u8::try_from(n).ok())
@@ -184,7 +184,7 @@ impl Sim {
                     );
                 }
             }
-            if t.grinding == Some(true) && t.kind == TechnoKind::Building {
+            if t.grinding == Some(true) {
                 support.grinders.insert(kind);
             }
             if t.cloning == Some(true) {
@@ -267,30 +267,38 @@ impl Sim {
         factor.mul_int(cost).max(0)
     }
 
-    /// Spawn a free copy of a finished infantry order at the first live
-    /// cloning building of `owner`, if one stands. One copy per order.
+    /// Spawn a free copy of a finished infantry order at every live
+    /// cloning building of `owner`, in building id order. A vat with no
+    /// free exit loses only its own copy.
     pub(crate) fn clone_infantry(
         &mut self,
         owner: u8,
         kind: u16,
         spec: &crate::UnitSpec,
-    ) -> Option<u32> {
+    ) -> Vec<u32> {
         if self.support.clones.is_empty() {
-            return None;
+            return Vec::new();
         }
-        let vats = self
+        let vats: Vec<(u32, (u16, u16), (u16, u16))> = self
             .buildings
             .iter()
-            .find(|b| b.owner == owner && b.hp > 0 && self.support.clones.contains(&b.kind))?;
-        let (cell, size, vats_id) = (vats.cell, vats.size, vats.id);
-        let exit = self.exit_cell(spec.loco, cell, size)?;
-        let id = self.spawn_owned(kind, spec, exit, owner);
-        self.events.push(crate::Event::Cloned {
-            id,
-            kind,
-            vats: vats_id,
-        });
-        Some(id)
+            .filter(|b| b.owner == owner && b.hp > 0 && self.support.clones.contains(&b.kind))
+            .map(|b| (b.id, b.cell, b.size))
+            .collect();
+        let mut made = Vec::new();
+        for (vats_id, cell, size) in vats {
+            let Some(exit) = self.exit_cell(spec.loco, cell, size) else {
+                continue;
+            };
+            let id = self.spawn_owned(kind, spec, exit, owner);
+            self.events.push(crate::Event::Cloned {
+                id,
+                kind,
+                vats: vats_id,
+            });
+            made.push(id);
+        }
+        made
     }
 
     /// Whether `u` may walk into `b` for a support effect: an own ground
@@ -382,6 +390,25 @@ impl Sim {
         true
     }
 
+    /// Remove the unit at `i` from the field the way a transport boarding
+    /// does: remember the entry, stop its walk, and clear every attacker
+    /// that pointed at it.
+    fn take_inside(&mut self, i: usize) -> crate::Unit {
+        let id = self.units[i].id;
+        let mut guest = self.units.remove(i);
+        if let (Some(grid), Some(sight)) = (&self.terrain, &mut self.exploration) {
+            sight.remember_entry(grid, &guest, None);
+        }
+        crate::garrison::stop_entry(&mut guest);
+        for other in &mut self.units {
+            if other.attack == Some(id) {
+                other.attack = None;
+                crate::garrison::stop_entry(other);
+            }
+        }
+        guest
+    }
+
     pub(crate) fn admit_support(&mut self) {
         if self.support.orders.is_empty() {
             return;
@@ -413,9 +440,8 @@ impl Sim {
                 continue;
             }
             if self.support.reactors.contains_key(&host.kind) {
-                let mut unit = self.units.remove(i);
-                crate::garrison::stop_entry(&mut unit);
-                let kind = unit.kind;
+                let kind = self.units[i].kind;
+                let unit = self.take_inside(i);
                 self.support.inside.entry(building).or_default().push(unit);
                 self.events.push(crate::Event::Absorbed {
                     id,
@@ -426,7 +452,7 @@ impl Sim {
                 continue;
             }
             if self.support.grinders.contains(&host.kind) {
-                let unit = self.units.remove(i);
+                let unit = self.take_inside(i);
                 let value = self
                     .support
                     .soylent
@@ -442,6 +468,7 @@ impl Sim {
                     kind: unit.kind,
                     value,
                     total,
+                    building,
                 });
             }
         }
@@ -479,20 +506,21 @@ impl Sim {
 
     pub(crate) fn validate_support(&self) -> Result<(), crate::save::SaveError> {
         use crate::save::require;
-        for (&kind, p) in &self.support.purifiers {
+        for p in self.support.purifiers.values() {
             require(
-                usize::from(kind) <= usize::from(u16::MAX)
-                    && (Decimal::ZERO..=Decimal::from_int(10)).contains(&p.bonus),
+                (Decimal::ZERO..=Decimal::from_int(10)).contains(&p.bonus),
                 "invalid purifier",
             )?;
         }
         for (&id, &host) in &self.support.orders {
+            let unit = self.units.iter().find(|u| u.id == id);
+            let host_b = self.buildings.iter().find(|b| b.id == host);
             require(
-                self.units.iter().any(|u| u.id == id)
-                    && self.buildings.iter().any(|b| b.id == host),
+                unit.is_some_and(|u| host_b.is_some_and(|b| self.can_enter_support(u, b))),
                 "invalid support entry order",
             )?;
         }
+        let mut seen: std::collections::BTreeSet<u32> = self.units.iter().map(|u| u.id).collect();
         for (host, group) in &self.support.inside {
             let host_b = self.buildings.iter().find(|b| b.id == *host);
             require(
@@ -504,7 +532,12 @@ impl Sim {
                             .get(&b.kind)
                             .is_some_and(|r| group.len() <= usize::from(r.capacity))
                     })
-                    && group.iter().all(|u| u.owner == host_b.unwrap().owner),
+                    && group.iter().all(|u| {
+                        u.owner == host_b.unwrap().owner
+                            && u.hp > 0
+                            && u.loco == crate::terrain::Loco::Foot
+                            && seen.insert(u.id)
+                    }),
                 "invalid support occupants",
             )?;
         }

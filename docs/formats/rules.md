@@ -2068,15 +2068,21 @@ power, under the same choice as the purifier. None of this has been
 compared with the original game.
 
 Cloning vats (`Cloning=yes`, NACLON in the installed rules) copy each
-infantry unit their owner trains at a barracks. The copy leaves the
-first standing vats of that owner on the same tick as the original,
-with the same type and health, and costs nothing. One order makes one
-copy however many vats stand, and vehicles are never copied. Infantry
+infantry unit their owner trains at a barracks. Every standing vats
+of that owner makes one copy on the same tick as the original, in
+building id order, with the same type and health, and costs nothing.
+The copies stack without a limit, which the Cloning vat page on the
+Command and Conquer Wiki states directly. A vat with no free exit
+loses only its own copy, and vehicles are never copied. Infantry
 under a `BuildLimit`, such as Tanya and Boris, are copied as well,
 because the copy is not a new order and the limit counts orders and
 living units rather than births. That last point is an OpenYR choice.
 The vats play their `CreateUnitSound`, `CloningVatsCreate` in the
-installed rules, when a copy leaves. None of this has been compared
+installed rules, when a copy leaves, and only when the vats are in
+the player's sight. Grinder and reactor entry and exit sounds come
+from the `[AudioVisual]` keys `EnterGrinderSound`,
+`LeaveGrinderSound`, `EnterBioReactorSound` and
+`LeaveBioReactorSound`, under the same sight rule. None of this has been compared
 with the original game.
 
 A grinder (`Grinding=yes`, YAGRND in the installed rules) destroys an
