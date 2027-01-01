@@ -523,8 +523,8 @@ impl Sim {
         if self.curtain_ticks(target) > 0 {
             return;
         }
-        if let Some(u) = self.units.iter_mut().find(|x| x.id == target) {
-            Self::hit_unit(&mut self.events, &self.veterancy, u, damage, Some(origin));
+        if self.ground_unit(target).is_some() {
+            self.hit(target, crate::Blow::new(damage, Some(origin)));
         } else if !self.force_shield.blocks(target) {
             if let Some(b) = self.buildings.iter_mut().find(|b| b.id == target) {
                 Self::hit_building(&mut self.events, b, damage, Some(origin));

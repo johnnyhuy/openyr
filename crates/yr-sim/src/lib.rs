@@ -50,6 +50,7 @@ pub use mind::MindLink;
 mod native;
 mod naval;
 mod overpower;
+mod parasite;
 pub mod path;
 mod powers;
 mod primary;
@@ -851,6 +852,26 @@ pub struct ShotOrigin {
     pub damage: i64,
 }
 
+/// What is about to reach a unit.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Blow {
+    /// After armour and distance.
+    damage: i64,
+    /// Before either.
+    strength: i64,
+    origin: Option<ShotOrigin>,
+}
+
+impl Blow {
+    pub(crate) fn new(damage: i64, origin: Option<ShotOrigin>) -> Self {
+        Self {
+            damage,
+            strength: origin.map_or(damage, |o| o.damage),
+            origin,
+        }
+    }
+}
+
 /// A homing projectile in flight. Presentation observes the saved position;
 /// it cannot change the flight or advance a separate movement clock.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy)]
@@ -948,6 +969,10 @@ pub struct Sim {
     /// Saves without this table keep support buildings inert.
     #[serde(default, skip_serializing_if = "support::Support::empty")]
     support: support::Support,
+    /// Attack dogs and Terror Drones. Saves without this table keep their
+    /// jumps as ordinary shots.
+    #[serde(default, skip_serializing_if = "parasite::Parasites::empty")]
+    parasites: parasite::Parasites,
     events: Vec<Event>,
     economies: std::collections::BTreeMap<u8, Economy>,
     ai: Option<ai::ComputerPlayers>,
@@ -1065,6 +1090,7 @@ impl Sim {
             splits: Default::default(),
             suicides: Default::default(),
             support: Default::default(),
+            parasites: Default::default(),
             events: Vec::new(),
             economies: std::collections::BTreeMap::new(),
             ai: None,
@@ -1113,6 +1139,7 @@ impl Sim {
             .chain(self.transports.inside.values())
             .chain(self.support.inside.values())
             .flatten()
+            .chain(self.parasite_units())
     }
 
     fn interrupt_unit(&mut self, id: u32) -> Option<&mut Unit> {
@@ -1714,6 +1741,7 @@ impl Sim {
         self.aim_vehicles(&turrets);
         let mut split_budget = Self::split_budget();
         self.fire_phase(&mut split_budget);
+        self.parasite_bites();
         self.projectile_phase(&mut split_budget);
         self.evacuate_damaged_garrisons();
         self.mind_overload_phase();
@@ -1722,6 +1750,7 @@ impl Sim {
         self.force_shield_phase();
         self.powers_phase();
         self.demolition_phase();
+        self.settle_parasites();
         self.refresh_exploration();
         self.forget_dropped_targets();
         self.tick += 1;
@@ -1826,6 +1855,7 @@ impl Sim {
         let mut best: Option<(i64, u32)> = None;
         let hostile = |owner| owner != me.owner && owner != OWNER_NEUTRAL;
         let naval = self.naval.limits(me.kind);
+        let hunting = self.hunting_reach(me.kind);
         let mut consider = |id: u32, kind: u16, x: Fix, y: Fix, air: bool| {
             let class = match naval.filter(|_| !air) {
                 Some(_) => self.target_class(kind, (x, y)),
@@ -1835,7 +1865,15 @@ impl Sim {
                 return;
             }
             let (dx, dy) = (x - me.x, y - me.y);
-            if !reach((x, y), class).is_some_and(|r| r.in_range) {
+            let Some(found) = reach((x, y), class) else {
+                return;
+            };
+            // A dog or drone sets out after anything in its guard area, not
+            // only what it can already leap at.
+            let near = hunting.map_or(found.in_range, |scan| {
+                i64::from(native::lepton_distance(dx.raw(), dy.raw())) <= scan
+            });
+            if !near {
                 return;
             }
             let d = if legacy {
@@ -2447,6 +2485,7 @@ impl Sim {
     fn fire_phase(&mut self, split_budget: &mut split::Budget) {
         let mut shots = Shots::default();
         let mut suicides = Vec::new();
+        let mut leaps = Vec::new();
         for i in 0..self.units.len() {
             let pending = self.units[i].burst.take();
             let release = self.units[i].firing_slot();
@@ -2652,6 +2691,7 @@ impl Sim {
                 if target.hp == target.max_hp {
                     self.end_repair(i);
                 }
+                self.cure(enemy_id);
             } else if self.takes_minds(u) {
                 shots.minds.push((u.id, enemy_id));
                 // One shot is the whole order.
@@ -2695,6 +2735,9 @@ impl Sim {
                     launcher.map(|l| l.launch(u, second, elite)),
                     blast,
                 );
+                if mode.is_none() && !secondary && self.hunts(u.kind) {
+                    leaps.push(u.id);
+                }
             }
             let u = &mut self.units[i];
             // A shot can change the hull heading after the movement phase.
@@ -2710,6 +2753,9 @@ impl Sim {
                 u.hp = 0;
                 suicides.push(u.id);
             }
+        }
+        for id in leaps {
+            self.take_off(id);
         }
         self.turn_gattlings();
         self.defence_fire_phase(&mut shots);
@@ -2805,6 +2851,9 @@ impl Sim {
         let mut alive: Vec<Projectile> = Vec::new();
         for mut p in std::mem::take(&mut self.projectiles) {
             let Some(target) = self.target_pos(p.target) else {
+                if self.is_leap(&p) {
+                    self.drop_leap(&p);
+                }
                 continue;
             };
             let from = (p.x, p.y);
@@ -2826,6 +2875,11 @@ impl Sim {
         self.projectiles = alive;
         for (p, from) in hits {
             let seen = self.events.len();
+            if self.is_leap(&p) {
+                self.strike(&p, from);
+                self.credit_kills(seen, p.origin.map_or(p.owner, |o| o.shooter));
+                continue;
+            }
             let centre = self.apply_impact(p.target, p.damage, p.origin, Some(from));
             if let Some(key) = p.blast {
                 self.apply_blast(key, p.target, (p.x, p.y), p.origin);
@@ -2876,8 +2930,8 @@ impl Sim {
         if self.curtain_ticks(target) > 0 {
             return centre;
         }
-        if let Some(u) = self.units.iter_mut().find(|x| x.id == target) {
-            Self::hit_unit(&mut self.events, &self.veterancy, u, damage, origin);
+        if self.ground_unit(target).is_some() {
+            self.hit(target, Blow::new(damage, origin));
         } else if !self.force_shield.blocks(target) {
             if let Some(b) = self.buildings.iter_mut().find(|b| b.id == target) {
                 Self::hit_building(&mut self.events, b, damage, origin);
@@ -2886,15 +2940,18 @@ impl Sim {
         centre
     }
 
-    fn hit_unit(
-        events: &mut Vec<Event>,
-        ranks: &veterancy::Veterancy,
-        u: &mut Unit,
-        damage: i64,
-        origin: Option<ShotOrigin>,
-    ) {
-        if u.hp > 0 && damage > 0 {
-            Self::damage_unit(events, u, ranks.absorbed(u, damage), origin);
+    fn hit(&mut self, target: u32, blow: Blow) {
+        if let Ok(i) = self.units.binary_search_by_key(&target, |u| u.id) {
+            self.hit_nth(i, blow);
+        }
+    }
+
+    fn hit_nth(&mut self, i: usize, blow: Blow) {
+        let u = &mut self.units[i];
+        if u.hp > 0 && blow.damage > 0 {
+            self.parasites.shake(self.tick, u.id, blow);
+            let damage = self.veterancy.absorbed(u, blow.damage);
+            Self::damage_unit(&mut self.events, u, damage, blow.origin);
         }
     }
 
@@ -3108,6 +3165,7 @@ impl Sim {
                     u.abandon_target();
                 }
             }
+            self.leave_host(id, (x, y), suicide);
         }
     }
 
@@ -3377,6 +3435,7 @@ impl Sim {
         if unit.kind != kind
             || unit.walking_out()
             || self.mind.holds(unit.id)
+            || self.parasite_in(unit.id).is_some()
             || self.transport_capacity(unit).is_some()
             || unit.owner != owner
             || unit.loco != terrain::Loco::Track

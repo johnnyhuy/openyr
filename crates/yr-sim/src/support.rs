@@ -275,7 +275,8 @@ impl Sim {
     }
 
     /// Whether `u` may walk into `b` for a support effect: an own ground
-    /// unit for a grinder, an own soldier for a reactor with room.
+    /// unit for a grinder, an own soldier for a reactor with room, an own
+    /// vehicle with a parasite in it for a repair depot.
     pub fn can_enter_support(&self, u: &crate::Unit, b: &crate::Building) -> bool {
         if b.hp <= 0
             || u.hp <= 0
@@ -296,7 +297,7 @@ impl Sim {
                 && !u.walking_out()
                 && self.support_occupants(b.id).len() < usize::from(r.capacity);
         }
-        false
+        self.is_depot(b.kind) && self.parasite_in(u.id).is_some() && !u.walking_out()
     }
 
     pub fn support_occupants(&self, building: u32) -> &[crate::Unit] {
@@ -436,6 +437,11 @@ impl Sim {
                     building,
                     entered: true,
                 });
+                continue;
+            }
+            if self.is_depot(host.kind) {
+                crate::garrison::stop_entry(&mut self.units[i]);
+                self.cure(id);
                 continue;
             }
             if self.support.grinders.contains(&host.kind) {

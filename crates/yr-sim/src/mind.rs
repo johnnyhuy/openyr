@@ -6,7 +6,7 @@ use crate::{
     combat::{types, Types},
     hash::Hasher,
     save::{require, SaveError},
-    Event, FiringStance, ShotOrigin, Sim, Unit, WeaponSpec, OWNER_NEUTRAL, OWNER_PLAYER,
+    Blow, Event, FiringStance, ShotOrigin, Sim, Unit, WeaponSpec, OWNER_NEUTRAL, OWNER_PLAYER,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -286,9 +286,10 @@ impl Sim {
     }
 
     /// Whether the weapon of this unit may be aimed at that target. Only
-    /// mind controllers, bombers and Engineers are particular.
+    /// mind controllers, bombers, Engineers and hunters are particular.
     pub(crate) fn weapon_accepts(&self, u: &Unit, target: u32, ordered: bool) -> bool {
-        (!self.takes_minds(u) || self.can_control(u.id, target, ordered))
+        self.parasite_accepts(u, target)
+            && (!self.takes_minds(u) || self.can_control(u.id, target, ordered))
             && self.bomb_accepts(u, target)
     }
 
@@ -557,8 +558,7 @@ impl Sim {
             return;
         }
         for (id, damage) in hurt {
-            let u = self.units.iter_mut().find(|u| u.id == id).unwrap();
-            Self::hit_unit(&mut self.events, &self.veterancy, u, damage, None);
+            self.hit(id, Blow::new(damage, None));
         }
         self.reap_dead();
     }

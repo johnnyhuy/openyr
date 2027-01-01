@@ -53,20 +53,20 @@ yard uses the vehicle's existing target and route fields. Selection and
 pending mouse clicks stay local to the window.
 
 The optional number `roster` says which list of units the match offers
-(#1814). New matches write 6, which adds the Crazy Ivan (#1849) after the
-three shipyards (`GAYARD`, `NAYARD`, `YAYARD`) and the first ship per side
-(`DEST`, `SUB`, `BSUB`, #1850) of roster 5, the Yuri Clone and Master Mind
-of roster 4 (#964), the V3
-Launcher, Terrorist and Demolition Truck of roster 3, the four infantry
-types of roster 2 and the seven vehicles of roster 1. Without `roster` the
-match has the list from before #1814, and it stays absent when the save is
-written again. Rosters 1 to 5 keep their number when written again. The list
-sets the kind number of every unit and is part of the setup key, so the
-loader reads it first and rebuilds that list. It makes no extra attempt for
-any other list. Versions 1 to 3 have no configuration and always mean the
-first list. A new match therefore writes version 4 or 5 even with every
-other setting at its version 3 value. A number above 6 is refused as a newer
-save, and an OpenYR from before #1814 refuses the field.
+(#1814). List 1 adds seven vehicles, 2 four infantry types, 3 the V3
+Launcher, Terrorist and Demolition Truck, 4 the Yuri Clone and Master Mind
+(#964), 5 three shipyards (`GAYARD`, `NAYARD`, `YAYARD`) and the first ship
+per side (`DEST`, `SUB`, `BSUB`, #1850), 6 the Crazy Ivan (#1849), and 7 the
+dogs and the Terror Drone (#1852). Each one keeps everything before it. New
+matches write the last one. An earlier one keeps its number when the save is
+written again. Without `roster` the match has the list from before #1814,
+and it stays absent when the save is written again. The list sets the kind
+number of every unit and is part of the setup key, so the loader reads it
+first and rebuilds that list. It makes no extra attempt for any other list.
+Versions 1 to 3 have no configuration and always mean the first list. A new
+match therefore writes version 4 or 5 even with every other setting at its
+version 3 value. A number above the last one is refused as a newer save, and
+an OpenYR from before #1814 refuses the field.
 
 Only roster 2 and later lists carry `PrerequisiteOverride`, and a sidebar
 definition without one omits the field. Rosters 0 and 1 ignore the setting on
@@ -1316,3 +1316,22 @@ present, `naval` is hashed under tag `NAVALRU1` and cleared in
 `naval_targeting` above 6, `land_targeting` above 2, secondary weapons on
 profiles that cannot request a secondary, and invalid weapon fields. Restart
 keeps whether the loaded save configured naval targeting.
+
+## Attack dogs and Terror Drones (#1852)
+
+New matches store a `parasites` table after the setup fingerprint. It holds
+`hunters`, keyed by kind, each with the scan distance in leptons, whether it
+is `Natural` and its `SuppressionThreshold`, and the kinds that are infantry,
+`Parasiteable=no`, `Unnatural` or repair depots. `leaping` holds the whole
+unit of each dog or drone in the air, keyed by its id, and `riders` holds each
+one inside a vehicle, keyed by the host's id, with the ticks to its next bite
+and, after a heavy blow, the tick before which the host's death takes it too.
+
+The table is omitted when no kind is a hunter, so older saves keep their
+bytes, state hash and setup key, and their jumps stay ordinary shots. It is
+hashed under tag `PARASIT1` and cleared in `setup_fingerprint_bytes`. Loading
+rejects units in the table without hunters, a stored unit that is not a living
+hunter with a weapon, a leap without its shot, a rider whose host is missing,
+dead or infantry, and a bite clock outside 1 to the weapon's reload. Unit ids
+stay unique across the map and the table. Restart keeps whether the loaded
+save had the table.

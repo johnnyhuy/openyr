@@ -753,9 +753,8 @@ impl Sim {
             if blast.direct && !self.shielded_from_blasts(blast.source) {
                 let damage = |armor| profile.damage_at(centre, centre, armor);
                 if let Ok(i) = self.units.binary_search_by_key(&blast.source, |u| u.id) {
-                    let u = &mut self.units[i];
-                    let amount = damage(u.armor);
-                    Self::hit_unit(&mut self.events, &self.veterancy, u, amount, None);
+                    let amount = damage(self.units[i].armor);
+                    self.hit_nth(i, profile.blow(amount, None));
                 } else if let Ok(i) = self.buildings.binary_search_by_key(&blast.source, |b| b.id) {
                     let b = &mut self.buildings[i];
                     let amount = damage(b.armor);

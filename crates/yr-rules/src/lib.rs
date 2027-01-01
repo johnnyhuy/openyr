@@ -286,6 +286,22 @@ pub struct TechnoType {
     pub organic: Option<bool>,
     /// `Unnatural=`: immune to natural animal attacks and Giant Squid grabs.
     pub unnatural: Option<bool>,
+    /// `Natural=yes`: cannot attack anything `Unnatural`.
+    pub natural: Option<bool>,
+    /// `Parasiteable=no` refuses every parasite. Unset allows them.
+    pub parasiteable: Option<bool>,
+    /// `SuppressionThreshold=`: a blow greater than this on the host holds
+    /// a parasite of this type for a while.
+    pub suppression_threshold: Option<i64>,
+    /// `GuardRange=`: cells this type looks for targets when idle.
+    pub guard_range: Option<Decimal>,
+    /// `DefaultToGuardArea=yes`: guards the ground around it when idle.
+    pub default_to_guard_area: Option<bool>,
+    /// `ReselectIfLimboed=yes`: comes back selected after hiding in a shot
+    /// or a victim.
+    pub reselect_if_limboed: Option<bool>,
+    /// `UnitRepair=yes`: a structure that services vehicles.
+    pub unit_repair: Option<bool>,
     pub primary: Option<String>,
     pub secondary: Option<String>,
     /// Separate from the weapon slots a unit can fire on command.
@@ -405,6 +421,8 @@ pub struct WeaponType {
     pub infinite_mind_control: bool,
     /// `AreaFire=`: goes off where the shooter stands.
     pub area_fire: bool,
+    /// `LimboLaunch=`: the shooter leaves the map and becomes the shot.
+    pub limbo_launch: bool,
     pub is_laser: Option<bool>,
     pub laser_duration: Option<i64>,
     pub laser_inner_color: Option<[u8; 3]>,
@@ -1558,6 +1576,13 @@ fn load_techno(
         underwater: sec.and_then(|x| x.get_bool("Underwater")),
         organic: sec.and_then(|x| x.get_bool("Organic")),
         unnatural: sec.and_then(|x| x.get_bool("Unnatural")),
+        natural: sec.and_then(|x| x.get_bool("Natural")),
+        parasiteable: sec.and_then(|x| x.get_bool("Parasiteable")),
+        suppression_threshold: int(sec, "SuppressionThreshold"),
+        guard_range: dec(sec, "GuardRange"),
+        default_to_guard_area: sec.and_then(|x| x.get_bool("DefaultToGuardArea")),
+        reselect_if_limboed: sec.and_then(|x| x.get_bool("ReselectIfLimboed")),
+        unit_repair: sec.and_then(|x| x.get_bool("UnitRepair")),
         primary: reference(sec, "Primary"),
         secondary: reference(sec, "Secondary"),
         death_weapon: reference(sec, "DeathWeapon"),
@@ -1646,6 +1671,7 @@ fn load_weapon(rules: &IniFile, id: &str) -> WeaponType {
         fire_in_transport: sec.and_then(|s| s.get_bool("FireInTransport")),
         rad_level: int(sec, "RadLevel"),
         area_fire: sec.and_then(|s| s.get_bool("AreaFire")) == Some(true),
+        limbo_launch: sec.and_then(|s| s.get_bool("LimboLaunch")) == Some(true),
         infinite_mind_control: sec.and_then(|s| s.get_bool("InfiniteMindControl")) == Some(true),
         is_laser: sec.and_then(|s| s.get_bool("IsLaser")),
         laser_duration: int(sec, "LaserDuration"),

@@ -468,6 +468,7 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     sim.splits.hash(&mut h);
     sim.suicides.hash(&mut h);
     sim.support.hash(&mut h);
+    sim.parasites.hash(&mut h);
     h.finish()
 }
 

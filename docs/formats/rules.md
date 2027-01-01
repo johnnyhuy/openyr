@@ -3208,3 +3208,90 @@ cargo test -p yr-sim --lib demolition::
 cargo test -p yr-app --lib bombs::
 cargo test -p yr-app --bin openyr roster::charges
 ```
+
+## Attack dogs and Terror Drones (#1852)
+
+New matches at roster 7 add the dogs (`ADOG`, `DOG`, `YADOG`, `YDOG`) and the
+Terror Drone (`DRON`). A weapon with `LimboLaunch=yes` whose warhead has
+`Parasite=yes` takes its owner off the map when it fires. The shot is the
+owner. It is drawn with the projectile's art, cannot be shot or ordered, and
+is still counted as a unit of its side. Every number comes from the rules.
+
+### What public sources settle
+
+[ModEnc on Parasite](https://modenc.renegadeprojects.com/Parasite),
+[ModEnc on LimboLaunch](https://modenc.renegadeprojects.com/LimboLaunch),
+[ModEnc on Parasiteable](https://modenc.renegadeprojects.com/Parasiteable),
+[ModEnc on SuppressionThreshold](https://modenc.renegadeprojects.com/SuppressionThreshold),
+[ModEnc on Natural](https://modenc.renegadeprojects.com/Natural),
+[ModEnc on Unnatural](https://modenc.renegadeprojects.com/Unnatural),
+[ModEnc on NavalTargeting](https://modenc.renegadeprojects.com/NavalTargeting),
+[ModEnc on Verses](https://modenc.renegadeprojects.com/Verses),
+[ModEnc on NeverUse](https://modenc.renegadeprojects.com/NeverUse),
+[ModEnc on GuardRange](https://modenc.renegadeprojects.com/GuardRange),
+[ModEnc on DefaultToGuardArea](https://modenc.renegadeprojects.com/DefaultToGuardArea),
+[ModEnc on ReselectIfLimboed](https://modenc.renegadeprojects.com/ReselectIfLimboed),
+[ModEnc on UnitRepair](https://modenc.renegadeprojects.com/UnitRepair) and
+[ModEnc on Rocker](https://modenc.renegadeprojects.com/Rocker) settle these
+rules:
+
+- A soldier dies at once, whatever its health. Buildings are never entered.
+- Anything else holds the parasite, which cannot be targeted while inside. It
+  bites with the weapon's `Damage` every `ROF` ticks, scaled by `Verses`.
+- `Parasiteable=no` refuses every parasite. A warhead with 0% against an
+  armour refuses the attack order, retaliation and acquisition alike.
+- `Natural=yes` cannot attack anything `Unnatural=yes`, so a dog leaves a
+  Brute alone although its plate armour takes full damage.
+- `NavalTargeting=6` keeps dogs and drones from shooting into water.
+- A host that the parasite's own bites destroy leaves it unhurt. A host that
+  another weapon finishes within the suppression window takes it along. A
+  blow of more than `SuppressionThreshold` opens a window of twice its damage
+  less the threshold, in ticks. Both use the damage before armour and distance
+  weaken it.
+- A parasite that cannot go on water is lost when its host dies there.
+- A repair depot (`UnitRepair=yes`) and a repair vehicle destroy it.
+- The drone's `Rocker=yes` warhead tilts the vehicle on each bite.
+- `DefaultToGuardArea=yes` looks 1.1 times as far as twice `GuardRange`,
+  which is first held to 16 cells. Without `GuardRange` the longer of the two
+  weapon ranges counts, so the never used `VirtualScanner` widens the search.
+- A selected dog or drone is selected again when it comes out.
+
+The wiki pages on the
+[Terror Drone](https://cnc.fandom.com/wiki/Terror_Drone_(Red_Alert_2)) and the
+[Attack Dog](https://cnc.fandom.com/wiki/Attack_dog_(Red_Alert_2)) add that a
+vehicle holds one drone, that a grinder and the Iron Curtain destroy it, that
+an infected construction vehicle cannot deploy, and that a dog whose prey dies
+in mid air lands unharmed.
+
+### OpenYR choices
+
+- `Parasiteable` allows parasites unless it says `no`. ModEnc's table gives
+  `no` as the default and its text says the installed game needs `yes`.
+- The first bite lands as the drone gets in.
+- A dog lands where its prey stood, or on the nearest free cell within two.
+  If all of those are taken it shares one. A drone comes out the same way. It
+  is ready to leap at once, and a dog waits out its reload.
+- A dog or drone that is told to attack its own side does. `AffectsAllies`
+  defaults to `yes`, and neither warhead sets it.
+- A dog keeps an attack-move through its leap. Getting inside a vehicle ends
+  the drone's.
+- A dog or drone follows what it picked until that unit is gone, and does not
+  return to where it stood. ModEnc says that an attack-move gives up sooner,
+  which no unit here does yet (#1886).
+- A host that changes sides keeps its parasite. A crushed host, or one that
+  dies by firing, takes it along.
+- A depot removes the parasite for nothing and does not repair the vehicle.
+  Vehicle repair at a depot is not built yet (#1885).
+- The kill of a host is credited to the drone. Dogs and drones are
+  `Trainable=no`, so neither gains a rank.
+- The computer does not build dogs or drones, and does not drive an infested
+  vehicle to a depot.
+
+### Not yet done and not compared
+
+Nothing here has been compared with a running copy of the original game. Range
+is measured between unit positions, although the dog's weapon sets
+`CellRangefinding=yes`. Bites make no sound and no sparks. Sonic damage does
+not shake a parasite off. The Giant Squid (`ParasitePlus`, `Paralyzes`,
+`Culling`), spies, tank bunkers and the Chrono Legionnaire are not built, and
+neither is anything that teleports a vehicle.

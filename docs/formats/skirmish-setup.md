@@ -726,6 +726,28 @@ computer does not train him. What he does is described in
 cargo test -p yr-app --lib roster
 ```
 
+## The dogs and the Terror Drone (#1852)
+
+Roster 7 adds four dogs and the drone after the Crazy Ivan of roster 6, so
+each earlier slot keeps its number.
+
+| Type | Countries | Needs | TechLevel | Cost |
+| --- | --- | --- | ---: | ---: |
+| `ADOG` | the five Allied countries | a barracks | 2 | 200 |
+| `DOG` | the four Soviet countries | a barracks | 2 | 200 |
+| `YADOG` | Yuri | `GAPILE` | 2 | 200 |
+| `YDOG` | Yuri | `NAHAND` | 2 | 200 |
+| Terror Drone `DRON` | the four Soviet countries | `NAWEAP` | 4 | 500 |
+
+The values come from the installed `rulesmd.ini`, read on 2 January 2027.
+Yuri's two need a barracks captured from another side. What they do is
+described in
+[attack dogs and Terror Drones](rules.md#attack-dogs-and-terror-drones-1852).
+
+```sh
+cargo test -p yr-app --bin openyr ownership::roster::parasites
+```
+
 ## Demonstration sessions
 
 On EB1.MMX with seed 7 and Yuri at start 1, the buildings around the

@@ -1209,7 +1209,12 @@ Johnny on 2026-10-31.
   - [ ] Mind control for Yuri, Yuri Prime, the Mastermind and the Psychic
         Tower (#964).
   - [x] C4 and Crazy Ivan bombs (#1849).
-  - [ ] Attack dogs, Terror Drones and the Giant Squid (#1852).
+  - [ ] Attack dogs, Terror Drones and the Giant Squid (#1852). Roster 7 adds
+        the dogs of all three sides and the Soviet drone, which leap off the
+        map into their prey, with depot, repair vehicle and Iron Curtain
+        counters. The Giant Squid, the computer's use of either and depot
+        vehicle repair (#1885) remain open. See
+        [attack dogs and Terror Drones](formats/rules.md#attack-dogs-and-terror-drones-1852).
   - [ ] Radiation from the Desolator and the Demolition Truck (#1853).
   - [ ] The Chrono Legionnaire (#1854), spies (#1855) and the Robot Tank
         (#1857).
