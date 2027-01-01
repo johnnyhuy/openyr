@@ -6579,6 +6579,38 @@ target = "yr-app --lib"
 test = "plant_owner_pays_the_discount_once_and_cancels_for_what_was_drawn"
 
 [[scenario]]
+scope = "Low power stops neither the Cloning Vats nor the Grinder nor the Bio Reactor"
+state = "implemented"
+issue = 1847
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "low_power_stops_neither_the_vats_nor_the_grinder_nor_the_reactor"
+
+[[scenario]]
+scope = "A tank on its way into a Grinder that falls or is sold stays and pays nothing"
+state = "implemented"
+issue = 1847
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_grinder_that_falls_or_is_sold_first_pays_nothing_for_the_tank"
+
+[[scenario]]
+scope = "An engineer who captures a Bio Reactor finds it empty and its soldier stays on the old side"
+state = "implemented"
+issue = 1847
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "an_engineer_who_takes_a_reactor_finds_it_empty"
+
+[[scenario]]
+scope = "A restart keeps whether the saved match has working support buildings"
+state = "implemented"
+issue = 1847
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_the_saved_support_buildings"
+
+[[scenario]]
 scope = "A weapon with MindControl=yes takes its target without hurting it, and the death of the controller returns it. Not compared with the original"
 state = "approximate"
 issue = 964

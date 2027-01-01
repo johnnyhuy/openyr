@@ -4528,6 +4528,31 @@ pub(crate) mod save_tests {
     }
 
     #[test]
+    fn restarting_keeps_the_saved_support_buildings() {
+        assert!(SetupMode::from(MatchRules::Current).support_buildings);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[General]\nPurifierBonus=.25\n[BuildingTypes]\n0=Purifier\n[Purifier]\nOrePurifier=yes",
+            ),
+            &Default::default(),
+        );
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session.sim.configure_support(&["Purifier".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.has_support(), current);
+            assert_eq!(restored.restart_mode().support_buildings, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
     fn restarting_keeps_the_saved_tesla_charge() {
         assert!(SetupMode::from(MatchRules::Current).tesla_charge);
         let rules = Rules::load(
