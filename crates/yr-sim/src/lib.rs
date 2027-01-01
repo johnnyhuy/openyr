@@ -46,6 +46,7 @@ mod force_shield;
 mod native;
 mod overpower;
 pub mod path;
+mod powers;
 mod primary;
 mod prism;
 pub mod production;
@@ -70,6 +71,7 @@ pub use fix::Fix;
 pub use force_shield::ShieldShot;
 pub use garrison::{GarrisonFireRules, GarrisonType};
 pub use movement::INFANTRY_OFFSETS;
+pub use powers::Power;
 pub use production::{BuildOrder, BuildingSpec, Factory, Product, SlaveSpec, UnitSpec};
 pub use rng::Rng;
 pub use service::RepairSpec;
@@ -847,6 +849,8 @@ pub struct Sim {
     /// Saves without this table leave buildings unshielded.
     #[serde(default, skip_serializing_if = "force_shield::ForceShield::empty")]
     force_shield: force_shield::ForceShield,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    powers: Option<powers::Powers>,
     /// Saves without this table keep unlimited construction.
     #[serde(default, skip_serializing_if = "build_limit::BuildLimits::empty")]
     build_limits: build_limit::BuildLimits,
@@ -963,6 +967,7 @@ impl Sim {
             overpower: Default::default(),
             gattlings: Default::default(),
             force_shield: Default::default(),
+            powers: None,
             build_limits: Default::default(),
             splits: Default::default(),
             suicides: Default::default(),
@@ -1589,6 +1594,7 @@ impl Sim {
         self.evacuate_damaged_garrisons();
         self.resolve_death_explosions();
         self.force_shield_phase();
+        self.powers_phase();
         self.refresh_exploration();
         self.forget_dropped_targets();
         self.tick += 1;

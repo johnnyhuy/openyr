@@ -629,10 +629,10 @@ fn force_shield_targeting_ends_on_every_selection_and_order_key() {
         let (mut app, _lab, _house) = shield_app();
         charge(&mut app);
         click_shield(&mut app);
-        assert!(app.force_shield_targeting);
+        assert!(app.aiming_power.is_some());
         key(&mut app, code, ElementState::Pressed);
         key(&mut app, code, ElementState::Released);
-        assert!(!app.force_shield_targeting, "{name} left targeting active");
+        assert!(!app.aiming_power.is_some(), "{name} left targeting active");
         assert_eq!(app.attack_move, code == KeyCode::KeyA, "{name}");
         point_cell(&mut app, (22.0, 20.0), SIZE);
         click(&mut app);
@@ -644,7 +644,7 @@ fn force_shield_targeting_ends_on_every_selection_and_order_key() {
         app.pending.clear();
         app.camera.follow = app.selected.first().copied();
         click_shield(&mut app);
-        assert!(app.force_shield_targeting, "{name}");
+        assert!(app.aiming_power.is_some(), "{name}");
         assert!(!app.attack_move, "{name}: attack-move survived the button");
         assert_eq!(app.camera.follow, None, "{name}: the view kept following");
     }
@@ -660,7 +660,7 @@ fn a_right_press_ends_force_shield_targeting_before_any_drag() {
     assert!(!selected.is_empty());
     point_cell(&mut app, (22.0, 20.0), SIZE);
     app.pointer_button(ElementState::Pressed, MouseButton::Right);
-    assert!(!app.force_shield_targeting);
+    assert!(!app.aiming_power.is_some());
     let (x, y) = app.cursor;
     app.pointer_moved((x + 30.0, y + 10.0));
     app.pointer_button(ElementState::Released, MouseButton::Right);
@@ -680,22 +680,22 @@ fn force_shield_targeting_needs_a_charge_that_is_not_already_spent() {
     assert!(fire_pending(&app));
     // The order is waiting for the next tick, so the button still says Ready.
     click_shield(&mut app);
-    assert!(!app.force_shield_targeting, "one charge was aimed twice");
+    assert!(!app.aiming_power.is_some(), "one charge was aimed twice");
     app.tick_session();
-    assert!(!app.force_shield_targeting);
+    assert!(!app.aiming_power.is_some());
 
     // A charge spent some other way ends the targeting too.
     let (mut app, _lab, _house) = shield_app();
     charge(&mut app);
     click_shield(&mut app);
-    assert!(app.force_shield_targeting);
+    assert!(app.aiming_power.is_some());
     app.pending.push(Command::FireForceShield {
         owner: yr_sim::OWNER_PLAYER,
         x: 22,
         y: 20,
     });
     app.tick_session();
-    assert!(!app.force_shield_targeting, "nothing is left to fire");
+    assert!(!app.aiming_power.is_some(), "nothing is left to fire");
     println!("Force Shield targeting needs a charge that is not already spent.");
 }
 
@@ -750,7 +750,7 @@ fn a_live_radar_click_cancels_the_force_shield_and_orders_nothing() {
     let view = (app.view.cam_x, app.view.cam_y);
     click_at(&mut app, radar);
     assert!(app.pending.is_empty(), "{:?}", app.pending);
-    assert!(!app.force_shield_targeting);
+    assert!(!app.aiming_power.is_some());
     assert_eq!((app.view.cam_x, app.view.cam_y), view);
     // The same click is an ordinary radar order once targeting has ended.
     click_at(&mut app, radar);
@@ -846,12 +846,12 @@ fn a_force_shield_press_waits_when_only_one_frame_shows_the_roof() {
             time.set(Some(1.0));
             app.check_click_before_event(&WindowEvent::Occluded(false));
             assert_eq!(app.pending, [PLANT_SHOT]);
-            assert!(!app.force_shield_targeting);
+            assert!(!app.aiming_power.is_some());
         } else {
             // The roof was never confirmed, so the next tick uses bare ground.
             app.tick_session();
             assert!(app.pending.is_empty());
-            assert!(app.force_shield_targeting);
+            assert!(app.aiming_power.is_some());
         }
     }
     println!("A Force Shield press waits for the frame the player saw.");
@@ -866,7 +866,7 @@ fn force_shield_cursor_shows_valid_over_own_building_refused_elsewhere_and_clear
     let hash = app.session.as_ref().unwrap().sim.state_hash();
 
     click_shield(&mut app);
-    assert!(app.force_shield_targeting);
+    assert!(app.aiming_power.is_some());
     for (cell, expected, label) in [
         ((22.0, 20.0), Kind::ForceShield, "own building"),
         ((20.0, 20.0), Kind::ForceShield, "own lab"),
@@ -885,7 +885,7 @@ fn force_shield_cursor_shows_valid_over_own_building_refused_elsewhere_and_clear
     point_cell(&mut app, (22.0, 20.0), SIZE);
     assert_eq!(app.cursor_kind(SIZE), Kind::ForceShield);
     key(&mut app, KeyCode::Escape, ElementState::Pressed);
-    assert!(!app.force_shield_targeting);
+    assert!(!app.aiming_power.is_some());
     assert_ne!(app.cursor_kind(SIZE), Kind::ForceShield);
     assert_ne!(app.cursor_kind(SIZE), Kind::NoForceShield);
 
@@ -894,7 +894,7 @@ fn force_shield_cursor_shows_valid_over_own_building_refused_elsewhere_and_clear
     point_cell(&mut app, (14.0, 14.0), SIZE);
     assert_eq!(app.cursor_kind(SIZE), Kind::NoForceShield);
     click(&mut app);
-    assert!(app.force_shield_targeting);
+    assert!(app.aiming_power.is_some());
     assert_eq!(app.cursor_kind(SIZE), Kind::NoForceShield);
     assert_eq!(app.session.as_ref().unwrap().sim.state_hash(), hash);
     assert_eq!(
@@ -905,7 +905,7 @@ fn force_shield_cursor_shows_valid_over_own_building_refused_elsewhere_and_clear
     point_cell(&mut app, (22.0, 20.0), SIZE);
     assert_eq!(app.cursor_kind(SIZE), Kind::ForceShield);
     click(&mut app);
-    assert!(!app.force_shield_targeting);
+    assert!(!app.aiming_power.is_some());
     assert_ne!(app.cursor_kind(SIZE), Kind::ForceShield);
     assert_ne!(app.cursor_kind(SIZE), Kind::NoForceShield);
 }
@@ -1525,12 +1525,12 @@ fn force_shield_presentation_preserves_simulation_hashes_and_saves() {
     for tick in 0..40 {
         if tick == 10 {
             // Aim over own, enemy and bare ground on the presented app only.
-            presented.force_shield_targeting = true;
+            presented.aiming_power = Some(yr_sim::Power::Shield);
             for cell in [(22.5, 20.5), (14.5, 14.5), (20.5, 20.5)] {
                 point_cell(&mut presented, cell, SIZE);
                 let _ = presented.cursor_kind(SIZE);
             }
-            presented.force_shield_targeting = false;
+            presented.aiming_power = None;
             let fire = Command::FireForceShield {
                 owner: yr_sim::OWNER_PLAYER,
                 x: 22,

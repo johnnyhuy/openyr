@@ -103,7 +103,7 @@ impl ForceShield {
     }
 }
 
-fn minutes_to_ticks(minutes: Decimal) -> Option<u32> {
+pub(crate) fn minutes_to_ticks(minutes: Decimal) -> Option<u32> {
     if minutes.units() <= 0 {
         return None;
     }

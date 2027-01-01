@@ -2121,6 +2121,24 @@ live in `crates/yr-rules/tests/retail.rs` (`NAMISL` grants `NukeSpecial`,
 and in `installed_rules_name_the_force_shield_values`. Inspect with
 `mix-dump rules <gamedir> [ForceShieldSpecial]`.
 
+## Device clocks (#687)
+
+A living, unpacked building grants its registered `SuperWeapon` to its
+owner. The first provider kind in the match sets the rules for a shared
+`Type`. The clock advances once after combat, including the grant tick.
+Another provider keeps that owner's progress. Losing the last one discards
+it. A new owner starts a separate clock. As for the Force Shield, multiply
+`RechargeTime` by 900 and truncate to ticks. These timings and the order
+of operations have no original match comparison.
+
+[ModEnc on IsPowered](https://modenc.renegadeprojects.com/IsPowered)
+describes a pause and loss of use on low power. Here a shortage or shield
+blackout pauses powered clocks. A full clock stays usable pending an
+original observation. Clearing Superweapons disables the dedicated
+`DisableableFromShell` devices without renumbering production slots.
+The shield keeps its own charge and lab rules. Support powers can remain
+available. Only implemented orders get a button.
+
 ## Force Shield (#687)
 
 A living finished building whose type names a `Type=ForceShield`

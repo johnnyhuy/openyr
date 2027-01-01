@@ -242,7 +242,7 @@ impl App {
                 self.view.dirty = true;
             }
             (MouseButton::Right, ElementState::Pressed)
-                if self.placing.is_some() || self.force_shield_targeting =>
+                if self.placing.is_some() || self.aiming_power.is_some() =>
             {
                 self.order_feedback.clear();
                 self.end_sidebar_modes();

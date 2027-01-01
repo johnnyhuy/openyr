@@ -4510,6 +4510,24 @@ target = "yr-app --lib"
 test = "shared_building_state_tracks_unloading_at_a_second_refinery"
 
 [[scenario]]
+scope = "Devices share charge by type and owner through duplicate grants, capture and low power. The full clock rule is unmeasured"
+state = "approximate"
+issue = 687
+groups = ["combat","save-load"]
+evidence = "docs/formats/rules.md"
+target = "yr-sim --lib"
+test = "powers_charge_once_per_owner_pause_and_follow_live_grants"
+
+[[scenario]]
+scope = "Restart preserves older matches and the saved Superweapons choice before a provider exists"
+state = "implemented"
+issue = 687
+groups = ["save-load"]
+evidence = "docs/formats/rules.md"
+target = "yr-app --lib"
+test = "restarting_keeps_the_saved_powers_profile"
+
+[[scenario]]
 scope = "A battle lab charges one Force Shield. A second lab does not add another charge"
 state = "implemented"
 issue = 687

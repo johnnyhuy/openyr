@@ -65,8 +65,8 @@ impl App {
         self.control = false;
         if self.service_mode != ServiceMode::None {
             self.service_mode = ServiceMode::None;
-        } else if self.force_shield_targeting {
-            self.force_shield_targeting = false;
+        } else if self.aiming_power.is_some() {
+            self.aiming_power = None;
         } else if self.placing.take().is_some() {
         } else if self.attack_move {
             self.attack_move = false;
