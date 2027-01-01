@@ -60,7 +60,7 @@ impl Sim {
         timers
     }
 
-    pub(super) fn devices_lack_power(&self, owner: u8) -> bool {
+    pub(crate) fn devices_lack_power(&self, owner: u8) -> bool {
         let (produced, drained) = self.power_of(owner);
         drained > produced || self.force_shield_blacked_out(owner)
     }

@@ -124,10 +124,7 @@ impl Sim {
     }
 
     fn has_power(&self, owner: u8, cache: &mut [Option<bool>; 3], index: usize) -> bool {
-        *cache[index].get_or_insert_with(|| {
-            let (supply, demand) = self.power_of(owner);
-            supply >= demand && !self.force_shield_blacked_out(owner)
-        })
+        *cache[index].get_or_insert_with(|| !self.devices_lack_power(owner))
     }
 
     fn satellite_mask(&self) -> u8 {
@@ -224,6 +221,10 @@ impl Sim {
                 }
             }
         }
+        // ModEnc: a gap hides nothing from a computer player.
+        let computers: Vec<_> = (self.ai_players().iter())
+            .filter_map(|ai| e.player_index(ai.owner()))
+            .collect();
         let Some(grid) = &self.terrain else {
             return 0;
         };
@@ -246,7 +247,7 @@ impl Sim {
             }
             let mut gapped = false;
             for &(owner, cell, radius) in &gaps {
-                if owner == i {
+                if owner == i || computers.contains(&i) {
                     continue;
                 }
                 gapped = true;
@@ -269,7 +270,8 @@ impl Sim {
         full_view
     }
 
-    /// Rival orders aiming inside any active Psychic Sensor owned by `owner`.
+    /// Orders of everybody else that aim inside an active Psychic Sensor of
+    /// `owner`, neutral units included.
     /// Warnings may cross shroud without granting sight of either endpoint.
     pub fn psychic_orders(&self, owner: u8) -> impl Iterator<Item = (&Unit, Point)> {
         let e = self.exploration.as_ref();
@@ -309,7 +311,7 @@ impl Sim {
                 self.units.len()
             })
             .filter_map(move |u| {
-                if u.hp <= 0 || u.owner == owner || e?.player_index(u.owner).is_none() {
+                if u.hp <= 0 || u.owner == owner {
                     return None;
                 }
                 let target = u

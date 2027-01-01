@@ -365,7 +365,12 @@ fn psychic_sensor_detects_rival_orders_once_and_obeys_power_and_blackout() {
         .psychic_orders(OWNER_PLAYER)
         .map(|(u, p)| (u.id, p))
         .collect();
-    assert_eq!(orders, vec![(enemy, target_in)]);
+    assert_eq!(
+        orders,
+        [(enemy, target_in), (neutral, target_in)],
+        "everybody but the owner"
+    );
+    s.units[2].target = None;
 
     // Target just outside radius 6 -> not detected.
     s.units[0].target = Some(crate::garrison::centre((21, 16)));
@@ -464,7 +469,7 @@ fn free_for_all_viewpoints_isolate_satellite_gap_and_sensor() {
 }
 
 #[test]
-fn ai_garrison_and_controller_visibility_respect_gap() {
+fn a_gap_hides_nothing_from_a_computer() {
     let mut s = scene(33);
     s.configure_garrisons(vec![
         GarrisonType::Infantry,
@@ -476,7 +481,8 @@ fn ai_garrison_and_controller_visibility_respect_gap() {
         GarrisonType::Ineligible,
     ]);
     // Player places powered Gap covering a neutral garrisonable TOWER at (15, 15).
-    // Enemy has SpySat, which would normally reveal (15, 15), but player's Gap hides it.
+    // The enemy has a satellite. The gap hides the tower from an enemy who is
+    // no computer, and from nobody else.
     s.step(&[
         place(OWNER_PLAYER, 2, 15, 16, -1),
         place(OWNER_PLAYER, 0, 1, 1, 5),
@@ -486,10 +492,23 @@ fn ai_garrison_and_controller_visibility_respect_gap() {
     let tower = s.buildings.iter().find(|b| b.id == 3).unwrap();
     assert!(!s.sees_centre(tower, OWNER_ENEMY));
 
-    // Unpower player's Gap -> Enemy's SpySat reveals the tower centre again.
-    s.step(&[Command::Destroy { id: 2 }]);
+    s.set_ai(Some(crate::ai::SkirmishAi::new(
+        OWNER_ENEMY,
+        OWNER_PLAYER,
+        Vec::new(),
+    )));
+    s.step(&[]);
     let tower = s.buildings.iter().find(|b| b.id == 3).unwrap();
     assert!(s.sees_centre(tower, OWNER_ENEMY));
+    // Scouting stays as well once the satellite is gone.
+    s.step(&[Command::Destroy { id: 4 }]);
+    s.step(&[]);
+    scout(&mut s, OWNER_ENEMY, 15, 14);
+    s.step(&[Command::Destroy { id: 5 }]);
+    assert_eq!(
+        s.cell_knowledge(OWNER_ENEMY, 15, 15),
+        Some(CellKnowledge::Explored)
+    );
 }
 
 #[test]
