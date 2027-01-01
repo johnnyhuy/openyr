@@ -2351,7 +2351,9 @@ A gun with `ROT=1` needs up to 124 ticks for the way to its next target,
 which is longer than its reload. With one target it is on the way already.
 In a crowd of 8 or more the other choice gave it more shots, because some
 target was always in front of it.
-A target that circles faster than the gun turns can still escape it.
+A target that circles as fast as the gun turns, or faster, can still escape
+it. The gun follows it and ignores others until it fires or the target can no
+longer be hit. No match has shown this yet.
 
 The Grand Cannon is the slowest gun. A vehicle drives past south of an
 installed cannon that starts out pointing north, and then drives back. Speed

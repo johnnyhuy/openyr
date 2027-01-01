@@ -664,6 +664,13 @@ fn hostile_kept_targets_are_refused() {
     let mut stopped = s.clone();
     stopped.stop_defence_attack(1);
     assert_eq!(gun(&mut stopped).aim, None);
+    // A gun between two rounds of a burst has nothing left to choose.
+    let mut burst = turning("[Gun]\nROT=10\n[Round]\nBurst=3\nSpeed=64\n[Shot]\nInviso=no\n");
+    let foe = spawn(&burst, NORTH, OWNER_ENEMY);
+    trace(&mut burst, &foe, 1);
+    assert!(gun(&mut burst).pending.is_some() && burst.save_bytes().is_ok());
+    gun(&mut burst).aim = Some(3);
+    assert!(burst.save_bytes().is_err());
     // A gun that waits for nothing leaves no trace in the save.
     let mut quiet = configured("[Gun]\nROT=0", OWNER_PLAYER, true);
     let foe = spawn(&quiet, SOUTH, OWNER_ENEMY);

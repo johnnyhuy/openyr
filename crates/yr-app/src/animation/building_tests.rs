@@ -350,6 +350,42 @@ fn a_structures_gun_sweeps_between_ticks_and_meets_its_shot() {
 }
 
 #[test]
+fn a_shot_from_one_gun_does_not_hurry_another() {
+    // The second gun has less of a turn to make, so it fires first.
+    let run = |neighbour: bool| {
+        let mut s = gun_session(true);
+        if neighbour {
+            s.step(&[Command::PlaceBuilding {
+                kind: 0,
+                x: 8,
+                y: 14,
+                w: 2,
+                h: 2,
+                hp: 100,
+                armor: 0,
+                power: 0,
+                owner: yr_sim::OWNER_PLAYER,
+                role: Role::Combat,
+            }]);
+        }
+        let target = gun_target(&s, 5, 9);
+        (1..=8)
+            .map(|tick| {
+                s.step(if tick == 1 { &target } else { &[] });
+                let other = (s.sim.events().iter())
+                    .any(|e| matches!(e, yr_sim::Event::Fired { shooter: 2, .. }));
+                (drawn(&mut s), other)
+            })
+            .collect::<Vec<_>>()
+    };
+    let (alone, beside) = (run(false), run(true));
+    assert!(beside[..7].iter().any(|(_, fired)| *fired));
+    for (tick, (one, two)) in alone.iter().zip(&beside).enumerate() {
+        assert_eq!(one.0, two.0, "tick {}", tick + 1);
+    }
+}
+
+#[test]
 fn a_gun_at_rest_is_drawn_at_its_exact_heading() {
     let mut s = gun_session(true);
     let mut commands = gun_target(&s, 13, 8).to_vec();

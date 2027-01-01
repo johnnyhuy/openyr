@@ -905,6 +905,7 @@ fn retail_crowd_sweep_cost() {
                         empty_rack: false,
                         tilt: [0; 2],
                         turret: Some(heading(n, step, frame)),
+                        charge: None,
                     };
                     let hull = if drive && n % 4 == 0 {
                         heading(n + 7, 5., frame)
