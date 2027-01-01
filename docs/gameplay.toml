@@ -6491,6 +6491,22 @@ target = "yr-sim --lib"
 test = "every_purifier_adds_its_own_bonus"
 
 [[scenario]]
+scope = "A unit without its own Soylent is worth RefundPercent of its Cost in a grinder, as ModEnc describes. The original game has not been measured"
+state = "implemented"
+issue = 1847
+groups = ["determinism"]
+target = "yr-sim --lib"
+test = "a_unit_without_its_own_refund_is_worth_half_its_cost"
+
+[[scenario]]
+scope = "A structure with its own Soylent sells for exactly that and any other for RefundPercent of its Cost, as ModEnc describes. The original game has not been measured"
+state = "implemented"
+issue = 1872
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "a_structure_with_its_own_refund_pays_that_instead_of_a_share"
+
+[[scenario]]
 scope = "An ore purifier and an Industrial Plant work without power in Yuri's Revenge, as ModEnc describes. The original game has not been measured"
 state = "implemented"
 issue = 1847

@@ -9,6 +9,8 @@ pub(crate) struct Services {
     types: BTreeMap<String, (i64, bool, bool)>,
     repair: Option<RepairSpec>,
     refund: Option<Decimal>,
+    /// Structures whose own `Soylent` replaces the share of their cost.
+    fixed: BTreeMap<String, i64>,
 }
 
 impl Services {
@@ -56,26 +58,43 @@ impl Services {
             refund: globals
                 .refund_percent
                 .filter(|d| (0..=1_000_000).contains(&d.units())),
+            fixed: rules
+                .buildings
+                .iter()
+                .filter_map(|t| {
+                    let value = t.soylent?;
+                    (1..=i64::from(i32::MAX))
+                        .contains(&value)
+                        .then(|| (t.id.to_ascii_uppercase(), value))
+                })
+                .collect(),
+        }
+    }
+
+    /// What selling `kind` pays, as an amount and the share of it.
+    fn sale(&self, kind: &str) -> Option<(i64, Decimal)> {
+        let kind = kind.to_ascii_uppercase();
+        let &(cost, _, allowed) = self.types.get(&kind)?;
+        if !allowed {
+            return None;
+        }
+        match self.fixed.get(&kind) {
+            Some(&value) => Some((value, Decimal::ONE)),
+            None => Some((cost, self.refund?)),
         }
     }
 }
 
 impl crate::session::Session {
-    fn service_type(&self, id: u32) -> Option<(i64, bool, bool)> {
+    fn own_structure(&self, id: u32) -> Option<&str> {
         let building = self
             .sim
             .buildings()
             .iter()
             .find(|b| b.id == id && b.owner == OWNER_PLAYER && b.hp > 0)?;
-        self.services
-            .types
-            .get(
-                &self
-                    .kinds
-                    .get(usize::from(building.kind))?
-                    .to_ascii_uppercase(),
-            )
-            .copied()
+        self.kinds
+            .get(usize::from(building.kind))
+            .map(String::as_str)
     }
 
     /// Toggle the wrench job on a live owned structure. Full health is a no-op.
@@ -83,7 +102,8 @@ impl crate::session::Session {
         if self.sim.repairing(id) {
             return Some(Command::Repair { id, spec: None });
         }
-        let (cost, allowed, _) = self.service_type(id)?;
+        let kind = self.own_structure(id)?.to_ascii_uppercase();
+        let &(cost, allowed, _) = self.services.types.get(&kind)?;
         let building = self.sim.buildings().iter().find(|b| b.id == id)?;
         if !allowed || building.hp >= building.max_hp {
             return None;
@@ -97,12 +117,8 @@ impl crate::session::Session {
     }
 
     pub fn sell(&self, id: u32) -> Option<Command> {
-        let (cost, _, allowed) = self.service_type(id)?;
-        allowed.then_some(Command::Sell {
-            id,
-            cost,
-            percent: self.services.refund?,
-        })
+        let (cost, percent) = self.services.sale(self.own_structure(id)?)?;
+        Some(Command::Sell { id, cost, percent })
     }
 }
 
@@ -127,5 +143,15 @@ mod tests {
         assert_eq!(services.types["A"], (101, false, false));
         assert!(services.repair.is_none());
         assert!(services.refund.is_none());
+    }
+
+    #[test]
+    fn a_structure_with_its_own_refund_pays_that_instead_of_a_share() {
+        let ini = IniFile::parse("[General]\nRefundPercent=50%\n[BuildingTypes]\n0=REFN\n1=POWR\n2=ZERO\n3=KEEP\n[REFN]\nCost=2000\nSoylent=300\n[POWR]\nCost=800\n[ZERO]\nCost=600\nSoylent=0\n[KEEP]\nCost=900\nSoylent=500\nUnsellable=yes");
+        let services = Services::load(&Rules::load(&ini, &IniFile::default()));
+        assert_eq!(services.sale("refn"), Some((300, Decimal::ONE)));
+        assert_eq!(services.sale("POWR"), Some((800, Decimal::HALF)));
+        assert_eq!(services.sale("ZERO"), Some((600, Decimal::HALF)));
+        assert_eq!(services.sale("KEEP"), None);
     }
 }

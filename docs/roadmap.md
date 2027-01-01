@@ -1283,6 +1283,8 @@ Johnny on 2026-10-31.
       Vats copy trained infantry for free, the Grinder pays `Soylent`
       for own units sent in, and each soldier in a Bio Reactor adds
       `ExtraPower`. Older saves keep all five inert.
+- [x] Sell a structure for its own `Soylent` when it has one, so a refinery
+      pays 300 and not half its price (#1872).
 - [x] Full-footprint refinery docking (#68, #69): harvesters deliver beside
       the retail 4x3 foundation and retain cargo if their refinery is lost.
       Two retail EB1 deliveries earn 1000 credits; a mid-unload snapshot

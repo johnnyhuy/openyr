@@ -47,6 +47,12 @@ cancelling a paid job plays the [wrench click](audio.md#engineer-and-wrench-soun
 The last paid step is quiet. An engineer finishing the job plays the
 building's repair effect instead.
 
+Selling a structure pays `RefundPercent` of its `Cost`, unless the type
+has a `Soylent` of its own, which is then the whole refund. The
+[Soylent documentation](https://modenc.renegadeprojects.com/Soylent)
+describes both. In the installed rules the refineries pay 300 instead of
+half their price, which includes a harvester.
+
 These are explicit native policies, not measured original-game parity.
 The [RefundPercent documentation](https://modenc.renegadeprojects.com/RefundPercent)
 and [RepairStep documentation](https://modenc.renegadeprojects.com/RepairStep)

@@ -376,16 +376,17 @@ fn vehicles_are_not_cloned_and_a_fallen_vats_clones_nobody() {
 }
 
 pub(crate) const GRINDER_RULES: &str = "\
-[General]\n\
+[General]\nRefundPercent=50%\n\
 [BuildingTypes]\n0=GRND\n\
-[VehicleTypes]\n0=TANK\n\
+[VehicleTypes]\n0=TANK\n1=CAR\n\
 [InfantryTypes]\n0=SOLD\n\
 [GRND]\nStrength=1000\nGrinding=yes\n\
 [TANK]\nStrength=200\nSoylent=300\n\
+[CAR]\nStrength=100\nCost=701\n\
 [SOLD]\nStrength=100\nSoylent=50\n";
 
 fn grinder_kinds() -> Vec<String> {
-    ["GRND", "TANK", "SOLD"].map(String::from).to_vec()
+    ["GRND", "TANK", "SOLD", "CAR"].map(String::from).to_vec()
 }
 
 fn grinder_scene(configure: bool) -> Sim {
@@ -444,6 +445,21 @@ fn a_tank_sent_into_the_grinder_is_gone_and_pays_its_soylent() {
     assert!(sim.units().is_empty(), "the tank was ground");
     assert_eq!(paid, Some(300));
     assert_eq!(sim.credits(), 300);
+}
+
+#[test]
+fn a_unit_without_its_own_refund_is_worth_half_its_cost() {
+    let mut sim = grinder_scene(true);
+    let car = ground_unit(&mut sim, 3, Loco::Track, (3, 4), OWNER_PLAYER);
+    sim.step(&[Command::EnterBuilding {
+        id: car,
+        building: 1,
+    }]);
+    for _ in 0..30 {
+        sim.step(&[]);
+    }
+    assert!(sim.units().is_empty(), "the car was ground");
+    assert_eq!(sim.credits(), 350);
 }
 
 #[test]

@@ -205,7 +205,7 @@ pub struct TechnoType {
     pub create_unit_sound: Option<String>,
     /// `Grinding=yes`: own units sent in are destroyed for their `Soylent`.
     pub grinding: Option<bool>,
-    /// `Soylent=`: credits paid when this object is ground or sold to a grinder.
+    /// `Soylent=`: credits paid when this object is ground or sold.
     pub soylent: Option<i64>,
     /// `InfantryAbsorb=yes`: own infantry may enter and add `ExtraPower`.
     pub infantry_absorb: Option<bool>,

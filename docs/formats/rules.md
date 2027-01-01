@@ -2097,8 +2097,9 @@ owner. The order is the ordinary order for entering a building, and
 the cursor is the entry cursor. Infantry and vehicles both go in.
 A unit carrying passengers is refused, because grinding it would take
 the passengers with it, and aircraft cannot be sent in. Both points
-are OpenYR choices. A unit with no `Soylent`, or a value of zero, is
-still destroyed and pays nothing. The entry plays `GrinderGrinding`
+are OpenYR choices. A unit with no `Soylent`, or a value of zero, pays
+`RefundPercent` of its `Cost`, as ModEnc describes. Every ground type a
+player can train in the installed rules has its own value. The entry plays `GrinderGrinding`
 from the sound data. None of this has been compared with the original
 game.
 

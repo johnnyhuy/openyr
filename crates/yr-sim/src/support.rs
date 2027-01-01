@@ -133,13 +133,17 @@ impl Sim {
             let (Ok(kind), Some(t)) = (u16::try_from(index), rules.techno(name)) else {
                 continue;
             };
-            if let Some(value) = t
-                .soylent
-                .filter(|v| (0..=crate::save::MAX_STAT).contains(v))
-            {
-                support.soylent.insert(kind, value);
-            }
             if t.kind != TechnoKind::Building {
+                // A type without its own refund is worth a share of its cost.
+                let value = t.soylent.filter(|&v| v != 0).or_else(|| {
+                    let share = rules.globals.refund_percent?;
+                    (Decimal::ZERO..=Decimal::ONE)
+                        .contains(&share)
+                        .then(|| share.mul_int(t.cost.unwrap_or(0)))
+                });
+                if let Some(value) = value.filter(|v| (1..=crate::save::MAX_STAT).contains(v)) {
+                    support.soylent.insert(kind, value);
+                }
                 continue;
             }
             if let (Some(bonus), true) = (bonus, t.ore_purifier == Some(true)) {
