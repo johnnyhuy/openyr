@@ -260,6 +260,10 @@ pub struct TechnoType {
     pub wall: Option<bool>,
     /// Building `WaterBound=`: must stand on water (shipyards).
     pub water_bound: Option<bool>,
+    /// `Naval=`: shipyard on BuildingTypes, naval vehicle on VehicleTypes.
+    pub naval: Option<bool>,
+    /// `SpeedType=`: terrain movement class (`Foot`, `Track`, `Wheel`, `Float`, `Hover`).
+    pub speed_type: Option<String>,
     pub primary: Option<String>,
     pub secondary: Option<String>,
     /// Separate from the weapon slots a unit can fire on command.
@@ -1501,6 +1505,8 @@ fn load_techno(
         radar_invisible: sec.and_then(|x| x.get_bool("RadarInvisible")),
         wall: sec.and_then(|x| x.get_bool("Wall")),
         water_bound: sec.and_then(|x| x.get_bool("WaterBound")),
+        naval: sec.and_then(|x| x.get_bool("Naval")),
+        speed_type: reference(sec, "SpeedType"),
         primary: reference(sec, "Primary"),
         secondary: reference(sec, "Secondary"),
         death_weapon: reference(sec, "DeathWeapon"),
@@ -2913,5 +2919,37 @@ BuildLimit=99999999999999999999999999
         assert_eq!(plain.gap_generator, None);
         assert_eq!(plain.gap_radius_in_cells, None);
         assert_eq!(plain.psychic_detection_radius, None);
+    }
+
+    #[test]
+    fn reads_naval_and_speed_type_keys() {
+        let rules = Rules::load(
+            &IniFile::parse(
+                "[BuildingTypes]\n0=GAYARD\n1=GAWEAP\n\
+                 [VehicleTypes]\n0=DEST\n1=LCRF\n2=MTNK\n\
+                 [GAYARD]\nFactory=UnitType\nNaval=yes\nWaterBound=yes\n\
+                 [GAWEAP]\nFactory=UnitType\n\
+                 [DEST]\nNaval=yes\nSpeedType=Float\n\
+                 [LCRF]\nNaval=yes\nSpeedType=Hover\n\
+                 [MTNK]\nSpeed=6\n",
+            ),
+            &IniFile::default(),
+        );
+        let yard = rules.techno("GAYARD").unwrap();
+        assert_eq!(yard.naval, Some(true));
+        assert_eq!(yard.water_bound, Some(true));
+        assert_eq!(yard.speed_type, None);
+        let weap = rules.techno("GAWEAP").unwrap();
+        assert_eq!(weap.naval, None);
+        assert_eq!(weap.water_bound, None);
+        let dest = rules.techno("DEST").unwrap();
+        assert_eq!(dest.naval, Some(true));
+        assert_eq!(dest.speed_type.as_deref(), Some("Float"));
+        let lcrf = rules.techno("LCRF").unwrap();
+        assert_eq!(lcrf.naval, Some(true));
+        assert_eq!(lcrf.speed_type.as_deref(), Some("Hover"));
+        let mtnk = rules.techno("MTNK").unwrap();
+        assert_eq!(mtnk.naval, None);
+        assert_eq!(mtnk.speed_type, None);
     }
 }

@@ -1688,6 +1688,7 @@ mod tests {
             base_normal: true,
             free_unit: None,
             slaves: None,
+            water_bound: false,
         })
     }
 

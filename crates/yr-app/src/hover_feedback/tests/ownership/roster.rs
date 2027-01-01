@@ -3,6 +3,7 @@ use super::*;
 mod bombers;
 mod infantry;
 mod minds;
+mod naval;
 mod support;
 mod vision;
 use yr_app::{

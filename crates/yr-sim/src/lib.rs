@@ -89,6 +89,8 @@ pub const LEPTONS_PER_CELL: i32 = 256;
 #[cfg(test)]
 mod map_health_tests;
 #[cfg(test)]
+mod shipyard_tests;
+#[cfg(test)]
 mod slave_tests;
 
 /// Native scenario health policy shared by placed structures and units.
@@ -626,6 +628,8 @@ pub enum Role {
     Barracks,
     /// Building that hosts the structure queue.
     ConstructionYard,
+    /// Building that hosts the naval production queue.
+    Shipyard,
 }
 
 /// Owner ids used by units and buildings.
@@ -1230,6 +1234,7 @@ impl Sim {
                         base_normal: true,
                         free_unit: None,
                         slaves: None,
+                        water_bound: false,
                     };
                     self.place_structure(kind, x, y, &spec, owner);
                 }
@@ -3464,7 +3469,12 @@ impl Sim {
         let grid = self.terrain.as_ref()?;
         let (w, h) = (spec.w.max(1), spec.h.max(1));
         let (x1, y1) = (x.checked_add(w)?, y.checked_add(h)?);
-        grid.supports_foundation(x, y, w, h).then_some(())?;
+        let supported = if spec.water_bound {
+            grid.supports_water_foundation(x, y, w, h)
+        } else {
+            grid.supports_foundation(x, y, w, h)
+        };
+        supported.then_some(())?;
         let blocked = self.units.iter().any(|u| {
             let (ux, uy) = u.held_cell();
             Some(u.id) != occupant
@@ -4958,6 +4968,7 @@ mod tests {
             base_normal: true,
             free_unit: None,
             slaves: None,
+            water_bound: false,
         }
     }
 
@@ -5372,6 +5383,7 @@ mod tests {
             base_normal: false,
             free_unit: None,
             slaves: None,
+            water_bound: false,
         };
         for role in [
             Role::Combat,

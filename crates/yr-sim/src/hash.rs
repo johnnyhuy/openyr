@@ -85,6 +85,9 @@ impl crate::Product {
                     h.write_u64(u64::from(slaves.capacity));
                     h.write_u64(u64::from(slaves.gather_ticks));
                 }
+                if b.water_bound {
+                    h.write_u64(u64::from_be_bytes(*b"WATERBLD"));
+                }
             }
         }
     }

@@ -227,7 +227,7 @@ impl Sim {
         let cost = cost.max(0);
         let slot = match factory {
             Factory::Infantry => 0,
-            Factory::Vehicle => 1,
+            Factory::Vehicle | Factory::Naval => 1,
             Factory::Building => 2,
             Factory::Defence => 3,
         };

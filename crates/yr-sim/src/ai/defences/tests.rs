@@ -73,6 +73,7 @@ fn build(kind: u16) -> AiBuild {
             base_normal: kind < PILL,
             free_unit: None,
             slaves: None,
+            water_bound: false,
         }),
         cost,
         ticks: 60,

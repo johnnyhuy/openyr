@@ -371,7 +371,11 @@ impl UnitAnimations {
             let visible = sight.unit(u);
             let previous = self.units.entry(u.id).or_insert(Observation {
                 on_foot: u.loco == yr_sim::terrain::Loco::Foot,
-                vehicle: (u.loco == yr_sim::terrain::Loco::Track).then_some(u.kind),
+                vehicle: matches!(
+                    u.loco,
+                    yr_sim::terrain::Loco::Track | yr_sim::terrain::Loco::Ship
+                )
+                .then_some(u.kind),
                 prior: [position; 2],
                 from: (position, u.facing),
                 weapon_from: u.weapon_facing(),
@@ -606,6 +610,7 @@ mod tests {
             base_normal: true,
             free_unit: None,
             slaves: None,
+            water_bound: false,
         };
         sim.step(&[
             yard(0, OWNER_PLAYER),

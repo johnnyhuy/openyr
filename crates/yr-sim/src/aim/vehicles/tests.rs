@@ -442,6 +442,7 @@ fn a_turret_keeps_its_heading_while_the_hull_turns_to_deploy() {
             base_normal: true,
             free_unit: None,
             slaves: None,
+            water_bound: false,
         },
     };
     let log = r.trace(&[order], 3);

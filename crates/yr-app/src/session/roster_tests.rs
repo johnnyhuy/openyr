@@ -1,7 +1,7 @@
 //! The longer vehicle list of a new match, and the lists older saves keep (#1814).
 use super::*;
 use crate::match_config::{
-    CURRENT_ROSTER, ROSTER_INFANTRY, ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES,
+    CURRENT_ROSTER, ROSTER_INFANTRY, ROSTER_NAVAL, ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES,
 };
 use crate::snapshot;
 use yr_formats::IniFile;
@@ -44,15 +44,18 @@ fn ids(slots: &[Buildable]) -> Vec<&str> {
 }
 
 /// Two old vehicles, an engineer, a structure, all seven roster-1 vehicles,
-/// all four roster-2 infantry, all three roster-3 types and both roster-4
-/// types.
+/// all four roster-2 infantry, all three roster-3 types, both roster-4
+/// types and the six roster-5 shipyards and ships.
 fn authored(changes: &str) -> Rules {
     let mut ini = IniFile::parse(
-        "[VehicleTypes]\n0=MTNK\n1=YTNK\n2=TNKD\n3=TTNK\n4=MGTK\n5=AMCV\n6=SMCV\n7=PCV\n8=SREF\n9=PACK\n10=V3\n11=DTRUCK\n12=MIND\n\
+        "[VehicleTypes]\n0=MTNK\n1=YTNK\n2=TNKD\n3=TTNK\n4=MGTK\n5=AMCV\n6=SMCV\n7=PCV\n8=SREF\n9=PACK\n10=V3\n11=DTRUCK\n12=MIND\n13=DEST\n14=SUB\n15=BSUB\n\
          [InfantryTypes]\n0=ENGINEER\n1=TANY\n2=GHOST\n3=BORIS\n4=VIRUS\n5=TERROR\n6=YURI\n\
-         [BuildingTypes]\n0=GAPOWR\n\
+         [BuildingTypes]\n0=GAPOWR\n1=GAYARD\n2=NAYARD\n3=YAYARD\n\
          [ENGINEER]\nEngineer=yes\nOwner=Americans,Germans\nTechLevel=1\nCost=500\n\
          [GAPOWR]\nPrerequisite=GACNST\nTechLevel=1\nCost=800\n\
+         [GAYARD]\nPrerequisite=PROC,POWER,GACNST\nFactory=UnitType\nNaval=yes\nWaterBound=yes\nTechLevel=4\nCost=1000\nOwner=Americans,Germans,Russians,Confederation,Africans,Arabs,YuriCountry\n\
+         [NAYARD]\nPrerequisite=PROC,POWER,NACNST\nFactory=UnitType\nNaval=yes\nWaterBound=yes\nTechLevel=2\nCost=1000\nOwner=Americans,Germans,Russians,Confederation,Africans,Arabs,YuriCountry\n\
+         [YAYARD]\nPrerequisite=YACNST,POWER,PROC\nFactory=UnitType\nNaval=yes\nWaterBound=yes\nTechLevel=4\nCost=1000\nOwner=Americans,Germans,Russians,Confederation,Africans,Arabs,YuriCountry\n\
          [MTNK]\nCost=700\n[SREF]\nCost=1200\n\
          [PACK]\nOwner=Americans,Germans,Russians,Confederation,Africans\nTechLevel=2\nCost=100\n\
          [YTNK]\nOwner=YuriCountry\nTechLevel=4\nCost=600\n\
@@ -70,10 +73,18 @@ fn authored(changes: &str) -> Rules {
          [TERROR]\nOwner=Russians,Confederation,Africans,Arabs\nRequiredHouses=Confederation\nPrerequisite=NAHAND,RADAR\nTechLevel=5\nCost=200\n\
          [DTRUCK]\nOwner=Russians,Confederation,Africans,Arabs\nRequiredHouses=Africans\nPrerequisite=NAWEAP,RADAR\nTechLevel=10\nCost=1500\n\
          [YURI]\nOwner=YuriCountry,Germans,Confederation\nPrerequisite=YABRCK,NAPSIS\nTechLevel=3\nCost=800\n\
-         [MIND]\nOwner=YuriCountry\nPrerequisite=YAWEAP,YATECH\nTechLevel=8\nCost=1750\n",
+         [MIND]\nOwner=YuriCountry\nPrerequisite=YAWEAP,YATECH\nTechLevel=8\nCost=1750\n\
+         [DEST]\nOwner=Americans,Germans\nPrerequisite=GAYARD\nNaval=yes\nSpeedType=Float\nTechLevel=4\nCost=1000\n\
+         [SUB]\nOwner=Russians,Confederation,Africans,Arabs\nPrerequisite=NAYARD\nNaval=yes\nSpeedType=Float\nTechLevel=2\nCost=1000\n\
+         [BSUB]\nOwner=YuriCountry\nPrerequisite=YAYARD,RADAR\nNaval=yes\nSpeedType=Float\nTechLevel=2\nCost=2000\n",
     );
     ini.merge_from(&IniFile::parse(changes));
-    Rules::load(&ini, &IniFile::parse("[GAPOWR]\nFoundation=2x2\n"))
+    Rules::load(
+        &ini,
+        &IniFile::parse(
+            "[GAPOWR]\nFoundation=2x2\n[GAYARD]\nFoundation=4x4\n[NAYARD]\nFoundation=4x4\n[YAYARD]\nFoundation=4x4\n",
+        ),
+    )
 }
 
 #[test]
@@ -172,6 +183,23 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
             };
             assert_eq!((slot.factory, slot.category), (factory, category));
         }
+        assert!(ids(&r4).iter().all(|id| !ROSTER_NAVAL.contains(id)));
+        let r5 = catalog(&fs, &rules, country, 5, &["PACK"]);
+        let naval = match country.side() {
+            Side::Allied => vec!["GAYARD", "DEST"],
+            Side::Soviet => vec!["NAYARD", "SUB"],
+            Side::Yuri => vec!["YAYARD", "BSUB"],
+        };
+        assert_eq!(ids(&r5)[..r4.len()], ids(&r4), "{country:?}");
+        assert_eq!(ids(&r5)[r4.len()..], naval, "{country:?}");
+        assert_eq!(
+            (r5[r4.len()].factory, r5[r4.len()].category),
+            (Factory::Building, BuildCategory::Structures)
+        );
+        assert_eq!(
+            (r5[r4.len() + 1].factory, r5[r4.len() + 1].category),
+            (Factory::Naval, BuildCategory::Vehicles)
+        );
     }
     // Every earlier list is the same list, not only the same names.
     let text = |country, roster, len| {
@@ -184,6 +212,8 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
     assert_eq!(text(Country::Cuba, 2, 3), text(Country::Cuba, 3, 3));
     assert_eq!(text(Country::Germany, 2, 10), text(Country::Germany, 4, 10));
     assert_eq!(text(Country::Cuba, 3, 5), text(Country::Cuba, 4, 5));
+    assert_eq!(text(Country::Germany, 4, 11), text(Country::Germany, 5, 11));
+    assert_eq!(text(Country::Yuri, 4, 5), text(Country::Yuri, 5, 5));
 }
 
 #[test]
@@ -1115,9 +1145,10 @@ fn a_new_match_has_the_addon_vehicle_and_the_longer_list() {
     let new = load_with_config(root, MAP, 42, Default::default(), config).unwrap();
     let ids = ids(&new.buildables);
     assert_eq!(ids.iter().filter(|id| **id == "OYRPC").count(), 1);
+    // XMP29U2.MAP disables GAYARD with TechLevel=-1, leaving DEST at the end.
     assert_eq!(
-        ids[ids.len() - 6..],
-        ["TNKD", "MGTK", "AMCV", "TANY", "GHOST", "YURI"]
+        ids[ids.len() - 7..],
+        ["TNKD", "MGTK", "AMCV", "TANY", "GHOST", "YURI", "DEST"]
     );
 }
 
@@ -1132,8 +1163,10 @@ fn a_new_match_keeps_the_longer_list_through_saves_and_restarts() {
         (Country::Yuri, 1, true),
         (Country::Yuri, 2, true),
         (Country::Yuri, 3, true),
+        (Country::Yuri, 4, true),
         (Country::Yuri, CURRENT_ROSTER, true),
         (Country::Cuba, 3, true),
+        (Country::Cuba, 4, true),
         (Country::Cuba, 2, true),
         (Country::Cuba, CURRENT_ROSTER, true),
         (Country::Libya, CURRENT_ROSTER, false),
@@ -1151,12 +1184,15 @@ fn a_new_match_keeps_the_longer_list_through_saves_and_restarts() {
             for id in ["YURI", "MIND"] {
                 assert_eq!(ids(&start.buildables).contains(&id), roster >= 4, "{id}");
             }
+            assert_eq!(ids(&start.buildables).contains(&"BSUB"), roster >= 5);
         } else if country == Country::Cuba {
             assert_eq!(ids(&start.buildables).contains(&"V3"), roster >= 3);
             assert_eq!(ids(&start.buildables).contains(&"TERROR"), roster >= 3);
+            assert_eq!(ids(&start.buildables).contains(&"SUB"), roster >= 5);
         } else {
             assert_eq!(ids(&start.buildables).contains(&"V3"), roster >= 3);
             assert_eq!(ids(&start.buildables).contains(&"DTRUCK"), roster >= 3);
+            assert_eq!(ids(&start.buildables).contains(&"SUB"), roster >= 5);
         }
         snapshot::save(&start, &path).unwrap();
         let loaded = snapshot::load(root, MAP, &path).unwrap();
@@ -1294,6 +1330,7 @@ fn the_computer_offers_the_same_builds_with_either_list() {
         assert_eq!(trace(1), r0, "{country:?} roster 1");
         assert_eq!(trace(2), r0, "{country:?} roster 2");
         assert_eq!(trace(3), r0, "{country:?} roster 3");
-        assert_eq!(trace(CURRENT_ROSTER), r0, "{country:?} roster 4");
+        assert_eq!(trace(4), r0, "{country:?} roster 4");
+        assert_eq!(trace(CURRENT_ROSTER), r0, "{country:?} roster 5");
     }
 }

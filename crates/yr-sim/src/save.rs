@@ -824,7 +824,7 @@ pub(crate) fn order(o: &BuildOrder) -> Result<(), SaveError> {
                 crate::Factory::Building | crate::Factory::Defence,
                 Product::Building(_)
             ) | (
-                crate::Factory::Vehicle | crate::Factory::Infantry,
+                crate::Factory::Vehicle | crate::Factory::Infantry | crate::Factory::Naval,
                 Product::Unit(_)
             )
         ),

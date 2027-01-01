@@ -195,6 +195,7 @@ fn infantry_and_deployed_vehicles_carry_the_same_marker() {
             base_normal: false,
             free_unit: None,
             slaves: None,
+            water_bound: false,
         },
     };
     s.sim.step(&[deploy]);

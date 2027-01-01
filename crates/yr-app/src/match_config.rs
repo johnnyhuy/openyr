@@ -7,8 +7,9 @@ pub const SECOND_COMPUTER: u8 = 3;
 /// of the whole match, so a match keeps the list it started with. Zero is
 /// the list from before saves recorded one, 1 adds seven vehicles, 2 adds
 /// four infantry types, 3 adds the V3 Launcher, Terrorist and Demolition
-/// Truck, and 4 adds the two types that came with mind control.
-pub const CURRENT_ROSTER: u8 = 4;
+/// Truck, 4 adds the two types that came with mind control, and 5 adds the
+/// three shipyards and the first ship for each side.
+pub const CURRENT_ROSTER: u8 = 5;
 
 /// Vehicles that roster 1 adds, in slot order (#1814). The rules decide
 /// which countries can build each one, and what it needs.
@@ -24,6 +25,9 @@ pub const ROSTER_ROCKETS_AND_BOMBERS: [&str; 3] = ["V3", "TERROR", "DTRUCK"];
 
 /// What roster 4 adds, in slot order (#964): one soldier and one vehicle.
 pub const ROSTER_MINDS: [&str; 2] = ["YURI", "MIND"];
+
+/// Shipyards and first ships that roster 5 adds, in slot order (#1850).
+pub const ROSTER_NAVAL: [&str; 6] = ["GAYARD", "NAYARD", "YAYARD", "DEST", "SUB", "BSUB"];
 
 /// Count each occupied waypoint cell once, regardless of its authored numbers.
 pub(crate) fn has_three_distinct_starts(starts: [Option<(u16, u16)>; 8]) -> bool {
@@ -462,20 +466,20 @@ mod tests {
 
     #[test]
     fn a_missing_roster_is_the_first_list_and_stays_missing() {
-        assert_eq!(CURRENT_ROSTER, 4);
+        assert_eq!(CURRENT_ROSTER, 5);
         assert_eq!(MatchConfig::default().roster, CURRENT_ROSTER);
         assert_eq!(MatchConfig::free_for_all().roster, CURRENT_ROSTER);
         assert_eq!(MatchConfig::implicit().roster, 0);
         let new = serde_json::to_string(&MatchConfig::default()).unwrap();
-        assert!(new.contains("\"roster\":4"), "{new}");
-        for earlier in [1u8, 2u8, 3u8] {
-            let text = new.replace("\"roster\":4", &format!("\"roster\":{earlier}"));
+        assert!(new.contains("\"roster\":5"), "{new}");
+        for earlier in [1u8, 2u8, 3u8, 4u8] {
+            let text = new.replace("\"roster\":5", &format!("\"roster\":{earlier}"));
             let loaded: MatchConfig = serde_json::from_str(&text).unwrap();
             assert_eq!(loaded.roster, earlier);
             assert!(loaded.validate().is_ok());
             assert_eq!(serde_json::to_string(&loaded).unwrap(), text);
         }
-        let old = new.replace("\"roster\":4,", "");
+        let old = new.replace("\"roster\":5,", "");
         let loaded: MatchConfig = serde_json::from_str(&old).unwrap();
         assert_eq!(loaded.roster, 0);
         assert!(loaded.validate().is_ok());

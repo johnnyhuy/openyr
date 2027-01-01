@@ -15,7 +15,7 @@ mod opening;
 mod roster_tests;
 
 use crate::match_config::{
-    Country, MatchConfig, Side, COLOR_NAMES, ROSTER_INFANTRY, ROSTER_MINDS,
+    Country, MatchConfig, Side, COLOR_NAMES, ROSTER_INFANTRY, ROSTER_MINDS, ROSTER_NAVAL,
     ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES, SECOND_COMPUTER,
 };
 use std::collections::{HashMap, HashSet};
@@ -350,10 +350,18 @@ fn garrison_type(rules: &Rules, id: &str) -> yr_sim::GarrisonType {
     }
 }
 
-fn techno_loco(kind: TechnoKind) -> Loco {
-    match kind {
+fn techno_loco(t: &yr_rules::TechnoType) -> Loco {
+    match t.kind {
         TechnoKind::Infantry => Loco::Foot,
         TechnoKind::Aircraft => Loco::Fly,
+        TechnoKind::Vehicle
+            if t.naval == Some(true)
+                && t.speed_type
+                    .as_deref()
+                    .is_some_and(|s| s.eq_ignore_ascii_case("Float")) =>
+        {
+            Loco::Ship
+        }
         _ => Loco::Track,
     }
 }
@@ -389,7 +397,7 @@ fn place_unit(
         kind: intern(kinds, id),
         x,
         y,
-        loco: techno_loco(t.kind),
+        loco: techno_loco(t),
         speed: techno_speed(t),
         hp: t.strength.unwrap_or(100),
         armor: armor_idx(t),
@@ -466,13 +474,14 @@ fn building_spec(
         base_normal: t.base_normal.unwrap_or(true),
         free_unit: None,
         slaves: slave_roster(rules, kinds, t),
+        water_bound: t.water_bound == Some(true) || t.naval == Some(true),
     }
 }
 
 /// What the sim needs to spawn a unit of rules type `t`.
 fn unit_spec(rules: &Rules, t: &yr_rules::TechnoType) -> UnitSpec {
     UnitSpec {
-        loco: techno_loco(t.kind),
+        loco: techno_loco(t),
         speed: techno_speed(t),
         hp: t.strength.unwrap_or(100),
         armor: armor_idx(t),
@@ -1549,6 +1558,7 @@ fn setup_profile(
                 base_normal: true,
                 free_unit: None,
                 slaves: None,
+                water_bound: false,
             },
             health: obj.health,
             owner: NEUTRAL,
@@ -1636,10 +1646,7 @@ fn setup_profile(
         for index in 0..target_count {
             check_placement(true)?;
             let id = starting_kind_for(player_side, index);
-            let loco = rules
-                .techno(id)
-                .map(|t| techno_loco(t.kind))
-                .unwrap_or(Loco::Track);
+            let loco = rules.techno(id).map(techno_loco).unwrap_or(Loco::Track);
             let Some(cell) = free_cell(&grid, loco, player_at, &sim, &taken_cells) else {
                 return Err(format!(
                     "Skirmish setup cannot place all {target_count} starting units near waypoint 0"
@@ -1703,10 +1710,7 @@ fn setup_profile(
                     } else {
                         "MTNK"
                     };
-                    let loco = rules
-                        .techno(id)
-                        .map(|t| techno_loco(t.kind))
-                        .unwrap_or(Loco::Track);
+                    let loco = rules.techno(id).map(techno_loco).unwrap_or(Loco::Track);
                     let Some(cell) = free_cell(&grid, loco, enemy_at, &sim, &taken_cells) else {
                         if !shared_forces {
                             break;
@@ -2594,6 +2598,7 @@ fn catalog_buildables(
             && t.tech_level.is_some_and(|l| (1..=tech_level).contains(&l))
             && t.wall != Some(true)
             && t.water_bound != Some(true)
+            && t.naval != Some(true)
             && t.construction_yard != Some(true);
         (t.id.as_str(), Factory::Building, eligible)
     });
@@ -2677,6 +2682,32 @@ fn catalog_buildables(
                 (t.id.as_str(), Factory::Vehicle, eligible)
             }
         });
+    let added_naval = ROSTER_NAVAL
+        .iter()
+        .filter(|_| roster >= 5)
+        .filter_map(|id| rules.techno(id))
+        .map(|t| match t.kind {
+            TechnoKind::Building => {
+                let gated =
+                    yard.is_some_and(|y| t.prerequisite.iter().any(|p| p.eq_ignore_ascii_case(y)));
+                let eligible = gated
+                    && t.tech_level.is_some_and(|l| (1..=tech_level).contains(&l))
+                    && t.wall != Some(true)
+                    && t.construction_yard != Some(true)
+                    && (t.water_bound == Some(true) || t.naval == Some(true));
+                (t.id.as_str(), Factory::Building, eligible)
+            }
+            TechnoKind::Vehicle => {
+                let eligible = !in_pack(t) && open_vehicle(t);
+                let factory = if t.naval == Some(true) {
+                    Factory::Naval
+                } else {
+                    Factory::Vehicle
+                };
+                (t.id.as_str(), factory, eligible)
+            }
+            _ => (t.id.as_str(), Factory::Vehicle, false),
+        });
     let specialists = rules
         .infantry
         .iter()
@@ -2698,6 +2729,7 @@ fn catalog_buildables(
         .chain(added_infantry)
         .chain(added_ordnance)
         .chain(added_minds)
+        .chain(added_naval)
         .enumerate()
     {
         check_batch(index)?;
@@ -3074,14 +3106,27 @@ impl Session {
         mode
     }
 
+    fn water_site_available(&self, b: &Buildable) -> bool {
+        let Product::Building(spec) = b.product else {
+            return true;
+        };
+        !spec.water_bound
+            || self
+                .sim
+                .terrain()
+                .is_none_or(|g| g.has_water_foundation(spec.w, spec.h))
+    }
+
     fn can_build(&self, slot: usize) -> bool {
         let Some(b) = self.buildables.get(slot) else {
             return false;
         };
-        self.sim
-            .buildings()
-            .iter()
-            .any(|h| h.owner == PLAYER && h.role == b.factory.role() && h.packing.is_none())
+        self.water_site_available(b)
+            && self
+                .sim
+                .buildings()
+                .iter()
+                .any(|h| h.owner == PLAYER && h.role == b.factory.role() && h.packing.is_none())
             && self.prerequisites_met(slot)
     }
 
@@ -3092,13 +3137,22 @@ impl Session {
         }) {
             return false;
         }
-        !self.match_config.mobile_start
-            || self.can_build(slot)
-            || self
-                .sim
-                .production()
-                .iter()
-                .any(|o| usize::from(o.kind) == slot)
+        let queued = self
+            .sim
+            .production()
+            .iter()
+            .any(|o| usize::from(o.kind) == slot);
+        if queued {
+            return true;
+        }
+        if !self
+            .buildables
+            .get(slot)
+            .is_some_and(|b| self.water_site_available(b))
+        {
+            return false;
+        }
+        !self.match_config.mobile_start || self.can_build(slot)
     }
 
     /// Presentation only. Affordability and spending always use the simulation.
@@ -3130,7 +3184,7 @@ impl Session {
         let open = if self.match_config.mobile_start || !b.prerequisite_override.is_empty() {
             self.can_build(slot)
         } else {
-            self.prerequisites_met(slot)
+            self.water_site_available(b) && self.prerequisites_met(slot)
         };
         if !open {
             return None;
@@ -5185,6 +5239,7 @@ pub(crate) mod save_tests {
                 base_normal: true,
                 free_unit: None,
                 slaves: None,
+                water_bound: false,
             };
             session.sim.step(&[if corrected {
                 Command::PlaceMapBuilding {
@@ -5753,6 +5808,7 @@ TaskForce=TF
             base_normal: true,
             free_unit: None,
             slaves: None,
+            water_bound: false,
         })
     }
 

@@ -174,6 +174,7 @@ fn building_spec(role: Role) -> BuildingSpec {
         base_normal: true,
         free_unit: None,
         slaves: None,
+        water_bound: false,
     }
 }
 

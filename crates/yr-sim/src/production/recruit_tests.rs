@@ -347,6 +347,7 @@ fn landing_cells_stay_reserved_until_the_recruit_leaves_or_is_removed() {
         base_normal: true,
         free_unit: None,
         slaves: None,
+        water_bound: false,
     };
     assert!(sim.can_place(OWNER_PLAYER, &site, 10, 10));
     sim.step(&[train()]);
