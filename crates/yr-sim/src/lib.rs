@@ -1440,9 +1440,15 @@ impl Sim {
             };
             let (ex, ey) = target.pos;
             let (dx, dy) = (ex - self.units[i].x, ey - self.units[i].y);
-            if self.targeting(&self.units[i], mode, &w)(target.pos, target.air)
-                .is_some_and(|r| r.in_range)
-            {
+            let u = &self.units[i];
+            let near = if self.holds_charge(u, enemy) {
+                // The assault weapon reaches less far than the main gun,
+                // so go on until it can touch the coil.
+                self.charge_shot(u, enemy).is_some()
+            } else {
+                self.targeting(u, mode, &w)(target.pos, target.air).is_some_and(|r| r.in_range)
+            };
+            if near {
                 let turret = self.has_turret(&self.units[i]);
                 let turning = self.vehicle_gun_step(&self.units[i]).is_some();
                 self.units[i].path.clear();

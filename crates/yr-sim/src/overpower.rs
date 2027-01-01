@@ -51,6 +51,11 @@ impl Overpower {
         self.assaults.get(&kind).copied()
     }
 
+    /// What a charged coil of this kind fires.
+    pub(crate) fn charged(&self, kind: u16) -> Option<WeaponSpec> {
+        self.coils.get(&kind).copied()
+    }
+
     pub(crate) fn is_coil(&self, kind: u16) -> bool {
         self.coils.contains_key(&kind)
     }
@@ -127,6 +132,14 @@ pub(crate) fn donors(units: &[Unit], table: &Overpower, coil: &Building) -> u32 
         .count() as u32
 }
 
+/// What troopers make of a building this tick.
+pub(crate) struct Supply {
+    pub(crate) weapon: WeaponSpec,
+    pub(crate) online: bool,
+    /// It fires its second weapon instead of its first.
+    pub(crate) charged: bool,
+}
+
 /// The weapon a coil fires with and whether it works at all. One donor
 /// charges a powered coil, two keep an unpowered coil working with its
 /// ordinary bolt, and three charge it even without power.
@@ -136,14 +149,22 @@ pub(crate) fn effective(
     coil: &Building,
     primary: WeaponSpec,
     grid_online: bool,
-) -> (WeaponSpec, bool) {
-    let Some(op) = table.coils.get(&coil.kind).copied() else {
-        return (primary, grid_online);
+) -> Supply {
+    let Some(op) = table.charged(coil.kind) else {
+        return Supply {
+            weapon: primary,
+            online: grid_online,
+            charged: false,
+        };
     };
     let n = donors(units, table, coil);
     let online = grid_online || n >= ONLINE_DONORS;
     let charged = (grid_online && n >= 1) || n >= CHARGED_DONORS_OFFLINE;
-    (if charged { op } else { primary }, online)
+    Supply {
+        weapon: if charged { op } else { primary },
+        online,
+        charged,
+    }
 }
 
 impl Sim {

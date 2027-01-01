@@ -315,7 +315,7 @@ impl Cue {
                         && site.is_none_or(|id| {
                             tilt == [0; 2]
                                 && valid_id(id)
-                                && !secondary
+                                && (!secondary || sim.defence_uses_secondary(kind))
                                 && !elite
                                 && (!follow_up
                                     || sim.has_projectile_burst(kind, mode, false, elite))

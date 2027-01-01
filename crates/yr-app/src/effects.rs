@@ -249,6 +249,8 @@ pub struct Beam {
     pub window_cell: Option<(u16, u16)>,
     pub from_offset: (f32, f32),
     pub to: (Fix, Fix),
+    /// Screen offset from `to`, for a beam that ends above the ground.
+    pub to_offset: (f32, f32),
     pub from_foundation: Option<Foundation>,
     pub to_foundation: Option<Foundation>,
     pub born: u64,
@@ -821,6 +823,13 @@ impl EffectScene {
                             session.particles.vehicle_tilt(shooter, tick, 0.),
                         )
                         .map_or((0., 0.), |(_, p)| p);
+                    // A helping tower aims at the top of the one it helps.
+                    let helps = secondary && session.sim.lends_prism_shot(entity.kind_id);
+                    let to_offset = if helps {
+                        session.particle_sources.prism_support()
+                    } else {
+                        (0., 0.)
+                    };
                     self.push_beam(Beam {
                         shooter,
                         owner: entity.owner,
@@ -828,6 +837,7 @@ impl EffectScene {
                         window_cell: None,
                         from_offset,
                         to,
+                        to_offset,
                         from_foundation: entity.foundation,
                         to_foundation: entities.get(&target).and_then(|e| e.foundation),
                         born: tick,
@@ -858,6 +868,7 @@ impl EffectScene {
                         window_cell: None,
                         from_offset: (0., 0.),
                         to,
+                        to_offset: (0., 0.),
                         from_foundation: None,
                         to_foundation: (target != 0)
                             .then(|| entities.get(&target).and_then(|e| e.foundation))
@@ -905,6 +916,7 @@ impl EffectScene {
                         window_cell,
                         from_offset,
                         to,
+                        to_offset: (0., 0.),
                         from_foundation: host.foundation,
                         to_foundation: entities.get(&target).and_then(|e| e.foundation),
                         born: tick,

@@ -310,3 +310,97 @@ fn absurd_mod_values_cannot_overflow_the_damage_sum() {
     assert!(s.lends_prism_support());
     assert!(s.save_bytes().is_ok(), "boosted values must stay saveable");
 }
+
+#[test]
+fn towers_that_all_reach_the_target_combine_every_volley() {
+    // Ids 1, 2 and 3 stand in a row and each could fire alone. Whichever
+    // tower leads, the other two have to be ready on the same tick.
+    let rules = rules();
+    for leader_last in [false, true] {
+        let mut s = armed(&rules);
+        let mut rows = [(20, 8), (20, 5), (20, 11)];
+        if leader_last {
+            rows.reverse();
+        }
+        let mut cmds: Vec<_> = rows
+            .iter()
+            .map(|&(x, y)| site(0, x, y, OWNER_PLAYER, -50))
+            .collect();
+        cmds.push(site(1, 2, 2, OWNER_PLAYER, 100_000));
+        s.step(&cmds);
+        s.drain_events();
+        let target = spawn_target(&mut s, 26);
+        let mut volleys = vec![(0, 100_000 - hp(&s, target))];
+        for tick in 1..=225 {
+            let before = hp(&s, target);
+            s.step(&[]);
+            if hp(&s, target) != before {
+                volleys.push((tick, before - hp(&s, target)));
+            }
+        }
+        assert_eq!(
+            volleys,
+            [0, 45, 90, 135, 180, 225].map(|tick| (tick, 400)),
+            "leader last: {leader_last}"
+        );
+    }
+}
+
+#[test]
+fn a_helper_waits_the_whole_delay_whichever_id_it_has() {
+    let rules = rules();
+    for leader in [1, 2] {
+        let helper = 3 - leader;
+        let mut s = armed(&rules);
+        // Only the leader reaches the first target.
+        let mut cells = [(20, 8), (12, 8)];
+        if leader == 2 {
+            cells.reverse();
+        }
+        let mut cmds: Vec<_> = cells
+            .iter()
+            .map(|&(x, y)| site(0, x, y, OWNER_PLAYER, -50))
+            .collect();
+        cmds.push(site(1, 2, 2, OWNER_PLAYER, 100_000));
+        s.step(&cmds);
+        s.drain_events();
+        spawn_target(&mut s, 30);
+        assert_eq!(fired(&mut s).len(), 2, "one beam and one shot");
+        // Give the helper a target of its own and take the leader away.
+        s.step(&[Command::Destroy { id: leader }]);
+        spawn_target(&mut s, 7);
+        let mut first = None;
+        for tick in 3..=60 {
+            s.step(&[]);
+            if fired(&mut s).iter().any(|shot| shot.0 == helper) {
+                first = first.or(Some(tick));
+            }
+        }
+        assert_eq!(first, Some(45), "helper {helper}");
+    }
+}
+
+#[test]
+fn a_boosted_travelling_shot_can_still_be_saved() {
+    let text = RULES
+        .replace("PrismSupportModifier=150%", "PrismSupportModifier=100000%")
+        .replace("Damage=100\n", "Damage=100000000\n")
+        .replace("[BeamP]\nInviso=yes", "[BeamP]\nImage=Round")
+        .replace(
+            "IsLaser=yes\n\
+    [Support]",
+            "Speed=20\n[Support]",
+        );
+    let rules = Rules::load(&IniFile::parse(&text), &IniFile::default());
+    let mut s = armed(&rules);
+    s.step(&[
+        site(0, 20, 8, OWNER_PLAYER, -50),
+        site(0, 15, 8, OWNER_PLAYER, -50),
+        site(1, 2, 2, OWNER_PLAYER, 100_000),
+    ]);
+    s.drain_events();
+    spawn_target(&mut s, 27);
+    assert_eq!(s.projectiles().len(), 1, "the shot is still flying");
+    let bytes = s.save_bytes().expect("a flying boosted shot saves");
+    assert!(Sim::from_save_bytes(&bytes).is_ok());
+}

@@ -13,6 +13,11 @@ RepairPercent=0.2
 RepairStep=5
 RefundPercent=0.5
 BuildSpeed=0.001
+PrismType=HELPER
+PrismSupportModifier=150%
+PrismSupportMax=8
+PrismSupportDelay=45
+PrismSupportHeight=420
 [Radiation]
 RadColor=0,255,0
 [AudioVisual]
@@ -24,6 +29,8 @@ ChronoBeamColor=128,200,255
 3=GAWEAP
 4=GAPILE
 5=TOWER
+6=HELPER
+7=COIL
 [VehicleTypes]
 0=AMCV
 1=CMIN
@@ -36,6 +43,7 @@ ChronoBeamColor=128,200,255
 [InfantryTypes]
 0=E1
 1=GARR
+2=SHOCK
 [AircraftTypes]
 0=ORCA
 [GACNST]
@@ -109,6 +117,32 @@ Cost=100
 TechLevel=1
 Prerequisite=GACNST
 Primary=HouseLaser
+[HELPER]
+Owner=Americans
+Strength=300
+Cost=100
+TechLevel=1
+Prerequisite=GACNST
+Primary=HouseLaser
+Secondary=FixedLaser
+[COIL]
+Owner=Americans
+Strength=300
+Cost=100
+TechLevel=1
+Prerequisite=GACNST
+Primary=NormalBolt
+Secondary=AltBolt
+Overpowerable=yes
+[SHOCK]
+Owner=Americans
+Strength=100
+Cost=100
+Speed=4
+TechLevel=1
+Prerequisite=GAPILE
+Primary=NormalBolt
+Secondary=ChargeBolt
 [LASERH]
 Owner=Americans
 Strength=200
@@ -210,6 +244,13 @@ Projectile=BeamP
 Warhead=BeamWH
 IsElectricBolt=yes
 IsAlternateColor=yes
+[ChargeBolt]
+Damage=10
+ROF=25
+Range=2
+Projectile=BeamP
+Warhead=ChargeWH
+IsElectricBolt=yes
 [DesoBeam]
 Damage=30
 ROF=30
@@ -237,6 +278,9 @@ LaserInnerColor=999,0,0
 Inviso=yes
 [BeamWH]
 Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%
+[ChargeWH]
+ElectricAssault=yes
+Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%
 [ChronoWH]
 Temporal=yes
 Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%
@@ -256,6 +300,10 @@ Foundation=1x1
 [TOWER]
 Foundation=2x2
 PrimaryFireFLH=0,0,64
+[HELPER]
+Foundation=2x2
+[COIL]
+Foundation=1x1
 [LASERH]
 PrimaryFireFLH=0,0,32
 [BOLTU]
@@ -295,8 +343,9 @@ fn authored_session(include_palette: bool) -> (Session, yr_rules::Rules) {
     shp.extend(32u32.to_le_bytes());
     shp.push(1);
     for id in [
-        "GACNST", "GAPOWR", "GAREFN", "GAWEAP", "GAPILE", "TOWER", "AMCV", "CMIN", "MTNK",
-        "LASERH", "BOLTU", "RADU", "GUNNER", "BADBEAM", "E1", "GARR", "ORCA",
+        "GACNST", "GAPOWR", "GAREFN", "GAWEAP", "GAPILE", "TOWER", "HELPER", "COIL", "AMCV",
+        "CMIN", "MTNK", "LASERH", "BOLTU", "RADU", "GUNNER", "BADBEAM", "E1", "GARR", "SHOCK",
+        "ORCA",
     ] {
         files.push((format!("{id}.SHP"), shp.clone()));
     }
@@ -321,7 +370,8 @@ fn authored_session(include_palette: bool) -> (Session, yr_rules::Rules) {
          3=Americans,GUNNER,256,4,1,0,Guard,None\n\
          4=Americans,BADBEAM,256,5,1,0,Guard,None\n\
          [Infantry]\n\
-         0=Americans,GARR,256,6,1,0,Guard,0,None\n",
+         0=Americans,GARR,256,6,1,0,Guard,0,None\n\
+         1=Americans,SHOCK,256,7,1,0,Guard,0,None\n",
     )
     .unwrap();
     map.tiles = (0..24)
@@ -1128,6 +1178,7 @@ fn beam_sight_masks_hidden_ends_and_depth_orders_behind_foreground_building() {
         window_cell: None,
         from_offset: (0.0, 0.0),
         to: (Fix::from_int(10), Fix::from_raw(8 * 256 + 128)),
+        to_offset: (0.0, 0.0),
         from_foundation: None,
         to_foundation: None,
         born: tick,
@@ -1326,4 +1377,149 @@ fn split_beams_stay_hidden_without_sight() {
     assert_eq!(app.effects.beams.len(), 1, "a split in sight is drawn");
     // The split keeps the firer's house for house-coloured beams.
     assert_eq!(app.effects.beams[0].owner, OWNER_ENEMY);
+}
+
+/// Arm the towers and coils of an authored match as a new one would.
+fn arm_defences(session: &mut Session, rules: &yr_rules::Rules) {
+    let kinds = session.kinds.clone();
+    session.sim.configure_target_rules(&kinds, rules);
+    session.sim.configure_defences(&kinds, rules);
+    session.sim.configure_prism_support(&kinds, rules);
+    session.sim.configure_overpower(&kinds, rules);
+}
+
+fn own_site(kind: u16, x: u16, y: u16, size: u16) -> Command {
+    Command::PlaceBuilding {
+        kind,
+        x,
+        y,
+        w: size,
+        h: size,
+        hp: 300,
+        armor: 0,
+        power: 0,
+        owner: OWNER_PLAYER,
+        role: yr_sim::Role::Combat,
+    }
+}
+
+fn spawn_enemy(app: &mut App, x: i32, y: i32) {
+    let kind = kind_id(app.session.as_ref().unwrap(), "MTNK");
+    let id = app.session.as_ref().unwrap().sim.next_id_peek();
+    app.pending.extend([
+        spawn_unit(kind, x, y, 100_000, None),
+        Command::AssignOwner {
+            id,
+            owner: OWNER_ENEMY,
+        },
+    ]);
+    app.tick_session();
+}
+
+#[test]
+fn a_helping_tower_aims_at_the_top_of_the_one_that_fires() {
+    let (mut session, rules) = authored_session(true);
+    arm_defences(&mut session, &rules);
+    let helper = kind_id(&session, "HELPER");
+    let mut app = authored_app(session);
+    // The first tower reaches the enemy. The second stands too far back.
+    app.pending
+        .extend([own_site(helper, 9, 9, 2), own_site(helper, 3, 9, 2)]);
+    app.tick_session();
+    spawn_enemy(&mut app, 18, 10);
+    let [support, shot] = app.effects.beams[..] else {
+        panic!("one helper and one shot: {:?}", app.effects.beams);
+    };
+    let at = |n| Fix::from_int(n);
+    assert_eq!((support.shooter, shot.shooter), (2, 1));
+    assert_eq!(support.to, (at(10), at(10)), "the firing tower");
+    assert_eq!(
+        support.to_offset,
+        yr_render::firing_offset(0, [0, 0, 420]),
+        "PrismSupportHeight above its foot"
+    );
+    assert!(support.to_offset.1 < -50.0, "{:?}", support.to_offset);
+    assert_eq!(shot.to_offset, (0.0, 0.0), "a shot lands on its target");
+    assert!(matches!(
+        support.style,
+        BeamStyle::Laser {
+            color: LaserColor::Fixed { .. },
+            ..
+        }
+    ));
+    // The picture has the helper's beam up there and not at the foot.
+    app.effects.beams.truncate(1);
+    let with = compose_sized(&app);
+    app.effects.beams.clear();
+    let without = compose_sized(&app);
+    let lit = field_diff(&with, &without, app.frame_size);
+    let (top, bottom) = lit.iter().fold((u32::MAX, 0), |(top, bottom), &(_, y, _)| {
+        (top.min(y), bottom.max(y))
+    });
+    let foot = {
+        let map = app.map.as_ref().unwrap();
+        let grid = app.session.as_ref().and_then(|s| s.sim.terrain());
+        let (_, y) = yr_app::interaction::ground_point(map, grid, (10.0, 10.0));
+        app.camera.projection(&app.view).1.project(y)
+    };
+    let end = foot + f64::from(support.to_offset.1);
+    assert!(
+        lit.iter()
+            .any(|&(_, y, _)| (f64::from(y) - end).abs() < 3.0),
+        "lit rows {top}..{bottom}, end {end}, foot {foot}"
+    );
+    assert!(f64::from(bottom) < foot - 10.0, "nothing reaches the foot");
+}
+
+#[test]
+fn a_charged_coil_shows_and_saves_its_second_weapon() {
+    let (session, rules) = authored_session(true);
+    let coil = kind_id(&session, "COIL");
+    let shock = kind_id(&session, "SHOCK");
+    let style = |weapon: &str| {
+        let palette = yr_formats::Palette::parse(&sample_palette_bytes()).unwrap();
+        BeamStyle::for_weapon(
+            &rules,
+            &IniFile::parse(BEAM_RULES),
+            rules.weapons.get(weapon).unwrap(),
+            Some(&palette),
+        )
+    };
+    let (normal, charged) = (style("NormalBolt"), style("AltBolt"));
+    assert_ne!(normal, charged);
+    for (trooper, expected) in [(false, normal), (true, charged)] {
+        let (mut session, rules) = authored_session(true);
+        arm_defences(&mut session, &rules);
+        let mut app = authored_app(session);
+        app.pending.extend([own_site(coil, 10, 10, 1)]);
+        app.tick_session();
+        if trooper {
+            app.pending.extend([
+                spawn_unit(
+                    shock,
+                    9,
+                    10,
+                    100,
+                    WeaponSpec::from_rules(&rules, "NormalBolt"),
+                ),
+                Command::AssignOwner {
+                    id: 2,
+                    owner: OWNER_PLAYER,
+                },
+                Command::Attack { id: 2, target: 1 },
+            ]);
+            app.tick_session();
+        }
+        app.effects.beams.clear();
+        spawn_enemy(&mut app, 16, 10);
+        let bolt = app.effects.beams.iter().find(|b| b.shooter == 1).unwrap();
+        assert_eq!(Some(bolt.style), expected, "charged: {trooper}");
+        // The flash is part of the match's short history, so a save made
+        // now has to load and keep it.
+        let saved = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+        let (mut fresh, rules) = authored_session(true);
+        arm_defences(&mut fresh, &rules);
+        yr_app::snapshot::restore(&mut fresh, &saved).unwrap();
+        assert_eq!(yr_app::snapshot::encode(&fresh).unwrap(), saved);
+    }
 }

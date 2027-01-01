@@ -1141,6 +1141,12 @@ attacking the coil still hurts it with its ordinary weapon. The player
 gives the order by selecting troopers and clicking the coil, which shows
 the ordinary attack cursor. The computer does not charge its coils yet.
 
+The installed `AssaultBolt` reaches 1.83 cells and the trooper's own
+`ElectricBolt` 3, so a trooper with this order walks on until the shorter
+weapon reaches the edge of the coil. A charged shot is the coil's second
+weapon for its sound and its bolt as well, so the installed coil plays
+`TeslaCoilSuper` and draws the bolt that `IsAlternateColor` asks for.
+
 In a new match a firing Prism Tower borrows the shots of its neighbours.
 The tower type comes from `PrismType` in `[General]`, and the reach of a
 borrowed shot is the range of that type's secondary weapon. A helper is a
@@ -1151,7 +1157,7 @@ help. Each helper draws its support beam to the firing tower before the
 firing tower shoots, and it cannot fire for `PrismSupportDelay` ticks.
 The shot deals the firing weapon's damage times one plus the number of
 helpers times `PrismSupportModifier`, in exact decimal arithmetic that
-saturates instead of wrapping. Two towers that fire on the same tick do
+stops at the most damage a save can hold. Two towers that fire on the same tick do
 not share a helper, because the first tower to fire delays every helper
 it took, and a delayed tower cannot fire, so helpers never chain. A
 helper with an order of its own keeps the order and fires on it once its
@@ -1159,8 +1165,19 @@ delay runs out. A tower being repaired still helps, because repair does
 not switch a defence gun off in this engine. Own buildings need no sight
 to help. What the original game does about a helper with a target of its
 own, and whether it waits for helpers before firing, has not been
-measured. The support beam's height and duration stay presentation
-values from `PrismSupportHeight` and `PrismSupportDuration`.
+measured.
+
+All reloads are counted down before any tower fires, so towers that fired
+or helped on one tick are ready together again. With the installed delay
+equal to the installed reload, three towers in reach of one target fire one
+shot with two helpers every 45 ticks. Counting down tower by tower instead
+made helpers ready a tick before or after their leader, depending on their
+ids, and after the first volley each fired for itself.
+
+A support beam ends `PrismSupportHeight` above the foot of the firing
+tower, 420 leptons as installed, which its comment in the rules calls the
+height above the target building. It stays for the `LaserDuration` of the
+support weapon. `PrismSupportDuration` has the same installed value, 15.
 
 The Paris Tower (`CAPARS01`, `EiffelBolt`), the Mayan pyramids
 (`MAYAN` and `CAMEX01`, `MayanPrism`) and the Easter Island statues

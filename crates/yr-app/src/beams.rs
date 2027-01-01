@@ -67,7 +67,11 @@ pub fn draw(
         ax + f64::from(beam.from_offset.0) * scale,
         ay + f64::from(beam.from_offset.1) * scale,
     );
-    let b = project(w_to.0, w_to.1);
+    let (bx, by) = project(w_to.0, w_to.1);
+    let b = (
+        bx + f64::from(beam.to_offset.0) * scale,
+        by + f64::from(beam.to_offset.1) * scale,
+    );
     if ![a.0, a.1, b.0, b.1].iter().all(|v| v.is_finite()) {
         return;
     }
@@ -377,6 +381,7 @@ mod tests {
             window_cell: None,
             from_offset: (0.0, 0.0),
             to: (Fix::from_int(9), Fix::from_int(2)),
+            to_offset: (0.0, 0.0),
             from_foundation: None,
             to_foundation: None,
             born: 10,

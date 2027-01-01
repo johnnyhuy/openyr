@@ -60,7 +60,6 @@ fn spawn_armed(
         },
         Command::AssignOwner { id, owner },
     ]);
-    s.drain_events();
     id
 }
 
@@ -68,13 +67,16 @@ fn spawn_armed(
 /// west, one plant when `powered`, and an enemy target east at x=29.
 /// Building ids are 1 coil, 2 plant, then troopers, then the target unit.
 fn scene(troopers: usize, powered: bool) -> (Sim, u32, Vec<u32>) {
-    let rules = rules();
+    scene_with(&rules(), troopers, powered)
+}
+
+fn scene_with(rules: &Rules, troopers: usize, powered: bool) -> (Sim, u32, Vec<u32>) {
     let kinds = ["Coil", "Plant", "Trooper", "Target"].map(str::to_owned);
     let mut s = Sim::new(17);
     s.set_terrain(TerrainGrid::new(0, 0, 64, 64));
-    s.configure_target_rules(&kinds, &rules);
-    s.configure_defences(&kinds, &rules);
-    s.configure_overpower(&kinds, &rules);
+    s.configure_target_rules(&kinds, rules);
+    s.configure_defences(&kinds, rules);
+    s.configure_overpower(&kinds, rules);
     let mut cmds = vec![site(0, 20, 8, OWNER_PLAYER, -75)];
     if powered {
         cmds.push(site(1, 2, 2, OWNER_PLAYER, 100_000));
@@ -136,7 +138,9 @@ fn one_two_and_three_troopers_on_powered_and_unpowered_coils() {
             "{troopers} troopers, powered={powered}"
         );
         assert_eq!(coil_hp(&s), 100_000, "charging never hurts the coil");
-        let _ = fired(&mut s);
+        // The shot names the weapon that left, for its sound and its look.
+        let shot = fired(&mut s).into_iter().find(|shot| shot.0 == 1);
+        assert_eq!(shot, (damage > 0).then_some((1, target, damage == 300)));
     }
 }
 
@@ -244,4 +248,62 @@ fn old_matches_without_the_table_keep_coils_on_grid_power() {
         assert_eq!(s.state_hash(), copy.state_hash());
         assert_eq!(s.drain_events(), copy.drain_events());
     }
+}
+
+#[test]
+fn a_trooper_sent_from_far_away_walks_until_it_can_charge() {
+    // Its own gun reaches four cells from the coil's centre, which is too
+    // far for the assault weapon.
+    let rules = rules();
+    let bolt = crate::WeaponSpec::from_rules(&rules, "TroopBolt").unwrap();
+    let (mut s, _, _) = scene(0, true);
+    let id = s.next_id_peek();
+    s.step(&[
+        Command::Spawn {
+            kind: 2,
+            x: Fix::from_int(8),
+            y: Fix::from_int(9),
+            loco: Loco::Foot,
+            speed: Fix::from_raw(20),
+            hp: 100,
+            armor: 0,
+            weapon: Some(bolt),
+        },
+        Command::AssignOwner {
+            id,
+            owner: OWNER_PLAYER,
+        },
+        Command::Attack { id, target: 1 },
+    ]);
+    let mut beams = 0;
+    for _ in 0..400 {
+        s.step(&[]);
+        beams += fired(&mut s)
+            .iter()
+            .filter(|&&shot| shot == (id, 1, true))
+            .count();
+    }
+    let u = s.units().iter().find(|u| u.id == id).unwrap();
+    assert!(beams > 3, "{beams} beams from {:?}", (u.x, u.y));
+    assert!(u.target.is_none() && u.path.is_empty(), "it stands still");
+    assert_eq!(coil_hp(&s), 100_000);
+}
+
+#[test]
+fn a_charged_bolt_with_a_longer_reload_can_be_saved() {
+    let text = RULES.replace(
+        "[OPBolt]\nDamage=300\nROF=80",
+        "[OPBolt]\nDamage=300\nROF=200",
+    );
+    let rules = Rules::load(&IniFile::parse(&text), &IniFile::default());
+    let (mut s, target, _) = scene_with(&rules, 1, true);
+    assert_eq!(hp(&s, target), 100_000 - 300);
+    let bytes = s.save_bytes().expect("the longer reload saves");
+    let mut copy = Sim::from_save_bytes(&bytes).unwrap();
+    for _ in 0..210 {
+        s.step(&[]);
+        copy.step(&[]);
+        assert_eq!(s.state_hash(), copy.state_hash());
+    }
+    assert_eq!(hp(&s, target), 100_000 - 600);
 }

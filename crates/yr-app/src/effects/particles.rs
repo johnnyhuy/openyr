@@ -82,12 +82,20 @@ pub(crate) struct Sources {
     smoke: BTreeMap<u16, SmokeProfile>,
     pub(super) trails: BTreeMap<u64, LineTrail>,
     beams: BTreeMap<u64, yr_render::BeamStyle>,
+    /// Where on a firing Prism Tower the beams of its helpers arrive.
+    prism_support: Option<(f32, f32)>,
 }
 
 impl Sources {
     pub(crate) fn beam(&self, source: u64) -> Option<yr_render::BeamStyle> {
         self.beams.get(&source).copied()
     }
+
+    /// Screen offset of the end of a beam from a helping Prism Tower.
+    pub(crate) fn prism_support(&self) -> (f32, f32) {
+        self.prism_support.unwrap_or_default()
+    }
+
     pub(crate) fn launch_sound(&self, source: u64) -> Option<&str> {
         self.launch_sounds.get(&source).map(String::as_str)
     }
@@ -142,6 +150,10 @@ impl Sources {
                 .and_then(|s| s.get_f64("DirectRockingCoefficient"))
                 .filter(|v| v.is_finite() && *v >= 0.)
                 .unwrap_or(1.),
+            prism_support: (rules.globals.prism_support_height)
+                .and_then(|height| i16::try_from(height).ok())
+                .filter(|height| height.unsigned_abs() <= 4096)
+                .map(|height| yr_render::firing_offset(0, [0, 0, height])),
             ..Self::default()
         };
         for (i, id) in kinds.iter().enumerate() {

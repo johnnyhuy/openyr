@@ -5591,6 +5591,46 @@ target = "yr-sim --test retail"
 test = "retail_prism_towers_combine_their_shots"
 
 [[scenario]]
+scope = "Three Prism Towers in reach of one target combine every volley, whichever of them leads"
+state = "implemented"
+issue = 1806
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "towers_that_all_reach_the_target_combine_every_volley"
+
+[[scenario]]
+scope = "A helping Prism Tower waits the whole support delay whether its id is lower or higher than the leader's"
+state = "implemented"
+issue = 1806
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_helper_waits_the_whole_delay_whichever_id_it_has"
+
+[[scenario]]
+scope = "A combined shot that is still flying can be saved, however much damage a mod asks for"
+state = "implemented"
+issue = 1806
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_boosted_travelling_shot_can_still_be_saved"
+
+[[scenario]]
+scope = "Three installed Prism Towers fire one combined shot every 45 ticks for five volleys"
+state = "implemented"
+issue = 1806
+groups = ["combat"]
+target = "yr-sim --test retail"
+test = "retail_prism_towers_combine_every_volley"
+
+[[scenario]]
+scope = "A support beam ends at the support height above the firing tower. How high it ends in the original game has not been compared"
+state = "implemented"
+issue = 1806
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "a_helping_tower_aims_at_the_top_of_the_one_that_fires"
+
+[[scenario]]
 scope = "Tesla Troopers ordered at their own coil charge it and never hurt it: one charges a powered coil, two keep an unpowered coil working, three charge it without power, and the coil reverts when they stop, die or leave. How long a charge lingers in the original game has not been measured"
 state = "implemented"
 issue = 1806
@@ -5613,3 +5653,35 @@ issue = 1806
 groups = ["combat"]
 target = "yr-app --lib"
 test = "a_trooper_clicking_its_own_coil_gets_the_attack_cursor_and_order"
+
+[[scenario]]
+scope = "A Tesla Trooper sent from far away walks past the range of its main gun until it can charge the coil"
+state = "implemented"
+issue = 1806
+groups = ["combat", "movement"]
+target = "yr-sim --lib"
+test = "a_trooper_sent_from_far_away_walks_until_it_can_charge"
+
+[[scenario]]
+scope = "A charged bolt with a longer reload than the ordinary one can be saved and resumes exactly"
+state = "implemented"
+issue = 1806
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_charged_bolt_with_a_longer_reload_can_be_saved"
+
+[[scenario]]
+scope = "The installed Tesla Trooper walks ten cells to the installed Tesla Coil and charges it"
+state = "implemented"
+issue = 1806
+groups = ["combat", "movement"]
+target = "yr-sim --test retail"
+test = "retail_tesla_trooper_walks_to_a_coil_and_charges_it"
+
+[[scenario]]
+scope = "A charged coil draws its second weapon's bolt, and a save made on that tick loads with it"
+state = "implemented"
+issue = 1806
+groups = ["rendering", "save-load"]
+target = "yr-app --bin openyr"
+test = "a_charged_coil_shows_and_saves_its_second_weapon"

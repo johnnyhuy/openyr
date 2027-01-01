@@ -33,12 +33,13 @@ pub(crate) struct PrismSupport(BTreeMap<u16, Support>);
 /// Total damage for a shot helped by `helpers` towers. Each helper adds the
 /// firing weapon's damage times the support modifier, so the sum is
 /// `damage * (1 + helpers * modifier)` in exact decimal arithmetic. The
-/// widened product saturates instead of wrapping.
+/// widened product stops at the most damage a saved shot can hold.
 pub(crate) fn boosted_damage(damage: i64, helpers: u32, modifier: Decimal) -> i64 {
     let scale = i128::from(Decimal::ONE.units());
     let factor = scale + i128::from(helpers) * i128::from(modifier.units());
     let total = i128::from(damage) * factor / scale;
-    total.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
+    let most = i128::from(crate::save::MAX_STAT);
+    total.clamp(-most, most) as i64
 }
 
 impl PrismSupport {
@@ -158,13 +159,19 @@ impl Sim {
     pub fn lends_prism_support(&self) -> bool {
         !self.prism_support.empty()
     }
+
+    /// Whether this kind fires its second weapon only to help another tower.
+    pub fn lends_prism_shot(&self, kind: u16) -> bool {
+        self.prism_support.get(kind).is_some()
+    }
 }
 
 /// Ready helpers for a firing tower, nearest first with ties by building id.
 /// A helper is a live tower of the same kind and owner, in support range,
 /// whose grid is online. A tower on any reload or with a round still to
 /// fire cannot help, which also stops a helper helping in a chain on the
-/// tick it was helped or the tick it fired itself.
+/// tick it was helped or the tick it fired itself. Every reload has been
+/// counted down for the tick by now, so the order of ids changes nothing.
 pub(crate) fn pick_helpers(
     buildings: &[Building],
     defences: &crate::defence::Defences,
