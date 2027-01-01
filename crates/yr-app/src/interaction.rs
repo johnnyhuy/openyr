@@ -591,7 +591,7 @@ fn frame_orders(
         if !attack_move && (selected.is_empty() || selected_building.is_some()) {
             let mut action = select();
             if selected_building == Some(b.id) {
-                if sim.can_evacuate(b) {
+                if sim.can_evacuate(b) || sim.can_evacuate_support(b) {
                     action.select = None;
                     action.cursor = Kind::Evacuate;
                     action.commands.push(Command::Evacuate { building: b.id });
@@ -649,6 +649,23 @@ fn frame_orders(
                         target: b.id,
                     })
                     .collect();
+                return action;
+            }
+        }
+        if !attack_move && b.owner == yr_sim::OWNER_PLAYER {
+            let entrants: Vec<Command> = sim
+                .units()
+                .iter()
+                .filter(|u| selected.contains(&u.id) && sim.can_enter_support(u, b))
+                .map(|u| Command::EnterBuilding {
+                    id: u.id,
+                    building: b.id,
+                })
+                .collect();
+            if !entrants.is_empty() {
+                let mut action = Action::new(Kind::Enter);
+                action.building_target = Some(b.id);
+                action.commands = entrants;
                 return action;
             }
         }

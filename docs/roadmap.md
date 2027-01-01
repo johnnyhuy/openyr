@@ -1216,9 +1216,8 @@ Johnny on 2026-10-31.
   - [ ] Passengers that fire from the Battle Fortress (#1856) and vehicles
         parked in the Tank Bunker (#1859).
   - [ ] Shipyards and ships (#1850), aircraft and jumpjets (#1851).
-- [ ] Give the support buildings their effects (#1847), and let the Spy
-      Satellite, Gap Generator and Psychic Sensor change what each side sees
-      (#1848).
+- [ ] Let the Spy Satellite, Gap Generator and Psychic Sensor change what
+      each side sees (#1848).
 - [ ] Build walls (#1858) and drop crates (#1860).
 - [ ] Offer Easy, Medium and Brutal computer opponents (#1861).
 - [ ] Plan several orders and start them together (#1862).
@@ -1278,6 +1277,14 @@ Johnny on 2026-10-31.
 - [x] Interrupt gathering on Stop or a new movement order while keeping
       the cargo. A full miner delivers before resuming collection (#1585).
 - [x] Building placement, harvesting loop (production queues in M5 sidebar)
+- [x] Give the support buildings their effects in new matches (#1847).
+      The Ore Purifier pays `PurifierBonus` on each delivery, the
+      Industrial Plant charges its `*CostBonus` shares, the Cloning
+      Vats copy trained infantry for free, the Grinder pays `Soylent`
+      for own units sent in, and each soldier in a Bio Reactor adds
+      `ExtraPower`. Older saves keep all five inert.
+- [x] Sell a structure for its own `Soylent` when it has one, so a refinery
+      pays 300 and not half its price (#1872).
 - [x] Full-footprint refinery docking (#68, #69): harvesters deliver beside
       the retail 4x3 foundation and retain cargo if their refinery is lost.
       Two retail EB1 deliveries earn 1000 credits; a mid-unload snapshot

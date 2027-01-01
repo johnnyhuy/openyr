@@ -6473,3 +6473,107 @@ scope = "Radiation fields left by Demolition Truck Demobomb (RadLevel=100)"
 state = "missing"
 issue = 1814
 groups = ["combat", "rendering"]
+
+[[scenario]]
+scope = "An ore purifier adds PurifierBonus to each delivery of its owner in new matches"
+state = "implemented"
+issue = 1847
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "purifier_adds_a_quarter_to_every_delivery"
+
+[[scenario]]
+scope = "Two ore purifiers each add PurifierBonus to a delivery, as ModEnc describes. The original game has not been measured"
+state = "implemented"
+issue = 1847
+groups = ["determinism"]
+target = "yr-sim --lib"
+test = "every_purifier_adds_its_own_bonus"
+
+[[scenario]]
+scope = "A unit without its own Soylent is worth RefundPercent of its Cost in a grinder, as ModEnc describes. The original game has not been measured"
+state = "implemented"
+issue = 1847
+groups = ["determinism"]
+target = "yr-sim --lib"
+test = "a_unit_without_its_own_refund_is_worth_half_its_cost"
+
+[[scenario]]
+scope = "A structure with its own Soylent sells for exactly that and any other for RefundPercent of its Cost, as ModEnc describes. The original game has not been measured"
+state = "implemented"
+issue = 1872
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "a_structure_with_its_own_refund_pays_that_instead_of_a_share"
+
+[[scenario]]
+scope = "A purifier counts for its owner at the tick of a delivery, through capture, sale and loss, and a reload in between changes nothing"
+state = "implemented"
+issue = 1847
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "ore_purifiers_follow_ownership_and_available_buildings_at_unload"
+
+[[scenario]]
+scope = "An ore purifier and an Industrial Plant work without power in Yuri's Revenge, as ModEnc describes. The original game has not been measured"
+state = "implemented"
+issue = 1847
+groups = ["determinism"]
+target = "yr-sim --lib"
+test = "a_purifier_and_a_plant_need_no_power"
+
+[[scenario]]
+scope = "An Industrial Plant charges each category at its own CostBonus once in new matches, and a queued order keeps that price"
+state = "implemented"
+issue = 1847
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "plant_discounts_each_category_by_its_own_bonus"
+
+[[scenario]]
+scope = "Infantry trained at a barracks also leaves every cloning building of the owner once, free, in new matches"
+state = "implemented"
+issue = 1847
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "trained_infantry_also_walks_out_of_the_vats_for_free"
+
+[[scenario]]
+scope = "An own ground unit sent into a grinder is destroyed for its Soylent in new matches"
+state = "implemented"
+issue = 1847
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_tank_sent_into_the_grinder_is_gone_and_pays_its_soylent"
+
+[[scenario]]
+scope = "A loaded transport is ground with everyone inside and pays for them too, as the 1.001 patch notes describe. Aircraft are refused"
+state = "implemented"
+issue = 1847
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_loaded_transport_pays_for_its_passengers_and_aircraft_cannot_be_ground"
+
+[[scenario]]
+scope = "A deployed soldier does not enter a bio reactor or a grinder before packing up, and a save on every tick of that loads"
+state = "implemented"
+issue = 1847
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_deployed_soldier_does_not_enter_and_every_save_loads"
+
+[[scenario]]
+scope = "Each own soldier inside a bio reactor adds ExtraPower up to Passengers, and can walk out again in new matches"
+state = "implemented"
+issue = 1847
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "each_soldier_inside_a_reactor_adds_its_extra_power"
+
+[[scenario]]
+scope = "A plant owner pays the discounted price once through the sidebar, and cancelling refunds what was drawn"
+state = "implemented"
+issue = 1847
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "plant_owner_pays_the_discount_once_and_cancels_for_what_was_drawn"

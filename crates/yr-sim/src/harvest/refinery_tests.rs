@@ -961,3 +961,122 @@ fn the_nearer_refinery_pays_sooner() {
     // Finding out that there is no way costs a tick or two.
     assert!((before..=before + 2).contains(&cut_off));
 }
+
+#[test]
+fn ore_purifiers_follow_ownership_and_available_buildings_at_unload() {
+    let mut sim = Sim::new(42);
+    sim.set_terrain(TerrainGrid::new(0, 0, 20, 12));
+    let kinds = ["REFINERY".into(), "PURIFIER".into(), "ENGINEER".into()];
+    let rules = yr_rules::Rules::load(
+        &yr_formats::IniFile::parse(
+            "[General]\nPurifierBonus=25%\n[BuildingTypes]\n0=REFINERY\n1=PURIFIER\n\
+             [REFINERY]\nRefinery=yes\n[PURIFIER]\nOrePurifier=yes\nCapturable=yes\n\
+             [InfantryTypes]\n0=ENGINEER\n[ENGINEER]\nEngineer=yes",
+        ),
+        &Default::default(),
+    );
+    let without_purifiers = sim.state_hash();
+    let setup = sim.setup_fingerprint_bytes().unwrap();
+    sim.configure_support(&kinds, &rules);
+    assert_ne!(sim.state_hash(), without_purifiers);
+    assert_eq!(sim.setup_fingerprint_bytes().unwrap(), setup);
+    sim.configure_engineers(&kinds, &rules);
+    let purifier = |x, owner| Command::PlaceBuilding {
+        kind: 1,
+        x,
+        y: 8,
+        w: 1,
+        h: 1,
+        hp: 100,
+        armor: 0,
+        power: -50,
+        owner,
+        role: Role::Combat,
+    };
+    sim.step(&[
+        refinery_cmd(1, 2, 2, 2, OWNER_PLAYER),
+        refinery_cmd(10, 2, 2, 2, OWNER_ENEMY),
+        purifier(3, OWNER_PLAYER),
+        purifier(5, OWNER_PLAYER),
+        purifier(7, OWNER_ENEMY),
+        purifier(9, OWNER_NEUTRAL),
+    ]);
+    assert!(sim.low_power());
+    let first = sim.buildings()[2].id;
+    let second = sim.buildings()[3].id;
+    let enemy = sim.buildings()[4].id;
+    let player_miner = spawn_harvester(&mut sim, (3, 2), OWNER_PLAYER, false);
+    let enemy_miner = spawn_harvester(&mut sim, (12, 2), OWNER_ENEMY, false);
+    let deliver = |sim: &mut Sim, id, commands: &[Command], expected| {
+        sim.drain_events();
+        let miner = sim.units.iter_mut().find(|u| u.id == id).unwrap();
+        miner.cargo = 500;
+        miner.bails = HARVESTER_CAPACITY;
+        miner.harvest = Harvest::Unloading(0);
+        let owner = miner.owner;
+        let before = sim.credits_of(owner);
+        let mut restored = reload(sim);
+        sim.step(commands);
+        restored.step(commands);
+        assert_eq!(restored.state_hash(), sim.state_hash());
+        let events = sim.drain_events();
+        assert_eq!(restored.drain_events(), events);
+        assert!(
+            events.contains(&Event::Unloaded {
+                id,
+                value: expected,
+                total: before + expected,
+            }),
+            "expected {expected} credits for owner {owner}, got {events:?}"
+        );
+        assert_eq!(sim.credits_of(owner), before + expected);
+        let miner = sim.units.iter().find(|u| u.id == id).unwrap();
+        assert_eq!((miner.cargo, miner.bails), (0, 0));
+    };
+    deliver(&mut sim, player_miner, &[], 750);
+    deliver(&mut sim, enemy_miner, &[], 625);
+
+    let engineer = sim.spawn_owned(
+        2,
+        &UnitSpec {
+            loco: Loco::Foot,
+            speed: Fix::from_raw(128),
+            hp: 100,
+            armor: 0,
+            weapon: None,
+            role: Role::Combat,
+        },
+        (7, 7),
+        OWNER_PLAYER,
+    );
+    sim.step(&[Command::Engineer {
+        id: engineer,
+        building: enemy,
+        action: crate::engineer::EngineerAction::Capture,
+    }]);
+    assert_eq!(sim.buildings()[4].owner, OWNER_PLAYER);
+    deliver(&mut sim, player_miner, &[], 875);
+    deliver(&mut sim, enemy_miner, &[], 500);
+    deliver(
+        &mut sim,
+        player_miner,
+        &[Command::Destroy { id: first }],
+        750,
+    );
+    deliver(
+        &mut sim,
+        player_miner,
+        &[Command::Sell {
+            id: second,
+            cost: 0,
+            percent: yr_rules::Decimal::ZERO,
+        }],
+        625,
+    );
+    deliver(
+        &mut sim,
+        player_miner,
+        &[Command::Destroy { id: enemy }],
+        500,
+    );
+}

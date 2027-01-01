@@ -55,6 +55,7 @@ mod rng;
 mod routes;
 mod split;
 mod suicide;
+mod support;
 mod targets;
 pub use routes::Routes;
 pub mod save;
@@ -542,6 +543,28 @@ pub enum Event {
         id: u32,
         kind: u16,
     },
+    /// A unit and everyone it carried were ground at `building` for `value`
+    /// credits together.
+    Ground {
+        id: u32,
+        kind: u16,
+        value: i64,
+        total: i64,
+        building: u32,
+    },
+    /// A soldier entered or left a bio reactor.
+    Absorbed {
+        id: u32,
+        kind: u16,
+        building: u32,
+        entered: bool,
+    },
+    /// A free copy of a trained soldier left the cloning building `vats`.
+    Cloned {
+        id: u32,
+        kind: u16,
+        vats: u32,
+    },
     /// A structure finished building and waits to be placed.
     Ready {
         kind: u16,
@@ -866,6 +889,9 @@ pub struct Sim {
     /// Saves without this table keep earlier target acquisition and firing.
     #[serde(default, skip_serializing_if = "suicide::Suicides::empty")]
     suicides: suicide::Suicides,
+    /// Saves without this table keep support buildings inert.
+    #[serde(default, skip_serializing_if = "support::Support::empty")]
+    support: support::Support,
     events: Vec<Event>,
     economies: std::collections::BTreeMap<u8, Economy>,
     ai: Option<ai::ComputerPlayers>,
@@ -977,6 +1003,7 @@ impl Sim {
             build_limits: Default::default(),
             splits: Default::default(),
             suicides: Default::default(),
+            support: Default::default(),
             events: Vec::new(),
             economies: std::collections::BTreeMap::new(),
             ai: None,
@@ -1022,6 +1049,7 @@ impl Sim {
             .inside
             .values()
             .chain(self.transports.inside.values())
+            .chain(self.support.inside.values())
             .flatten()
     }
 
@@ -1076,11 +1104,19 @@ impl Sim {
                     building,
                     action,
                 } => self.order_engineer(id, building, action, sight),
-                Command::EnterBuilding { id, building } => self.order_entry(id, building),
+                Command::EnterBuilding { id, building } => {
+                    if !self.order_support_entry(id, building) {
+                        self.order_entry(id, building);
+                    }
+                }
                 Command::Board { id, carrier } => self.order_boarding(id, carrier),
                 Command::Unload { id } => self.unload(id),
                 Command::Evacuate { building } => {
-                    if let Some(b) = self
+                    if !self.support_occupants(building).is_empty()
+                        && self.buildings.iter().any(|b| b.id == building && b.hp > 0)
+                    {
+                        self.evacuate_support(building);
+                    } else if let Some(b) = self
                         .buildings
                         .iter()
                         .find(|b| b.id == building && self.can_evacuate(b))
@@ -1404,8 +1440,12 @@ impl Sim {
                         self.production_of(OWNER_PLAYER),
                         0,
                     ) {
+                        let mut order = *cmd;
+                        if let Command::Produce { factory, cost, .. } = &mut order {
+                            *cost = self.support_cost(OWNER_PLAYER, *factory, *cost);
+                        }
                         let economy = self.economies.entry(OWNER_PLAYER).or_default();
-                        if let Some(event) = production::apply(&mut economy.production, *cmd) {
+                        if let Some(event) = production::apply(&mut economy.production, order) {
                             self.events.push(event);
                         }
                     }
@@ -1593,6 +1633,7 @@ impl Sim {
         self.terrain = terrain;
         self.release_passengers();
         self.admit_infantry();
+        self.admit_support();
         self.admit_passengers();
         self.resolve_engineers(sight);
         self.aim_vehicles(&turrets);
@@ -1889,7 +1930,7 @@ impl Sim {
                         left -= 1;
                         self.units[i].harvest = Harvest::Unloading(left);
                     } else {
-                        let value = self.units[i].cargo;
+                        let value = self.ore_value(self.units[i].owner, self.units[i].cargo);
                         let economy = self.economies.entry(self.units[i].owner).or_default();
                         economy.add_credits(value);
                         self.units[i].cargo = 0;
@@ -2868,6 +2909,9 @@ impl Sim {
                 drained -= power;
             }
         }
+        for b in self.buildings.iter().filter(|b| b.owner == owner) {
+            produced += self.reactor_power(b);
+        }
         if self.force_shield_blacked_out(owner) {
             produced = 0;
         }
@@ -2986,6 +3030,7 @@ impl Sim {
         cost: i64,
         ticks: u32,
     ) {
+        let cost = self.support_cost(owner, factory, cost);
         let economy = self.economies.entry(owner).or_default();
         production::apply(
             &mut economy.production,
@@ -3111,6 +3156,9 @@ impl Sim {
                     id,
                     kind: order.kind,
                 });
+                if order.factory == Factory::Infantry {
+                    self.clone_infantry(owner, order.kind, &spec);
+                }
             }
         }
         if player_shortfall {

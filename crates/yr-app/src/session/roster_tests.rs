@@ -836,6 +836,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             reachable_ore: false,
             defence_wind_up: false,
             suicide_rules: false,
+            support_buildings: false,
             force_shield: true,
             powers: Some(true),
             walk_out: true,

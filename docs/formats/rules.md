@@ -2033,6 +2033,90 @@ These checks and the saved integer timer are part of the simulation.
 `Sim::refinery_unloading` reads elapsed ticks for presentation without
 advancing state or changing its hash.
 
+## Support buildings in new matches (#1847)
+
+New matches give five standing buildings their rules effects. A match
+restarted from an older save keeps them inert, because the save carries
+no support table and the state hash and save bytes stay as they were.
+The computer gets the same effects when it owns such a building.
+
+An ore purifier (`OrePurifier=yes`, GAOREP in the installed rules) adds
+`[General] PurifierBonus` to every ore delivery of its owner. The
+installed value is .25, so a 400 credit load pays 500, truncating any
+fraction. Every purifier a player owns adds its own share, so two pay
+600 for that load, and none of them needs power although the type says
+`Powered=true`. Both follow the ModEnc page on `OrePurifier`, which
+gives the count times `PurifierBonus` and notes that power stopped
+mattering with Yuri's Revenge. The installed `AIVirtualPurifiers=4,2,0`
+counts purifiers the same way for computer players and is not read yet
+(#1861). Slave miners and Chrono Miners deliver through the same
+unloading step as ordinary harvesters, so both earn the bonus. None of
+this has been compared with the original game, and the truncation is an
+OpenYR choice.
+
+A factory plant (`FactoryPlant=yes`, NAINDP in the installed rules)
+charges its owner a share of each order instead of the full price. The
+five shares are `InfantryCostBonus`, `UnitsCostBonus`,
+`AircraftCostBonus`, `BuildingsCostBonus` and `DefensesCostBonus`. The
+installed plant charges .75 for vehicles and 1 for the other four, and
+this engine has no aircraft queue, so the aircraft share is read but
+unused. The sidebar tooltip and the queue both use the discounted
+price. Build time does not shorten, because the queue keeps the ticks
+the full price bought. An order keeps the price from the tick it was
+queued, so building or losing a plant in between changes nothing for
+work already queued, and cancelling refunds only what that order drew,
+never more than it cost. A plant needs no power although the type says
+`Powered=true`, as the ModEnc page on `FactoryPlant` describes. One
+plant counts once however many stand, an OpenYR choice that no
+installed player can reach, since the type has `BuildLimit=1` and
+cannot be captured. None of this has been compared with the original
+game.
+
+Cloning vats (`Cloning=yes`, NACLON in the installed rules) copy each
+infantry unit their owner trains at a barracks. Every standing vats
+of that owner makes one copy on the same tick as the original, in
+building id order, with the same type and health, and costs nothing.
+The copies stack without a limit, which the Cloning vat page on the
+Command and Conquer Wiki states directly. A vat with no free exit
+loses only its own copy, and vehicles are never copied. Low power does
+not stop the vats, which ModEnc reports of the original. Infantry
+under a `BuildLimit`, such as Tanya and Boris, are copied as well,
+because the copy is not a new order and the limit counts orders and
+living units rather than births. That last point is an OpenYR choice.
+The vats play their `CreateUnitSound`, `CloningVatsCreate` in the
+installed rules, when a copy leaves, and only when the vats are in
+the player's sight. Grinder and reactor entry and exit sounds come
+from the `[AudioVisual]` keys `EnterGrinderSound`,
+`LeaveGrinderSound`, `EnterBioReactorSound` and
+`LeaveBioReactorSound`, under the same sight rule. None of this has been compared
+with the original game.
+
+A grinder (`Grinding=yes`, YAGRND in the installed rules) destroys an
+own ground unit sent into it and pays that type's `Soylent` to its
+owner. The order is the ordinary order for entering a building, and the
+cursor is the entry cursor. Infantry and vehicles both go in. A loaded
+transport goes in as well and pays for its passengers too, as the [1.001
+patch](https://cnc.fandom.com/wiki/Grinder_(Yuri%27s_Revenge)) made it.
+Aircraft cannot be sent in. A unit with no `Soylent`, or a value of
+zero, pays `RefundPercent` of its `Cost`, as ModEnc describes. Every
+ground type a player can train in the installed rules has its own value.
+The entry plays `GrinderGrinding` from the sound data. None of this has
+been compared with the original game.
+
+A bio reactor (`InfantryAbsorb=yes`, YAPOWR in the installed rules)
+takes own infantry through the same entry order, up to its
+`Passengers` count, five in the installed rules. Each soldier inside
+adds `ExtraPower`, 100 in the installed rules, to the power its owner
+produces, on top of the building's own `Power`. The extra power does
+not scale with the building's health. Soldiers inside can be sent out
+again with the ordinary evacuation order, and they walk out beside the
+building when it is sold, destroyed or captured. A full reactor
+refuses more, and enemy soldiers and vehicles cannot enter. A deployed
+soldier has to pack up before going into either building. Entry and
+exit play `BioReactorEnter` from the sound data. The capture ejection
+is an OpenYR choice. None of this has been compared with the original
+game.
+
 ## Manual gathering orders
 
 A resource click chooses the first deposit of a trip (#1584). In the

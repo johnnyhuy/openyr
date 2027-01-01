@@ -611,7 +611,9 @@ pub fn draw_tooltip(
         add_lines(&buildable.name);
         add_lines(&format!(
             "${} {}",
-            buildable.cost,
+            session
+                .sim
+                .support_cost(yr_sim::OWNER_PLAYER, buildable.factory, buildable.cost),
             duration_at_speed(buildable.ticks, session.match_config.speed)
         ));
         if let Some(head) = session.slot_head(slot).filter(|o| !o.done()) {

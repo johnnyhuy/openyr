@@ -366,6 +366,7 @@ impl Sim {
                     if site.amount > 0 && site.delay > 0 {
                         self.engineers.income.insert(building, site.delay);
                     }
+                    self.evacuate_support(building);
                     self.events
                         .push(Event::BuildingCaptured { id: building, kind });
                 }

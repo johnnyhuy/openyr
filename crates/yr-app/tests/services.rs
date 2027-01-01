@@ -222,3 +222,31 @@ fn retail_controls_source_pixels_repair_stalls_sale_and_snapshot_resume() {
         session.sim.state_hash()
     );
 }
+
+/// The installed refineries carry their own `Soylent`, far below half their
+/// cost, because the price includes a harvester.
+#[test]
+fn retail_refinery_sells_for_its_own_refund_and_a_plant_for_half_its_cost() {
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let mut session = session::load(dir.to_str().unwrap(), "EB1.MMX", 42).unwrap();
+    session.sim.set_ai(None);
+    let own = |name: &str| {
+        session
+            .sim
+            .buildings()
+            .iter()
+            .find(|b| b.owner == OWNER_PLAYER && session.kinds[b.kind as usize] == name)
+            .unwrap_or_else(|| panic!("EB1 starts with {name}"))
+            .id
+    };
+    let (refinery, plant) = (own("GAREFN"), own("GAPOWR"));
+    for (id, paid) in [(refinery, 300), (plant, 400)] {
+        let before = session.sim.credits();
+        let order = session.sell(id).unwrap();
+        session.step(&[order]);
+        assert_eq!(session.sim.credits() - before, paid);
+    }
+}

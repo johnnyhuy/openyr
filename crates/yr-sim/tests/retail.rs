@@ -2742,3 +2742,351 @@ fn retail_prism_tower_and_tesla_coil_wind_up_before_firing() {
         [28, 101, 174, 247, 320].map(|tick| (tick, alone * 4))
     );
 }
+
+#[test]
+fn retail_ore_purifier_pays_the_rules_bonus_on_a_delivery() {
+    use yr_sim::{
+        terrain::{Loco, Overlay},
+        Role, TerrainGrid, OWNER_PLAYER,
+    };
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).expect("install opens");
+    let ini = |n: &str| yr_formats::IniFile::parse(&String::from_utf8_lossy(fs.read(n).expect(n)));
+    let rules = Rules::load(&ini("RULESMD.INI"), &ini("ARTMD.INI"));
+    let purifier = rules.techno("GAOREP").expect("GAOREP exists");
+    assert_eq!(purifier.ore_purifier, Some(true));
+    let bonus = rules.globals.purifier_bonus.expect("PurifierBonus exists");
+    let kinds: Vec<String> = ["GAREFN", "GAOREP", "GAPOWR", "CMIN"]
+        .map(String::from)
+        .to_vec();
+    let power = |id: &str| rules.techno(id).and_then(|t| t.power).unwrap_or(0);
+    let strength = |id: &str| rules.techno(id).and_then(|t| t.strength).unwrap_or(500);
+    let run = |with_purifier: bool| -> i64 {
+        let mut sim = Sim::new(9);
+        let mut grid = TerrainGrid::new(0, 0, 24, 24);
+        grid.set_resource(12, 12, Overlay::Ore, 40);
+        sim.set_terrain(grid);
+        sim.configure_support(&kinds, &rules);
+        assert!(sim.has_support());
+        let site = |kind: u16, x: u16, y: u16, id: &str, role: Role| Command::PlaceBuilding {
+            kind,
+            x,
+            y,
+            w: 2,
+            h: 2,
+            hp: strength(id),
+            armor: 0,
+            power: power(id),
+            owner: OWNER_PLAYER,
+            role,
+        };
+        let mut cmds = vec![
+            site(0, 2, 2, "GAREFN", Role::Refinery),
+            site(2, 10, 2, "GAPOWR", Role::Combat),
+            site(2, 14, 2, "GAPOWR", Role::Combat),
+            Command::Spawn {
+                kind: 3,
+                x: Fix::from_int(12),
+                y: Fix::from_int(12),
+                loco: Loco::Track,
+                speed: Fix::from_raw(128),
+                hp: strength("CMIN"),
+                armor: 0,
+                weapon: None,
+            },
+        ];
+        if with_purifier {
+            cmds.insert(1, site(1, 6, 2, "GAOREP", Role::Combat));
+        }
+        sim.step(&cmds);
+        let miner = sim.units()[0].id;
+        sim.step(&[
+            Command::AssignOwner {
+                id: miner,
+                owner: OWNER_PLAYER,
+            },
+            Command::AssignRole {
+                id: miner,
+                role: Role::Harvester,
+            },
+            Command::Harvest { id: miner },
+        ]);
+        for _ in 0..30_000 {
+            sim.step(&[]);
+            if let Some(Event::Unloaded { value, .. }) = sim
+                .drain_events()
+                .into_iter()
+                .find(|e| matches!(e, Event::Unloaded { .. }))
+            {
+                assert_eq!(sim.credits(), value);
+                return value;
+            }
+        }
+        panic!("chrono miner delivered ore");
+    };
+    let plain = run(false);
+    let boosted = run(true);
+    assert!(plain > 0, "plain delivery {plain}");
+    assert_eq!(boosted, plain + bonus.mul_int(plain));
+    println!("GAOREP delivery paid {boosted} against {plain} with PurifierBonus {bonus}");
+}
+
+#[test]
+fn retail_industrial_plant_discounts_vehicle_cost_by_the_rules_bonus() {
+    use yr_sim::{Factory, Role, TerrainGrid, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).expect("install opens");
+    let ini = |n: &str| yr_formats::IniFile::parse(&String::from_utf8_lossy(fs.read(n).expect(n)));
+    let rules = Rules::load(&ini("RULESMD.INI"), &ini("ARTMD.INI"));
+    let plant = rules.techno("NAINDP").expect("NAINDP exists");
+    assert_eq!(plant.factory_plant, Some(true));
+    let bonus = plant.units_cost_bonus.expect("UnitsCostBonus exists");
+    let kinds: Vec<String> = ["NAWEAP", "NAINDP", "NAPOWR"].map(String::from).to_vec();
+    let mut sim = Sim::new(9);
+    sim.set_terrain(TerrainGrid::new(0, 0, 20, 20));
+    sim.configure_support(&kinds, &rules);
+    let site = |kind: u16, x: u16, id: &str, role: Role| Command::PlaceBuilding {
+        kind,
+        x,
+        y: 2,
+        w: 2,
+        h: 2,
+        hp: rules.techno(id).and_then(|t| t.strength).unwrap_or(500),
+        armor: 0,
+        power: rules.techno(id).and_then(|t| t.power).unwrap_or(0),
+        owner: OWNER_PLAYER,
+        role,
+    };
+    sim.step(&[
+        site(0, 2, "NAWEAP", Role::WarFactory),
+        site(1, 6, "NAINDP", Role::Combat),
+        site(2, 10, "NAPOWR", Role::Combat),
+        site(2, 14, "NAPOWR", Role::Combat),
+    ]);
+    assert_eq!(
+        sim.support_cost(OWNER_PLAYER, Factory::Vehicle, 1000),
+        bonus.mul_int(1000)
+    );
+    assert_eq!(
+        sim.support_cost(OWNER_PLAYER, Factory::Infantry, 1000),
+        plant
+            .infantry_cost_bonus
+            .expect("InfantryCostBonus")
+            .mul_int(1000)
+    );
+    println!(
+        "NAINDP vehicle cost 1000 becomes {} with UnitsCostBonus {bonus}",
+        bonus.mul_int(1000)
+    );
+}
+
+#[test]
+fn retail_cloning_vats_copy_trained_infantry_for_free() {
+    use yr_sim::{terrain::Loco, Factory, Product, Role, TerrainGrid, UnitSpec, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).expect("install opens");
+    let ini = |n: &str| yr_formats::IniFile::parse(&String::from_utf8_lossy(fs.read(n).expect(n)));
+    let rules = Rules::load(&ini("RULESMD.INI"), &ini("ARTMD.INI"));
+    let vats = rules.techno("NACLON").expect("NACLON exists");
+    assert_eq!(vats.cloning, Some(true));
+    assert_eq!(vats.create_unit_sound.as_deref(), Some("CloningVatsCreate"));
+    let kinds: Vec<String> = ["YABARR", "NACLON", "E1"].map(String::from).to_vec();
+    let mut sim = Sim::new(9);
+    sim.set_terrain(TerrainGrid::new(0, 0, 24, 24));
+    sim.configure_support(&kinds, &rules);
+    let site = |kind: u16, x: u16, id: &str, role: Role| Command::PlaceBuilding {
+        kind,
+        x,
+        y: 2,
+        w: 2,
+        h: 2,
+        hp: rules.techno(id).and_then(|t| t.strength).unwrap_or(500),
+        armor: 0,
+        power: rules.techno(id).and_then(|t| t.power).unwrap_or(0),
+        owner: OWNER_PLAYER,
+        role,
+    };
+    sim.step(&[
+        site(0, 2, "YABARR", Role::Barracks),
+        site(1, 8, "NACLON", Role::Combat),
+    ]);
+    sim.set_credits(10_000);
+    let product = Product::Unit(UnitSpec {
+        loco: Loco::Foot,
+        speed: Fix::from_raw(128),
+        hp: rules.techno("E1").and_then(|t| t.strength).unwrap_or(100),
+        armor: 0,
+        weapon: None,
+        role: Role::Combat,
+    });
+    sim.step(&[Command::Produce {
+        factory: Factory::Infantry,
+        kind: 2,
+        product,
+        cost: 100,
+        ticks: 2,
+    }]);
+    let mut cloned = false;
+    for _ in 0..60 {
+        sim.step(&[]);
+        cloned |= sim
+            .drain_events()
+            .iter()
+            .any(|e| matches!(e, Event::Cloned { .. }));
+        if sim.units().len() == 2 {
+            break;
+        }
+    }
+    assert!(cloned, "the vats announced a clone");
+    assert_eq!(sim.units().len(), 2);
+    assert!(sim.units().iter().all(|u| u.kind == 2));
+    assert_eq!(
+        sim.credits(),
+        10_000 - 100,
+        "only the trained soldier was paid for"
+    );
+    println!("NACLON cloned E1 for free; credits {}", sim.credits());
+}
+
+#[test]
+fn retail_grinder_pays_the_soylent_of_a_ground_tank() {
+    use yr_sim::{terrain::Loco, Role, TerrainGrid, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).expect("install opens");
+    let ini = |n: &str| yr_formats::IniFile::parse(&String::from_utf8_lossy(fs.read(n).expect(n)));
+    let rules = Rules::load(&ini("RULESMD.INI"), &ini("ARTMD.INI"));
+    let grinder = rules.techno("YAGRND").expect("YAGRND exists");
+    assert_eq!(grinder.grinding, Some(true));
+    let tank = rules.techno("HTNK").expect("HTNK exists");
+    let soylent = tank.soylent.expect("HTNK Soylent exists");
+    let kinds: Vec<String> = ["YAGRND", "HTNK"].map(String::from).to_vec();
+    let mut sim = Sim::new(9);
+    sim.set_terrain(TerrainGrid::new(0, 0, 24, 24));
+    sim.configure_support(&kinds, &rules);
+    sim.step(&[
+        Command::PlaceBuilding {
+            kind: 0,
+            x: 4,
+            y: 4,
+            w: 2,
+            h: 2,
+            hp: grinder.strength.unwrap_or(500),
+            armor: 0,
+            power: grinder.power.unwrap_or(0),
+            owner: OWNER_PLAYER,
+            role: Role::Combat,
+        },
+        Command::Spawn {
+            kind: 1,
+            x: Fix::from_int(3),
+            y: Fix::from_int(4),
+            loco: Loco::Track,
+            speed: Fix::from_raw(128),
+            hp: tank.strength.unwrap_or(100),
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: 2,
+            owner: OWNER_PLAYER,
+        },
+    ]);
+    sim.step(&[Command::EnterBuilding { id: 2, building: 1 }]);
+    let mut paid = None;
+    for _ in 0..60 {
+        sim.step(&[]);
+        paid = sim
+            .drain_events()
+            .into_iter()
+            .find_map(|e| match e {
+                Event::Ground { value, .. } => Some(value),
+                _ => None,
+            })
+            .or(paid);
+        if sim.units().is_empty() {
+            break;
+        }
+    }
+    assert!(sim.units().is_empty(), "the tank was ground");
+    assert_eq!(paid, Some(soylent));
+    assert_eq!(sim.credits(), soylent);
+    println!("YAGRND paid {soylent} for an HTNK");
+}
+
+#[test]
+fn retail_bio_reactor_adds_extra_power_for_each_soldier_inside() {
+    use yr_sim::{terrain::Loco, Role, TerrainGrid, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).expect("install opens");
+    let ini = |n: &str| yr_formats::IniFile::parse(&String::from_utf8_lossy(fs.read(n).expect(n)));
+    let rules = Rules::load(&ini("RULESMD.INI"), &ini("ARTMD.INI"));
+    let reactor = rules.techno("YAPOWR").expect("YAPOWR exists");
+    assert_eq!(reactor.infantry_absorb, Some(true));
+    let extra = reactor.extra_power.expect("ExtraPower exists");
+    let capacity = reactor.passengers.expect("Passengers exists");
+    let base = reactor.power.expect("Power exists");
+    let kinds: Vec<String> = ["YAPOWR", "E1"].map(String::from).to_vec();
+    let mut sim = Sim::new(9);
+    sim.set_terrain(TerrainGrid::new(0, 0, 24, 24));
+    sim.configure_support(&kinds, &rules);
+    sim.step(&[Command::PlaceBuilding {
+        kind: 0,
+        x: 4,
+        y: 4,
+        w: 2,
+        h: 2,
+        hp: reactor.strength.unwrap_or(500),
+        armor: 0,
+        power: base,
+        owner: OWNER_PLAYER,
+        role: Role::Combat,
+    }]);
+    assert_eq!(sim.power_of(OWNER_PLAYER).0, base);
+    let spawn = |x: i32| Command::Spawn {
+        kind: 1,
+        x: Fix::from_int(x),
+        y: Fix::from_int(4),
+        loco: Loco::Foot,
+        speed: Fix::from_raw(128),
+        hp: rules.techno("E1").and_then(|t| t.strength).unwrap_or(100),
+        armor: 0,
+        weapon: None,
+    };
+    sim.step(&[spawn(3), spawn(7)]);
+    let ids: Vec<u32> = sim.units().iter().map(|u| u.id).collect();
+    for id in ids {
+        sim.step(&[Command::AssignOwner {
+            id,
+            owner: OWNER_PLAYER,
+        }]);
+        sim.step(&[Command::EnterBuilding { id, building: 1 }]);
+        for _ in 0..60 {
+            sim.step(&[]);
+            if sim.units().iter().all(|u| u.id != id) {
+                break;
+            }
+        }
+    }
+    assert_eq!(sim.support_occupants(1).len(), 2);
+    assert!(2 <= capacity, "retail reactor holds at least two");
+    assert_eq!(sim.power_of(OWNER_PLAYER).0, base + 2 * extra);
+    println!(
+        "YAPOWR with two inside produces {} (base {base} plus 2 x {extra})",
+        base + 2 * extra
+    );
+}
