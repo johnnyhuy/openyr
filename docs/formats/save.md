@@ -193,6 +193,13 @@ A pursuit can carry the point while the attack target still exists
 The target may have moved since the route was chosen. Firing or losing
 the target drops the point. The record layout stays the same, though
 older readers can reject a saved pursuit with a pending waypoint.
+New matches save `attack_move_ranges` (#1886). An empty table still
+enables the normal weapon range cutoff. Entries map hunter kinds to
+positive, bounded lepton ranges from their range-only secondary weapon.
+The table has its own state hash tag and stays outside the setup
+fingerprint. Earlier saves omit it and continue their previous pursuits
+after load or restart.
+
 A miner can also carry a pending waypoint while travelling (#1587).
 The route must end at the current target. An outbound route ends at
 the chosen deposit. A returning miner carries cargo and heads to a

@@ -1269,6 +1269,10 @@ Johnny on 2026-10-31.
 - [x] Keep a vehicle on course through the last fraction of a straight
       step after a redirect (#1571). Check the turn at the next waypoint,
       save and reload, the displayed hull and its clickable area.
+- [x] Resume attack-move when the current target leaves range (#1886).
+      Dogs and Terror Drones use their range-only secondary's reach.
+      Direct attacks, idle pursuit and older saves keep their earlier rules.
+      Original-game pursuit timing still needs comparison.
 - [x] Keep the same heading and arrival tick on a clear attack-move
       route. Interrupt the last step when a hostile enters range (#1577).
 - [x] Keep an attack-move detour on repeated clicks (#1589). Check the

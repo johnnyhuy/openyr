@@ -364,6 +364,21 @@ These parts are not modelled.
 - `DeathWeapon` without `Explodes`.
 - Radiation from `RadLevel`.
 
+## Attack-move pursuit (#1886)
+
+An attack-move in a new match drops its target at the first targeting step
+after the target leaves the selected weapon's range. The unit can acquire
+another eligible target in range or resume its saved destination. Direct
+attack orders and idle defence retain their pursuit rules.
+
+For a jumping hunter, a secondary weapon with `NeverUse=yes` can extend
+this limit for both acquisition and pursuit. Only the active weapon
+fires, using its own range. The extended idle guard radius still applies
+to idle acquisition. This use of the scanner follows its rules description.
+The original game's exact pursuit behavior remains unmeasured.
+
+[ModEnc on NeverUse](https://modenc2.markjfox.net/NeverUse)
+
 ## Suicide weapons and target discipline (#1814)
 
 Four weapons in the installed `rulesmd.ini` set `Suicide=yes`: `TerrorBomb`
@@ -3291,9 +3306,9 @@ in mid air lands unharmed.
   defaults to `yes`, and neither warhead sets it.
 - A dog keeps an attack-move through its leap. Getting inside a vehicle ends
   the drone's.
-- A dog or drone follows what it picked until that unit is gone, and does not
-  return to where it stood. ModEnc says that an attack-move gives up sooner,
-  which no unit here does yet (#1886).
+- Idle dogs and drones keep their guard-area search and continue the chase.
+  On attack-move in new matches, the range-only secondary is the cutoff
+  for both acquiring and keeping a target (#1886).
 - A host that changes sides keeps its parasite. A crushed host, or one that
   dies by firing, takes it along.
 - A depot removes the parasite for nothing and does not repair the vehicle.

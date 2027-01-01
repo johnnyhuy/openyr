@@ -379,6 +379,69 @@ fn a_dog_on_attack_move_takes_what_it_meets_and_goes_on() {
 }
 
 #[test]
+fn hunter_attack_move_limits_pursuit_to_the_range_only_weapon() {
+    for (kind, victim) in [(PUP, MAN), (BOT, TANK)] {
+        let mut w = World::new();
+        w.keep_sides();
+        w.sim.configure_attack_move_ranges(&kinds(), &w.rules);
+        let hunter = w.unit(kind, P, 10, 10);
+        let prey = w.unit(victim, N, 15, 10);
+        let goal = (centre(10), centre(30));
+        let events = w.step(&[
+            Command::AttackMove {
+                id: hunter,
+                x: goal.0,
+                y: goal.1,
+            },
+            Command::AssignOwner { id: prey, owner: E },
+        ]);
+        assert_eq!(w.get(hunter).attack, Some(prey), "scanner edge");
+        assert!(!fired_by(&events, hunter), "the scanner is not fired");
+        eprintln!("hunter kind {kind} acquired the victim five cells away without firing");
+
+        let events = w.step(&[]);
+        assert_eq!(
+            w.get(hunter).attack,
+            Some(prey),
+            "still within scanner range"
+        );
+        assert!(!fired_by(&events, hunter));
+
+        let x = w.get(hunter).x + Fix::from_int(6);
+        w.sim.units.iter_mut().find(|u| u.id == prey).unwrap().x = x;
+        let save = w.sim.save_bytes().unwrap();
+        let mut resumed = Sim::from_save_bytes(&save).unwrap();
+        resumed.step(&[]);
+        let events = w.step(&[]);
+        assert_eq!(resumed.state_hash(), w.sim.state_hash());
+        assert_eq!(resumed.drain_events(), events);
+        let u = w.get(hunter);
+        assert_eq!(u.attack, None, "six cells is beyond the scanner");
+        assert_eq!(u.guard, Some(goal));
+        assert_eq!(u.target, Some(goal));
+        eprintln!("hunter kind {kind} resumed the order at six cells after reload");
+    }
+
+    let mut w = World::with_rules(true, "[Nose]\nNeverUse=no\n");
+    w.keep_sides();
+    w.sim.configure_attack_move_ranges(&kinds(), &w.rules);
+    let dog = w.unit(PUP, P, 10, 10);
+    let man = w.unit(MAN, N, 15, 10);
+    w.step(&[
+        Command::AttackMove {
+            id: dog,
+            x: centre(10),
+            y: centre(30),
+        },
+        Command::AssignOwner { id: man, owner: E },
+    ]);
+    assert!(
+        w.get(dog).attack.is_none(),
+        "an ordinary secondary lends no range"
+    );
+}
+
+#[test]
 fn a_dog_bites_its_own_side_only_when_ordered() {
     let mut w = World::new();
     let dog = w.unit(PUP, P, 10, 10);

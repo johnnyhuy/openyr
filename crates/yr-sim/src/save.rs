@@ -114,6 +114,7 @@ impl Sim {
         setup.suicides = Default::default();
         setup.ground_fire = false;
         setup.reachable_ore = false;
+        setup.attack_move_ranges = None;
         for unit in &mut setup.units {
             // The same goes for ships that the map itself puts down.
             if unit.loco == crate::terrain::Loco::Ship {
@@ -655,6 +656,7 @@ impl Sim {
         self.validate_transports()?;
         self.launchers.validate()?;
         self.minimum_ranges.validate()?;
+        self.validate_attack_move_ranges()?;
         self.bursts.validate()?;
         self.blasts.validate(&self.veterancy)?;
         self.target_rules.validate()?;

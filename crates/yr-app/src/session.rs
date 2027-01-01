@@ -929,6 +929,7 @@ pub struct SetupMode {
     defence_wind_up: bool,
     naval: bool,
     parasites: bool,
+    attack_move_ranges: bool,
     suicide_rules: bool,
     ground_fire: bool,
     support_buildings: bool,
@@ -971,6 +972,7 @@ impl From<MatchRules> for SetupMode {
             defence_wind_up: true,
             naval: true,
             parasites: true,
+            attack_move_ranges: true,
             suicide_rules: true,
             ground_fire: true,
             support_buildings: true,
@@ -1069,6 +1071,7 @@ pub(crate) fn load_with_setup(
         defence_wind_up: mode.defence_wind_up,
         naval: mode.naval,
         parasites: mode.parasites,
+        attack_move_ranges: mode.attack_move_ranges,
         suicide_rules: mode.suicide_rules,
         ground_fire: mode.ground_fire,
         support_buildings: mode.support_buildings,
@@ -1273,6 +1276,7 @@ pub fn setup(
             defence_wind_up: true,
             naval: true,
             parasites: true,
+            attack_move_ranges: true,
             suicide_rules: true,
             ground_fire: true,
             support_buildings: true,
@@ -1396,6 +1400,7 @@ struct MatchSetup<'a> {
     defence_wind_up: bool,
     naval: bool,
     parasites: bool,
+    attack_move_ranges: bool,
     suicide_rules: bool,
     ground_fire: bool,
     support_buildings: bool,
@@ -1450,6 +1455,7 @@ fn setup_profile(
         defence_wind_up,
         naval,
         parasites,
+        attack_move_ranges,
         suicide_rules,
         ground_fire,
         support_buildings,
@@ -1981,6 +1987,9 @@ fn setup_profile(
         // Older matches had dogs and drones firing ordinary shots.
         if parasites {
             sim.configure_parasites(&kinds, rules);
+        }
+        if attack_move_ranges {
+            sim.configure_attack_move_ranges(&kinds, rules);
         }
         // Older matches left support buildings standing idle.
         if support_buildings {
@@ -3172,6 +3181,7 @@ impl Session {
                 defence_wind_up: self.sim.winds_up_defences(),
                 naval: self.sim.uses_naval_rules(),
                 parasites: self.sim.has_parasites(),
+                attack_move_ranges: self.sim.uses_attack_move_ranges(),
                 suicide_rules: self.sim.has_suicide_rules(),
                 ground_fire: self.sim.uses_ground_fire(),
                 support_buildings: self.sim.has_support(),
@@ -4842,20 +4852,27 @@ pub(crate) mod save_tests {
 
     #[test]
     fn restarting_keeps_the_saved_parasite_rules() {
-        assert!(SetupMode::from(MatchRules::Current).parasites);
+        let mode = SetupMode::from(MatchRules::Current);
+        assert!(mode.parasites && mode.attack_move_ranges);
         let rules = drones();
-        let mut session = fresh("GI", 200, None);
-        session.sim.set_field_timing(vec![5]);
-        session.sim.enable_yard_turns([]);
-        for current in [false, true] {
-            if current {
-                session.sim.configure_parasites(&["Drone".into()], &rules);
+        let kinds = ["Drone".into()];
+        for (parasites, limited) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut session = fresh("GI", 200, None);
+            session.sim.set_field_timing(vec![5]);
+            session.sim.enable_yard_turns([]);
+            if parasites {
+                session.sim.configure_parasites(&kinds, &rules);
+            }
+            if limited {
+                session.sim.configure_attack_move_ranges(&kinds, &rules);
             }
             let saved = crate::snapshot::encode(&session).unwrap();
             let mut restored = fresh("GI", 200, None);
             crate::snapshot::restore(&mut restored, &saved).unwrap();
-            assert_eq!(restored.sim.has_parasites(), current);
-            assert_eq!(restored.restart_mode().parasites, current);
+            assert_eq!(restored.sim.has_parasites(), parasites);
+            assert_eq!(restored.restart_mode().parasites, parasites);
+            assert_eq!(restored.sim.uses_attack_move_ranges(), limited);
+            assert_eq!(restored.restart_mode().attack_move_ranges, limited);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }

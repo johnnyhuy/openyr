@@ -438,6 +438,14 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     if sim.uses_nearest_refinery() {
         h.write_u64(u64::from_be_bytes(*b"REFNEAR1"));
     }
+    if let Some(ranges) = &sim.attack_move_ranges {
+        h.write_u64(u64::from_be_bytes(*b"ATKMVRNG"));
+        h.write_u64(ranges.len() as u64);
+        for (&kind, &range) in ranges {
+            h.write_u64(kind.into());
+            h.write_i64(range.raw().into());
+        }
+    }
     if sim.uses_reachable_ore() {
         h.write_u64(u64::from_be_bytes(*b"REACHORE"));
     }
