@@ -2786,6 +2786,7 @@ fn retail_ore_purifier_pays_the_rules_bonus_on_a_delivery() {
         let mut cmds = vec![
             site(0, 2, 2, "GAREFN", Role::Refinery),
             site(2, 10, 2, "GAPOWR", Role::Combat),
+            site(2, 14, 2, "GAPOWR", Role::Combat),
             Command::Spawn {
                 kind: 3,
                 x: Fix::from_int(12),
@@ -2846,7 +2847,7 @@ fn retail_industrial_plant_discounts_vehicle_cost_by_the_rules_bonus() {
     let plant = rules.techno("NAINDP").expect("NAINDP exists");
     assert_eq!(plant.factory_plant, Some(true));
     let bonus = plant.units_cost_bonus.expect("UnitsCostBonus exists");
-    let kinds: Vec<String> = ["NAWEAP", "NAINDP"].map(String::from).to_vec();
+    let kinds: Vec<String> = ["NAWEAP", "NAINDP", "NAPOWR"].map(String::from).to_vec();
     let mut sim = Sim::new(9);
     sim.set_terrain(TerrainGrid::new(0, 0, 20, 20));
     sim.configure_support(&kinds, &rules);
@@ -2865,6 +2866,8 @@ fn retail_industrial_plant_discounts_vehicle_cost_by_the_rules_bonus() {
     sim.step(&[
         site(0, 2, "NAWEAP", Role::WarFactory),
         site(1, 6, "NAINDP", Role::Combat),
+        site(2, 10, "NAPOWR", Role::Combat),
+        site(2, 14, "NAPOWR", Role::Combat),
     ]);
     assert_eq!(
         sim.support_cost(OWNER_PLAYER, Factory::Vehicle, 1000),
