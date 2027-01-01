@@ -1240,6 +1240,7 @@ pub fn setup(
             reachable_ore: true,
             defence_wind_up: true,
             suicide_rules: true,
+            support_buildings: true,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
