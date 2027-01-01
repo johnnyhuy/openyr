@@ -631,6 +631,9 @@ pub struct Unit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     spin: Option<gattling::Spin>,
     pub attack: Option<u32>,
+    /// What a computer team chose for a gun that turns, until the next shot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kept: Option<u32>,
     /// Attack-move destination: resume towards it once no hostile is in range.
     guard: Option<(Fix, Fix)>,
     pub shots: u32,
@@ -1062,6 +1065,7 @@ impl Sim {
                         experience: 0,
                         rack: None,
                         burst: None,
+                        kept: None,
                         spin: None,
                         attack: None,
                         guard: None,
@@ -2269,6 +2273,7 @@ impl Sim {
             // A shot can change the hull heading after the movement phase.
             u.drive_leg = None;
             u.burst = next;
+            u.kept = None;
             u.shots += 1;
             u.cooldown = w.rof_ticks;
             if let Some(spec) = rack {
@@ -2794,6 +2799,7 @@ impl Sim {
             experience: 0,
             rack: None,
             burst: None,
+            kept: None,
             spin: None,
             attack: None,
             guard: None,

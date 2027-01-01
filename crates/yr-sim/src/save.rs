@@ -295,6 +295,7 @@ impl Sim {
         for u in self.units.iter().chain(self.contained_units()) {
             self.validate_rack(u)?;
             self.validate_burst(u)?;
+            self.validate_vehicle_aim(u)?;
             require(
                 u.turret_aim
                     .is_none_or(|aim| self.has_turret(u) && u.facing != aim),

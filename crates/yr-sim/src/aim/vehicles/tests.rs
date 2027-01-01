@@ -105,6 +105,13 @@ impl Range {
         self.spawn(TARGET, at, OWNER_ENEMY, 0)
     }
 
+    fn clone_range(&self) -> Self {
+        Self {
+            s: self.s.clone(),
+            rules: self.rules.clone(),
+        }
+    }
+
     /// Step a restored copy beside the original, so every tick is also a
     /// save. Returns what unit 1 fired at.
     fn step(&mut self, commands: &[Command]) -> Vec<u32> {
@@ -767,7 +774,6 @@ fn a_computer_team_chooses_again_after_each_shot() {
         }];
         assert!((0..40).any(|_| !r.quick(&order).is_empty()));
         assert_eq!(r.s.units[0].cooldown, reload, "{patch}");
-        r.quick(&[]);
         let near = |r: &mut Range, away: [i32; 2]| {
             r.s.units[1].y = Fix::from_int(16 - away[0]);
             r.s.units[2].y = Fix::from_int(16 + away[1]);
@@ -775,7 +781,9 @@ fn a_computer_team_chooses_again_after_each_shot() {
             let choice = r.s.units[0].attack;
             (choice, r.quick(&[]).len())
         };
-        // It is reloading, so it keeps that target even if another is nearer.
+        // It has fired, so it chooses, and keeps that target while it reloads
+        // even if another is nearer.
+        assert_eq!(near(&mut r, [3, 5]), (Some(north), 0), "{patch}");
         assert_eq!(near(&mut r, [5, 3]), (Some(north), 0), "{patch}");
         // One it cannot reach any more is given up at once.
         assert_eq!(near(&mut r, [14, 3]), (Some(south), 0), "{patch}");
@@ -788,6 +796,174 @@ fn a_computer_team_chooses_again_after_each_shot() {
         assert_eq!(near(&mut r, [3, 5]).0, Some(north), "{patch}");
         assert_eq!(near(&mut r, [5, 3]).0, Some(north), "{patch}");
     }
+}
+
+/// The team takes the nearest target, one tick before the vehicle acts. Unit
+/// 2 is to the north and unit 3 to the south, this many cells away.
+fn team_tick(r: &mut Range, [north, south]: [i32; 2]) -> (Option<u32>, Vec<u32>) {
+    r.s.units[1].y = Fix::from_int(16 - north);
+    r.s.units[2].y = Fix::from_int(16 + south);
+    crate::ai::attack_quarry(&mut r.s, &[1], 1, &[], |owner| owner == OWNER_ENEMY);
+    (r.s.units[0].attack, r.step(&[]))
+}
+
+fn two_targets(patch: &str, kind: u16) -> Range {
+    let mut r = Range::new(patch, kind, 0, true);
+    // Neither is in sight before the team looks for one.
+    r.add(TARGET, (16, 2), OWNER_ENEMY, 0);
+    r.add(TARGET, (16, 30), OWNER_ENEMY, 0);
+    r.step(&[]);
+    assert_eq!(r.s.units[0].shots, 0);
+    r
+}
+
+#[test]
+fn a_computer_team_does_not_break_a_burst() {
+    for omni in ["", "OmniFire=yes\n"] {
+        let patch = format!("[Gun]\nBurst=3\nSpeed=64\n{omni}[Shot]\nInviso=no\n");
+        for kind in [TANK, HUNTER] {
+            let mut r = two_targets(&patch, kind);
+            assert_eq!(team_tick(&mut r, [3, 5]), (Some(2), vec![2]));
+            // The other one is nearer now, and two rounds are to come.
+            assert_eq!(team_tick(&mut r, [5, 3]), (Some(2), vec![2]));
+            assert_eq!(team_tick(&mut r, [5, 3]), (Some(2), vec![2]));
+            assert_eq!(team_tick(&mut r, [5, 3]), (Some(3), vec![]));
+        }
+    }
+}
+
+#[test]
+fn a_computer_team_does_not_lose_the_second_missile_of_a_pair() {
+    for patch in ["", "[Launch]\nOmniFire=yes\n"] {
+        let mut r = two_targets(patch, RACK);
+        assert_eq!(team_tick(&mut r, [3, 5]), (Some(2), vec![2]));
+        // The second leaves four ticks after the first.
+        for shots in [vec![], vec![], vec![], vec![2]] {
+            assert_eq!(team_tick(&mut r, [5, 3]), (Some(2), shots), "{patch}");
+        }
+        assert_eq!(team_tick(&mut r, [5, 3]), (Some(3), vec![]), "{patch}");
+    }
+}
+
+#[test]
+fn a_computer_team_sees_a_shot_whatever_the_gun_is_now() {
+    // The first stage reloads in 20 ticks and is over on the tick it fires.
+    let stages = "[Tank]\nPrimary=\nIsGattling=yes\nWeaponCount=4\nWeapon1=Gun\nWeapon2=Gun\n\
+        Weapon3=Quick\nWeapon4=Quick\nWeaponStages=2\nStage1=1\nStage2=30\nRateUp=1\n\
+        RateDown=2\n[Quick]\nDamage=10\nROF=10\nRange=8\nProjectile=Shot\nWarhead=Hit\n";
+    let ranks = "[General]\nVeteranRatio=3.0\nVeteranROF=0.5\nVeteranCap=2\n\
+        [Tank]\nCost=100\nVeteranAbilities=ROF\n";
+    for patch in [stages, ranks] {
+        let mut r = two_targets(patch, TANK);
+        let kinds = KINDS.map(str::to_owned);
+        r.s.configure_veterancy(&kinds, &r.rules);
+        r.s.configure_rank_bonuses(&kinds, &r.rules);
+        assert_eq!(team_tick(&mut r, [3, 5]), (Some(2), vec![2]), "{patch}");
+        assert_eq!(r.s.units[0].cooldown, 20);
+        if patch == ranks {
+            r.s.units[0].experience = 301;
+        } else {
+            assert_eq!(r.s.units[0].spin.unwrap().stage(), 1);
+        }
+        // It chooses once, and then the other one has to wait for the shot.
+        assert_eq!(team_tick(&mut r, [5, 3]).0, Some(3), "{patch}");
+        for tick in 0..60 {
+            let (choice, shots) = team_tick(&mut r, [3, 5]);
+            assert_eq!(choice, Some(3), "{patch} {tick}");
+            if !shots.is_empty() {
+                assert_eq!((tick, shots), (23, vec![3]), "{patch}");
+                break;
+            }
+        }
+        assert_eq!(team_tick(&mut r, [3, 5]).0, Some(2), "{patch}");
+    }
+}
+
+#[test]
+fn a_computer_team_keeps_only_what_its_step_could_choose() {
+    let site = |owner, x| Command::PlaceBuilding {
+        kind: 9,
+        x,
+        y: 15,
+        w: 2,
+        h: 2,
+        hp: 1000,
+        armor: 0,
+        power: 0,
+        role: crate::Role::Combat,
+        owner,
+    };
+    for argument in [2, 7] {
+        let mut r = two_targets("", HUNTER);
+        // It starts to turn to the unit in the south.
+        assert_eq!(team_tick(&mut r, [5, 3]), (Some(3), vec![]));
+        let script = |r: &mut Range| {
+            crate::ai::attack_quarry(&mut r.s, &[1], argument, &[9], |o| o == OWNER_ENEMY)
+        };
+        // With no structure left the step is done.
+        assert!(script(&mut r.clone_range()), "{argument}");
+        r.step(&[site(OWNER_ENEMY, 20)]);
+        assert!(!script(&mut r), "{argument}");
+        let id = r.s.buildings()[0].id;
+        assert_eq!(r.s.units[0].attack, Some(id), "{argument}");
+        // It is turning to the structure, which the next step can still
+        // choose, so a nearer unit has to wait.
+        r.step(&[]);
+        assert_eq!(team_tick(&mut r, [3, 2]).0, Some(id), "{argument}");
+    }
+}
+
+#[test]
+fn hostile_targets_of_a_team_are_refused() {
+    let mut r = two_targets("", HUNTER);
+    assert_eq!(team_tick(&mut r, [5, 3]), (Some(3), vec![]));
+    let text = |r: &Range| String::from_utf8(r.s.save_bytes().unwrap()[12..].to_vec()).unwrap();
+    assert!(text(&r).contains("\"kept\":3"));
+    let with = |kept| {
+        let mut changed = r.s.clone();
+        changed.units[0].kept = kept;
+        assert_ne!(changed.state_hash(), r.s.state_hash());
+        changed.save_bytes().is_ok()
+    };
+    // Any earlier object could have been the target, dead or alive.
+    assert!(with(None) && with(Some(2)));
+    assert!(!with(Some(0)) && !with(Some(1)) && !with(Some(4)));
+    // Only a gun that turns has one.
+    for loco in [Loco::Foot, Loco::Fly] {
+        let mut changed = r.s.clone();
+        changed.units[0].loco = loco;
+        assert!(changed.save_bytes().is_err());
+    }
+    let mut old = Range::new("", HUNTER, 0, false);
+    old.add(TARGET, SOUTH, OWNER_ENEMY, 0);
+    crate::ai::attack_quarry(&mut old.s, &[1], 1, &[], |o| o == OWNER_ENEMY);
+    assert!(old.s.units[0].attack.is_some() && !text(&old).contains("\"kept\""));
+}
+
+#[test]
+fn a_computer_team_gives_up_an_occupied_house() {
+    // An enemy inside makes the house hostile, but no script aims at it.
+    let mut r = two_targets("", HUNTER);
+    r.step(&[Command::PlaceBuilding {
+        kind: 9,
+        x: 20,
+        y: 15,
+        w: 2,
+        h: 2,
+        hp: 1000,
+        armor: 0,
+        power: 0,
+        role: crate::Role::Combat,
+        owner: crate::OWNER_NEUTRAL,
+    }]);
+    let mut soldier = r.s.units[1].clone();
+    soldier.id = 99;
+    let id = r.s.buildings()[0].id;
+    r.s.garrisons.inside.insert(id, vec![soldier]);
+    assert_eq!(r.s.building_controller(&r.s.buildings[0]), OWNER_ENEMY);
+    r.s.units[0].attack = Some(id);
+    crate::ai::attack_quarry(&mut r.s, &[1], 1, &[], |o| o == OWNER_ENEMY);
+    assert_ne!(r.s.units[0].attack, Some(id));
 }
 
 #[test]

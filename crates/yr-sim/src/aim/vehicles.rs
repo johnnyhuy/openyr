@@ -1,7 +1,13 @@
 //! Vehicles turn a turret, or the whole hull when the gun is fixed to it,
 //! before they fire. Hull and turret have headings of their own.
 use super::{gun_step, heading_step, on_target};
-use crate::{movement::VehicleTiming, native, terrain::Loco, Fix, Sim, Unit, WeaponSpec};
+use crate::{
+    movement::VehicleTiming,
+    native,
+    save::{require, SaveError},
+    terrain::Loco,
+    Fix, Sim, Unit, WeaponSpec,
+};
 use std::collections::BTreeSet;
 use yr_rules::Rules;
 
@@ -31,6 +37,17 @@ impl Sim {
 
     pub fn aims_vehicles(&self) -> bool {
         self.free_aim().is_some()
+    }
+
+    pub(crate) fn validate_vehicle_aim(&self, u: &Unit) -> Result<(), SaveError> {
+        require(
+            u.kept.is_none_or(|target| {
+                self.vehicle_gun_step(u).is_some()
+                    && target != u.id
+                    && (1..self.next_id).contains(&target)
+            }),
+            "invalid kept target",
+        )
     }
 
     /// Heading units in one tick, or nothing for a gun that points at once.
@@ -85,7 +102,10 @@ impl Sim {
                 let heading = heading_step(from, goal, step);
                 let u = &mut self.units[i];
                 u.turret_aim = (heading != u.facing).then_some(heading);
-            } else if let Some((at, Some(_))) = target.filter(|_| u.target.is_none()) {
+            } else if let Some((at, Some(w))) = target.filter(|_| u.target.is_none()) {
+                if self.aims_freely(&w) {
+                    continue;
+                }
                 let goal = bearing(at).unwrap_or(u.facing);
                 let u = &mut self.units[i];
                 u.facing = heading_step(u.facing, goal, step);
@@ -93,31 +113,25 @@ impl Sim {
         }
     }
 
-    /// The owner of a target this vehicle can hit and has not fired at since
-    /// it chose it. As with the gun of a structure, the choice is made on
-    /// the first tick of the reload and stands until the next shot. Vehicles
-    /// keep a target anyway, so this only holds back the scripts of teams.
-    pub(crate) fn kept_target(&self, u: &Unit) -> Option<u8> {
+    /// The target a team has to leave this vehicle for now. As with the gun
+    /// of a structure, a choice stands until the next shot, as long as the
+    /// vehicle can hit it. A burst or a pair of missiles that has begun goes
+    /// on as well, with a weapon that needs no aim too.
+    pub(crate) fn kept_target(&self, u: &Unit) -> Option<u32> {
         self.vehicle_gun_step(u)?;
-        let (weapon, id) = (self.vehicle_target(u)?.1?, u.attack?);
-        // It has just fired. A veteran may reload faster than others.
-        if u.cooldown == self.veterancy.armed(u, weapon).rof_ticks {
-            return None;
-        }
-        let unit = self.units.iter().find(|t| t.id == id).map(|t| t.owner);
-        let site = || self.buildings.iter().find(|b| b.id == id);
-        unit.or_else(|| site().map(|b| self.building_controller(b)))
+        let weapon = self.vehicle_target(u)?.1?;
+        let waits = u.kept == u.attack && !self.aims_freely(&weapon);
+        u.attack.filter(|_| waits || u.mid_salvo())
     }
 
     /// How far away the target of this vehicle is, and the weapon in range
-    /// of it that has to be turned to it, if there is one.
+    /// of it, if there is one.
     fn vehicle_target(&self, u: &Unit) -> Option<(Offset, Option<WeaponSpec>)> {
         let target = self.target_info(u.attack.filter(|_| !u.walking_out())?)?;
         let (mode, w) = self.armament(u)?;
         let reach = self.targeting(u, mode, &w)(target.pos, target.air)?;
         let offset = (target.pos.0 - u.x, target.pos.1 - u.y);
-        let aims = reach.in_range && !self.aims_freely(reach.weapon);
-        Some((offset, aims.then_some(*reach.weapon)))
+        Some((offset, reach.in_range.then_some(*reach.weapon)))
     }
 }
 
