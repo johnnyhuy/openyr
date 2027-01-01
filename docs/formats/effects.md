@@ -1176,8 +1176,18 @@ ids, and after the first volley each fired for itself.
 
 A support beam ends `PrismSupportHeight` above the foot of the firing
 tower, 420 leptons as installed, which its comment in the rules calls the
-height above the target building. It stays for the `LaserDuration` of the
-support weapon. `PrismSupportDuration` has the same installed value, 15.
+height above the target building.
+[ModEnc on the support beam](https://modenc.renegadeprojects.com/PrismSupportBeam)
+names the tower's `PrimaryFireFLH` instead, which is 378 leptons up. The
+installed art has no `SecondaryFireFLH`, so the beam leaves the helper at its
+`PrimaryFireFLH`. That is a choice. The beam stays for the `LaserDuration` of
+the support weapon. `PrismSupportDuration` has the same installed value, 15.
+
+Both towers fire at once. The installed art sets `IsAnimDelayedFire=yes` and
+`DelayedFireDelay=28` for both, and
+[ModEnc](https://modenc.renegadeprojects.com/DelayedFireDelay) says that
+holds the shot back for that many frames while the wind-up plays. OpenYR does
+not do that yet (#1835).
 
 The Paris Tower (`CAPARS01`, `EiffelBolt`), the Mayan pyramids
 (`MAYAN` and `CAMEX01`, `MayanPrism`) and the Easter Island statues

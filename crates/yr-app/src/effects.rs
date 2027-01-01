@@ -812,19 +812,25 @@ impl EffectScene {
                     if !segment_has_sight(sight, from, to) {
                         continue;
                     }
-                    let from_offset = session
-                        .particle_sources
-                        .muzzles
-                        .point(
+                    // A helping tower aims at the top of the one it helps. The
+                    // installed art gives it no firing point for that weapon,
+                    // so the beam leaves where its own shot would.
+                    let helps = secondary && session.sim.lends_prism_shot(entity.kind_id);
+                    let muzzle = |gun| {
+                        session.particle_sources.muzzles.point(
                             entity.kind_id,
                             entity.facing,
                             gun,
                             follow_up,
                             session.particles.vehicle_tilt(shooter, tick, 0.),
                         )
+                    };
+                    let from_offset = muzzle(gun)
+                        .or_else(|| {
+                            let secondary = false;
+                            muzzle(Gun { secondary, ..gun }).filter(|_| helps)
+                        })
                         .map_or((0., 0.), |(_, p)| p);
-                    // A helping tower aims at the top of the one it helps.
-                    let helps = secondary && session.sim.lends_prism_shot(entity.kind_id);
                     let to_offset = if helps {
                         session.particle_sources.prism_support()
                     } else {

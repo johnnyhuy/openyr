@@ -302,8 +302,11 @@ Foundation=2x2
 PrimaryFireFLH=0,0,64
 [HELPER]
 Foundation=2x2
+PrimaryFireFLH=0,0,378
 [COIL]
 Foundation=1x1
+PrimaryFireFLH=0,0,300
+SecondaryFireFLH=0,0,300
 [LASERH]
 PrimaryFireFLH=0,0,32
 [BOLTU]
@@ -1439,6 +1442,8 @@ fn a_helping_tower_aims_at_the_top_of_the_one_that_fires() {
         "PrismSupportHeight above its foot"
     );
     assert!(support.to_offset.1 < -50.0, "{:?}", support.to_offset);
+    let high = yr_render::firing_offset(0, [0, 0, 378]);
+    assert_eq!((support.from_offset, shot.from_offset), (high, high));
     assert_eq!(shot.to_offset, (0.0, 0.0), "a shot lands on its target");
     assert!(matches!(
         support.style,
@@ -1462,13 +1467,15 @@ fn a_helping_tower_aims_at_the_top_of_the_one_that_fires() {
         let (_, y) = yr_app::interaction::ground_point(map, grid, (10.0, 10.0));
         app.camera.projection(&app.view).1.project(y)
     };
+    // The helper stands six cells to the west, which is 90 pixels further up.
+    let start = foot - 90.0 + f64::from(support.from_offset.1);
     let end = foot + f64::from(support.to_offset.1);
-    assert!(
-        lit.iter()
-            .any(|&(_, y, _)| (f64::from(y) - end).abs() < 3.0),
-        "lit rows {top}..{bottom}, end {end}, foot {foot}"
-    );
-    assert!(f64::from(bottom) < foot - 10.0, "nothing reaches the foot");
+    for (row, expected) in [(top, start), (bottom, end)] {
+        assert!(
+            (f64::from(row) - expected).abs() < 3.0,
+            "lit rows {top}..{bottom}, from {start} to {end}"
+        );
+    }
 }
 
 #[test]
