@@ -126,7 +126,10 @@ impl PrismSupport {
                     verses: [Decimal::ZERO; crate::combat::ARMOR_COUNT],
                 })
             });
-            let Some(weapon) = weapon.filter(|w| w.rof_ticks > 0 && w.range.raw() > 0) else {
+            // The same limit as in ordinary resolution, and as in a save.
+            let Some(weapon) = weapon.filter(|w| {
+                w.rof_ticks > 0 && (1..=crate::combat::MAX_WEAPON_RANGE).contains(&w.range.raw())
+            }) else {
                 continue;
             };
             let delay = rules
@@ -167,19 +170,19 @@ impl Sim {
 }
 
 /// Ready helpers for a firing tower, nearest first with ties by building id.
-/// A helper is a live tower of the same kind and owner, in support range,
-/// whose grid is online. A tower on any reload or with a round still to
-/// fire cannot help, which also stops a helper helping in a chain on the
-/// tick it was helped or the tick it fired itself. Every reload has been
-/// counted down for the tick by now, so the order of ids changes nothing.
+/// A helper is a live tower of the same kind and owner, in support range.
+/// It shares the grid of the tower that fires, so it has power too. A tower
+/// on any reload or with a round still to fire cannot help, which also stops
+/// a helper helping in a chain on the tick it was helped or the tick it
+/// fired itself. Every reload has been counted down for the tick by now, so
+/// the order of ids changes nothing.
 pub(crate) fn pick_helpers(
     buildings: &[Building],
     defences: &crate::defence::Defences,
     master: &Building,
     support: Support,
-    online: bool,
 ) -> Vec<u32> {
-    if !online || master.owner == OWNER_NEUTRAL {
+    if master.owner == OWNER_NEUTRAL {
         return Vec::new();
     }
     let (mx, my) = master.centre();
@@ -219,7 +222,7 @@ pub(crate) fn lend(
     let Some(support) = support.filter(|_| !gattling) else {
         return weapon;
     };
-    let helpers = pick_helpers(buildings, defences, master, support, true);
+    let helpers = pick_helpers(buildings, defences, master, support);
     if helpers.is_empty() {
         return weapon;
     }

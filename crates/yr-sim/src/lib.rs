@@ -2187,6 +2187,9 @@ impl Sim {
             if self.holds_charge(u, enemy_id) {
                 if release.is_some() {
                     if let Some(w) = self.charge_shot(u, enemy_id) {
+                        // A rank shortens the reload. An elite keeps the
+                        // ordinary assault weapon, so the event says so.
+                        let w = self.veterancy.armed(u, w);
                         self.events.push(Event::Fired {
                             follow_up: false,
                             secondary: true,

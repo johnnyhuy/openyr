@@ -307,3 +307,80 @@ fn a_charged_bolt_with_a_longer_reload_can_be_saved() {
     }
     assert_eq!(hp(&s, target), 100_000 - 600);
 }
+
+#[test]
+fn a_promoted_trooper_charges_at_the_rate_of_its_rank() {
+    let text = format!(
+        "{RULES}\n[General]\nVeteranRatio=3.0\nVeteranROF=0.6\nVeteranCap=2\n\
+         [Trooper]\nCost=100\nVeteranAbilities=ROF\n"
+    );
+    let mut ini = IniFile::parse(RULES);
+    ini.merge_from(&IniFile::parse(&text[RULES.len()..]));
+    let rules = Rules::load(&ini, &IniFile::default());
+    // The assault weapon reloads in 25 ticks, and 15 is 60% of that.
+    for (experience, reload) in [(0, 25), (301, 15)] {
+        let (mut s, _, donors) = scene_with(&rules, 1, true);
+        let kinds = ["Coil", "Plant", "Trooper", "Target"].map(str::to_owned);
+        s.configure_veterancy(&kinds, &rules);
+        s.configure_rank_bonuses(&kinds, &rules);
+        let unit = s.units.iter_mut().find(|u| u.id == donors[0]).unwrap();
+        unit.experience = experience;
+        let mut ticks = Vec::new();
+        for tick in 0..90 {
+            s.step(&[]);
+            if fired(&mut s).contains(&(donors[0], 1, true)) {
+                ticks.push(tick);
+            }
+        }
+        let gaps: Vec<_> = ticks.windows(2).map(|w| w[1] - w[0]).collect();
+        // The first one was already reloading at the usual rate.
+        assert!(gaps.len() >= 2, "{ticks:?}");
+        assert!(gaps.iter().all(|&gap| gap == reload), "{ticks:?}");
+    }
+}
+
+#[test]
+fn a_trooper_on_its_way_out_of_a_barracks_does_not_charge() {
+    for (leaving, damage) in [(false, 200), (true, 0)] {
+        let (mut s, target, donors) = scene(2, false);
+        // Nothing has been fired for a while, and the coil has no power.
+        for _ in 0..100 {
+            s.step(&[]);
+        }
+        let before = hp(&s, target);
+        let unit = s.units.iter_mut().find(|u| u.id == donors[0]).unwrap();
+        // It cannot move, so it stays on its way out.
+        unit.landing = leaving.then_some((10, 9));
+        for _ in 0..80 {
+            s.step(&[]);
+        }
+        let lost = before - hp(&s, target);
+        assert_eq!(lost, damage, "leaving={leaving}");
+    }
+}
+
+#[test]
+fn charging_can_be_saved_on_every_tick() {
+    let (mut s, _, donors) = scene(3, false);
+    let mut copy = Sim::from_save_bytes(&s.save_bytes().unwrap()).unwrap();
+    for tick in 0..200 {
+        let commands = match tick {
+            90 => vec![Command::Stop { id: donors[0] }],
+            120 => vec![Command::Move {
+                id: donors[1],
+                x: Fix::from_int(10),
+                y: Fix::from_int(9),
+            }],
+            150 => vec![Command::Destroy { id: donors[2] }],
+            _ => Vec::new(),
+        };
+        s.step(&commands);
+        copy.step(&commands);
+        let bytes = s.save_bytes().unwrap();
+        assert_eq!(copy.save_bytes().unwrap(), bytes, "{tick}");
+        copy = Sim::from_save_bytes(&bytes).unwrap();
+        assert_eq!(copy.state_hash(), s.state_hash(), "{tick}");
+        s.drain_events();
+        copy.drain_events();
+    }
+}

@@ -1143,15 +1143,18 @@ the ordinary attack cursor. The computer does not charge its coils yet.
 
 The installed `AssaultBolt` reaches 1.83 cells and the trooper's own
 `ElectricBolt` 3, so a trooper with this order walks on until the shorter
-weapon reaches the edge of the coil. A charged shot is the coil's second
+weapon reaches the edge of the coil. A promoted trooper reloads faster
+there too. One still on its way out of a barracks does not count. A charged
+shot is the coil's second
 weapon for its sound and its bolt as well, so the installed coil plays
 `TeslaCoilSuper` and draws the bolt that `IsAlternateColor` asks for.
 
 In a new match a firing Prism Tower borrows the shots of its neighbours.
 The tower type comes from `PrismType` in `[General]`, and the reach of a
 borrowed shot is the range of that type's secondary weapon. A helper is a
-live tower of the same type and owner inside that reach, on a working
-grid, with no reload left and no round still owed. Helpers are picked
+live tower of the same type and owner inside that reach, with no reload
+left and no round still owed. Power is shared by all structures of an
+owner, so a tower that can fire has helpers with power. Helpers are picked
 nearest first, with ties by building id, and at most `PrismSupportMax`
 help. Each helper draws its support beam to the firing tower before the
 firing tower shoots, and it cannot fire for `PrismSupportDelay` ticks.
@@ -1166,6 +1169,12 @@ not switch a defence gun off in this engine. Own buildings need no sight
 to help. What the original game does about a helper with a target of its
 own, and whether it waits for helpers before firing, has not been
 measured.
+
+Helping can cost damage. A tower that could have fired at something of its
+own lends its shot all the same. With two installed towers 6 cells apart,
+one aiming at armour that takes 50% of the shot and the other at a target
+that takes 200%, 600 ticks dealt 2,100 damage instead of 4,200, because the
+first tower took every shot of the second.
 
 All reloads are counted down before any tower fires, so towers that fired
 or helped on one tick are ready together again. With the installed delay

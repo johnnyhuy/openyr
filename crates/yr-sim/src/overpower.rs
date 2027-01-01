@@ -114,7 +114,8 @@ impl Overpower {
 }
 
 /// Troopers currently charging this coil: alive, same owner, ordered at
-/// it, and close enough for their assault weapon to reach its edge. The
+/// it, and close enough for their assault weapon to reach its edge. One
+/// still on its way out of a barracks fires nothing and does not count. The
 /// charge lasts only while they hold that order in reach, so a trooper
 /// who stops, dies or walks away stops counting on the next tick.
 pub(crate) fn donors(units: &[Unit], table: &Overpower, coil: &Building) -> u32 {
@@ -122,6 +123,7 @@ pub(crate) fn donors(units: &[Unit], table: &Overpower, coil: &Building) -> u32 
         .iter()
         .filter(|u| {
             u.hp > 0
+                && !u.walking_out()
                 && u.owner == coil.owner
                 && u.attack == Some(coil.id)
                 && table.assault(u.kind).is_some_and(|w| {

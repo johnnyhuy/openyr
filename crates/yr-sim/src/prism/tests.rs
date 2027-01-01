@@ -404,3 +404,38 @@ fn a_boosted_travelling_shot_can_still_be_saved() {
     let bytes = s.save_bytes().expect("a flying boosted shot saves");
     assert!(Sim::from_save_bytes(&bytes).is_ok());
 }
+
+#[test]
+fn a_support_weapon_that_reaches_too_far_is_ignored() {
+    // Its warhead is unknown, so it is read without the usual checks.
+    for (range, lends) in [("12", true), ("100000", false)] {
+        let support = "[Support]\nDamage=0\nROF=45\nRange=12\nProjectile=BeamP\nWarhead=Dummy";
+        let odd = format!("[Support]\nDamage=0\nROF=45\nRange={range}\nProjectile=BeamP");
+        assert!(RULES.contains(support));
+        let text = RULES.replace(support, &odd);
+        let rules = Rules::load(&IniFile::parse(&text), &IniFile::default());
+        let s = armed(&rules);
+        assert!(s.save_bytes().is_ok(), "{range}");
+        assert_eq!(s.lends_prism_support(), lends, "{range}");
+    }
+}
+
+#[test]
+fn volleys_can_be_saved_on_every_tick() {
+    let (mut s, _) = scene(2, true);
+    let mut copy = Sim::from_save_bytes(&s.save_bytes().unwrap()).unwrap();
+    let mut beams = 0;
+    for tick in 0..140 {
+        s.step(&[]);
+        copy.step(&[]);
+        let bytes = s.save_bytes().unwrap();
+        assert_eq!(copy.save_bytes().unwrap(), bytes, "{tick}");
+        copy = Sim::from_save_bytes(&bytes).unwrap();
+        assert_eq!(copy.state_hash(), s.state_hash(), "{tick}");
+        beams += fired(&mut s).len();
+        copy.drain_events();
+    }
+    // Four volleys of two helpers and the tower that fires. The first one
+    // had left when the scene was ready.
+    assert_eq!(beams, 12);
+}
