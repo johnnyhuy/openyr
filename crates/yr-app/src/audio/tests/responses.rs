@@ -198,6 +198,8 @@ fn retail_entry_and_exit_sound_inventory_decodes_every_variant() {
         "LeaveGrinderSound",
         "EnterBioReactorSound",
         "LeaveBioReactorSound",
+        "UpgradeVeteranSound",
+        "UpgradeEliteSound",
     ] {
         events.insert(rules.value("AudioVisual", key).unwrap());
     }
