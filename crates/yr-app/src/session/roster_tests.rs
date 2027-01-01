@@ -583,6 +583,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             match_rules: older.match_rules,
             measured_steering: true,
             crushing: true,
+            omni_crushing: true,
             nearest_refinery: true,
             explosions: true,
             veterancy: true,

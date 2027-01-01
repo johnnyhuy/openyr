@@ -278,9 +278,25 @@ animation in the installed art is named for a crushed soldier.
 `CrushWarhead` selects ordinary infantry death 2, but its comments describe
 a warhead for absolute damage throughout the code. OpenYR leaves no body.
 
-These parts are not modelled. They are tracked in #1792.
+### Omni crushers (#1792)
 
-- `OmniCrusher` and `OmniCrushResistant` between vehicles, with `TankCrush`.
+The Battle Fortress is the installed type with `OmniCrusher=yes`. The
+installed rules describe it as overriding `Crushable=no` and give the
+`OmniCrushResistant` key precedence over it. In new matches, tracked omni
+crushers also drive through hostile ground vehicles and non-resistant
+infantry. The same rule applies to choosing a route, reserving group stops
+and entering a tile. The simulator uses the existing death and passenger
+escape paths. A vehicle contact uses the crusher's `CrushSound` at the
+victim's position. Infantry keep their own contact sound. The model uses
+the same contact tile as ordinary crushing. The original contact distance,
+passenger outcomes and vehicle sound have not been checked.
+
+The save stores a separate optional omni profile. Matches saved without it
+keep their previous routes, hashes and save bytes, including ordinary
+infantry crushing if it was enabled. Restarting a match carries both
+profile switches independently.
+
+These parts are still tracked in #1792.
 - Crushable walls and fences.
 - Computer players choosing to crush (`AutoCrush` and `Crush=1.8`). Their
   vehicles only crush infantry on a route they already follow.

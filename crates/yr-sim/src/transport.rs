@@ -564,12 +564,16 @@ impl Sim {
     }
 
     fn exit_step(&self, from: Cell, direction: usize) -> Option<Cell> {
+        Self::exit_step_on(self.terrain.as_ref()?, from, direction)
+    }
+
+    fn exit_step_on(terrain: &crate::TerrainGrid, from: Cell, direction: usize) -> Option<Cell> {
         let (dx, dy) = path::DIRS[direction];
         let dest = (
             from.0.checked_add_signed(dx as i16)?,
             from.1.checked_add_signed(dy as i16)?,
         );
-        path::legal_step(self.terrain.as_ref()?.into(), Loco::Foot, from, dest).then_some(dest)
+        path::legal_step(terrain.into(), Loco::Foot, from, dest).then_some(dest)
     }
 
     fn passenger_destination(&self, owner: u8, dest: Cell) -> Option<(Fix, Fix)> {
@@ -737,11 +741,18 @@ impl Sim {
 
     /// A destroyed carrier releases everyone at once. Try separate neighbours
     /// before sharing legal infantry places in a crowded area.
-    pub(super) fn escape_transport(&mut self, id: u32, origin: Cell, facing: u8) {
+    pub(super) fn escape_transport(
+        &mut self,
+        id: u32,
+        origin: Cell,
+        facing: u8,
+        movement_terrain: Option<&crate::TerrainGrid>,
+    ) {
         let group = self.take_passengers(id);
         let Some(owner) = group.first().map(|u| u.owner) else {
             return;
         };
+        let terrain = movement_terrain.or(self.terrain.as_ref());
         let rear = usize::from(facing.wrapping_add(128 + 16) / 32);
         // Index by how many infantry will already be in the cell.
         let mut places = [Vec::new(), Vec::new(), Vec::new()];
@@ -749,11 +760,16 @@ impl Sim {
             // Three eighth-turns spread successive riders around the wreck
             // while visiting every direction without drawing random numbers.
             let direction = (rear + n * 3) % 8;
-            let Some(dest) = self.exit_step(origin, direction) else {
+            let Some(dest) = terrain.and_then(|grid| Self::exit_step_on(grid, origin, direction))
+            else {
                 continue;
             };
             if !self.uses_field_timing() {
-                if self.free_exit(dest) {
+                if self
+                    .units
+                    .iter()
+                    .all(|u| u.loco == Loco::Fly || cell(u) != dest)
+                {
                     places[0].push(centre(dest));
                 }
                 continue;

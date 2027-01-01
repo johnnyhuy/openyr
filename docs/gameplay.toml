@@ -690,7 +690,7 @@ state = "approximate"
 issue = 1783
 groups = ["audio", "combat"]
 target = "yr-app --lib"
-test = "a_crushed_soldier_plays_its_own_cue_from_the_contact_point"
+test = "crush_cues_use_the_soldier_or_the_vehicle_crusher_at_contact"
 
 [[scenario]]
 scope = "A crushed squad leaves no drawn, clickable or selected unit. No installed art is named for a crushed body"
@@ -795,10 +795,34 @@ issue = 1795
 groups = ["combat"]
 
 [[scenario]]
-scope = "OmniCrusher against vehicles, crushable walls and computer players choosing to crush"
+scope = "Crushable walls and computer players choosing to crush"
 state = "missing"
 issue = 1792
 groups = ["movement", "combat"]
+
+[[scenario]]
+scope = "Omni crushers pass through non-resistant hostile infantry and ground vehicles, with the same path and pose after each save"
+state = "approximate"
+issue = 1792
+groups = ["movement", "combat", "save-load"]
+target = "yr-sim --lib"
+test = "an_omni_crusher_crosses_occupied_tiles_without_slowing"
+
+[[scenario]]
+scope = "Resistance and friendly or neutral ownership prevent an omni crush"
+state = "approximate"
+issue = 1792
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "omni_resistance_and_ownership_still_hold_the_tile"
+
+[[scenario]]
+scope = "Passengers from a crushed transport use the existing escape rules with terrain"
+state = "approximate"
+issue = 1792
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_crushed_transport_uses_the_terrain_to_release_its_passenger"
 
 [[scenario]]
 scope = "Infantry scattering out of the way of a vehicle"

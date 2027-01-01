@@ -482,11 +482,13 @@ pub enum Event {
     Died {
         id: u32,
     },
-    /// A vehicle drove over this infantry unit. No weapon was involved.
+    /// A vehicle drove over this unit. No weapon was involved.
     /// Its ordinary `Died` follows on the same tick.
     Crushed {
         id: u32,
         by: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vehicle_crusher: Option<u16>,
         kind: u16,
         x: Fix,
         y: Fix,
@@ -1523,7 +1525,7 @@ impl Sim {
             // hold the tile against the next unit to move.
             let crushed = |e: &Event| matches!(e, Event::Crushed { .. });
             if self.events[seen..].iter().any(crushed) {
-                self.reap_dead();
+                self.reap_dead_with_terrain(terrain);
                 i = self.units.partition_point(|u| u.id <= id);
             } else {
                 i += 1;
@@ -2660,6 +2662,10 @@ impl Sim {
     }
 
     fn reap_dead(&mut self) {
+        self.reap_dead_with_terrain(None);
+    }
+
+    fn reap_dead_with_terrain(&mut self, movement_terrain: Option<&TerrainGrid>) {
         let dead_buildings: Vec<Building> = self
             .buildings
             .iter()
@@ -2700,7 +2706,7 @@ impl Sim {
             self.garrisons.orders.remove(&id);
             self.engineers.orders.remove(&id);
             self.transports.orders.remove(&id);
-            self.escape_transport(id, origin, facing);
+            self.escape_transport(id, origin, facing, movement_terrain);
             self.events.push(Event::Died { id });
             for u in &mut self.units {
                 if u.attack == Some(id) {
