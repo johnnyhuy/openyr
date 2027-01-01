@@ -302,6 +302,7 @@ impl Sim {
         let held = self.mind.held(controller);
         if side == OWNER_NEUTRAL
             || self.mind.holds(target)
+            || self.powers.as_ref().is_some_and(|p| p.covers(target))
             || !(reach.infinite
                 || held < usize::from(reach.capacity)
                 || (ordered && reach.capacity == 1))
@@ -420,14 +421,25 @@ impl Sim {
             }
             // A victim that loses its own controller loses its victims too.
             self.release_minds(victim);
-            let side = if self.side_stands(home) {
-                home
-            } else {
-                OWNER_NEUTRAL
-            };
-            self.change_sides(victim, side);
-            self.events.push(Event::MindReleased { id: victim });
+            self.send_home(victim, home);
         }
+    }
+
+    /// A reactor takes the soldier out of the hands of its controller.
+    /// Returns the side it goes back to once it comes out.
+    pub(crate) fn shelter_mind(&mut self, id: u32) -> Option<u8> {
+        self.mind.links.remove(&id).map(|l| l.home)
+    }
+
+    /// A sheltered soldier came out.
+    pub(crate) fn send_home(&mut self, id: u32, home: u8) {
+        let side = if self.side_stands(home) {
+            home
+        } else {
+            OWNER_NEUTRAL
+        };
+        self.change_sides(id, side);
+        self.events.push(Event::MindReleased { id });
     }
 
     /// An engineer or a setup command gave this to a side for good.
@@ -477,6 +489,8 @@ impl Sim {
         let (old, role) = (self.buildings[i].owner, self.buildings[i].role);
         self.repairs.remove(&id);
         self.cancel_engineers_at(id);
+        let host = self.buildings[i].clone();
+        self.release_support(&host);
         if side == OWNER_PLAYER {
             self.prepare_factory_capture(role, id);
         }

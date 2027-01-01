@@ -2755,6 +2755,13 @@ on 10 to 12 ticks. All 25 random 600-tick seeds and all six 18,000-tick
 installed maps matched commit `8e158723` in every tick hash, event and saved
 byte, including loading snapshots saved by `8e158723`.
 
+## Sight
+
+`Sight` reaches ten cells at most. [ModEnc](https://modenc.renegadeprojects.com/Sight)
+says that a higher value works like ten. In the installed rules that concerns
+the Yuri Clone, which has 12. New matches use the limit. A save keeps the
+numbers it was written with.
+
 ## Mind control (#964)
 
 A weapon whose warhead sets `MindControl=yes` takes its target over and does
@@ -2773,6 +2780,14 @@ its victim for another or loses the power it needs. The victim then goes back
 to its first side. If that side has nothing left at all, the victim becomes
 neutral. An engineer who captures a controlled building keeps it for good,
 and selling one ends its link.
+
+A controlled unit may go into the Grinder of the side that holds it, which
+pays that side and ends the link. A controlled soldier may also sit in a Bio
+Reactor. The controller is free at once, and the soldier goes back to the
+first side on coming out, for whatever reason. The
+[Bio Reactor](https://cnc.fandom.com/wiki/Bio_reactor) and
+[Grinder](https://cnc.fandom.com/wiki/Grinder_(Yuri%27s_Revenge)) pages
+describe both. A controller that enters either one frees its own minds.
 
 ### Keys
 
@@ -2828,11 +2843,15 @@ behaviour.
 - The victim keeps its health, rank, cargo and passengers and forgets its
   orders. Passengers keep their own side, and the carrier can neither load
   nor unload while somebody holds it.
-- A unit at either end of a link enters no building and no transport.
+- A unit at either end of a link enters no transport and takes no place in
+  a building to shoot from.
+- A controlled Bio Reactor lets its soldiers out first. The installed one
+  cannot be taken.
 - A controlled construction vehicle cannot deploy and a controlled yard
   cannot pack up.
 - A unit that walks out of a door, a slave, a refinery with slaves, an
-  occupied building and one under a Force Shield cannot be taken.
+  occupied building and one under a Force Shield cannot be taken. Neither
+  can anything under the Iron Curtain.
 - The overload waits one interval before each hit.
 - A Terrorist or Demolition Truck under control goes off for the side that
   holds it, and its place is free again. An order at the ground is forgotten
@@ -2863,8 +2882,9 @@ without that key `ImmuneToPsionics=` decides. ModEnc describes
 - The separate line positions of the Master Mind (`AlternateFLH`).
 - An IFV with a Yuri Clone or Yuri Prime fires its wave as a single shot.
 - Ranks do not make a wave stronger.
-- Computers use a controller they own, but do not plan Psychic Towers and
-  do not deploy Yuri Clones.
+- Computers use a controller they own, but do not plan Psychic Towers, do
+  not deploy Yuri Clones and do not send a unit they took to the Grinder or
+  the Bio Reactor.
 
 None of this has been compared with a running copy of the original game.
 

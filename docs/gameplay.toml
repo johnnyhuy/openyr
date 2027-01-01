@@ -6654,6 +6654,65 @@ target = "yr-sim --lib"
 test = "a_save_refuses_links_that_cannot_be"
 
 [[scenario]]
+scope = "A held tank in the Grinder pays the side that holds it and ends the link. Not compared with the original"
+state = "approximate"
+issue = 964
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_held_tank_pays_its_holder_in_the_grinder_and_frees_the_place"
+
+[[scenario]]
+scope = "A controller that is ground frees its mind on that tick"
+state = "implemented"
+issue = 964
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_controller_that_is_ground_frees_its_mind_on_that_tick"
+
+[[scenario]]
+scope = "A held soldier in a Bio Reactor frees the controller and comes out on the first side, evacuated, sold or destroyed. Not compared with the original"
+state = "approximate"
+issue = 964
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_held_soldier_in_a_reactor_frees_the_controller_and_comes_out_on_the_old_side"
+
+[[scenario]]
+scope = "A soldier whose first side is gone leaves the Bio Reactor as a neutral"
+state = "implemented"
+issue = 964
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_soldier_whose_side_is_gone_leaves_the_reactor_for_nobody"
+
+[[scenario]]
+scope = "A Bio Reactor that is taken lets its soldiers out and turns others away"
+state = "implemented"
+issue = 964
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_controlled_reactor_lets_its_soldiers_out_and_turns_others_away"
+
+[[scenario]]
+scope = "A save refuses a side to go back to that cannot be"
+state = "implemented"
+issue = 964
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_save_refuses_a_home_that_cannot_be"
+
+[[scenario]]
+scope = "Nobody takes a mind under the Iron Curtain. Not compared with the original"
+state = "approximate"
+issue = 964
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "nobody_takes_a_mind_under_the_iron_curtain"
+
+[[scenario]]
 scope = "A restart keeps whether the saved match has mind control"
 state = "implemented"
 issue = 964

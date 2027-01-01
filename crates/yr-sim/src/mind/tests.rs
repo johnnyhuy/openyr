@@ -2,9 +2,11 @@ use super::*;
 use crate::{terrain::Loco, Command, Fix, Role, TerrainGrid, UnitSpec, OWNER_ENEMY};
 use yr_formats::IniFile;
 
-const KINDS: [&str; 18] = [
+mod houses;
+
+const KINDS: [&str; 20] = [
     "Mind", "Prime", "Tower", "Brain", "Man", "Dog", "Tank", "Bus", "Digger", "Van", "Yard",
-    "Plant", "Barracks", "Vault", "Hut", "Wall", "Mage", "Vest",
+    "Plant", "Barracks", "Vault", "Hut", "Wall", "Mage", "Vest", "Mill", "Well",
 ];
 const MIND: u16 = 0;
 const PRIME: u16 = 1;
@@ -23,6 +25,8 @@ const VAULT: u16 = 13;
 const HUT: u16 = 14;
 const MAGE: u16 = 16;
 const VEST: u16 = 17;
+const MILL: u16 = 18;
+const WELL: u16 = 19;
 const P: u8 = OWNER_PLAYER;
 const E: u8 = OWNER_ENEMY;
 const N: u8 = OWNER_NEUTRAL;

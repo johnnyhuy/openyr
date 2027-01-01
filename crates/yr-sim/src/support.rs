@@ -36,6 +36,10 @@ pub(crate) struct Support {
     /// Infantry inside a bio reactor, by building id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub inside: BTreeMap<u32, Vec<crate::Unit>>,
+    /// The side a soldier in a bio reactor goes back to when it comes out,
+    /// by unit id. Only those who were under mind control have one.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub homes: BTreeMap<u32, u8>,
 }
 
 impl Support {
@@ -47,6 +51,7 @@ impl Support {
             && self.grinders.is_empty()
             && self.orders.is_empty()
             && self.inside.is_empty()
+            && self.homes.is_empty()
     }
 
     pub(crate) fn hash(&self, h: &mut crate::hash::Hasher) {
@@ -101,6 +106,14 @@ impl Support {
                 for u in group {
                     crate::hash::unit(h, u);
                 }
+            }
+        }
+        if !self.homes.is_empty() {
+            h.write_u64(u64::from_be_bytes(*b"SUPHOM01"));
+            h.write_u64(self.homes.len() as u64);
+            for (&id, &side) in &self.homes {
+                h.write_u64(u64::from(id));
+                h.write_u64(u64::from(side));
             }
         }
         if !self.plants.is_empty() {
@@ -311,6 +324,7 @@ impl Sim {
             return;
         };
         for mut u in group {
+            let home = self.support.homes.remove(&u.id);
             let dest = crate::footprint_perimeter(host.cell, host.size)
                 .find(|&cell| self.free_exit(cell))
                 .or_else(|| self.exit_cell(crate::terrain::Loco::Foot, host.cell, host.size));
@@ -325,6 +339,9 @@ impl Sim {
                     building,
                     entered: false,
                 });
+                if let Some(home) = home {
+                    self.send_home(id, home);
+                }
             } else {
                 self.events.push(crate::Event::Died { id: u.id });
             }
@@ -406,6 +423,9 @@ impl Sim {
             }
             if self.support.reactors.contains_key(&host.kind) {
                 let kind = self.units[i].kind;
+                if let Some(home) = self.shelter_mind(id) {
+                    self.support.homes.insert(id, home);
+                }
                 let unit = self.take_inside(i);
                 self.support.inside.entry(building).or_default().push(unit);
                 self.events.push(crate::Event::Absorbed {
@@ -505,6 +525,13 @@ impl Sim {
                 "invalid support occupants",
             )?;
         }
+        require(
+            self.support.homes.iter().all(|(id, &side)| {
+                let mut inside = self.support.inside.values().flatten();
+                inside.any(|u| u.id == *id && u.owner != side)
+            }),
+            "invalid side to go back to",
+        )?;
         for r in self.support.reactors.values() {
             require(
                 (1..=16).contains(&r.capacity)

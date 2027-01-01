@@ -301,6 +301,8 @@ pub const TICKS_PER_SEC: u64 = 15;
 const PLAYER: u8 = yr_sim::OWNER_PLAYER;
 const ENEMY: u8 = yr_sim::OWNER_ENEMY;
 const NEUTRAL: u8 = yr_sim::OWNER_NEUTRAL;
+/// Ten cells is as far as `Sight` reaches. A higher value works like ten.
+const MAX_RULES_SIGHT: i64 = 10;
 
 /// Effective starts for `[Waypoints]` keys 0 through 7, in index order.
 pub fn start_waypoints(map: &MapFile) -> Vec<(u16, u16)> {
@@ -1961,11 +1963,7 @@ fn setup_profile(
         sim.enable_exploration_with_geometry(
             sight
                 .into_iter()
-                .map(|n| {
-                    n.unwrap_or(0)
-                        .clamp(0, i64::from(yr_sim::exploration::MAX_SIGHT))
-                        as u8
-                })
+                .map(|n| n.unwrap_or(0).clamp(0, MAX_RULES_SIGHT) as u8)
                 .collect(),
             geometry,
         );

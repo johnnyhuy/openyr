@@ -746,13 +746,15 @@ elite, or gain one, so no other difference between the two tables is refused.
 
 New matches store a support table with the purifier bonus, factory
 plant shares, cloning, grinder and bio reactor kinds, the `Soylent`
-values, pending entry orders and the infantry inside each reactor.
+values, pending entry orders, the infantry inside each reactor and,
+for those who came in under mind control, the side they go back to.
 The table is left out of the save while it is empty, is in the state
 hash only when it is present, with its own hash tags, and is checked
 on loading. The setup fingerprint clears it, so a match restarted
 from an older save keeps its old behaviour and bytes. Entry orders
 and reactor occupants follow the same one-place rule as garrisons. A
-unit appears once, on the ground or inside a reactor.
+unit appears once, on the ground or inside a reactor. A side to go
+back to needs a soldier inside who belongs to another side.
 
 ## Building occupants
 

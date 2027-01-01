@@ -59,6 +59,9 @@ fn retail_yuri_clone_is_trained_and_holds_one_mind() {
     let root = dir.to_str().unwrap();
     let country = Country::Yuri;
     let (mut s, yuri, mut audio, capture) = build_infantry(root, country, "YURI", "NAPSIS", false);
+    // The rules give the clone 12, and no sight reaches further than ten.
+    let kind = usize::from(unit(&s, yuri).kind);
+    assert_eq!(s.sim.exploration_sight().unwrap()[kind], 10);
     // Another clone is immune. It stays what it is while the first one waits.
     let clone = enemy(&mut s, yuri, "YURI", 1);
     run(&mut s, &mut audio, &[], 30);
