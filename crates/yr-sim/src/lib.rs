@@ -855,6 +855,8 @@ pub struct Sim {
     /// nearer patch cannot be reached.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     reachable_ore: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ore_purifiers: Option<harvest::OrePurifiers>,
     #[serde(default, skip_serializing_if = "garrison::Garrisons::empty")]
     garrisons: garrison::Garrisons,
     #[serde(default, skip_serializing_if = "engineer::Engineers::empty")]
@@ -956,6 +958,7 @@ impl Sim {
             exploration: None,
             vehicle_turn_rates: None,
             reachable_ore: false,
+            ore_purifiers: None,
             garrisons: Default::default(),
             engineers: Default::default(),
             transports: Default::default(),
@@ -1788,8 +1791,9 @@ impl Sim {
                         left -= 1;
                         self.units[i].harvest = Harvest::Unloading(left);
                     } else {
-                        let value = self.units[i].cargo;
-                        let economy = self.economies.entry(self.units[i].owner).or_default();
+                        let owner = self.units[i].owner;
+                        let value = self.ore_delivery_value(owner, self.units[i].cargo);
+                        let economy = self.economies.entry(owner).or_default();
                         economy.add_credits(value);
                         self.units[i].cargo = 0;
                         self.units[i].bails = 0;

@@ -3738,6 +3738,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       computer substitute income cap each owner's balance at 2,147,483,647.
       Authored tests verify the full delivery, reload and continuation
       (`docs/formats/save.md`).
+- [x] Pay each owner's Ore Purifier bonus on delivery (#1847).
+      Authored checks cover stacked bonuses, low power, ownership transfer,
+      sale, destruction and save/reload. Earlier matches restart with their
+      original rules. Factory Plant, Cloning Vat, Grinder and ExtraPower
+      remain open, as do retail comparison and virtual AI purifiers
+      (`docs/formats/rules.md`).
 - [x] Save the computer's chosen ore deposit during an active trip (#1840).
       Authored checks save through travel, loading and unloading. Exhaustion
       and refinery loss clear the choice when the miner goes idle

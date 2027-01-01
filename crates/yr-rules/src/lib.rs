@@ -150,6 +150,8 @@ pub struct TechnoType {
     pub factory: Option<String>,
     /// `Harvester=`: gathers ore/gems for a refinery.
     pub harvester: Option<bool>,
+    /// `OrePurifier=`: increases the credits from its owner's deliveries.
+    pub ore_purifier: Option<bool>,
     pub selectable: Option<bool>,
     pub invisible_in_game: Option<bool>,
     pub occupy_pip: Option<String>,
@@ -707,6 +709,8 @@ pub struct Globals {
     pub max_low_power_production_speed: Option<Decimal>,
     pub wall_build_speed_coefficient: Option<Decimal>,
     pub refund_percent: Option<Decimal>,
+    /// Fraction of a delivery added for each owned Ore Purifier.
+    pub purifier_bonus: Option<Decimal>,
     pub repair_percent: Option<Decimal>,
     pub repair_rate: Option<Decimal>,
     /// Delay in game minutes between passenger exits, from `[Unload] Rate`.
@@ -1332,6 +1336,7 @@ fn load_techno(
         unsellable: sec.and_then(|x| x.get_bool("Unsellable")),
         factory: string(sec, "Factory"),
         harvester: sec.and_then(|x| x.get_bool("Harvester")),
+        ore_purifier: sec.and_then(|x| x.get_bool("OrePurifier")),
         selectable: sec.and_then(|s| s.get_bool("Selectable")),
         invisible_in_game: sec.and_then(|s| s.get_bool("InvisibleInGame")),
         occupy_pip: reference(sec, "OccupyPip"),
@@ -1681,6 +1686,7 @@ fn load_globals(rules: &IniFile) -> Globals {
         max_low_power_production_speed: dec(g, "MaxLowPowerProductionSpeed"),
         wall_build_speed_coefficient: dec(g, "WallBuildSpeedCoefficient"),
         refund_percent: dec(g, "RefundPercent"),
+        purifier_bonus: dec(g, "PurifierBonus"),
         repair_percent: dec(g, "RepairPercent"),
         repair_rate: dec(g, "RepairRate"),
         unload_rate: dec(rules.section("Unload"), "Rate"),

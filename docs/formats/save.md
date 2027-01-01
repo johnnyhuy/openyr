@@ -342,9 +342,14 @@ but, as before, do not participate in the authoritative state hash.
 Owner credit balances accept 0 through 2,147,483,647. Harvester deliveries
 and the computer's substitute refinery income use the same upper bound as
 production refunds (#1832). A delivery clears the cargo, and its event
-records the cargo value and the capped balance. An award that stays within
-range retains its earlier result. The bound and fields in the save format
-stay the same.
+records the award with any Ore Purifier bonus and the capped balance.
+
+A match with Ore Purifiers stores an optional `ore_purifiers` table
+containing the building kind IDs and the positive bonus in millionths
+(#1847). The table affects the simulation hash and stays out of the setup
+fingerprint. Old saves omit it, keep their delivery values and retain
+that behavior on restart. A reader from before the feature rejects a
+snapshot containing the new table.
 
 AI builds with a mobile `PROC` alternative store the unit kind tags by
 prerequisite group index (#739). The optional field participates in the

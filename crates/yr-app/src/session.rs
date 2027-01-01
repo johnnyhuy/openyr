@@ -889,6 +889,7 @@ pub struct SetupMode {
     crushing: bool,
     omni_crushing: bool,
     nearest_refinery: bool,
+    ore_purifiers: bool,
     explosions: bool,
     veterancy: bool,
     rank_bonuses: bool,
@@ -922,6 +923,7 @@ impl From<MatchRules> for SetupMode {
             crushing: true,
             omni_crushing: true,
             nearest_refinery: true,
+            ore_purifiers: true,
             explosions: true,
             veterancy: true,
             rank_bonuses: true,
@@ -1010,6 +1012,7 @@ pub(crate) fn load_with_setup(
         crushing: mode.crushing,
         omni_crushing: mode.omni_crushing,
         nearest_refinery: mode.nearest_refinery,
+        ore_purifiers: mode.ore_purifiers,
         explosions: mode.explosions,
         veterancy: mode.veterancy,
         rank_bonuses: mode.rank_bonuses,
@@ -1205,6 +1208,7 @@ pub fn setup(
             crushing: true,
             omni_crushing: true,
             nearest_refinery: true,
+            ore_purifiers: true,
             explosions: true,
             veterancy: true,
             rank_bonuses: true,
@@ -1319,6 +1323,7 @@ struct MatchSetup<'a> {
     crushing: bool,
     omni_crushing: bool,
     nearest_refinery: bool,
+    ore_purifiers: bool,
     explosions: bool,
     veterancy: bool,
     rank_bonuses: bool,
@@ -1364,6 +1369,7 @@ fn setup_profile(
         crushing,
         omni_crushing,
         nearest_refinery,
+        ore_purifiers,
         explosions,
         veterancy,
         rank_bonuses,
@@ -1899,6 +1905,9 @@ fn setup_profile(
         }
         if build_limits {
             sim.configure_build_limits(&kinds, rules);
+        }
+        if ore_purifiers {
+            sim.configure_ore_purifiers(&kinds, rules);
         }
     }
     let sight: Vec<_> = kinds
@@ -2893,6 +2902,7 @@ impl Session {
                 crushing: self.sim.crushes_infantry(),
                 omni_crushing: self.sim.crushes_with_omni_crushers(),
                 nearest_refinery: self.sim.uses_nearest_refinery(),
+                ore_purifiers: self.sim.uses_ore_purifiers(),
                 explosions: self.sim.explodes_on_death(),
                 veterancy: self.sim.promotes_units(),
                 rank_bonuses: self.sim.grants_rank_bonuses(),
@@ -4575,6 +4585,51 @@ pub(crate) mod save_tests {
             assert_eq!(restored.sim.uses_nearest_refinery(), current);
             assert_eq!(restored.restart_mode().nearest_refinery, current);
         }
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_ore_purifier_rules() {
+        assert!(SetupMode::from(MatchRules::Current).ore_purifiers);
+        let rules = Rules::load(
+            &IniFile::parse("[General]\nPurifierBonus=.25\n[BuildingTypes]\n0=PURIFIER\n[PURIFIER]\nOrePurifier=yes"),
+            &Default::default(),
+        );
+        let fresh_session = || {
+            let mut session = fresh("GI", 200, None);
+            session.kinds.push("PURIFIER".into());
+            session.sim.set_field_timing(vec![5]);
+            session.sim.enable_yard_turns([]);
+            session.setup_hash =
+                setup_fingerprint(&session.sim, &session.buildables, &session.kinds, &[]).unwrap();
+            session
+        };
+        let old = fresh_session();
+        let mut current = fresh_session();
+        current.sim.configure_ore_purifiers(&current.kinds, &rules);
+        assert_eq!(
+            old.sim.setup_fingerprint_bytes().unwrap(),
+            current.sim.setup_fingerprint_bytes().unwrap(),
+        );
+        for (source, enabled) in [(&old, false), (&current, true)] {
+            let mut destination = fresh_session();
+            if !enabled {
+                destination
+                    .sim
+                    .configure_ore_purifiers(&destination.kinds, &rules);
+            }
+            let saved = crate::snapshot::encode(source).unwrap();
+            assert_eq!(
+                String::from_utf8_lossy(&saved).contains("\"ore_purifiers\""),
+                enabled
+            );
+            crate::snapshot::restore(&mut destination, &saved).unwrap();
+            assert_eq!(destination.sim.uses_ore_purifiers(), enabled);
+            assert_eq!(destination.restart_mode().ore_purifiers, enabled);
+            assert_eq!(crate::snapshot::encode(&destination).unwrap(), saved);
+        }
+        println!(
+            "Pre-purifier and purifier saves reload byte for byte and keep their restart rules."
+        );
     }
 
     #[test]

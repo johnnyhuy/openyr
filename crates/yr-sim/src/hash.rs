@@ -441,6 +441,9 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
             h.write_u64(source);
         }
     }
+    if let Some(purifiers) = &sim.ore_purifiers {
+        purifiers.hash(&mut h);
+    }
     sim.crushing.hash(&mut h);
     sim.explosions.hash(&mut h);
     sim.veterancy.hash(&mut h);

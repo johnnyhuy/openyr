@@ -1,5 +1,11 @@
 //! Manual orders and the automatic gathering loop share one destination.
-use crate::{garrison, Harvest, PlayerSight, Role, Sim, Unit, OWNER_PLAYER};
+use crate::{
+    garrison, hash::Hasher, save, Harvest, PlayerSight, Role, Sim, Unit, OWNER_NEUTRAL,
+    OWNER_PLAYER,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use yr_rules::{Decimal, Rules, TechnoKind};
 
 #[cfg(test)]
 mod reachable_tests;
@@ -7,6 +13,32 @@ mod reachable_tests;
 mod refinery_tests;
 #[cfg(test)]
 mod tests;
+
+/// Resolved per-match rules. Older saves omit the table.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct OrePurifiers {
+    kinds: BTreeSet<u16>,
+    bonus: Decimal,
+}
+
+impl OrePurifiers {
+    pub(super) fn hash(&self, h: &mut Hasher) {
+        h.write_u64(u64::from_be_bytes(*b"OREPUR01"));
+        h.write_i64(self.bonus.units());
+        h.write_u64(self.kinds.len() as u64);
+        for &kind in &self.kinds {
+            h.write_u64(kind.into());
+        }
+    }
+
+    pub(super) fn validate(&self, legacy: bool) -> Result<(), save::SaveError> {
+        save::require(
+            !legacy && !self.kinds.is_empty() && self.bonus > Decimal::ZERO,
+            "invalid ore purifier rules",
+        )
+    }
+}
 
 impl Unit {
     pub(super) fn finish_harvest(&mut self) {
@@ -28,6 +60,60 @@ impl Unit {
 pub(crate) const ORE_WAIT_TICKS: u32 = 150;
 
 impl Sim {
+    /// Seat the Yuri's Revenge delivery bonus after the setup fingerprint.
+    pub fn configure_ore_purifiers(&mut self, kinds: &[String], rules: &Rules) {
+        self.ore_purifiers = None;
+        let Some(bonus) = rules.globals.purifier_bonus.filter(|&b| b > Decimal::ZERO) else {
+            return;
+        };
+        if self.uses_legacy_kernels() {
+            return;
+        }
+        let kinds: BTreeSet<_> = kinds
+            .iter()
+            .enumerate()
+            .filter(|(_, id)| {
+                rules.techno(id).is_some_and(|ty| {
+                    ty.kind == TechnoKind::Building && ty.ore_purifier == Some(true)
+                })
+            })
+            .filter_map(|(i, _)| u16::try_from(i).ok())
+            .collect();
+        if !kinds.is_empty() {
+            self.ore_purifiers = Some(OrePurifiers { kinds, bonus });
+        }
+    }
+
+    pub fn uses_ore_purifiers(&self) -> bool {
+        self.ore_purifiers.is_some()
+    }
+
+    pub(super) fn ore_delivery_value(&self, owner: u8, cargo: i64) -> i64 {
+        let Some(purifiers) = &self.ore_purifiers else {
+            return cargo;
+        };
+        if owner == OWNER_NEUTRAL {
+            return cargo;
+        }
+        // Yuri's Revenge keeps the bonus in low power. Count the owner and
+        // live structures at payout so a capture or loss needs no cached update.
+        let count = self
+            .buildings
+            .iter()
+            .filter(|b| {
+                b.owner == owner
+                    && b.hp > 0
+                    && b.packing.is_none()
+                    && purifiers.kinds.contains(&b.kind)
+            })
+            .count();
+        // Cargo fits i32 and the building count fits the u32 ID space.
+        let cargo = i128::from(cargo);
+        let bonus = cargo * count as i128 * i128::from(purifiers.bonus.units())
+            / i128::from(Decimal::ONE.units());
+        (cargo + bonus).min(i128::from(save::MAX_STAT)) as i64
+    }
+
     /// Send gatherers to ore they can reach in new matches. Older saves
     /// omit the flag and keep choosing by distance alone.
     pub fn enable_reachable_ore(&mut self) {

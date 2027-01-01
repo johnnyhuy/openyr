@@ -102,6 +102,7 @@ impl Sim {
         setup.force_shield = Default::default();
         setup.build_limits = Default::default();
         setup.reachable_ore = false;
+        setup.ore_purifiers = None;
         for unit in &mut setup.units {
             unit.rack = None;
             unit.burst = None;
@@ -638,6 +639,9 @@ impl Sim {
         self.overpower.validate()?;
         self.validate_force_shield()?;
         self.validate_build_limits()?;
+        if let Some(purifiers) = &self.ore_purifiers {
+            purifiers.validate(self.uses_legacy_kernels())?;
+        }
         self.validate_splits()?;
         for (&id, job) in &self.repairs {
             let b = self.buildings.iter().find(|b| {

@@ -1972,6 +1972,25 @@ walk on a voluntary exit. Civilian buildings also use it when
 [damage forces people out](#damage-and-garrisons). Building removal
 and matches without field timing keep their immediate placement rules.
 
+## Ore Purifiers
+
+In new Yuri's Revenge matches, every live building with `OrePurifier=yes`
+adds its owner's `[General] PurifierBonus` fraction to each of that owner's
+harvester deliveries (#1847). A 500-credit load with two purifiers and a
+25% bonus pays 750 credits. OpenYR sums the fractions before truncating
+to whole credits and caps the award and the resulting balance at the
+save limit. Cargo and storage capacity are unchanged. The same payout
+code handles slaves unloading at a deployed slave miner.
+
+The sim counts buildings when it pays the credits. Low power leaves
+purifiers active in Yuri's Revenge. Sale, destruction and capture change
+the count on subsequent payouts. A packing structure and a neutral
+purifier do not contribute. A missing or nonpositive bonus leaves
+deliveries as they were. This slice covers built purifiers. Virtual AI
+purifiers and retail rounding still need verification.
+
+[OrePurifier and power behavior](https://modenc.renegadeprojects.com/OrePurifier)
+
 ## Harvester docking
 
 The retail `GAREFN` art foundation is 4x3. Testing adjacency to the

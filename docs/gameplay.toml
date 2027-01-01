@@ -4422,6 +4422,22 @@ target = "yr-app --lib"
 test = "front_saved_version_keeps_the_full_number_with_wide_glyphs"
 
 [[scenario]]
+scope = "Live Ore Purifiers add credits at delivery, including at low power and after a capture, sale, or loss"
+state = "implemented"
+issue = 1847
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "ore_purifiers_follow_ownership_and_available_buildings_at_unload"
+
+[[scenario]]
+scope = "Pre-purifier and purifier saves round trip and retain the delivery rules on restart"
+state = "implemented"
+issue = 1847
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_the_saved_ore_purifier_rules"
+
+[[scenario]]
 scope = "A loaded harvester picks the nearer refinery, keeps that choice while driving and survives reloads. Nearest-first is an assumption not yet compared with the original game"
 state = "approximate"
 issue = 1789
