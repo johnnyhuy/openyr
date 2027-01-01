@@ -106,6 +106,9 @@ pub struct TechnoType {
     pub power: Option<i64>,
     /// Powered weapons require a functioning grid even if the site drains no power.
     pub powered: Option<bool>,
+    /// `Overpowerable=yes`: troopers with an electric assault weapon can
+    /// charge this building instead of hurting it.
+    pub overpowerable: Option<bool>,
     pub armor: Option<Armor>,
     pub cost: Option<i64>,
     /// `BuildLimit=`: positive caps owned plus queued, negative caps match
@@ -1292,6 +1295,7 @@ fn load_techno(
         strength: int(sec, "Strength"),
         power: int(sec, "Power"),
         powered: sec.and_then(|s| s.get_bool("Powered")),
+        overpowerable: sec.and_then(|s| s.get_bool("Overpowerable")),
         armor: armor.flatten(),
         cost: int(sec, "Cost"),
         build_limit: int(sec, "BuildLimit"),

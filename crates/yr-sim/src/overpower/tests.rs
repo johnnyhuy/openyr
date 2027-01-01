@@ -1,0 +1,247 @@
+use super::*;
+use crate::{terrain::Loco, Command, Fix, Role, TerrainGrid, OWNER_ENEMY, OWNER_PLAYER};
+use yr_formats::IniFile;
+
+// Coil bolt 200 at 7 cells, charged bolt 300 at 8, trooper assault 10 at
+// 1.83 cells with an electric assault warhead that would hurt the coil's
+// armour if it ever dealt damage.
+const RULES: &str = "[BuildingTypes]\n0=Coil\n1=Plant\n[InfantryTypes]\n0=Trooper\n1=Target\n\
+    [Coil]\nPrimary=Bolt\nSecondary=OPBolt\nPowered=yes\nOverpowerable=yes\n\
+    [Plant]\n[Trooper]\nPrimary=TroopBolt\nSecondary=Assault\n[Target]\n\
+    [Bolt]\nDamage=200\nROF=80\nRange=7\nProjectile=BeamP\nWarhead=BeamWH\nIsElectricBolt=yes\n\
+    [OPBolt]\nDamage=300\nROF=80\nRange=8\nProjectile=BeamP\nWarhead=BeamWH\nIsElectricBolt=yes\nReport=TeslaCoilSuper\n\
+    [TroopBolt]\nDamage=50\nROF=60\nRange=4\nProjectile=BeamP\nWarhead=BeamWH\nIsElectricBolt=yes\n\
+    [Assault]\nDamage=10\nROF=25\nRange=1.83\nProjectile=BeamP\nWarhead=AssaultWH\nIsElectricBolt=yes\nReport=TeslaTroopRechargeCoil\n\
+    [BeamP]\nInviso=yes\n[BeamWH]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n\
+    [AssaultWH]\nElectricAssault=yes\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%";
+
+fn rules() -> Rules {
+    Rules::load(&IniFile::parse(RULES), &IniFile::default())
+}
+
+fn site(kind: u16, x: u16, y: u16, owner: u8, power: i64) -> Command {
+    Command::PlaceBuilding {
+        kind,
+        x,
+        y,
+        w: 3,
+        h: 3,
+        hp: 100_000,
+        armor: 0,
+        power,
+        owner,
+        role: Role::Combat,
+    }
+}
+
+fn spawn(s: &mut Sim, kind: u16, x: i32, y: i32, owner: u8) -> u32 {
+    spawn_armed(s, kind, x, y, owner, None)
+}
+
+fn spawn_armed(
+    s: &mut Sim,
+    kind: u16,
+    x: i32,
+    y: i32,
+    owner: u8,
+    weapon: Option<crate::WeaponSpec>,
+) -> u32 {
+    let id = s.next_id_peek();
+    s.step(&[
+        Command::Spawn {
+            kind,
+            x: Fix::from_int(x),
+            y: Fix::from_int(y),
+            loco: Loco::Foot,
+            speed: Fix::ZERO,
+            hp: 100_000,
+            armor: 0,
+            weapon,
+        },
+        Command::AssignOwner { id, owner },
+    ]);
+    s.drain_events();
+    id
+}
+
+/// Coil at (20,8) owned by the player, `troopers` charging it from the
+/// west, one plant when `powered`, and an enemy target east at x=29.
+/// Building ids are 1 coil, 2 plant, then troopers, then the target unit.
+fn scene(troopers: usize, powered: bool) -> (Sim, u32, Vec<u32>) {
+    let rules = rules();
+    let kinds = ["Coil", "Plant", "Trooper", "Target"].map(str::to_owned);
+    let mut s = Sim::new(17);
+    s.set_terrain(TerrainGrid::new(0, 0, 64, 64));
+    s.configure_target_rules(&kinds, &rules);
+    s.configure_defences(&kinds, &rules);
+    s.configure_overpower(&kinds, &rules);
+    let mut cmds = vec![site(0, 20, 8, OWNER_PLAYER, -75)];
+    if powered {
+        cmds.push(site(1, 2, 2, OWNER_PLAYER, 100_000));
+    }
+    s.step(&cmds);
+    s.drain_events();
+    let mut donors = Vec::new();
+    for &(x, y) in &[(19, 9), (19, 8), (19, 10)][..troopers] {
+        donors.push(spawn(&mut s, 2, x, y, OWNER_PLAYER));
+    }
+    for &id in &donors {
+        s.step(&[Command::Attack { id, target: 1 }]);
+    }
+    s.drain_events();
+    let target = spawn(&mut s, 3, 29, 9, OWNER_ENEMY);
+    (s, target, donors)
+}
+
+fn hp(s: &Sim, id: u32) -> i64 {
+    s.units().iter().find(|u| u.id == id).unwrap().hp
+}
+
+fn coil_hp(s: &Sim) -> i64 {
+    s.buildings().iter().find(|b| b.id == 1).unwrap().hp
+}
+
+fn fired(s: &mut Sim) -> Vec<(u32, u32, bool)> {
+    s.drain_events()
+        .into_iter()
+        .filter_map(|e| match e {
+            crate::Event::Fired {
+                shooter,
+                target,
+                secondary,
+                ..
+            } => Some((shooter, target, secondary)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn one_two_and_three_troopers_on_powered_and_unpowered_coils() {
+    // (troopers, powered, expected damage of the coil's first shot)
+    for (troopers, powered, damage) in [
+        (0, true, 200),
+        (1, true, 300),
+        (2, true, 300),
+        (3, true, 300),
+        (0, false, 0),
+        (1, false, 0),
+        (2, false, 200),
+        (3, false, 300),
+    ] {
+        let (mut s, target, _) = scene(troopers, powered);
+        assert_eq!(
+            hp(&s, target),
+            100_000 - damage,
+            "{troopers} troopers, powered={powered}"
+        );
+        assert_eq!(coil_hp(&s), 100_000, "charging never hurts the coil");
+        let _ = fired(&mut s);
+    }
+}
+
+#[test]
+fn charging_beams_repeat_and_the_coil_reverts_when_troopers_stop_or_die() {
+    let (mut s, target, donors) = scene(1, true);
+    assert!(s.can_charge_coil(donors[0], 1));
+    let mut shots = fired(&mut s);
+    for _ in 0..30 {
+        s.step(&[]);
+        shots.extend(fired(&mut s));
+        if shots.contains(&(donors[0], 1, true)) {
+            break;
+        }
+    }
+    assert!(
+        shots.contains(&(donors[0], 1, true)),
+        "trooper beams at its coil: {shots:?}"
+    );
+    assert_eq!(hp(&s, target), 100_000 - 300);
+    // Stop the trooper. After the coil's reload it is back to 200.
+    s.step(&[Command::Stop { id: donors[0] }]);
+    let _ = fired(&mut s);
+    let before = hp(&s, target);
+    for _ in 0..82 {
+        s.step(&[]);
+    }
+    let _ = fired(&mut s);
+    assert_eq!(
+        hp(&s, target),
+        before - 200,
+        "uncharged coil fires its own bolt"
+    );
+    // Charge again, then kill the trooper mid-charge.
+    s.step(&[Command::Attack {
+        id: donors[0],
+        target: 1,
+    }]);
+    let _ = fired(&mut s);
+    s.step(&[Command::Destroy { id: donors[0] }]);
+    let _ = fired(&mut s);
+    let before = hp(&s, target);
+    for _ in 0..82 {
+        s.step(&[]);
+    }
+    assert_eq!(hp(&s, target), before - 200, "dead trooper charges nothing");
+    assert_eq!(coil_hp(&s), 100_000);
+}
+
+#[test]
+fn an_enemy_trooper_on_your_coil_still_hurts_it() {
+    let rules = rules();
+    let kinds = ["Coil", "Plant", "Trooper", "Target"].map(str::to_owned);
+    let mut s = Sim::new(17);
+    s.set_terrain(TerrainGrid::new(0, 0, 64, 64));
+    s.configure_target_rules(&kinds, &rules);
+    s.configure_defences(&kinds, &rules);
+    s.configure_overpower(&kinds, &rules);
+    s.step(&[
+        site(0, 20, 8, OWNER_PLAYER, -75),
+        site(1, 2, 2, OWNER_PLAYER, 100_000),
+    ]);
+    s.drain_events();
+    let bolt = crate::WeaponSpec::from_rules(&rules, "TroopBolt").unwrap();
+    let enemy = spawn_armed(&mut s, 2, 24, 9, OWNER_ENEMY, Some(bolt));
+    s.step(&[Command::Attack {
+        id: enemy,
+        target: 1,
+    }]);
+    for _ in 0..70 {
+        s.step(&[]);
+        if coil_hp(&s) < 100_000 {
+            break;
+        }
+    }
+    assert!(coil_hp(&s) < 100_000, "enemy bolt damages the coil");
+    assert!(!s.can_charge_coil(enemy, 1));
+}
+
+#[test]
+fn old_matches_without_the_table_keep_coils_on_grid_power() {
+    let rules = rules();
+    let kinds = ["Coil", "Plant", "Trooper", "Target"].map(str::to_owned);
+    let mut s = Sim::new(17);
+    s.set_terrain(TerrainGrid::new(0, 0, 64, 64));
+    s.configure_target_rules(&kinds, &rules);
+    s.configure_defences(&kinds, &rules);
+    assert!(!s.charges_coils());
+    let bytes = s.save_bytes().unwrap();
+    assert!(!String::from_utf8_lossy(&bytes).contains("overpower"));
+    let mut armed = s.clone();
+    armed.configure_overpower(&kinds, &rules);
+    assert!(armed.charges_coils());
+    assert_eq!(
+        s.setup_fingerprint_bytes().unwrap(),
+        armed.setup_fingerprint_bytes().unwrap()
+    );
+    // A save on any tick continues exactly with donors mid-charge.
+    let (mut s, _, _) = scene(2, false);
+    let bytes = s.save_bytes().unwrap();
+    let mut copy = Sim::from_save_bytes(&bytes).unwrap();
+    for _ in 0..90 {
+        s.step(&[]);
+        copy.step(&[]);
+        assert_eq!(s.state_hash(), copy.state_hash());
+        assert_eq!(s.drain_events(), copy.drain_events());
+    }
+}

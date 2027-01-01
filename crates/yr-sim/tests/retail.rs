@@ -2375,3 +2375,117 @@ fn retail_prism_towers_combine_their_shots() {
         assert_eq!(beams, helpers, "{helpers} helper beams");
     }
 }
+
+#[test]
+fn retail_tesla_troopers_charge_a_tesla_coil() {
+    use yr_sim::{terrain::Loco, Role, TerrainGrid, OWNER_ENEMY, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    assert_eq!(rules.techno("TESLA").unwrap().overpowerable, Some(true));
+    let assault = rules.techno("SHK").unwrap().secondary.clone().unwrap();
+    let warhead = rules
+        .weapons
+        .get(&assault)
+        .unwrap()
+        .warhead
+        .clone()
+        .unwrap();
+    assert_eq!(
+        rules.warheads.get(&warhead).unwrap().electric_assault,
+        Some(true)
+    );
+    let kinds: Vec<_> = rules.technos().map(|t| t.id.clone()).collect();
+    let index = |id: &str| kinds.iter().position(|s| s == id).unwrap() as u16;
+    let site = |kind, x, owner| Command::PlaceBuilding {
+        kind,
+        x,
+        y: 8,
+        w: 2,
+        h: 2,
+        hp: 100_000,
+        armor: 0,
+        power: rules
+            .techno(&kinds[kind as usize])
+            .unwrap()
+            .power
+            .unwrap_or(0),
+        owner,
+        role: Role::Combat,
+    };
+    let normal = WeaponSpec::from_rules(&rules, "CoilBolt")
+        .unwrap()
+        .damage_against(0);
+    let charged = WeaponSpec::from_rules(&rules, "OPCoilBolt")
+        .unwrap()
+        .damage_against(0);
+    assert!(charged > normal);
+    for (trooper, expected) in [(false, normal), (true, charged)] {
+        let mut sim = Sim::new(42);
+        sim.set_terrain(TerrainGrid::new(0, 0, 64, 64));
+        sim.configure_target_rules(&kinds, &rules);
+        sim.configure_defences(&kinds, &rules);
+        sim.configure_overpower(&kinds, &rules);
+        assert!(sim.charges_coils());
+        sim.step(&[
+            site(index("TESLA"), 20, OWNER_PLAYER),
+            site(index("GAPOWR"), 2, OWNER_PLAYER),
+        ]);
+        sim.drain_events();
+        if trooper {
+            let id = sim.next_id_peek();
+            sim.step(&[
+                Command::Spawn {
+                    kind: index("SHK"),
+                    x: Fix::from_int(19),
+                    y: Fix::from_int(9),
+                    loco: Loco::Foot,
+                    speed: Fix::ZERO,
+                    hp: 100_000,
+                    armor: 0,
+                    weapon: None,
+                },
+                Command::AssignOwner {
+                    id,
+                    owner: OWNER_PLAYER,
+                },
+                Command::Attack { id, target: 1 },
+            ]);
+            sim.drain_events();
+            assert!(sim.can_charge_coil(id, 1));
+        }
+        let target = sim.next_id_peek();
+        sim.step(&[
+            Command::Spawn {
+                kind: index("MTNK"),
+                x: Fix::from_int(29),
+                y: Fix::from_int(9),
+                loco: Loco::Track,
+                speed: Fix::ZERO,
+                hp: 100_000,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id: target,
+                owner: OWNER_ENEMY,
+            },
+        ]);
+        assert_eq!(
+            sim.units().last().unwrap().hp,
+            100_000 - expected,
+            "trooper={trooper}"
+        );
+        assert_eq!(
+            sim.buildings()[0].hp,
+            100_000,
+            "charging never hurts the coil"
+        );
+    }
+}

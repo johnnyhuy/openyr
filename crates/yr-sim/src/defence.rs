@@ -535,9 +535,18 @@ impl Sim {
             .filter(|b| b.owner == OWNER_PLAYER)
             .is_some_and(|b| {
                 self.defences.guns.get(&b.kind).is_some_and(|gun| {
-                    (!gun.powered || self.grid_online(b.owner))
+                    let grid_online = !gun.powered || self.grid_online(b.owner);
+                    let (weapon, online) = crate::overpower::effective(
+                        &self.units,
+                        &self.overpower,
+                        b,
+                        gun.weapon,
+                        grid_online,
+                    );
+                    let gun = Gun { weapon, ..*gun };
+                    online
                         && self
-                            .defence_shot(b, gun, self.spin_of(id), Some(target))
+                            .defence_shot(b, &gun, self.spin_of(id), Some(target))
                             .is_some()
                 })
             })
@@ -629,9 +638,18 @@ impl Sim {
                 self.defences.active.insert(b.id, state);
                 continue;
             }
-            if gun.powered
-                && !*grid[usize::from(b.owner)].get_or_insert_with(|| self.grid_online(b.owner))
-            {
+            let grid_online = !gun.powered
+                || *grid[usize::from(b.owner)].get_or_insert_with(|| self.grid_online(b.owner));
+            let (weapon, online) = crate::overpower::effective(
+                &self.units,
+                &self.overpower,
+                b,
+                gun.weapon,
+                grid_online,
+            );
+            let gun = Gun { weapon, ..*gun };
+            let gun = &gun;
+            if !online {
                 if gun.gattling && had {
                     // Without power the gun does not fire, so its timer
                     // falls at the usual rate until power returns.

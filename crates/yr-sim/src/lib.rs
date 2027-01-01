@@ -44,6 +44,7 @@ mod charge;
 mod explode;
 mod force_shield;
 mod native;
+mod overpower;
 pub mod path;
 mod primary;
 mod prism;
@@ -813,6 +814,8 @@ pub struct Sim {
     charge_turrets: charge::ChargeTurrets,
     #[serde(default, skip_serializing_if = "prism::PrismSupport::empty")]
     prism_support: prism::PrismSupport,
+    #[serde(default, skip_serializing_if = "overpower::Overpower::empty")]
+    overpower: overpower::Overpower,
     /// Saves without this table fire the first weapon of a gattling only.
     #[serde(default, skip_serializing_if = "gattling::Gattlings::empty")]
     gattlings: gattling::Gattlings,
@@ -925,6 +928,7 @@ impl Sim {
             elites: Default::default(),
             charge_turrets: Default::default(),
             prism_support: Default::default(),
+            overpower: Default::default(),
             gattlings: Default::default(),
             force_shield: Default::default(),
             build_limits: Default::default(),
@@ -2169,6 +2173,28 @@ impl Sim {
             let u = &self.units[i];
             let Some(enemy_id) = u.attack else { continue };
             if u.walking_out() {
+                continue;
+            }
+            // A trooper ordered at its own coil charges it and never hurts
+            // it. The coil counts donors from the same order, so the shot
+            // and the charge can never disagree.
+            if self.holds_charge(u, enemy_id) {
+                if release.is_some() {
+                    if let Some(w) = self.charge_shot(u, enemy_id) {
+                        self.events.push(Event::Fired {
+                            follow_up: false,
+                            secondary: true,
+                            shooter: u.id,
+                            target: enemy_id,
+                            mode: None,
+                            elite: false,
+                        });
+                        let u = &mut self.units[i];
+                        u.cooldown = w.rof_ticks;
+                        u.shots += 1;
+                    }
+                }
+                self.units[i].burst = pending;
                 continue;
             }
             let Some((mode, w)) = self.armament(u) else {
