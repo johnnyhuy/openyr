@@ -449,6 +449,9 @@ fn restore_with_cancel(
             return Err("save vehicle turn rates do not match this setup".into());
         }
     }
+    if !sim.fits_defence_turns(&session.sim) {
+        return Err("save structure turn rates do not match this setup".into());
+    }
     if sim.state_hash() != h.state_hash {
         return Err("save state hash mismatch; file is damaged".into());
     }

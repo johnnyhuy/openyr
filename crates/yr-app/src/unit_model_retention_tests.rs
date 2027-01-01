@@ -114,7 +114,7 @@ fn retail_unit_model_eviction_preserves_native_frames_saves_and_input() {
                 }
                 // Cheap negative sprite records evict decoded frames independently
                 // of the 140 real models that already exceeded the model limit.
-                for i in 0..600 {
+                for i in 0..8_200 {
                     assert!(bank
                         .get(&format!("OPENYRMISSING{i}"), 0, [80, 160, 240])
                         .is_none());
@@ -151,7 +151,7 @@ fn retail_unit_model_eviction_preserves_native_frames_saves_and_input() {
                     out.join(format!("{}x{}-p{phase}.json", size.0, size.1)),
                     serde_json::to_vec_pretty(&serde_json::json!({
                         "size":size,"phase":phase,"tick":tick,"hash":format!("{hash:016x}"),
-                        "snapshot_bytes":before.len(),"aliases":140,"requests":740,"retail":true,
+                        "snapshot_bytes":before.len(),"aliases":140,"requests":8340,"retail":true,
                         "selected":selected,"pending":format!("{pending:?}"),"frames_equal":true
                     }))
                     .unwrap(),
@@ -160,5 +160,5 @@ fn retail_unit_model_eviction_preserves_native_frames_saves_and_input() {
             }
         }
     }
-    println!("Four retail native cases: 140 real-model aliases and 740 requests per case exceed both production history counts; complete frames, Session bytes/hash, selection and pending orders match after eviction and save restore.");
+    println!("Four retail native cases: 140 real-model aliases and 8340 requests per case exceed both production history counts; complete frames, Session bytes/hash, selection and pending orders match after eviction and save restore.");
 }

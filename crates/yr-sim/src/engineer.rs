@@ -354,7 +354,7 @@ impl Sim {
                         old_role
                     };
                     self.prepare_factory_capture(role, building);
-                    self.defences.forget(building);
+                    self.defences.capture(building, kind);
                     self.buildings[j].owner = OWNER_PLAYER;
                     self.buildings[j].rally = None;
                     self.buildings[j].role = role;

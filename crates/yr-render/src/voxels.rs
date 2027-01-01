@@ -432,10 +432,12 @@ fn sprite_with_nose(
             max[axis] = max[axis].max(p[axis].ceil() + 2.);
         }
     }
-    let shadow = model.shadow_pixels(facing, frames, paint.style.shadow_limb());
+    let shadow: Vec<_> = model
+        .shadow_pixels(facing, frames, paint.style.shadow_limb())
+        .collect();
     // A large or elevated custom model must never lose its body to a shadow.
     let (mut lo, mut hi) = (min, max);
-    for pixel in shadow.clone() {
+    for pixel in &shadow {
         for i in 0..2 {
             lo[i] = lo[i].min(pixel[i] as f32);
             hi[i] = hi[i].max(pixel[i] as f32);

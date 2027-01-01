@@ -89,19 +89,31 @@ fn check_site(name: &str, loco: Loco, report: &str, travelling: bool) {
             owner: OWNER_ENEMY,
         },
     ]);
-    let events = s.sim.drain_events();
+    let fired = Event::Fired {
+        shooter,
+        target,
+        mode: None,
+        secondary: false,
+        follow_up: false,
+        elite: false,
+    };
+    // The target is 4.5 cells east and half a cell north, at 57 of 256. A
+    // gun at 0 is within 4 of that after nine ticks at 6 (ROT 8) and after
+    // seven at 8 (ROT 10). The other three have no rate.
+    let turning = match name {
+        "NASAM" | "NAFLAK" => 9,
+        "NALASR" | "GAPILL" => 7,
+        _ => 1,
+    };
+    let mut events = s.sim.drain_events();
+    for tick in 1..turning {
+        assert!(!events.contains(&fired), "{name} fired on tick {tick}");
+        audio.update(&s, &events);
+        s.step(&[]);
+        events = s.sim.drain_events();
+    }
     audio.update(&s, &events);
-    assert!(
-        events.contains(&Event::Fired {
-            shooter,
-            target,
-            mode: None,
-            secondary: false,
-            follow_up: false,
-            elite: false,
-        }),
-        "{name} {events:?}"
-    );
+    assert!(events.contains(&fired), "{name} {events:?}");
     // The two beam guns draw one beam from the building to what they hit.
     let mut effects = yr_app::effects::EffectScene::default();
     effects.update_with_bank(&s, &events, None);
@@ -217,9 +229,13 @@ fn tower() -> Vec<u8> {
 }
 
 fn emplacement(line: bool, instant: bool) -> App {
+    turning_emplacement(line, instant, 0)
+}
+
+fn turning_emplacement(line: bool, instant: bool, rot: u8) -> App {
     let rules = ROCKET.replace(
         "Primary=Rocket",
-        "[GAPOWR]\nPrimary=Rocket\nPowered=yes\nSight=10",
+        &format!("[GAPOWR]\nPrimary=Rocket\nPowered=yes\nSight=10\nROT={rot}"),
     );
     let rules = if instant {
         rules
@@ -353,6 +369,40 @@ fn instant_fire_shows_a_muzzle_and_impact_together_and_resumes_on_reload() {
                     fresh.len()
                 );
             }
+        }
+    }
+}
+
+#[test]
+fn the_flash_of_a_turning_gun_stays_where_the_shot_left() {
+    let mut app = turning_emplacement(true, true, 5);
+    let (shooter, _) = place_target(&mut app, true);
+    // The target is at 32. At 5 a tick the gun is within 4 of it on the
+    // sixth, at 30, and turns the last two units during its reload.
+    for tick in 1..=8 {
+        app.tick_session();
+        let s = app.session.as_ref().unwrap();
+        assert_eq!(s.sim.defence_facing(shooter), Some((tick * 5).min(32)));
+        let flashes = |app: &App| -> Vec<_> {
+            (app.effects.active.iter())
+                .filter(|e| e.foundation.is_some())
+                .map(|e| (e.born, e.offset))
+                .collect()
+        };
+        // A loaded match draws the same flash from its saved history.
+        let mut copy = turning_emplacement(true, true, 5);
+        let mut restored = copy.session.take().unwrap();
+        snapshot::restore(&mut restored, &snapshot::encode(s).unwrap()).unwrap();
+        copy.install_session(restored);
+        assert_eq!(flashes(&copy), flashes(&app), "tick {tick}");
+        let flashes = flashes(&app);
+        if tick < 6 {
+            assert!(flashes.is_empty(), "tick {tick}");
+        } else {
+            let muzzle = yr_render::firing_offset(30, [90, 30, 210]);
+            assert_ne!(muzzle, yr_render::firing_offset(32, [90, 30, 210]));
+            let born = s.sim.tick() - u64::from(tick - 6);
+            assert_eq!(flashes, [(born, muzzle)], "tick {tick}");
         }
     }
 }

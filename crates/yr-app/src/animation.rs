@@ -133,7 +133,11 @@ impl<'a> BuildingAnimations<'a> {
             damaged: i128::from(b.hp) * 2 <= i128::from(b.max_hp),
             powered: owner.is_none_or(|o| o.power.0 >= o.power.1),
             shielded: self.sim.building_shield_ticks(b.id) > 0,
-            turret_facing: self.sim.defence_facing(b.id).unwrap_or(0),
+            turret_facing: {
+                let aim = self.sim.defence_facing(b.id).unwrap_or(0);
+                self.session
+                    .map_or(aim, |s| s.animations.gun_pose(b.id, aim))
+            },
         }
     }
 }
@@ -148,6 +152,15 @@ fn blend_heading(from: u8, to: u8, phase: f32) -> u8 {
     };
     let step = (f32::from(arc) * phase).round() as i16;
     (i16::from(from) + step) as u8
+}
+
+/// A gun that turns is drawn at 64 headings, so that a crowd of them finds
+/// most of its pictures again. At rest it is drawn at its exact heading.
+fn sweep_heading(from: u8, to: u8, phase: f32) -> u8 {
+    if from == to {
+        return to;
+    }
+    blend_heading(from, to, phase).wrapping_add(2) & !3
 }
 
 struct Observation {
@@ -168,9 +181,18 @@ struct Observation {
     seen_at: u64,
 }
 
+/// The gun of a structure that turns towards its targets.
+struct GunView {
+    from: u8,
+    facing: u8,
+    visible: bool,
+    seen_at: u64,
+}
+
 #[derive(Default)]
 pub struct UnitAnimations {
     units: BTreeMap<u32, Observation>,
+    guns: BTreeMap<u32, GunView>,
     phase: Option<f32>,
     interval_start: f32,
     has_motion: bool,
@@ -368,6 +390,44 @@ impl UnitAnimations {
         // Prune once after observing live IDs, without rescanning the army
         // for every retained clock. Survivors keep their action phases.
         self.units.retain(|_, state| state.seen_at == tick);
+        for b in sim.buildings().iter().filter(|b| sim.turns_defence(b)) {
+            let facing = sim.defence_facing(b.id).unwrap_or(0);
+            let visible = sight.building(b);
+            let gun = self.guns.entry(b.id).or_insert(GunView {
+                from: facing,
+                facing,
+                visible,
+                seen_at: tick,
+            });
+            gun.from = if consecutive && visible && gun.visible {
+                gun.facing
+            } else {
+                facing
+            };
+            gun.facing = facing;
+            gun.visible = visible;
+            gun.seen_at = tick;
+        }
+        self.guns.retain(|_, gun| gun.seen_at == tick);
+    }
+
+    /// As with a vehicle, the barrel must already meet the flash when a
+    /// shot leaves. The events are those of the tick last observed.
+    pub(crate) fn release_guns(&mut self, events: &[yr_sim::Event]) {
+        for event in events {
+            if let yr_sim::Event::Fired { shooter, .. } = event {
+                if let Some(gun) = self.guns.get_mut(shooter) {
+                    gun.from = gun.facing;
+                }
+            }
+        }
+    }
+
+    /// Displayed heading of a structure's gun that now points at `aim`.
+    pub fn gun_pose(&self, id: u32, aim: u8) -> u8 {
+        self.phase
+            .zip(self.guns.get(&id))
+            .map_or(aim, |(phase, gun)| sweep_heading(gun.from, aim, phase))
     }
 
     /// When the clock restarts mid-tick, interpolate only the remaining
@@ -380,7 +440,9 @@ impl UnitAnimations {
     /// Headless snapshots use the exact simulation pose until this is called.
     pub fn present(&mut self, fraction: f32) -> bool {
         let phase = self.interval_start + (1. - self.interval_start) * fraction.clamp(0., 1.);
-        self.has_motion && self.phase.replace(phase) != Some(phase)
+        // A shot can stop the sweep of a gun after the tick was observed.
+        let moving = self.has_motion || self.guns.values().any(|gun| gun.from != gun.facing);
+        moving && self.phase.replace(phase) != Some(phase)
     }
 
     /// Two strides per forecast, including the one from the previous tick.

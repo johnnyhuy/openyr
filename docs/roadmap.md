@@ -521,9 +521,14 @@ Johnny on 2026-10-31.
       installed structures, `TurretAnimX/Y/ZAdjust`, owner remap, lighting,
       Force Shield tint, shroud clipping, muzzle-mount alignment and static
       map previews without changing `yr-sim` saves or hashes. Sheet turrets
-      (`TurretAnimIsVoxel=no`) remain unsupported and turret direction jumps
-      on fire until part 2 (`docs/formats/vxl.md`, `docs/formats/rules.md`).
-- [ ] Turn armed structure turrets at `ROT` before firing (#1818, part 2).
+      (`TurretAnimIsVoxel=no`) remain unsupported (`docs/formats/vxl.md`,
+      `docs/formats/rules.md`).
+- [x] Turn armed structure turrets at `ROT` before firing, in new matches
+      (#1818, part 2). Older saves keep guns that jump. The tolerance and
+      the other [choices](formats/rules.md#structure-guns-that-turn-before-they-fire)
+      have not been compared with the original game.
+- [ ] Turn vehicle turrets, and the hulls of vehicles without one, at `ROT`
+      before firing (#1784).
 - [x] Play the [yard crane](formats/shp.md#yard-placement-animation-1210)
       once on accepted placement from either page (#1210, #6). Keep the
       idle pose through payment and Ready. Resume mid-motion on load.

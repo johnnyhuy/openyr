@@ -1,11 +1,12 @@
 //! A structure's own primary weapon is independent of any occupant guns.
 use crate::{
+    aim,
     burst::{self, Pending},
     combat::{instant_fire, InstantFire, PRIMARY},
     gattling::{Gattling, Spin},
     hash::Hasher,
     save::{require, SaveError},
-    Building, Event, Shots, Sim, WeaponSpec, OWNER_NEUTRAL, OWNER_PLAYER,
+    Building, Event, Fix, Shots, Sim, WeaponSpec, OWNER_NEUTRAL, OWNER_PLAYER,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -23,6 +24,9 @@ struct Gun {
     /// The numbered weapons of a gattling stage table, not this one, fire.
     #[serde(default, skip_serializing_if = "is_false")]
     gattling: bool,
+    /// `ROT=` of a gun that turns before it fires. Zero points at once.
+    #[serde(default, skip_serializing_if = "crate::production::is_zero_u8")]
+    rot: u8,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
@@ -32,9 +36,30 @@ struct Battery {
     remaining: u32,
     pending: Option<Pending>,
     facing: u8,
+    /// What a gun that turns has chosen and not fired at yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    aim: Option<u32>,
     /// How far a gattling gun has spun up. Absent at rest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     spin: Option<Spin>,
+}
+
+impl Gun {
+    /// One tick of turning towards a target this far away, and whether the
+    /// gun may fire from there. A gun without a rate points at once. One
+    /// that turns has no bearing to a target on top of it, so it fires
+    /// without moving.
+    fn swing(&self, from: u8, (dx, dy): (Fix, Fix)) -> (u8, bool) {
+        let bearing = crate::native::facing(dx.raw(), dy.raw());
+        if self.rot == 0 {
+            return (bearing, true);
+        }
+        if (dx, dy) == (Fix::ZERO, Fix::ZERO) {
+            return (from, true);
+        }
+        let heading = aim::heading_step(from, bearing, aim::gun_step(self.rot));
+        (heading, aim::on_target(heading, bearing))
+    }
 }
 
 /// The weapon one shot leaves with. A gattling names its numbered slot.
@@ -51,6 +76,11 @@ struct Shot {
 pub(crate) struct Defences {
     guns: BTreeMap<u16, Gun>,
     active: BTreeMap<u32, Battery>,
+}
+
+fn offset(b: &Building, (x, y): (Fix, Fix)) -> (Fix, Fix) {
+    let (cx, cy) = b.centre();
+    (x - cx, y - cy)
 }
 
 fn valid_gun(weapon: WeaponSpec) -> bool {
@@ -83,11 +113,27 @@ impl Defences {
         self.active.remove(&id);
     }
 
+    /// The next owner gets a gun without orders or a reload. One that turns
+    /// still points the way it did.
+    pub fn capture(&mut self, id: u32, kind: u16) {
+        let Some(old) = self.active.remove(&id) else {
+            return;
+        };
+        if self.guns.get(&kind).is_some_and(|gun| gun.rot != 0) {
+            let state = Battery {
+                facing: old.facing,
+                ..Default::default()
+            };
+            self.active.insert(id, state);
+        }
+    }
+
     pub fn order(&mut self, id: u32, target: u32) {
         let state = self.active.entry(id).or_default();
         if state.pending.is_some_and(|next| next.target() != target) {
             state.pending = None;
         }
+        state.aim = None;
         state.order = Some(target);
     }
 
@@ -104,6 +150,10 @@ impl Defences {
             if gun.gattling {
                 h.write_u64(u64::from_be_bytes(*b"GATTLING"));
             }
+            if gun.rot != 0 {
+                h.write_u64(u64::from_be_bytes(*b"GUNTURNS"));
+                h.write_u64(gun.rot.into());
+            }
         }
         h.write_u64(self.active.len() as u64);
         for (&id, state) in &self.active {
@@ -113,6 +163,10 @@ impl Defences {
             h.write_u64(state.facing.into());
             if let Some(p) = state.pending {
                 p.hash(h);
+            }
+            if let Some(target) = state.aim {
+                h.write_u64(u64::from_be_bytes(*b"GUNAIMS1"));
+                h.write_u64(target.into());
             }
             if let Some(spin) = state.spin {
                 spin.hash(h);
@@ -158,6 +212,7 @@ impl Sim {
                     weapon,
                     powered: t.powered == Some(true),
                     gattling: false,
+                    rot: 0,
                 },
             );
         }
@@ -217,6 +272,7 @@ impl Sim {
                     weapon,
                     powered: t.powered == Some(true),
                     gattling: true,
+                    rot: 0,
                 },
             );
         }
@@ -224,6 +280,39 @@ impl Sim {
 
     pub fn spins_defence_gattlings(&self) -> bool {
         self.defences.guns.values().any(|gun| gun.gattling)
+    }
+
+    /// Give the guns their turn rates in new matches, once every gun is in
+    /// the table. A match without rates keeps guns that point at once.
+    pub fn configure_defence_turns(&mut self, kinds: &[String], rules: &Rules) {
+        for (&kind, gun) in &mut self.defences.guns {
+            gun.rot = kinds
+                .get(usize::from(kind))
+                .and_then(|name| rules.techno(name))
+                .filter(|t| t.has_turret)
+                .and_then(|t| u8::try_from(t.rot?).ok())
+                .unwrap_or(0);
+        }
+    }
+
+    /// Whether this structure has a gun that turns at a rate.
+    pub fn turns_defence(&self, b: &Building) -> bool {
+        (self.defences.guns.get(&b.kind)).is_some_and(|gun| gun.rot != 0)
+    }
+
+    pub fn turns_defences(&self) -> bool {
+        self.defences.guns.values().any(|gun| gun.rot != 0)
+    }
+
+    /// Whether the guns of this save turn as they do in a fresh match. A
+    /// match without rates fits, and so does a gun only one of them has.
+    pub fn fits_defence_turns(&self, setup: &Sim) -> bool {
+        !self.turns_defences()
+            || !setup.turns_defences()
+            || self.defences.guns.iter().all(|(kind, gun)| {
+                let fresh = setup.defences.guns.get(kind);
+                fresh.is_none_or(|fresh| fresh.rot == gun.rot)
+            })
     }
 
     fn primary_targets(&self, kind: u16) -> bool {
@@ -245,6 +334,10 @@ impl Sim {
                 self.primary_targets(kind)
             };
             require(valid_gun(w) && targets, "invalid defence weapon")?;
+            require(
+                gun.rot == 0 || !self.uses_legacy_kernels(),
+                "invalid defence turn rate",
+            )?;
             if gun.gattling {
                 require(
                     self.gattlings
@@ -275,6 +368,12 @@ impl Sim {
                     && state
                         .order
                         .is_none_or(|target| b.owner == OWNER_PLAYER && valid(target))
+                    && state.aim.is_none_or(|target| {
+                        gun.rot != 0
+                            && valid(target)
+                            && state.order.is_none()
+                            && state.pending.is_none()
+                    })
                     && state.pending.is_none_or(|p| {
                         let travelling = if gun.gattling {
                             self.defence_pair(b.kind, state.spin.unwrap_or_default())
@@ -448,6 +547,7 @@ impl Sim {
             if let Some(state) = self.defences.active.get_mut(&id) {
                 state.order = None;
                 state.pending = None;
+                state.aim = None;
             }
         }
     }
@@ -477,13 +577,29 @@ impl Sim {
                 prev.pending = None;
             }
             if reloading {
+                if !gun.gattling && gun.rot == 0 {
+                    continue;
+                }
+                let online = !gun.powered
+                    || *grid[usize::from(b.owner)].get_or_insert_with(|| self.grid_online(b.owner));
+                if gun.rot != 0 && online {
+                    // Choose the next target now and follow it through the
+                    // reload. The order is only given up when the gun could
+                    // fire.
+                    let next = (state.order.or(state.aim))
+                        .and_then(|id| self.defence_shot(b, gun, state.spin, Some(id)))
+                        .or_else(|| self.defence_shot(b, gun, state.spin, None));
+                    state.aim = next
+                        .map(|shot| shot.target)
+                        .filter(|_| state.order.is_none());
+                    if let Some(pos) = next.and_then(|shot| self.target_pos(shot.target)) {
+                        state.facing = gun.swing(state.facing, offset(b, pos)).0;
+                    }
+                }
                 if gun.gattling {
                     // The time spent reloading counts as firing, as it
                     // does for a vehicle, so the timer still turns while
                     // anything the gun can hit is in range.
-                    let online = !gun.powered
-                        || *grid[usize::from(b.owner)]
-                            .get_or_insert_with(|| self.grid_online(b.owner));
                     let firing = online && self.defence_engaged(b, gun, &state);
                     state.spin = self.turn_defence_spin(
                         b.kind,
@@ -491,8 +607,8 @@ impl Sim {
                         firing,
                         false,
                     );
-                    self.defences.active.insert(b.id, state);
                 }
+                self.defences.active.insert(b.id, state);
                 continue;
             }
             if gun.powered
@@ -514,13 +630,33 @@ impl Sim {
             }
             let pending = state.pending.take();
             // A burst cannot transfer its remaining shots to another target.
-            let request = pending.map(Pending::target).or(state.order);
+            // A gun that turns keeps the target it chose until it has fired.
+            let kept = state.aim.take();
+            let request = pending.map(Pending::target).or(state.order).or(kept);
             let mut shot = self.defence_shot(b, gun, state.spin, request);
             if shot.is_none() && request.is_some() {
                 state.order = None;
                 if pending.is_none() {
                     shot = self.defence_shot(b, gun, state.spin, None);
                 }
+            }
+            let swing = shot
+                .and_then(|found| self.target_pos(found.target))
+                .map(|pos| gun.swing(state.facing, offset(b, pos)));
+            // A burst that has begun goes on, because the gun pointed at the
+            // target a tick ago. Any other round waits for the gun.
+            if let Some((heading, false)) = swing.filter(|_| pending.is_none()) {
+                state.facing = heading;
+                if state.order.is_none() {
+                    state.aim = shot.map(|found| found.target);
+                }
+                if gun.gattling {
+                    // The target is in range, so the timer rises.
+                    state.spin =
+                        self.turn_defence_spin(b.kind, state.spin.unwrap_or_default(), true, false);
+                }
+                self.defences.active.insert(b.id, state);
+                continue;
             }
             if let Some(found) = shot {
                 let (alternate, next) = if burst::travelling(found.weapon) {
@@ -546,7 +682,7 @@ impl Sim {
                     (false, None)
                 };
                 let start = b.centre();
-                let Some((x, y)) = self.target_pos(found.target) else {
+                let Some((heading, _)) = swing else {
                     if gun.gattling {
                         state.spin = self.turn_defence_spin(
                             b.kind,
@@ -560,7 +696,7 @@ impl Sim {
                     }
                     continue;
                 };
-                state.facing = crate::native::facing((x - start.0).raw(), (y - start.1).raw());
+                state.facing = heading;
                 state.pending = next;
                 state.remaining = found.weapon.rof_ticks;
                 self.events.push(Event::Fired {
@@ -604,3 +740,5 @@ impl Sim {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod turning_tests;

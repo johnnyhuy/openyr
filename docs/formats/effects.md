@@ -1283,7 +1283,9 @@ control by 916 pixels and 136 click targets. The test also checks the
 reverse approach and both directions into heading zero. A separate
 rocket travels four cells, hits on tick 17 and rocks the target by
 tick 18. The comparison checks OpenYR steering. The original game's
-turret speed remains unmeasured.
+turret speed remains unmeasured. A structure's gun turns
+[at `ROT`](rules.md#structure-guns-that-turn-before-they-fire) in a new match,
+while the turret of a vehicle still takes any bearing in one tick (#1784).
 
 The desktop compositor samples a visible shot on the same fractional
 clock as unit movement (#1397). It adds a fraction of the current homing

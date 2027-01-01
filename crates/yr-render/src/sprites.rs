@@ -518,14 +518,14 @@ impl SpriteBank {
             theater,
             unit_pal,
             infantry,
-            cache: DecodedCache::default(),
+            cache: DecodedCache::for_headings(),
             voxels: Default::default(),
             buildings: HashMap::new(),
             building_order: VecDeque::new(),
             map_structures,
             map_unit_kinds,
             layers: DecodedCache::default(),
-            turrets: DecodedCache::default(),
+            turrets: DecodedCache::for_headings(),
             effects: Default::default(),
             projectiles: Default::default(),
         })
@@ -2025,6 +2025,7 @@ mod tests {
             return;
         };
         let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
+        bank.cache = DecodedCache::with_limits(512, 128 << 20);
         let remap = [220, 30, 30];
         let idle = InfantryAnimation::default();
         let signature = |s: &Sprite| (s.w, s.h, s.ax, s.ay, s.rgba.clone());

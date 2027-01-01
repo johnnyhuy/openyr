@@ -4,7 +4,12 @@ mod groups;
 
 use std::collections::BTreeSet;
 
-use crate::{native, terrain::Loco, Fix, Sim, TerrainGrid, Unit};
+use crate::{
+    aim::{heading_step, turn_step},
+    native,
+    terrain::Loco,
+    Fix, Sim, TerrainGrid, Unit,
+};
 
 /// At 1x the trio projects to (0,5), (-15,-2) and (15,-2). Its
 /// offsets sum to zero on each axis. A pair uses any two slots.
@@ -261,18 +266,9 @@ impl Unit {
         self.turn_towards(goal, rate)
     }
 
-    /// Turn once along the shorter arc. Break an exact half turn clockwise.
     pub(super) fn turn_towards(&mut self, goal: u8, rate: u8) -> bool {
         self.turret_aim = None;
-        let clockwise = goal.wrapping_sub(self.facing);
-        self.facing = if rate == 0 {
-            goal
-        } else if clockwise <= 128 {
-            self.facing.wrapping_add(clockwise.min(rate))
-        } else {
-            self.facing
-                .wrapping_sub(self.facing.wrapping_sub(goal).min(rate))
-        };
+        self.facing = heading_step(self.facing, goal, rate);
         self.facing == goal
     }
 }
@@ -473,13 +469,8 @@ impl Sim {
             .unwrap_or(0);
         let speed = self.veterancy.speed(u);
         if self.uses_field_timing() {
-            // The fitted half turn takes 26 ticks. Keep the previous
-            // estimate for other rates and for factory and transport exits.
-            let turn = if measured_steering && rate == 5 {
-                rate
-            } else {
-                ((u16::from(rate) * 4 + 2) / 5).min(128) as u8
-            };
+            // Factory and transport exits keep the previous estimate.
+            let turn = turn_step(rate, measured_steering);
             let stored = i64::from(speed.raw());
             let distance = if rate == 0 {
                 // Keep the earlier real-time pace for unmeasured types.

@@ -12,6 +12,7 @@
 //! plug into the same tick phases.
 
 pub mod ai;
+mod aim;
 pub mod building;
 pub mod combat;
 mod crush;
