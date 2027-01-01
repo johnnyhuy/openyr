@@ -827,6 +827,10 @@ fn restart_keeps_the_saved_match_simulation_rules() {
             }
             if !measured {
                 strip(br#","measured_steering":true"#);
+                // Such a match is older than guns that turn.
+                let at = find(&bytes, br#","free_aim":["#);
+                let end = at + bytes[at..].iter().position(|b| *b == b']').unwrap();
+                bytes.drain(at..=end);
             }
             for (kept, field) in [
                 (crushing, &br#","crushing":{"#[..]),
