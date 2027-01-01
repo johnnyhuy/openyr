@@ -679,7 +679,7 @@ impl Sim {
             }
         }
         if let Some(ai) = &self.ai {
-            ai.validate_save()?;
+            ai.validate_save(self)?;
         }
         Ok(())
     }

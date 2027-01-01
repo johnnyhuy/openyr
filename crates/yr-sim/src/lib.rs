@@ -850,6 +850,13 @@ struct Economy {
     primary: std::collections::BTreeMap<Factory, Option<u32>>,
 }
 
+impl Economy {
+    /// Pay back an order, up to the most a save can hold.
+    fn refund(&mut self, paid: i64) {
+        self.credits = self.credits.saturating_add(paid).min(save::MAX_STAT);
+    }
+}
+
 /// Exterior one-cell ring around a footprint. The building's own cells
 /// are not a stand.
 fn beside_footprint(origin: (u16, u16), size: (u16, u16), cell: (u16, u16)) -> bool {
@@ -1322,7 +1329,7 @@ impl Sim {
                     let economy = self.economies.entry(OWNER_PLAYER).or_default();
                     if let Some(event) = production::apply(&mut economy.production, *cmd) {
                         if let Event::ProductionCancelled { refund } = event {
-                            economy.credits += refund;
+                            economy.refund(refund);
                         }
                         self.events.push(event);
                     }
@@ -2600,6 +2607,17 @@ impl Sim {
                 ticks,
             },
         );
+    }
+
+    /// Cancel an order and return what was paid for it.
+    fn take_back(&mut self, owner: u8, factory: Factory, kind: u16) {
+        let economy = self.economies.entry(owner).or_default();
+        let cancel = Command::CancelProduce { factory, kind };
+        if let Some(Event::ProductionCancelled { refund }) =
+            production::apply(&mut economy.production, cancel)
+        {
+            economy.refund(refund);
+        }
     }
 
     /// Project pending queue controls without ticking, spending or changing RNG.

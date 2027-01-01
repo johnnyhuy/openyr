@@ -281,7 +281,12 @@ impl TerrainGrid {
     /// Nearest resource cell to `from` (octile distance; ties broken by
     /// scan order y-then-x, so the choice is deterministic).
     pub fn nearest_resource(&self, from: (u16, u16)) -> Option<(u16, u16, Overlay)> {
-        let mut best: Option<(i64, u16, u16, Overlay)> = None;
+        self.nearest_resources(&[from]).pop().flatten()
+    }
+
+    /// The same for each of these cells, from one look over the map.
+    pub fn nearest_resources(&self, from: &[(u16, u16)]) -> Vec<Option<(u16, u16, Overlay)>> {
+        let mut best: Vec<Option<(i64, u16, u16, Overlay)>> = vec![None; from.len()];
         for ly in 0..self.height {
             for lx in 0..self.width {
                 let (x, y) = self.cell_at_local(lx, ly);
@@ -289,17 +294,21 @@ impl TerrainGrid {
                 if c.resource == 0 || !matches!(c.overlay, Overlay::Ore | Overlay::Gem) {
                     continue;
                 }
-                let (dx, dy) = (
-                    (i64::from(x) - i64::from(from.0)).abs(),
-                    (i64::from(y) - i64::from(from.1)).abs(),
-                );
-                let dist = 10 * (dx + dy) - 6 * dx.min(dy);
-                if best.is_none_or(|(b, _, _, _)| dist < b) {
-                    best = Some((dist, x, y, c.overlay));
+                for (from, best) in from.iter().zip(&mut best) {
+                    let (dx, dy) = (
+                        (i64::from(x) - i64::from(from.0)).abs(),
+                        (i64::from(y) - i64::from(from.1)).abs(),
+                    );
+                    let dist = 10 * (dx + dy) - 6 * dx.min(dy);
+                    if best.is_none_or(|(b, _, _, _)| dist < b) {
+                        *best = Some((dist, x, y, c.overlay));
+                    }
                 }
             }
         }
-        best.map(|(_, x, y, k)| (x, y, k))
+        (best.into_iter())
+            .map(|best| best.map(|(_, x, y, k)| (x, y, k)))
+            .collect()
     }
 
     /// Mark a building footprint (or clear it with `false`).
@@ -573,6 +582,23 @@ mod tests {
         assert!(g.nearest_resource((11, 20)).is_none());
         assert_eq!(g.hash(), hash, "edits cannot create ground in a hole");
         assert_eq!(g.ground_counts()[7], (Ground::Absent, 3));
+    }
+
+    #[test]
+    fn the_nearest_ore_is_found_for_several_cells_at_once() {
+        let mut g = TerrainGrid::new(0, 0, 30, 30);
+        for (x, y) in [(2, 3), (20, 4), (4, 20), (20, 24)] {
+            g.set_resource(x, y, Overlay::Ore, 1);
+        }
+        let from = [(0, 0), (29, 0), (12, 12), (0, 29), (29, 29)];
+        let found: Vec<_> = (g.nearest_resources(&from).into_iter())
+            .map(|at| at.map(|(x, y, _)| (x, y)))
+            .collect();
+        assert_eq!(
+            found,
+            [(2, 3), (20, 4), (20, 4), (4, 20), (20, 24)].map(Some)
+        );
+        assert!(g.nearest_resources(&[]).is_empty());
     }
 
     #[test]

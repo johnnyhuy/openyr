@@ -114,3 +114,203 @@ cargo test -p yr-app --test retail eb1_builds_allied_bombard_prism_tanks -- --no
 mix-dump rules <gamedir> 0A6E452C-G
 cargo test -p yr-rules --test retail --locked allied_bombard_team_matches_retail_aimd -- --nocapture
 ```
+
+## Base defences
+
+In a new match a computer builds defences round its base (#1813). Older
+saves have no plan and build none. A plan belongs to its controller, so two
+computers each plan their own base.
+
+### What the rules give
+
+| Key | Allied | Soviet | Third side |
+| --- | --- | --- | --- |
+| `[AI]` list | `GAPILL`, `ATESLA`, `NASAM` | `NALASR`, `NABNKR`, `TESLA`, `NAFLAK` | `YAGGUN`, `YAPSYT`, `NATBNK` |
+| `[General]` counts | 25, 20, 6 | 25, 22, 6 | 25, 22, 6 |
+
+The keys are `AlliedBaseDefenses`, `SovietBaseDefenses` and
+`ThirdBaseDefenses`, then the same names ending in `DefenseCounts`.
+`AIForcePredictionFudge=5,25,80` is a percentage and `PowerSurplus=50` is an
+amount of power. Each type carries `AntiArmorValue`, `AntiInfantryValue` and
+`AntiAirValue`, which are 0 when missing.
+
+ModEnc's pages for the
+[Allied](https://modenc.renegadeprojects.com/AlliedBaseDefenseCounts),
+[Soviet](https://modenc.renegadeprojects.com/SovietBaseDefenseCounts) and
+[third](https://modenc.renegadeprojects.com/ThirdBaseDefenseCounts) counts
+order the three numbers from the hardest difficulty to the easiest. The
+Soviet page calls them the most a computer builds. Its page for
+[AIForcePredictionFudge](https://modenc.renegadeprojects.com/AIForcePredictionFudge)
+and the comment beside that key in `rulesmd.ini` describe the choice.
+
+- The computer adds up the money its enemy has in armour, infantry and
+  aircraft. Each sum is off by a random amount, up to the fudge either way.
+- It answers the largest. Each defence it can build is as likely as its value
+  against that force.
+- Rocketeers, airships and V3s count as aircraft.
+  `ConsideredAircraft=yes` marks all of them except the V3, so OpenYR counts
+  any unit that launches a missile as well.
+
+These pages do not say when a computer builds the first one, where it goes,
+how far apart they stand or how it pays for them.
+
+### What OpenYR chose
+
+A match has no difficulty setting, so every computer uses the middle number.
+A defence is planned only if it can fire in OpenYR and has a value against
+something. On the third list only the Gattling Cannon can fire yet (#1808), so
+a Yuri computer plans up to 22 of those and nothing else. A computer without a
+plan is offered nothing it did not build before.
+
+The other choices are constants in `ai/defences.rs` and `ai/defences/sites.rs`.
+
+| Choice | Value |
+| --- | --- |
+| Before the first | A refinery, a barracks and a war factory stand, and the army has 12 units or orders |
+| Most at once | 3 for each other building in the base, up to the count |
+| Money kept back | 2,000 credits after every order is paid for |
+| Between two | 300 ticks, or 300 after a search that finds nothing. An extra plant or a radar without room has its own wait of 300 and does not hold a gun back |
+| Saving for one choice | 2,700 ticks, then the enemy is weighed again |
+| Radar or battle lab | Bought only for a defence that needs it, and saved for in the same way once 3 defences stand |
+| Bunkers | One at a time until soldiers fill it or 2,700 ticks pass without another coming |
+| No room once built | Kept for 1,800 ticks, then cancelled and paid back. Nothing more is ordered for 2,700 ticks, and up to four times that when it keeps happening |
+| Spread | At least 6 cells apart while there is room, nearest the enemy first |
+| Kept clear | 3 cells before a factory door, 2 round a refinery, and lines from it to the nearest ore and to the ore that miners are working |
+| Round each one | A ring of cells that a tank could drive, with no ore in it |
+| After a loss | Nothing within 4 cells of that spot for 2,700 ticks. The last 16 losses count |
+
+The ring is checked when the defence is placed. A building, a wall, water or
+a cliff breaks it, so a defence never closes a gap between two buildings.
+Units are not counted. The base can still build something else beside the
+defence later.
+
+A shortage of power is answered with a power plant before anything else, once
+it can be paid for outright. While the army is short of units they take the
+income first. After 7,200 ticks without enough power the computer orders no
+new unit for up to 2,700 ticks, until the plant is paid for. A computer with
+no income then trains units again and saves once more 7,200 ticks later.
+
+The units come first because a poor computer runs out of credits before it
+runs out of build speed. Under attack, buying the plant sooner lost more
+bases. The table compares other rules with never holding a unit back, over
+Allied computers in the harder set below.
+
+| When the plant comes before new units | Matches | Yards gained | Yards lost | Ticks short of power |
+| --- | --- | --- | --- | --- |
+| After 9,000 ticks | 1,260 | 0 | 1 | 4 fewer |
+| After 7,200 ticks, as now | 1,260 | 2 | 5 | 35 fewer |
+| After 5,400 ticks | 1,260 | 1 | 13 | 129 fewer |
+| When the credits in hand cover it, whatever units still owe | 720 | 0 | 5 | 970 fewer |
+| At once | 150 | 2 | 8 | 1,341 fewer |
+| Before the battle lab that causes the shortage | 240 | 1 | 8 | 7,860 fewer |
+
+An extra plant also comes before a defence that would leave less than
+`PowerSurplus` spare. The first plant goes where it always did. Extra ones,
+and a radar or battle lab bought for a defence, go to the side away from the
+enemy if there is room with the same clearances. If not, the search the
+computer uses for its other buildings may put them anywhere. A finished one
+that fits nowhere is given up in the same way as a defence.
+
+Soldiers may never reach a bunker. One more is then tried somewhere else, in
+case the place was the trouble. If that stays empty as well, no third is
+built, because it would do nothing either. Empty bunkers do not use up the
+count, so other defences take their place, and bunkers start again once
+soldiers go in.
+
+Only weighing the enemy for a new choice draws from the match's random
+numbers. The three estimates take one each, or none when the fudge is 0. The
+choice takes one more if a defence that can be built now answers that force.
+If none does, nothing is chosen and the enemy is weighed again after 300
+ticks. One decision looks for one place at most, among no more than 4,096
+cells. Rules that ask for hundreds of defences, or for negative or huge
+values, are cut to what a plan can hold. A type's own build limit is not
+looked at here, and no installed defence on these lists has one.
+
+### What was measured
+
+None of this has been compared with the original game. These runs compare
+OpenYR with itself, before and after the change. Each side played ten seeds on
+six installed maps from a mobile start. The human's side sat still behind one
+guard post.
+
+| After 20 minutes | Allied before | Allied after | Soviet before | Soviet after |
+| --- | --- | --- | --- | --- |
+| Defences | 0 | 1.8 | 0 | 6.9 |
+| Credits | 4,682 | 2,593 | 11,228 | 2,581 |
+| Credits mined | 6,558 | 6,558 | 6,680 | 6,550 |
+| Ticks short of power | 12,716 | 3,977 | 0 | 0 |
+| Units | 13.7 | 13.7 | 12.9 | 12.7 |
+| Attack waves | 3.0 | 3.0 | 2.1 | 2.1 |
+
+No miner stopped for good.
+A Soviet miner took 1,292 ticks a trip against 1,285, so in some matches its
+last load came in just after the 20 minutes.
+
+In a harder set the human's side also sent four tanks every two minutes. The
+same map and seed were played before and after. The Allied computer still had
+its yard after 20 minutes in 534 matches of 1,260, against 538. It gained 20
+and lost 24, which is no more than chance.
+
+In another set 12 tanks attacked together at ten minutes. The Soviet computer
+destroyed all 12 in 116 matches of 120, against 103. The Allied computer did
+so in 44 of 220, against 45.
+
+A Yuri computer was measured later, when the Gattling Cannon could fire. It
+built no defence before. On the same six maps with ten seeds it had 1.1
+cannons after 20 minutes from a mobile start and 4.1 from a built one. It was
+never short of power, and from the built start its army was a little smaller,
+at 10.3 units against 11.0. The cannons made no difference to what it kept.
+With four tanks every two minutes it still had its yard in all 120 matches,
+before and after. With 12 tanks at ten minutes it destroyed them all in 99 of
+120, before and after.
+
+A computer that starts with a built base gives almost the same match for every
+seed, so that start was measured on 30 installed maps instead, one match each.
+It has a miner that nobody sends to work, which was so before #1813, so an
+Allied or Soviet computer has only the credits it starts with. #1826 sends
+that miner out. The table has neither change, each alone, and both. Ten more
+maps were left out because they took too long to run (#1828).
+
+| Of 30 matches | Neither | Defences | Miners | Both |
+| --- | ---: | ---: | ---: | ---: |
+| Allied, four tanks every two minutes, yard kept | 7 | 4 | 19 | 13 |
+| Allied, 12 tanks at ten minutes, yard kept | 2 | 3 | 7 | 4 |
+| Allied, 12 tanks at ten minutes, all destroyed | 0 | 1 | 6 | 1 |
+| Soviet, four tanks every two minutes, yard kept | 30 | 29 | 30 | 30 |
+| Soviet, 12 tanks at ten minutes, yard kept | 29 | 23 | 29 | 29 |
+| Soviet, 12 tanks at ten minutes, all destroyed | 28 | 25 | 28 | 28 |
+
+So this start needs its miner. With no income, defences use up the credits that
+would have replaced lost tanks. With both changes neither of these two does worse
+than with none. An Allied computer would still do better with the miner alone. In
+its first three minutes it can spend about 2,800 credits on four Pillboxes and a
+power plant, and then has nothing left for tanks. Keeping back 4,000 or 6,000
+credits instead of 2,000 did not cure that. It only left almost no defences.
+Against one weaker attack the defences helped even without the miner. With a
+single tank every four minutes, on six maps with three speeds of tank, the
+Allied computer kept its yard in 25 of 36 matches against 13.
+
+The miner makes no difference to a Yuri computer. Against four tanks every two
+minutes it kept all 30 yards with and without the changes. It destroyed all 12
+tanks in 25 matches against 24, and kept its yard in 25 against 27.
+
+From a mobile start on the same 30 maps, every count with both changes was
+within one of the count with neither, for all three sides and both attacks.
+
+In an optimised build a search takes up to about 0.2 ms, on maps of 200x200
+and 277x277 cells. That holds for a full base among 620 units and for four
+refineries with four miners at the far side of the map.
+
+### Left for later
+
+- Walls in place of a gun (`AIPickWallDefensePercent`).
+- Sending units home to answer an attack.
+- The Psychic Tower and the Tank Bunker on the third list, once they work.
+- A difficulty setting, which would choose the other two counts.
+
+```sh
+cargo test -p yr-rules base_defence
+cargo test -p yr-rules --test retail base_defences_and_their_values
+cargo test -p yr-sim ai::defences
+cargo test -p yr-app --lib session::base_defences
+```

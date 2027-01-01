@@ -11,6 +11,12 @@ use crate::{hash::Hasher, Factory, Product, Role, Sim, OWNER_NEUTRAL, OWNER_PLAY
 use std::collections::BTreeMap;
 use yr_rules::Decimal;
 
+mod defences;
+pub use defences::BasePlan;
+
+/// Units a computer keeps before its factories rest.
+const MOST_ARMY: usize = 12;
+
 /// One rules-resolved choice. Every prerequisite group needs one owned kind.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -42,6 +48,9 @@ pub struct SkirmishAi {
     attack_team: Option<Box<AttackTeam>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     opening: Option<Box<crate::YardOrder>>,
+    /// Defences to build around the base. Absent on older saves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    base_plan: Option<Box<BasePlan>>,
 }
 
 // A single controller keeps the existing JSON object shape. A local free-for-all
@@ -118,12 +127,12 @@ impl ComputerPlayers {
         }
     }
 
-    pub(crate) fn validate_save(&self) -> Result<(), crate::save::SaveError> {
+    pub(crate) fn validate_save(&self, sim: &Sim) -> Result<(), crate::save::SaveError> {
         if let Self::FreeForAll(players) = self {
             crate::save::require(Self::valid_pair(players), "invalid free-for-all AI owners")?;
         }
         for player in self.as_slice() {
-            player.validate_save()?;
+            player.validate_save(sim)?;
         }
         Ok(())
     }
@@ -148,7 +157,7 @@ impl SkirmishAi {
         }
     }
 
-    pub(crate) fn validate_save(&self) -> Result<(), crate::save::SaveError> {
+    pub(crate) fn validate_save(&self, sim: &Sim) -> Result<(), crate::save::SaveError> {
         use crate::save::{order, require};
         require(
             self.owner != self.opponent && self.groups_sent < u64::MAX / 2,
@@ -165,6 +174,9 @@ impl SkirmishAi {
         }
         if let Some(team) = &self.attack_team {
             team.validate()?;
+        }
+        if let Some(plan) = &self.base_plan {
+            plan.validate(sim, self)?;
         }
         for b in &self.builds {
             require(
@@ -198,6 +210,7 @@ impl SkirmishAi {
             attackers: Vec::new(),
             attack_team: None,
             opening: None,
+            base_plan: None,
         }
     }
 
@@ -293,7 +306,8 @@ impl SkirmishAi {
             return;
         }
         self.advance_attack_team(sim, other_rival);
-        let is_rival = |owner| owner == self.opponent || other_rival == Some(owner);
+        let opponent = self.opponent;
+        let is_rival = |owner| owner == opponent || other_rival == Some(owner);
         let targets: Vec<_> = sim
             .buildings
             .iter()
@@ -335,7 +349,13 @@ impl SkirmishAi {
             sim.set_credits_of(self.owner, sim.credits_of(self.owner).saturating_add(150));
         }
         if base_alive {
-            self.build(sim);
+            let mut plan = self.base_plan.take();
+            let looked = (plan.as_mut()).is_some_and(|plan| plan.before(sim, self, is_rival));
+            self.build(sim, plan.as_deref());
+            if let Some(plan) = plan.as_mut().filter(|_| !looked) {
+                plan.after(sim, self, is_rival);
+            }
+            self.base_plan = plan;
             self.garrison_nearby(sim);
         }
         self.attackers
@@ -468,9 +488,25 @@ impl SkirmishAi {
         }
     }
 
-    fn build(&self, sim: &mut Sim) {
+    /// Combat units in the field and every unit on order.
+    fn army(&self, sim: &Sim) -> usize {
+        let field = (sim.units.iter())
+            .filter(|u| u.owner == self.owner && u.role == Role::Combat)
+            .count();
+        let queued = (sim.production_of(self.owner).iter())
+            .filter(|o| matches!(o.product, Product::Unit(_)))
+            .count();
+        field + queued
+    }
+
+    /// A computer with a plan leaves its defences to that.
+    fn build(&self, sim: &mut Sim, plan: Option<&BasePlan>) {
+        let skipped = |factory| plan.is_some() && factory == Factory::Defence;
         // A blocked site on one page must not prevent placement from the other.
         for factory in [Factory::Building, Factory::Defence] {
+            if skipped(factory) {
+                continue;
+            }
             let Some(order) = sim
                 .production_of(self.owner)
                 .iter()
@@ -511,12 +547,11 @@ impl SkirmishAi {
                 }
             }
         }
-        let army = sim
-            .units
-            .iter()
-            .filter(|u| u.owner == self.owner && u.role == Role::Combat)
-            .count();
+        let saves = plan.is_some_and(|plan| plan.saves_for_plant(sim, self));
         for factory in Factory::ALL {
+            if skipped(factory) || saves && !factory.uses_yard() {
+                continue;
+            }
             if sim
                 .production_of(self.owner)
                 .iter()
@@ -544,20 +579,13 @@ impl SkirmishAi {
                 }
                 continue;
             }
-            if !factory.uses_yard()
-                && army
-                    + sim
-                        .production_of(self.owner)
-                        .iter()
-                        .filter(|o| matches!(o.product, Product::Unit(_)))
-                        .count()
-                    >= 12
-            {
+            if !factory.uses_yard() && self.army(sim) >= MOST_ARMY {
                 continue;
             }
             let choice = self.builds.iter().find(|b| {
                 b.factory == factory
                     && self.allowed(sim, b)
+                    && !plan.is_some_and(|plan| plan.takes(b))
                     && (!factory.uses_yard()
                         || !sim
                             .buildings
@@ -642,6 +670,9 @@ impl SkirmishAi {
             // Extend the hash only when a script is armed.
             h.write_u64(u64::MAX - 1);
             team.hash(h);
+        }
+        if let Some(plan) = &self.base_plan {
+            plan.hash(h);
         }
     }
 }
@@ -1734,7 +1765,7 @@ mod tests {
         sim.set_ai(None);
         let id = sim.buildings.iter().find(|b| b.kind == 10).unwrap().id;
         sim.step(&[Command::Destroy { id }]);
-        ai.build(&mut sim);
+        ai.build(&mut sim, None);
         for _ in 0..2 {
             sim.step(&[]);
         }
@@ -1742,7 +1773,7 @@ mod tests {
             .production_of(E)
             .iter()
             .any(|o| o.factory == Factory::Defence && o.done()));
-        ai.build(&mut sim);
+        ai.build(&mut sim, None);
         assert!(sim.buildings.iter().any(|b| b.owner == E && b.kind == 29));
         assert!(sim
             .production_of(E)

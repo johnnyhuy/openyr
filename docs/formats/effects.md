@@ -1139,10 +1139,10 @@ player given monument has not been measured, so enabling 1,000 and
 behaviour change than the two player defences this slice set out to fix.
 
 A computer owned coil or tower fires through the same phase as a player
-owned one, so a placed computer base defends itself. The computer does
-not choose new buildings because of this change. Its build list comes
-from its side's base buildings, and the attack team quarry list already
-counted both sites as defences through `BaseNormal=no`.
+owned one, so a placed computer base defends itself. In new matches the
+computer also builds them (#1813), as [Base defences](ai.md#base-defences)
+explains. The attack team quarry list already counted both sites as defences
+through `BaseNormal=no`.
 
 Instant anti-air flak applies the distance rule above to other flying
 units, including friendlies. It skips ground units and buildings. Against

@@ -57,6 +57,10 @@ impl GarrisonFireRules {
         self.weapons.get(&kind).copied()
     }
 
+    pub(crate) fn hosts(&self, kind: u16) -> bool {
+        self.hosts.contains(&kind)
+    }
+
     /// Whether a window can fire this weapon.
     pub(crate) fn usable(&self, w: &WeaponSpec) -> bool {
         w.damage > 0

@@ -75,6 +75,10 @@ impl Defences {
         self.guns.is_empty() && self.active.is_empty()
     }
 
+    pub fn arms(&self, kind: u16) -> bool {
+        self.guns.contains_key(&kind)
+    }
+
     pub fn forget(&mut self, id: u32) {
         self.active.remove(&id);
     }
