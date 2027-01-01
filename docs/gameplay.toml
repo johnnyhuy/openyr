@@ -2726,10 +2726,19 @@ target = "yr-render --lib"
 test = "elite_missiles_keep_the_ordinary_projectile_body"
 
 [[scenario]]
-scope = "Promotion sounds and SCATTER"
+scope = "Local rank gains play the configured veteran or elite cue once. Direct elite promotion, enemy promotion and reload use the correct cue or silence"
+state = "implemented"
+issue = 1785
+evidence = "docs/formats/audio.md"
+groups = ["audio", "save-load"]
+target = "yr-app --lib"
+test = "promotion_cues_play_once_for_each_rank_gain_and_stay_quiet_on_reload"
+
+[[scenario]]
+scope = "The elite promotion flash and SCATTER"
 state = "missing"
 issue = 1785
-groups = ["combat", "audio"]
+groups = ["combat", "rendering"]
 
 [[scenario]]
 scope = "A displayed half turn agrees with eight slower steering steps"

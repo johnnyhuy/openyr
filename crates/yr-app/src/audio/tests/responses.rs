@@ -477,3 +477,135 @@ fn crush_cues_use_the_soldier_or_the_vehicle_crusher_at_contact() {
         assert_eq!(peak(0) > 0, cue.is_some(), "kind {kind}");
     }
 }
+
+#[test]
+fn promotion_cues_play_once_for_each_rank_gain_and_stay_quiet_on_reload() {
+    use yr_sim::{terrain::Loco, Fix, Rank, TerrainGrid, OWNER_ENEMY};
+    let rule_text = "[General]\nVeteranRatio=1\nVeteranCap=2\n\
+        [AudioVisual]\nUpgradeVeteranSound=RankOne\nUpgradeEliteSound=RankTwo\n\
+        [VehicleTypes]\n0=Scout\n[Scout]\nCrusher=yes\nCost=100\n\
+        [InfantryTypes]\n0=Rifle\n1=Prize\n[Rifle]\nCost=150\n[Prize]\nCost=300\n";
+    let rules = yr_rules::Rules::load(&yr_formats::IniFile::parse(rule_text), &Default::default());
+    let bank = || {
+        SoundBank::new(
+            AssetFs::from_files(vec![
+                ("RULESMD.INI".into(), rule_text.as_bytes().to_vec()),
+                (
+                    "SOUNDMD.INI".into(),
+                    b"[RankOne]\nSounds=marker-one\n[RankTwo]\nSounds=marker-two".to_vec(),
+                ),
+                ("marker-one.wav".into(), constant(1200)),
+                ("marker-two.wav".into(), constant(2400)),
+            ]),
+            "",
+            Side::Allied,
+        )
+    };
+    let open = |session: &Session, dir: &CaptureDir| {
+        AudioScene::for_match(
+            bank(),
+            session,
+            Output::Capture(Recorder::new(&dir.0).unwrap()),
+        )
+    };
+    let make_session = || {
+        let mut s = drive_session("Scout");
+        s.kinds = ["Scout", "Rifle", "Prize"].map(String::from).to_vec();
+        s.sim.set_field_timing(vec![5, 0, 0]);
+        s.sim.set_terrain(TerrainGrid::new(0, 0, 8, 4));
+        s.sim.configure_crushing(&s.kinds, &rules);
+        s.sim.configure_veterancy(&s.kinds, &rules);
+        s
+    };
+    for (owner, targets) in [
+        (OWNER_PLAYER, &[1u16, 1][..]),
+        (OWNER_PLAYER, &[2u16][..]),
+        (OWNER_ENEMY, &[1u16, 1][..]),
+    ] {
+        let other = if owner == OWNER_PLAYER {
+            OWNER_ENEMY
+        } else {
+            OWNER_PLAYER
+        };
+        let mut session = make_session();
+        let mut placements = vec![Command::AssignOwner { id: 1, owner }];
+        for (i, &kind) in targets.iter().enumerate() {
+            let id = i as u32 + 2;
+            placements.extend([
+                Command::Spawn {
+                    kind,
+                    x: Fix::from_int(2 * (i as i32 + 1)),
+                    y: Fix::ZERO,
+                    loco: Loco::Foot,
+                    speed: Fix::ZERO,
+                    hp: 100,
+                    armor: 0,
+                    weapon: None,
+                },
+                Command::AssignOwner { id, owner: other },
+            ]);
+        }
+        session.sim.step(&placements);
+        session.sim.drain_events();
+        let dir = CaptureDir::new();
+        let mut scene = open(&session, &dir);
+        let mut rank = Rank::Rookie;
+        let mut want = Vec::new();
+        let mut reload = None;
+        for tick in 0..100 {
+            let order = [Command::Move {
+                id: 1,
+                x: Fix::from_int(6),
+                y: Fix::ZERO,
+            }];
+            session.step(if tick == 0 { &order } else { &[] });
+            let next = session.sim.rank(&session.sim.units()[0]);
+            let events = session.sim.drain_events();
+            let hash = session.sim.state_hash();
+            if next > rank && owner == OWNER_PLAYER {
+                let cue = match next {
+                    Rank::Veteran => "RankOne\tmarker-one",
+                    Rank::Elite => "RankTwo\tmarker-two",
+                    Rank::Rookie => unreachable!(),
+                };
+                want.push(format!("{}\tEffect\t{cue}", session.sim.tick()));
+                reload = Some(crate::snapshot::encode(&session).unwrap());
+            }
+            rank = next;
+            scene.update(&session, &events);
+            assert_eq!(session.sim.state_hash(), hash);
+        }
+        assert_eq!(rank, Rank::Elite, "the fixture must promote both owners");
+        scene.finish().unwrap();
+        let log = std::fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+        let cues: Vec<_> = log
+            .lines()
+            .filter(|line| line.contains("\tEffect\t"))
+            .collect();
+        println!("owner {owner}, targets {targets:?}: {cues:?}");
+        assert_eq!(cues, want);
+        let mixed = decode_wav(&std::fs::read(dir.0.join("audio.wav")).unwrap()).unwrap();
+        assert_eq!(
+            mixed.samples.iter().any(|&sample| sample != 0),
+            !want.is_empty()
+        );
+
+        if let Some(bytes) = reload {
+            let mut session = make_session();
+            crate::snapshot::restore(&mut session, &bytes).unwrap();
+            let dir = CaptureDir::new();
+            let mut scene = open(&session, &dir);
+            for _ in 0..4 {
+                session.step(&[]);
+                let events = session.sim.drain_events();
+                scene.update(&session, &events);
+            }
+            scene.finish().unwrap();
+            let log = std::fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+            assert!(!log.contains("\tEffect\tRank"), "reload {log}");
+            let mixed = decode_wav(&std::fs::read(dir.0.join("audio.wav")).unwrap()).unwrap();
+            assert!(mixed.samples.iter().all(|&sample| sample == 0));
+            println!("reload at elite rank: no promotion cue and silent captured PCM");
+        }
+    }
+}

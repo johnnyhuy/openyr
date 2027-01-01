@@ -22,7 +22,7 @@ use std::io::{Seek, SeekFrom, Write};
 use std::path::Path;
 use yr_assets::AssetFs;
 use yr_rules::TechnoKind;
-use yr_sim::{Command, Event, Factory, OWNER_PLAYER};
+use yr_sim::{Command, Event, Factory, Rank, Sim, OWNER_PLAYER};
 
 pub const CAPTURE_RATE: u32 = 44100;
 
@@ -158,6 +158,7 @@ pub struct AudioScene {
     theme_selection: u64,
     output: Output,
     entities: BTreeMap<u32, Entity>,
+    ranks: BTreeMap<u32, Rank>,
     cooldowns: BTreeMap<String, u64>,
     next_base_warning: u64,
     next_miner_warning: u64,
@@ -269,6 +270,7 @@ impl AudioScene {
         scene.force_shield = yr_rules::force_shield_audio(&scene.bank.rules, &session.kinds);
         scene.force_shield_ready = session.sim.force_shield_ready(OWNER_PLAYER);
         scene.remember(session, true, &[], &|_| 0.0);
+        scene.update_ranks(&session.sim);
         scene
     }
 
@@ -364,6 +366,45 @@ impl AudioScene {
         }
     }
 
+    fn update_ranks(&mut self, sim: &Sim) {
+        if !sim.promotes_units() {
+            self.ranks.clear();
+            return;
+        }
+
+        // Passengers and occupants keep their IDs when they go inside.
+        // Include them so entering or leaving cannot hide a promotion.
+        let units = sim
+            .units()
+            .iter()
+            .flat_map(|u| std::iter::once(u).chain(sim.passengers(u.id)))
+            .chain(sim.buildings().iter().flat_map(|b| sim.occupants(b.id)));
+        let ranks: BTreeMap<_, _> = units
+            .filter(|u| u.owner == OWNER_PLAYER)
+            .map(|u| (u.id, sim.rank(u)))
+            .chain(
+                sim.buildings()
+                    .iter()
+                    .filter(|b| b.owner == OWNER_PLAYER)
+                    .map(|b| (b.id, sim.building_rank(b))),
+            )
+            .collect();
+        for (&id, &rank) in &ranks {
+            // An object first observed after loading, creating or capturing
+            // it has no earlier local rank to announce.
+            if !self.ranks.get(&id).is_some_and(|&previous| rank > previous) {
+                continue;
+            }
+            let key = match rank {
+                Rank::Veteran => "UpgradeVeteranSound",
+                Rank::Elite => "UpgradeEliteSound",
+                Rank::Rookie => continue,
+            };
+            self.audio_visual_effect(sim.tick(), key);
+        }
+        self.ranks = ranks;
+    }
+
     fn update_credits(&mut self, tick: u64, credits: i64) {
         let previous = std::mem::replace(&mut self.credits, credits);
         let index = match credits.cmp(&previous) {
@@ -405,6 +446,7 @@ impl AudioScene {
             theme_selection: 0,
             output,
             entities: BTreeMap::new(),
+            ranks: BTreeMap::new(),
             cooldowns: BTreeMap::new(),
             next_base_warning: 0,
             next_miner_warning: 0,
@@ -1082,6 +1124,7 @@ impl AudioScene {
                 _ => {}
             }
         }
+        self.update_ranks(&session.sim);
         self.update_credits(tick, session.displayed_credits());
         let radar_enabled = session.radar.enabled();
         if radar_enabled != self.radar_enabled {

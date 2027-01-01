@@ -374,7 +374,7 @@ is not its owner's. It becomes a veteran once that is more than three times
 its own `Cost`, and elite at more than six times. Seven Conscripts promote
 a GI and 13 make it elite. A Grizzly needs 22 and 43. A rank shows a
 marker, gives the bonuses described below and hands an elite its elite
-weapons. Promotion sounds have no effect yet.
+weapons. Local promotions play the configured [promotion cue](audio.md#promotion-sounds-1785).
 
 The credit goes to whoever fired the hit that emptied the victim's health.
 A blast pays for each victim. A launcher earns the kills of its missiles,
