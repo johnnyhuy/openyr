@@ -101,6 +101,7 @@ impl Sim {
         }
         setup.force_shield = Default::default();
         setup.build_limits = Default::default();
+        setup.suicides = Default::default();
         setup.reachable_ore = false;
         for unit in &mut setup.units {
             unit.rack = None;
@@ -113,6 +114,7 @@ impl Sim {
             unit.drive_leg = None;
             unit.turret_aim = None;
             unit.kept = None;
+            unit.attack_ground = None;
             unit.refinery = None;
             unit.experience = 0;
             if let Some(weapon) = &mut unit.weapon {
@@ -464,6 +466,19 @@ impl Sim {
             for p in [u.target, u.guard].into_iter().flatten() {
                 point(p)?;
             }
+            if let Some(pos) = u.attack_ground {
+                point(pos)?;
+                require(
+                    self.has_suicide_rules()
+                        && !self.uses_legacy_kernels()
+                        && self.ground_unit(u.id).is_some()
+                        && u.attack.is_none()
+                        && u.guard.is_none()
+                        && u.pending_yard.is_none()
+                        && self.can_attack_ground(u, pos),
+                    "invalid ground attack order",
+                )?;
+            }
             require(
                 (0..=MAX_COORD).contains(&u.speed.raw()),
                 "unit speed out of range",
@@ -639,6 +654,7 @@ impl Sim {
         self.validate_force_shield()?;
         self.validate_build_limits()?;
         self.validate_splits()?;
+        self.suicides.validate(self.uses_legacy_kernels())?;
         for (&id, job) in &self.repairs {
             let b = self.buildings.iter().find(|b| {
                 b.id == id && b.owner == crate::OWNER_PLAYER && b.hp > 0 && b.hp < b.max_hp

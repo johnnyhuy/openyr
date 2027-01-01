@@ -142,8 +142,19 @@ impl Sim {
     /// How far away the target of this vehicle is, and the weapon in range
     /// of it, if there is one.
     fn vehicle_target(&self, u: &Unit) -> Option<(Offset, Option<WeaponSpec>)> {
-        let target = self.target_info(u.attack.filter(|_| !u.walking_out())?)?;
+        if u.walking_out() {
+            return None;
+        }
+        if let Some(pos) = u.attack_ground {
+            let (_, _, w, _, in_range) = self.suicide_ground_reach(u, pos)?;
+            return Some(((pos.0 - u.x, pos.1 - u.y), in_range.then_some(w)));
+        }
+        let target_id = u.attack?;
+        let target = self.target_info(target_id)?;
         let (mode, w) = self.armament(u)?;
+        if let Some((ax, ay, in_range)) = self.suicide_building_reach(u, mode, &w, target_id) {
+            return Some(((ax - u.x, ay - u.y), in_range.then_some(w)));
+        }
         let reach = self.targeting(u, mode, &w)(target.pos, target.air)?;
         let offset = (target.pos.0 - u.x, target.pos.1 - u.y);
         Some((offset, reach.in_range.then_some(*reach.weapon)))

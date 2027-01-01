@@ -63,6 +63,14 @@ pub(crate) struct Tables<'a> {
     blasts: &'a Blasts,
 }
 
+impl Elites {
+    pub(crate) fn has_weapon(&self, kind: u16, slot: u8) -> bool {
+        self.weapons
+            .get(&kind)
+            .is_some_and(|slots| slots.contains_key(&slot))
+    }
+}
+
 impl Tables<'_> {
     fn keyed(self, key: Option<Key>) -> Option<Key> {
         key.map(|k| if self.elite { k.for_elite() } else { k })

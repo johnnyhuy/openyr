@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use yr_rules::{Armor, Decimal, Rules};
 
-const MAX_RADIUS: i64 = 256 * LEPTONS_PER_CELL as i64;
-const SCALE: i64 = Decimal::ONE.units();
+pub(crate) const MAX_RADIUS: i64 = 256 * LEPTONS_PER_CELL as i64;
+pub(crate) const SCALE: i64 = Decimal::ONE.units();
 /// Marks the profile a rank with `FIREPOWER` fires from the same slot. A key
 /// with it keeps that damage after the shooter is promoted or lost.
 const BOOSTED: u8 = 128;
@@ -91,6 +91,18 @@ impl Profile {
         })
     }
 
+    pub(crate) fn from_weapon(w: WeaponSpec, radius: i64, edge: i64) -> Self {
+        Self {
+            airburst: false,
+            radius,
+            edge: edge.clamp(0, SCALE),
+            damage: std::array::from_fn(|i| {
+                w.damage_against(i as u8)
+                    .clamp(-MAX_PROJECTILE_DAMAGE, MAX_PROJECTILE_DAMAGE)
+            }),
+        }
+    }
+
     pub(crate) fn valid(&self) -> bool {
         (1..=MAX_RADIUS).contains(&self.radius)
             && (0..=SCALE).contains(&self.edge)
@@ -133,7 +145,7 @@ impl Profile {
 }
 
 // Adjacent buildings take one hit at the nearest occupied cell centre.
-fn nearest_cell(building: &Building, centre: (Fix, Fix)) -> (Fix, Fix) {
+pub(crate) fn nearest_cell(building: &Building, centre: (Fix, Fix)) -> (Fix, Fix) {
     let axis = |v: Fix, start: u16, size: u16| {
         let low = i32::from(start);
         let high = low + i32::from(size.saturating_sub(1));
@@ -201,6 +213,17 @@ impl Sim {
         centre: (Fix, Fix),
         origin: Option<ShotOrigin>,
     ) {
+        self.apply_profile_filtered(profile, target, centre, origin, None);
+    }
+
+    pub(crate) fn apply_profile_filtered(
+        &mut self,
+        profile: Profile,
+        target: u32,
+        centre: (Fix, Fix),
+        origin: Option<ShotOrigin>,
+        skip_owner: Option<u8>,
+    ) {
         let air = self
             .ground_unit(target)
             .is_some_and(|u| u.loco == Loco::Fly);
@@ -208,7 +231,11 @@ impl Sim {
             return;
         }
         for u in &mut self.units {
-            if u.id != target && u.hp > 0 && (u.loco == Loco::Fly) == air {
+            if u.id != target
+                && u.hp > 0
+                && (u.loco == Loco::Fly) == air
+                && skip_owner != Some(u.owner)
+            {
                 let damage = profile.damage_at(centre, (u.x, u.y), u.armor);
                 Self::hit_unit(&mut self.events, &self.veterancy, u, damage, origin);
             }
@@ -218,7 +245,7 @@ impl Sim {
         }
         let shield = &self.force_shield;
         for b in &mut self.buildings {
-            if b.id != target && b.hp > 0 && !shield.blocks(b.id) {
+            if b.id != target && b.hp > 0 && !shield.blocks(b.id) && skip_owner != Some(b.owner) {
                 let damage = profile.damage_at(centre, nearest_cell(b, centre), b.armor);
                 Self::hit_building(&mut self.events, b, damage, origin);
             }

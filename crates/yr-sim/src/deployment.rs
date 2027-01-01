@@ -69,6 +69,7 @@ impl Unit {
         self.target = None;
         self.guard = None;
         self.attack = None;
+        self.attack_ground = None;
         self.path.clear();
         self.blocked = 0;
         self.drive_turn = None;

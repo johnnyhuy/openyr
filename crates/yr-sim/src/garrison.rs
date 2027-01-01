@@ -431,6 +431,7 @@ impl Sim {
         u.blocked = 0;
         u.burst = None;
         u.attack = None;
+        u.attack_ground = None;
         u.guard = None;
     }
 

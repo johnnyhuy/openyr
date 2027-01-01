@@ -217,7 +217,10 @@ impl Unit {
             return false;
         };
         if self.harvest == Harvest::Idle {
-            return self.attack.is_some() || self.guard.is_none() || self.guard == Some(target);
+            return self.attack.is_some()
+                || self.attack_ground.is_some()
+                || self.guard.is_none()
+                || self.guard == Some(target);
         }
         let Some(&end) = self.path.back() else {
             return false;
@@ -557,6 +560,7 @@ impl Sim {
         if field
             && u.guard.is_none()
             && u.attack.is_none()
+            && u.attack_ground.is_none()
             && u.harvest == crate::Harvest::Idle
             && u.target.is_some()
         {

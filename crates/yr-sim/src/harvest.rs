@@ -76,6 +76,7 @@ impl Sim {
         garrison::stop_entry(u);
         u.guard = None;
         u.attack = None;
+        u.attack_ground = None;
         u.cancel_salvo();
         if full {
             u.resume_ore = cell;
@@ -96,6 +97,7 @@ impl Sim {
         garrison::stop_entry(u);
         u.guard = None;
         u.attack = None;
+        u.attack_ground = None;
         u.cancel_salvo();
         u.resume_ore = None;
         u.harvest = Harvest::ToRefinery(u16::MAX, u16::MAX);
