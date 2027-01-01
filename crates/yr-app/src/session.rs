@@ -924,6 +924,7 @@ pub struct SetupMode {
     tesla_charge: bool,
     reachable_ore: bool,
     defence_wind_up: bool,
+    naval: bool,
     suicide_rules: bool,
     support_buildings: bool,
     mind_control: bool,
@@ -962,6 +963,7 @@ impl From<MatchRules> for SetupMode {
             tesla_charge: true,
             reachable_ore: true,
             defence_wind_up: true,
+            naval: true,
             suicide_rules: true,
             support_buildings: true,
             mind_control: true,
@@ -1056,6 +1058,7 @@ pub(crate) fn load_with_setup(
         tesla_charge: mode.tesla_charge,
         reachable_ore: mode.reachable_ore,
         defence_wind_up: mode.defence_wind_up,
+        naval: mode.naval,
         suicide_rules: mode.suicide_rules,
         support_buildings: mode.support_buildings,
         mind_control: mode.mind_control,
@@ -1256,6 +1259,7 @@ pub fn setup(
             tesla_charge: true,
             reachable_ore: true,
             defence_wind_up: true,
+            naval: true,
             suicide_rules: true,
             support_buildings: true,
             mind_control: true,
@@ -1375,6 +1379,7 @@ struct MatchSetup<'a> {
     tesla_charge: bool,
     reachable_ore: bool,
     defence_wind_up: bool,
+    naval: bool,
     suicide_rules: bool,
     support_buildings: bool,
     mind_control: bool,
@@ -1425,6 +1430,7 @@ fn setup_profile(
         tesla_charge,
         reachable_ore,
         defence_wind_up,
+        naval,
         suicide_rules,
         support_buildings,
         mind_control,
@@ -1933,6 +1939,10 @@ fn setup_profile(
         // Older matches fired Prism Towers and Tesla Coils at once.
         if defence_wind_up {
             sim.configure_defence_wind_ups(&kinds, rules);
+        }
+        // Older matches had no naval/land targeting table.
+        if naval {
+            sim.configure_naval(&kinds, rules);
         }
         // Older matches left support buildings standing idle.
         if support_buildings {
@@ -3080,6 +3090,7 @@ impl Session {
                 tesla_charge: self.sim.charges_coils(),
                 reachable_ore: self.sim.uses_reachable_ore(),
                 defence_wind_up: self.sim.winds_up_defences(),
+                naval: self.sim.uses_naval_rules(),
                 suicide_rules: self.sim.has_suicide_rules(),
                 support_buildings: self.sim.has_support(),
                 mind_control: self.sim.controls_minds(),
@@ -4660,6 +4671,31 @@ pub(crate) mod save_tests {
             crate::snapshot::restore(&mut restored, &saved).unwrap();
             assert_eq!(restored.sim.winds_up_defences(), current);
             assert_eq!(restored.restart_mode().defence_wind_up, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_naval_rules() {
+        assert!(SetupMode::from(MatchRules::Current).naval);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[VehicleTypes]\n0=Sub\n[Sub]\nNaval=yes\nUnderwater=yes\nNavalTargeting=5\nLandTargeting=1\n",
+            ),
+            &Default::default(),
+        );
+        let mut session = fresh("Sub", 600, None);
+        session.sim.set_field_timing(vec![2]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session.sim.configure_naval(&["Sub".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("Sub", 600, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.uses_naval_rules(), current);
+            assert_eq!(restored.restart_mode().naval, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }

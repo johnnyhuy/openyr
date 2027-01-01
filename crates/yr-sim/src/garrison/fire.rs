@@ -263,7 +263,10 @@ impl Sim {
             w,
             tables.minimum_ranges.occupant(shooter.kind),
             order,
-            |_, air| tables.target_rules.occupant(shooter.kind, air),
+            |id, air| {
+                tables.target_rules.occupant(shooter.kind, air)
+                    && (air || self.naval_allows_primary(shooter.kind, id))
+            },
         )
     }
 

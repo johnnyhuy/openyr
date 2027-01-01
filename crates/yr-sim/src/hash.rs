@@ -248,6 +248,7 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     sim.bursts.hash(&mut h);
     sim.blasts.hash(&mut h);
     sim.target_rules.hash(&mut h);
+    sim.naval.hash(&mut h);
     sim.defences.hash(&mut h);
     if !sim.garrisons.empty() {
         h.write_u64(0x484f_5354);

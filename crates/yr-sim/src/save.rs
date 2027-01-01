@@ -88,6 +88,7 @@ impl Sim {
         setup.bursts = Default::default();
         setup.blasts = Default::default();
         setup.target_rules = Default::default();
+        setup.naval = Default::default();
         setup.defences = Default::default();
         setup.crushing = Default::default();
         setup.explosions = Default::default();
@@ -645,6 +646,7 @@ impl Sim {
         self.bursts.validate()?;
         self.blasts.validate(&self.veterancy)?;
         self.target_rules.validate()?;
+        self.naval.validate()?;
         // The stage table first, so the defence checks can trust its slots.
         self.validate_gattlings()?;
         self.validate_defences()?;

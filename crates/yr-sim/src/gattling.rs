@@ -355,7 +355,7 @@ impl Sim {
             && (|| {
                 let target = self.target_info(u.attack?)?;
                 let (mode, w) = self.armament(u)?;
-                Some(self.targeting(u, mode, &w)(target.pos, target.air)?.in_range)
+                Some(self.targeting(u, mode, &w)(target.pos, target.class)?.in_range)
             })() == Some(true)
     }
 

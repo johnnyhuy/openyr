@@ -933,6 +933,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             tesla_charge: false,
             reachable_ore: false,
             defence_wind_up: false,
+            naval: false,
             suicide_rules: false,
             support_buildings: false,
             mind_control: false,

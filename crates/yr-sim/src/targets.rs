@@ -53,6 +53,10 @@ impl Profile {
             && self.slots.get(&SECONDARY) == Some(&Targets::Air)
     }
 
+    pub(crate) fn allows_secondary_ground(&self) -> bool {
+        self.slots.get(&SECONDARY).is_none_or(|t| t.allows(false))
+    }
+
     /// A passenger or deployed soldier has already chosen a specific weapon.
     pub(crate) fn select<'a>(
         profile: Option<&'a Self>,

@@ -46,6 +46,7 @@ mod force_shield;
 mod mind;
 pub use mind::MindLink;
 mod native;
+mod naval;
 mod overpower;
 pub mod path;
 mod powers;
@@ -350,7 +351,7 @@ struct InstantHit {
 struct TargetInfo {
     pos: (Fix, Fix),
     armor: u8,
-    air: bool,
+    class: naval::TargetClass,
 }
 
 impl Shots {
@@ -872,6 +873,9 @@ pub struct Sim {
     blasts: blast::Blasts,
     #[serde(default, skip_serializing_if = "targets::TargetRules::empty")]
     target_rules: targets::TargetRules,
+    /// Saves without this table keep unrestricted land and naval targeting.
+    #[serde(default, skip_serializing_if = "naval::NavalRules::empty")]
+    pub(crate) naval: naval::NavalRules,
     #[serde(default, skip_serializing_if = "defence::Defences::empty")]
     defences: defence::Defences,
     /// Saves without this table keep infantry as an obstacle to vehicles.
@@ -1013,6 +1017,7 @@ impl Sim {
             bursts: Default::default(),
             blasts: Default::default(),
             target_rules: Default::default(),
+            naval: Default::default(),
             defences: Default::default(),
             crushing: Default::default(),
             explosions: Default::default(),
@@ -1631,7 +1636,8 @@ impl Sim {
                 (
                     target.pos.0,
                     target.pos.1,
-                    self.targeting(u, mode, &w)(target.pos, target.air).is_some_and(|r| r.in_range),
+                    self.targeting(u, mode, &w)(target.pos, target.class)
+                        .is_some_and(|r| r.in_range),
                 )
             };
             let (dx, dy) = (ex - self.units[i].x, ey - self.units[i].y);
@@ -1780,12 +1786,12 @@ impl Sim {
         let legacy = self.rng.is_legacy();
         let reach = self.targeting(me, mode, &w);
         let mut best: Option<(i64, u32)> = None;
-        let mut consider = |id: u32, owner: u8, x: Fix, y: Fix, air: bool| {
+        let mut consider = |id: u32, owner: u8, x: Fix, y: Fix, class: naval::TargetClass| {
             if owner == me.owner || owner == OWNER_NEUTRAL {
                 return;
             }
             let (dx, dy) = (x - me.x, y - me.y);
-            if !reach((x, y), air).is_some_and(|r| r.in_range) {
+            if !reach((x, y), class).is_some_and(|r| r.in_range) {
                 return;
             }
             let d = if legacy {
@@ -1799,12 +1805,18 @@ impl Sim {
         };
         for o in &self.units {
             if o.id != me.id {
-                consider(o.id, o.owner, o.x, o.y, o.loco == terrain::Loco::Fly);
+                consider(o.id, o.owner, o.x, o.y, self.target_class_unit(o));
             }
         }
         for b in &self.buildings {
             let (bx, by) = b.centre();
-            consider(b.id, self.visible_controller(b, me.owner), bx, by, false);
+            consider(
+                b.id,
+                self.visible_controller(b, me.owner),
+                bx,
+                by,
+                self.target_class_building(b),
+            );
         }
         best.map(|(_, id)| id)
     }
@@ -2500,7 +2512,7 @@ impl Sim {
             let Some(TargetInfo {
                 pos: (tx, ty),
                 armor: earmor,
-                air,
+                class,
             }) = self.target_info(enemy_id)
             else {
                 continue;
@@ -2513,7 +2525,7 @@ impl Sim {
                     }
                     (ax, ay, mode, u.stance.is_some(), w, None)
                 } else {
-                    let Some(reach) = self.targeting(u, mode, &w)((tx, ty), air) else {
+                    let Some(reach) = self.targeting(u, mode, &w)((tx, ty), class) else {
                         continue;
                     };
                     if !reach.in_range {
@@ -2913,7 +2925,7 @@ impl Sim {
             return Some(TargetInfo {
                 pos: (u.x, u.y),
                 armor: u.armor,
-                air: u.loco == terrain::Loco::Fly,
+                class: self.target_class_unit(u),
             });
         }
         self.buildings
@@ -2922,7 +2934,7 @@ impl Sim {
             .map(|b| TargetInfo {
                 pos: b.centre(),
                 armor: b.armor,
-                air: false,
+                class: self.target_class_building(b),
             })
     }
 

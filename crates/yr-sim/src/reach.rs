@@ -5,6 +5,7 @@ use crate::{
     combat::{types, Types, MAX_WEAPON_RANGE},
     hash::Hasher,
     launcher::Launcher,
+    naval::TargetClass,
     save::{require, SaveError},
     weapon_reaches, Fix, Sim, Unit, WeaponSpec,
 };
@@ -152,14 +153,15 @@ impl Sim {
         u: &'a Unit,
         mode: Option<u8>,
         weapon: &'a WeaponSpec,
-    ) -> impl Fn((Fix, Fix), bool) -> Option<Reach<'a>> + Copy + 'a {
+    ) -> impl Fn((Fix, Fix), TargetClass) -> Option<Reach<'a>> + Copy + 'a {
         let tables = self.tables_for(u);
         let launchers = tables.launchers.get(u, mode);
         let limits = tables.minimum_ranges.0.get(&u.kind);
         let profile = tables.target_rules.get(u.kind);
         let pair = self.gattling_pair(u, self.rank(u));
         let takes_minds = self.takes_minds(u);
-        move |to, air| {
+        move |to, target| {
+            let air = target.air;
             let (mode, weapon) = match pair {
                 Some(pair) => pair[usize::from(air)].map(|(slot, w)| (Some(slot), w))?,
                 None => (mode, weapon),
@@ -175,6 +177,16 @@ impl Sim {
             )
             // The second weapon of a controller is its deployed wave.
             .filter(|(_, secondary)| !(takes_minds && *secondary))?;
+            let (weapon, secondary) = self.naval.select(
+                u.kind,
+                mode,
+                secondary,
+                u.stance.is_some(),
+                takes_minds,
+                weapon,
+                profile,
+                target,
+            )?;
             let minimum = limits.map_or(0, |l| l.minimum(mode, secondary));
             let (dx, dy) = (to.0 - u.x, to.1 - u.y);
             // The boundary is inclusive, even at a fractional cell.
@@ -195,9 +207,11 @@ impl Sim {
 
     pub(super) fn rejects_target(&self, u: &Unit, target: crate::TargetInfo) -> bool {
         let tables = self.tables_for(u);
-        (tables.minimum_ranges.0.contains_key(&u.kind) || tables.target_rules.get(u.kind).is_some())
+        (tables.minimum_ranges.0.contains_key(&u.kind)
+            || tables.target_rules.get(u.kind).is_some()
+            || !self.naval.empty())
             && self.armament(u).is_some_and(|(mode, w)| {
-                self.targeting(u, mode, &w)(target.pos, target.air).is_none_or(|r| r.too_close)
+                self.targeting(u, mode, &w)(target.pos, target.class).is_none_or(|r| r.too_close)
             })
     }
 

@@ -225,7 +225,7 @@ impl Sim {
         let Some((mode, w)) = self.armament(u).filter(|(_, w)| w.hurts()) else {
             return false;
         };
-        let Some(reach) = self.targeting(u, mode, &w)(pos, false) else {
+        let Some(reach) = self.targeting(u, mode, &w)(pos, self.point_target_class(pos)) else {
             return false;
         };
         self.suicide_slot(u, reach.mode, reach.secondary).is_some()
@@ -261,7 +261,7 @@ impl Sim {
         pos: (Fix, Fix),
     ) -> Option<(Option<u8>, bool, WeaponSpec, SuicideSlot, bool)> {
         let (mode, w) = self.armament(u).filter(|(_, w)| w.hurts())?;
-        let reach = self.targeting(u, mode, &w)(pos, false)?;
+        let reach = self.targeting(u, mode, &w)(pos, self.point_target_class(pos))?;
         let slot = self.suicide_slot(u, reach.mode, reach.secondary)?;
         Some((
             reach.mode,

@@ -447,3 +447,83 @@ fn water_bound_building_spec_omits_false_and_hashes_true() {
     );
     assert!(bad.save_bytes().is_err());
 }
+
+#[test]
+fn sub_torpedo_refuses_land_tank_and_destroyer_gun_refuses_underwater_sub() {
+    let rules = Rules::load(
+        &IniFile::parse(
+            "[VehicleTypes]\n0=SUB\n1=DEST\n2=MTNK\n\
+             [SUB]\nPrimary=SubTorpedo\nNaval=yes\nUnderwater=yes\nNavalTargeting=5\nLandTargeting=1\nSpeedType=Float\n\
+             [DEST]\nPrimary=155mm\nSecondary=ASWLauncher\nNaval=yes\nNavalTargeting=1\nSpeedType=Float\n\
+             [MTNK]\nPrimary=105mm\n\
+             [SubTorpedo]\nDamage=100\nROF=60\nRange=7\nProjectile=Torpedo\nSpeed=25\nWarhead=WH\n\
+             [155mm]\nDamage=60\nROF=60\nRange=8\nProjectile=Shell\nSpeed=10\nWarhead=WH\n\
+             [ASWLauncher]\nDamage=1\nROF=150\nRange=-2\nSpawner=yes\nProjectile=ASWVirt\nSpeed=10\nWarhead=WH\n\
+             [105mm]\nDamage=50\nROF=60\nRange=6\nProjectile=Shell\nSpeed=20\nWarhead=WH\n\
+             [Torpedo]\nAA=no\nAG=yes\n\
+             [Shell]\nAA=no\nAG=yes\n\
+             [ASWVirt]\nAA=no\nAG=no\n\
+             [WH]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n",
+        ),
+        &IniFile::default(),
+    );
+    let kinds = vec!["SUB".into(), "DEST".into(), "MTNK".into()];
+    let mut sim = Sim::new(13);
+    sim.set_terrain(coast_grid());
+    sim.configure_target_rules(&kinds, &rules);
+    sim.configure_naval(&kinds, &rules);
+    let sub_w = crate::WeaponSpec::trigger(&rules, "SubTorpedo");
+    let dest_w = crate::WeaponSpec::trigger(&rules, "155mm");
+    sim.step(&[
+        Command::Spawn {
+            kind: 0,
+            x: Fix::from_int(10),
+            y: Fix::from_int(5),
+            loco: Loco::Ship,
+            speed: Fix::ZERO,
+            hp: 600,
+            armor: 5,
+            weapon: sub_w,
+        },
+        Command::AssignOwner {
+            id: 1,
+            owner: OWNER_PLAYER,
+        },
+        Command::Spawn {
+            kind: 1,
+            x: Fix::from_int(12),
+            y: Fix::from_int(5),
+            loco: Loco::Ship,
+            speed: Fix::ZERO,
+            hp: 600,
+            armor: 5,
+            weapon: dest_w,
+        },
+        Command::AssignOwner {
+            id: 2,
+            owner: OWNER_ENEMY,
+        },
+        Command::Spawn {
+            kind: 2,
+            x: Fix::from_int(6),
+            y: Fix::from_int(5),
+            loco: Loco::Track,
+            speed: Fix::ZERO,
+            hp: 300,
+            armor: 5,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: 3,
+            owner: OWNER_ENEMY,
+        },
+    ]);
+    assert!(
+        !sim.can_attack_target(&sim.units()[0], 3),
+        "SUB must not fire torpedoes at land tank"
+    );
+    assert!(
+        !sim.can_attack_target(&sim.units()[1], 1),
+        "DEST 155mm gun must not fire at underwater SUB"
+    );
+}
