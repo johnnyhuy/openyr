@@ -499,7 +499,7 @@ fn frame_orders(
         if let Some(target) = any_unit {
             for u in units {
                 if u.id == target {
-                    if sim.has_suicide_weapon(u) && sim.can_attack_ground(u, (u.x, u.y)) {
+                    if sim.can_attack_ground(u, (u.x, u.y)) {
                         action.commands.push(Command::AttackGround {
                             id: u.id,
                             x: u.x,
