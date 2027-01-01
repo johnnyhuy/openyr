@@ -2535,14 +2535,10 @@ fn catalog_buildables(
         .filter(|_| roster >= 2)
         .filter_map(|id| rules.techno(id))
         .map(|t| {
+            // A specialist already has a slot.
             let eligible = t.defined
                 && t.kind == TechnoKind::Infantry
-                && !in_pack(t)
                 && !(engineers && t.engineer == Some(true))
-                && !side
-                    .infantry()
-                    .iter()
-                    .any(|id| id.eq_ignore_ascii_case(&t.id))
                 && t.owner
                     .iter()
                     .any(|owner| owner.eq_ignore_ascii_case(country))

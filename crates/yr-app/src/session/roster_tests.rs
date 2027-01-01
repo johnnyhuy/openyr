@@ -164,6 +164,15 @@ fn changed_rules_can_withdraw_or_alter_an_added_infantry() {
             "{change}"
         );
     }
+    // An add-on can turn one into a vehicle. Only its own slot is left then.
+    let vehicle = authored("[InfantryTypes]\n2=OTHER\n[VehicleTypes]\n10=GHOST\n");
+    for (pack, factories) in [(NO_PACK, vec![]), (&["GHOST"], vec![Factory::Vehicle])] {
+        let slots = catalog(&fs, &vehicle, Country::Germany, 2, pack);
+        let found: Vec<_> = (slots.iter().filter(|slot| slot.id == "GHOST"))
+            .map(|slot| slot.factory)
+            .collect();
+        assert_eq!(found, factories);
+    }
 }
 
 #[test]
