@@ -433,6 +433,7 @@ fn prerequisite_override_opens_a_slot_with_any_listed_building() {
         effect_history: Default::default(),
         particles: Default::default(),
         particle_sources: Default::default(),
+        reselected: Default::default(),
         powered_loops: Default::default(),
         construction: Default::default(),
         wind_ups: Default::default(),
@@ -975,6 +976,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             reachable_ore: false,
             defence_wind_up: false,
             naval: older.naval,
+            parasites: false,
             suicide_rules: false,
             support_buildings: false,
             mind_control: false,
@@ -1190,8 +1192,8 @@ fn a_new_match_has_the_addon_vehicle_and_the_longer_list() {
     assert_eq!(ids.iter().filter(|id| **id == "OYRPC").count(), 1);
     // This map switches the shipyards off, so it offers no ship either.
     assert_eq!(
-        ids[ids.len() - 6..],
-        ["TNKD", "MGTK", "AMCV", "TANY", "GHOST", "YURI"]
+        ids[ids.len() - 7..],
+        ["TNKD", "MGTK", "AMCV", "TANY", "GHOST", "YURI", "ADOG"]
     );
 }
 
@@ -1232,12 +1234,15 @@ fn a_new_match_keeps_the_longer_list_through_saves_and_restarts() {
             for id in ["YURI", "MIND"] {
                 assert_eq!(ids(&start.buildables).contains(&id), roster >= 4, "{id}");
             }
+            assert_eq!(ids(&start.buildables).contains(&"YADOG"), roster >= 7);
         } else if country == Country::Cuba {
             assert_eq!(ids(&start.buildables).contains(&"V3"), roster >= 3);
+            assert_eq!(ids(&start.buildables).contains(&"DRON"), roster >= 7);
             assert_eq!(ids(&start.buildables).contains(&"TERROR"), roster >= 3);
             assert_eq!(ids(&start.buildables).contains(&"IVAN"), roster >= 6);
         } else {
             assert_eq!(ids(&start.buildables).contains(&"V3"), roster >= 3);
+            assert_eq!(ids(&start.buildables).contains(&"DRON"), roster >= 7);
             assert_eq!(ids(&start.buildables).contains(&"DTRUCK"), roster >= 3);
             assert_eq!(ids(&start.buildables).contains(&"IVAN"), roster >= 6);
         }

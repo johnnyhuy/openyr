@@ -142,6 +142,7 @@ struct App {
     view: View,
     camera: camera::Input,
     selected: BTreeSet<u32>,
+    limboed: yr_app::limbo::Limboed,
     groups: control_groups::ControlGroups,
     /// Last deliberate T press: time, represented types and resulting selection.
     type_press: Option<(Instant, BTreeSet<u16>, BTreeSet<u32>)>,
@@ -215,6 +216,7 @@ impl App {
         self.last_title = None;
         self.object_hits = Default::default();
         self.terrain_frame = Default::default();
+        self.limboed = Default::default();
         self.session = Some(session);
     }
 
@@ -1147,14 +1149,14 @@ impl App {
                 }
             }
         }
-        self.selected.retain(|id| {
+        self.limboed.prune(session, &mut self.selected, |id| {
             session
                 .sim
                 .units()
                 .iter()
-                .any(|u| u.id == *id && session.sight().unit(u))
+                .any(|u| u.id == id && session.sight().unit(u))
                 || session.sim.buildings().iter().any(|b| {
-                    b.id == *id
+                    b.id == id
                         && b.hp > 0
                         && session.sight().building(b)
                         && (b.owner == OWNER_PLAYER
@@ -2866,6 +2868,7 @@ fn new_app(gamedir: String, map_name: String, scale: u32) -> App {
         },
         camera: Default::default(),
         selected: BTreeSet::new(),
+        limboed: Default::default(),
         groups: Default::default(),
         type_press: None,
         order_feedback: Default::default(),
