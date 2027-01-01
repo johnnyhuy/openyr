@@ -288,7 +288,7 @@ impl Sim {
     }
 
     fn seats(&self, host: &Unit) -> Option<Seats> {
-        if !available(host, Loco::Track) {
+        if !available(host, Loco::Track) || self.mind.holds(host.id) {
             return None;
         }
         self.transport_rules()?.carriers.get(&host.kind).copied()
@@ -299,7 +299,7 @@ impl Sim {
     }
 
     pub fn passenger_size(&self, u: &Unit) -> Option<usize> {
-        if !available(u, Loco::Foot) {
+        if !available(u, Loco::Foot) || self.mind_linked(u.id) {
             return None;
         }
         self.transport_rules()?
@@ -813,7 +813,7 @@ impl Sim {
         }
     }
 
-    fn cancel_boarders(&mut self, id: u32) {
+    pub(crate) fn cancel_boarders(&mut self, id: u32) {
         let walkers: Vec<_> = self
             .transports
             .orders
@@ -853,7 +853,12 @@ impl Sim {
         let mut reserve = |id, u: &Unit, waiting: bool| {
             let host = self.ground_unit(id)?;
             let cost = self.passenger_size(u)?;
-            let seats = self.seats(host)?;
+            // Whoever rides in a controlled carrier waits for it to return.
+            let seats = if self.mind.holds(id) {
+                *table.carriers.get(&host.kind)?
+            } else {
+                self.seats(host)?
+            };
             let total = used.entry(id).or_default();
             if waiting {
                 if !self.uses_field_timing() || cost > self.empty_places(host) {

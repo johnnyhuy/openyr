@@ -453,6 +453,7 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     sim.charge_turrets.hash(&mut h);
     sim.prism_support.hash(&mut h);
     sim.overpower.hash(&mut h);
+    sim.mind.hash(&mut h);
     sim.gattlings.hash(&mut h);
     sim.force_shield.hash(&mut h);
     if let Some(p) = &sim.powers {

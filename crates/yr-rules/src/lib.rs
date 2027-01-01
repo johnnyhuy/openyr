@@ -113,6 +113,9 @@ pub struct TechnoType {
     /// `Overpowerable=yes`: troopers with an electric assault weapon can
     /// charge this building instead of hurting it.
     pub overpowerable: Option<bool>,
+    /// `ImmuneToPsionics=`: cannot be mind controlled. Buildings default to
+    /// yes, everything else to no.
+    pub immune_to_psionics: bool,
     pub armor: Option<Armor>,
     pub cost: Option<i64>,
     /// `BuildLimit=`: positive caps owned plus queued, negative caps match
@@ -355,6 +358,8 @@ pub struct WeaponType {
     pub fire_in_transport: Option<bool>,
     /// `RadLevel=`: radiation left by this weapon. Parsed, not yet simulated.
     pub rad_level: Option<i64>,
+    /// `InfiniteMindControl=`: takes victims past its number and pays for it.
+    pub infinite_mind_control: bool,
     pub is_laser: Option<bool>,
     pub laser_duration: Option<i64>,
     pub laser_inner_color: Option<[u8; 3]>,
@@ -780,6 +785,16 @@ pub struct Globals {
     /// `[General] PrismSupportHeight=`: leptons above the firing tower a
     /// support beam ends at.
     pub prism_support_height: Option<i64>,
+    /// `[CombatDamage] OverloadCount=`, `OverloadDamage=` and
+    /// `OverloadFrames=`: victims held, damage and frames between hits.
+    pub overload_count: Vec<i64>,
+    pub overload_damage: Vec<i64>,
+    pub overload_frames: Vec<i64>,
+    /// `[CombatDamage] ControlledAnimationType=`: plays over a victim.
+    pub controlled_animation_type: Option<String>,
+    /// `[CombatDamage] MindControlAttackLineFrames=`: how long everybody
+    /// sees the line to a new victim.
+    pub mind_control_attack_line_frames: Option<i64>,
     pub ore_growth_rate: Option<Decimal>,
     pub tiberium_grows: Option<bool>,
     pub tiberium_spreads: Option<bool>,
@@ -1346,6 +1361,9 @@ fn load_techno(
         power: int(sec, "Power"),
         powered: sec.and_then(|s| s.get_bool("Powered")),
         overpowerable: sec.and_then(|s| s.get_bool("Overpowerable")),
+        immune_to_psionics: sec
+            .and_then(|s| s.get_bool("ImmuneToPsionics"))
+            .unwrap_or(kind == TechnoKind::Building),
         armor: armor.flatten(),
         cost: int(sec, "Cost"),
         build_limit: int(sec, "BuildLimit"),
@@ -1535,6 +1553,7 @@ fn load_weapon(rules: &IniFile, id: &str) -> WeaponType {
         suicide: sec.and_then(|s| s.get_bool("Suicide")),
         fire_in_transport: sec.and_then(|s| s.get_bool("FireInTransport")),
         rad_level: int(sec, "RadLevel"),
+        infinite_mind_control: sec.and_then(|s| s.get_bool("InfiniteMindControl")) == Some(true),
         is_laser: sec.and_then(|s| s.get_bool("IsLaser")),
         laser_duration: int(sec, "LaserDuration"),
         laser_inner_color: rgb(sec, "LaserInnerColor"),
@@ -1729,6 +1748,7 @@ fn load_globals(rules: &IniFile) -> Globals {
     let dec = |s: Option<&IniSection>, k: &str| s.and_then(|x| x.get(k)).and_then(Decimal::parse);
     let int = |s: Option<&IniSection>, k: &str| s.and_then(|x| x.get_i64(k));
     let boolean = |s: Option<&IniSection>, k: &str| s.and_then(|x| x.get_bool(k));
+    let ints = |s, k: &str| list(s, k).iter().map_while(|v| v.parse().ok()).collect();
     Globals {
         land: LandRules::load(rules),
         occupy_damage_multiplier: dec(c, "OccupyDamageMultiplier"),
@@ -1769,6 +1789,11 @@ fn load_globals(rules: &IniFile) -> Globals {
         prism_support_delay: int(g, "PrismSupportDelay"),
         prism_support_duration: int(g, "PrismSupportDuration"),
         prism_support_height: int(g, "PrismSupportHeight"),
+        overload_count: ints(c, "OverloadCount"),
+        overload_damage: ints(c, "OverloadDamage"),
+        overload_frames: ints(c, "OverloadFrames"),
+        controlled_animation_type: reference(c, "ControlledAnimationType"),
+        mind_control_attack_line_frames: int(c, "MindControlAttackLineFrames"),
         ore_growth_rate: dec(g, "GrowthRate"),
         tiberium_grows: boolean(g, "TiberiumGrows"),
         tiberium_spreads: boolean(g, "TiberiumSpreads"),
@@ -2477,6 +2502,35 @@ VShift=10
                 fade_time: None,
             }
         );
+    }
+
+    #[test]
+    fn mind_control_fields_take_their_defaults_by_kind() {
+        let rules = Rules::load(
+            &IniFile::parse(
+                "[BuildingTypes]\n0=Hut\n1=Lab\n[InfantryTypes]\n0=Man\n1=Dog\n\
+                 [Hut]\nPrimary=Wave\n[Lab]\nImmuneToPsionics=no\n[Man]\nPrimary=Ray\n\
+                 [Dog]\nImmuneToPsionics=yes\n[Wave]\nInfiniteMindControl=yes\n[Ray]\nDamage=1\n\
+                 [CombatDamage]\nOverloadCount=3, 6\nOverloadDamage=0,50,x,9\n\
+                 ControlledAnimationType=RING\nMindControlAttackLineFrames=20\n",
+            ),
+            &IniFile::default(),
+        );
+        let immune = |id: &str| rules.techno(id).unwrap().immune_to_psionics;
+        assert_eq!(
+            ["Hut", "Lab", "Man", "Dog"].map(immune),
+            [true, false, false, true]
+        );
+        assert!(rules.weapons.get("Wave").unwrap().infinite_mind_control);
+        assert!(!rules.weapons.get("Ray").unwrap().infinite_mind_control);
+        let g = &rules.globals;
+        assert_eq!(
+            (&g.overload_count[..], &g.overload_damage[..]),
+            (&[3, 6][..], &[0, 50][..])
+        );
+        assert!(g.overload_frames.is_empty());
+        assert_eq!(g.controlled_animation_type.as_deref(), Some("RING"));
+        assert_eq!(g.mind_control_attack_line_frames, Some(20));
     }
 
     #[test]

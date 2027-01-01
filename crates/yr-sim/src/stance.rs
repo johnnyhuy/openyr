@@ -142,7 +142,9 @@ impl Unit {
 impl Sim {
     fn secondary_for_target(&self, u: &Unit, target: u32) -> Option<bool> {
         let (mode, w) = self.armament(u).filter(|(_, w)| w.damage > 0)?;
-        let t = self.target_info(target)?;
+        let t = self
+            .target_info(target)
+            .filter(|_| self.mind_accepts(u, target, true))?;
         let r = self.targeting(u, mode, &w)(t.pos, t.air)?;
         (!r.too_close && (u.stance.is_none() || r.in_range)).then_some(r.secondary)
     }

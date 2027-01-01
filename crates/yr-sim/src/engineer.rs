@@ -353,6 +353,7 @@ impl Sim {
                     } else {
                         old_role
                     };
+                    self.settle_mind(building);
                     self.prepare_factory_capture(role, building);
                     self.defences.capture(building, kind);
                     self.buildings[j].owner = OWNER_PLAYER;

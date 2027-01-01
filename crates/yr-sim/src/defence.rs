@@ -31,6 +31,9 @@ struct Gun {
     /// `ROT=` of a gun that turns before it fires. Zero points at once.
     #[serde(default, skip_serializing_if = "crate::production::is_zero_u8")]
     rot: u8,
+    /// Its shots take a mind instead of doing damage.
+    #[serde(default, skip_serializing_if = "is_false")]
+    control: bool,
     /// `DelayedFireDelay=` ticks held before a shot when `IsAnimDelayedFire=yes`.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     wind_up: u32,
@@ -189,6 +192,9 @@ impl Defences {
                 h.write_u64(u64::from_be_bytes(*b"GUNTURNS"));
                 h.write_u64(gun.rot.into());
             }
+            if gun.control {
+                h.write_u64(u64::from_be_bytes(*b"GUNMINDS"));
+            }
             if gun.wind_up != 0 {
                 h.write_u64(u64::from_be_bytes(*b"WINDUP01"));
                 h.write_u64(gun.wind_up.into());
@@ -257,6 +263,7 @@ impl Sim {
                     powered: t.powered == Some(true),
                     gattling: false,
                     rot: 0,
+                    control: false,
                     wind_up: 0,
                 },
             );
@@ -318,10 +325,48 @@ impl Sim {
                     powered: t.powered == Some(true),
                     gattling: true,
                     rot: 0,
+                    control: false,
                     wind_up: 0,
                 },
             );
         }
+    }
+
+    /// Give the structures whose primary weapon controls minds their gun. A
+    /// match without one keeps them silent.
+    pub(crate) fn arm_controlling_defences(
+        &mut self,
+        types: &crate::combat::Types<'_>,
+        rules: &Rules,
+        controls: impl Fn(u16) -> bool,
+    ) {
+        for &(kind, t) in types {
+            let weapon = (t.primary.as_deref()).and_then(|id| WeaponSpec::trigger(rules, id));
+            if t.kind != TechnoKind::Building || !controls(kind) || !self.primary_targets(kind) {
+                continue;
+            }
+            if let Some(weapon) = weapon.filter(|w| valid_gun(*w)) {
+                self.defences.guns.insert(
+                    kind,
+                    Gun {
+                        weapon,
+                        powered: t.powered == Some(true),
+                        gattling: false,
+                        rot: 0,
+                        control: true,
+                        wind_up: 0,
+                    },
+                );
+            }
+        }
+    }
+
+    /// Whether a structure that controls minds still stands and has power.
+    pub(crate) fn controlling_defence_works(&self, id: u32) -> bool {
+        self.defence_site(id).is_some_and(|b| {
+            (self.defences.guns.get(&b.kind))
+                .is_some_and(|gun| gun.control && (!gun.powered || self.grid_online(b.owner)))
+        })
     }
 
     pub fn spins_defence_gattlings(&self) -> bool {
@@ -536,7 +581,10 @@ impl Sim {
             &gun.weapon,
             self.minimum_ranges.primary(b.kind),
             order,
-            |air| self.target_rules.primary(b.kind, air),
+            |id, air| {
+                self.target_rules.primary(b.kind, air)
+                    && (!gun.control || self.can_control(b.id, id, order.is_some()))
+            },
         )
     }
 
@@ -568,7 +616,7 @@ impl Sim {
                 weapon,
                 self.minimum_ranges.numbered(b.kind, slot),
                 order,
-                |seen| seen == air,
+                |_, seen| seen == air,
                 true,
             )?;
             Some((
@@ -899,6 +947,13 @@ impl Sim {
                     follow_up: alternate,
                     elite: false,
                 });
+                if gun.control {
+                    shots.minds.push((b.id, found.target));
+                    // One shot is the whole order.
+                    state.order = None;
+                    self.defences.active.insert(b.id, state);
+                    continue;
+                }
                 shots.fire(
                     (b.id, b.owner),
                     start,
