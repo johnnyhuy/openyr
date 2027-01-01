@@ -46,6 +46,7 @@ mod force_shield;
 mod native;
 pub mod path;
 mod primary;
+mod prism;
 pub mod production;
 mod reach;
 mod rng;
@@ -810,6 +811,8 @@ pub struct Sim {
     /// Saves without this table leave numbered-only vehicles unarmed.
     #[serde(default, skip_serializing_if = "charge::ChargeTurrets::empty")]
     charge_turrets: charge::ChargeTurrets,
+    #[serde(default, skip_serializing_if = "prism::PrismSupport::empty")]
+    prism_support: prism::PrismSupport,
     /// Saves without this table fire the first weapon of a gattling only.
     #[serde(default, skip_serializing_if = "gattling::Gattlings::empty")]
     gattlings: gattling::Gattlings,
@@ -921,6 +924,7 @@ impl Sim {
             veterancy: Default::default(),
             elites: Default::default(),
             charge_turrets: Default::default(),
+            prism_support: Default::default(),
             gattlings: Default::default(),
             force_shield: Default::default(),
             build_limits: Default::default(),

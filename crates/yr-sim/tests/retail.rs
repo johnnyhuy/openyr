@@ -2277,3 +2277,101 @@ fn installed_build_limits_cover_all_rules_entries_and_cap_structure_and_yuri_pri
     sim.step(&[order_yuri, order_site]);
     assert!(sim.production().is_empty());
 }
+
+#[test]
+fn retail_prism_towers_combine_their_shots() {
+    use yr_sim::{terrain::Loco, Role, TerrainGrid, OWNER_ENEMY, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    assert_eq!(rules.globals.prism_type.as_deref(), Some("ATESLA"));
+    assert_eq!(
+        rules.globals.prism_support_modifier,
+        yr_rules::Decimal::parse("150%")
+    );
+    assert_eq!(rules.globals.prism_support_max, Some(8));
+    assert_eq!(rules.globals.prism_support_delay, Some(45));
+    let kinds: Vec<_> = rules.technos().map(|t| t.id.clone()).collect();
+    let index = |id: &str| kinds.iter().position(|s| s == id).unwrap() as u16;
+    let site = |kind, x, owner| Command::PlaceBuilding {
+        kind,
+        x,
+        y: 8,
+        w: 2,
+        h: 2,
+        hp: 5000,
+        armor: 0,
+        power: rules
+            .techno(&kinds[kind as usize])
+            .unwrap()
+            .power
+            .unwrap_or(0),
+        owner,
+        role: Role::Combat,
+    };
+    let alone = WeaponSpec::from_rules(&rules, "PrismShot")
+        .unwrap()
+        .damage_against(0);
+    for helpers in [0usize, 1, 2] {
+        let mut sim = Sim::new(42);
+        sim.set_terrain(TerrainGrid::new(0, 0, 64, 64));
+        sim.configure_target_rules(&kinds, &rules);
+        sim.configure_defences(&kinds, &rules);
+        sim.configure_prism_support(&kinds, &rules);
+        assert!(sim.lends_prism_support());
+        let mut cmds = vec![
+            site(index("ATESLA"), 20, OWNER_PLAYER),
+            site(index("GAPOWR"), 2, OWNER_PLAYER),
+            site(index("GAPOWR"), 6, OWNER_PLAYER),
+        ];
+        for i in 0..helpers {
+            cmds.push(site(index("ATESLA"), 12 + 3 * i as u16, OWNER_PLAYER));
+        }
+        sim.step(&cmds);
+        sim.drain_events();
+        let target_id = sim.next_id_peek();
+        sim.step(&[
+            Command::Spawn {
+                kind: index("MTNK"),
+                x: Fix::from_int(30),
+                y: Fix::from_int(9),
+                loco: Loco::Track,
+                speed: Fix::ZERO,
+                hp: 100_000,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id: target_id,
+                owner: OWNER_ENEMY,
+            },
+        ]);
+        let hp = sim.units()[0].hp;
+        // Each helper adds 150% of the unhelped hit.
+        assert_eq!(
+            100_000 - hp,
+            alone * (2 + 3 * helpers as i64) / 2,
+            "{helpers} helpers"
+        );
+        let beams = sim
+            .drain_events()
+            .into_iter()
+            .filter(|e| {
+                matches!(
+                    e,
+                    yr_sim::Event::Fired {
+                        secondary: true,
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert_eq!(beams, helpers, "{helpers} helper beams");
+    }
+}

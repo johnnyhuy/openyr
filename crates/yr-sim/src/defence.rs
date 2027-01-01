@@ -128,6 +128,22 @@ impl Defences {
         }
     }
 
+    /// A site that can fire or help on this tick: no reload left and no
+    /// round still owed to a burst.
+    pub(crate) fn ready(&self, id: u32) -> bool {
+        self.active
+            .get(&id)
+            .is_none_or(|s| s.remaining == 0 && s.pending.is_none())
+    }
+
+    /// A helper that just lent its shot cannot fire for `delay` ticks. Its
+    /// order and facing stay, so it resumes on its own target afterwards.
+    pub(crate) fn delay_helper(&mut self, id: u32, delay: u32) {
+        let state = self.active.entry(id).or_default();
+        state.remaining = delay;
+        state.pending = None;
+    }
+
     pub fn order(&mut self, id: u32, target: u32) {
         let state = self.active.entry(id).or_default();
         if state.pending.is_some_and(|next| next.target() != target) {
@@ -364,7 +380,7 @@ impl Sim {
             };
             require(
                 b.owner != OWNER_NEUTRAL
-                    && state.remaining <= rof
+                    && state.remaining <= rof.max(self.prism_support.delay(b.kind))
                     && state
                         .order
                         .is_none_or(|target| b.owner == OWNER_PLAYER && valid(target))
@@ -566,6 +582,8 @@ impl Sim {
             let Some(gun) = self.defences.guns.get(&b.kind) else {
                 continue;
             };
+            let gun = *gun;
+            let gun = &gun;
             let mut state = Battery::default();
             let mut had = false;
             let mut reloading = false;
@@ -699,6 +717,16 @@ impl Sim {
                 state.facing = heading;
                 state.pending = next;
                 state.remaining = found.weapon.rof_ticks;
+                let gattling = gun.gattling;
+                let weapon = crate::prism::lend(
+                    &self.buildings,
+                    &mut self.defences,
+                    &mut self.events,
+                    b,
+                    gattling,
+                    self.prism_support.get(b.kind),
+                    found.weapon,
+                );
                 self.events.push(Event::Fired {
                     shooter: b.id,
                     target: found.target,
@@ -710,10 +738,10 @@ impl Sim {
                 shots.fire(
                     (b.id, b.owner),
                     start,
-                    found.weapon,
+                    weapon,
                     (found.target, found.armor),
                     None,
-                    self.blasts.key(b.kind, found.slot, false, found.weapon),
+                    self.blasts.key(b.kind, found.slot, false, weapon),
                 );
             }
             if gun.gattling {
