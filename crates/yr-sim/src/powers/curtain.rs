@@ -91,6 +91,7 @@ impl Sim {
                 p.cover.insert(b.id, rule.duration);
             }
         }
+        let mut covered = Vec::new();
         for u in &mut self.units {
             let (x, y) = crate::garrison::cell(u);
             if u.hp <= 0 || x.abs_diff(cell.0).max(y.abs_diff(cell.1)) > u16::from(rule.radius) {
@@ -100,9 +101,14 @@ impl Sim {
                 Loco::Foot => Self::damage_unit(&mut self.events, u, u.hp, None),
                 Loco::Track | Loco::Ship => {
                     p.cover.insert(u.id, rule.duration);
+                    covered.push(u.id);
                 }
                 Loco::Fly => {}
             }
+        }
+        // Whatever hides in a covered vehicle is destroyed.
+        for id in covered {
+            self.cure(id);
         }
         self.reap_dead();
     }
