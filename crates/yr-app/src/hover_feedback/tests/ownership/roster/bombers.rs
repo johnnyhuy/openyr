@@ -295,7 +295,7 @@ fn retail_v3_launcher_full_shot_lifecycle_voices_and_empty_rack() {
             .iter()
             .any(|e| matches!(e, Event::Impact { target: t, .. } if *t == target))
         {
-            hit_effect = effects.active.iter().map(|e| e.name.clone()).last();
+            hit_effect = effects.active.last().map(|e| e.name.clone());
             break;
         }
     }

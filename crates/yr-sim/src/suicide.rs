@@ -253,9 +253,7 @@ impl Sim {
         w: &WeaponSpec,
         target: u32,
     ) -> Option<(Fix, Fix, bool)> {
-        if self.suicide_slot(u, mode, u.stance.is_some()).is_none() {
-            return None;
-        }
+        self.suicide_slot(u, mode, u.stance.is_some())?;
         let b = self
             .buildings
             .binary_search_by_key(&target, |b| b.id)
