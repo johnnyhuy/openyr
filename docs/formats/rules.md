@@ -321,7 +321,8 @@ the flag applies when `Explodes=yes` or the current primary has
 `Suicide=yes`. OpenYR applies a named death weapon when `Explodes=yes` on
 ordinary destruction, and handles `Suicide=yes` weapons directly on firing so
 a unit with both flags never detonates twice (#1814). The primary-weapon and
-default-weapon `Explodes=yes` cases stay open.
+default-weapon `Explodes=yes` cases stay open, except for the
+[Crazy Ivan](#c4-and-crazy-ivan-1849).
 
 In a new match a unit or building with both flags deals that weapon's
 damage at the point of death when hit points reach zero. The damage uses
@@ -359,7 +360,7 @@ A chain still in the queue is saved with the table.
 
 These parts are not modelled.
 
-- `Explodes=yes` without a `DeathWeapon`.
+- `Explodes=yes` without a `DeathWeapon`, other than on a Crazy Ivan.
 - `DeathWeapon` without `Explodes`.
 - Radiation from `RadLevel`.
 
@@ -3062,3 +3063,133 @@ Ship turn and travel timing, diving and sensor detection, Giant Squid grabs,
 hover transports, Carrier and Destroyer aircraft spawners, bridges, shipyard
 repair and naval AI remain later slices and have not been compared with the
 original game.
+
+## C4 and Crazy Ivan (#1849)
+
+`C4=yes` infantry mine buildings, a Crazy Ivan sticks bombs on whatever he
+can reach, and an Engineer takes the bombs off. Only matches that start with
+this change have any of it. In an older match these weapons still only shoot.
+
+### Keys
+
+| Key | Where | Meaning |
+| --- | --- | --- |
+| `C4` | infantry | Plants a charge on a building |
+| `CanC4` | building | `no` refuses a charge |
+| `C4Delay`, `C4Warhead` | `[CombatDamage]` | Fuse in minutes and what it hits with |
+| `Ivan` | infantry | Read, but the weapon decides who bombs |
+| `IvanBomb` | warhead | The weapon sticks a bomb and does no damage |
+| `BombDisarm` | warhead | The weapon removes a bomb and does no damage |
+| `IvanTimedDelay`, `IvanDamage`, `IvanWarhead` | `[CombatDamage]` | Fuse in frames and the blast |
+| `IvanIconFlickerRate` | `[CombatDamage]` | Frames between the two pictures of a pair |
+| `CanDetonateTimeBomb`, `CanDetonateDeathBomb` | `[CombatDamage]` | Whether the player may set a bomb off |
+| `Bombable` | type | `no` refuses a bomb |
+| `BombSight` | type | Cells within which it sees bombs |
+| `AttackCursorOnFriendlies` | type | A plain click on its own side attacks |
+| `BombTickingSound`, `BombAttachSound` | `[AudioVisual]` | Sounds of a bomb |
+
+The installed rules, read on 2 January 2027, give a fuse of .03 minutes (27
+frames) for a charge and 450 frames for a bomb, which does 450 damage with
+`CellSpread=1.5`. `CanC4=no` is set on `CAMISC01`, `CAMISC02`, `CAMISC06` and
+`AMMOCRAT`. No type sets `Bombable=no`. Both detonation flags are `no`.
+OpenYR names none of these values or types in code.
+
+### Charges
+
+A SEAL, Tanya or Psi Commando ordered to attack a building walks to it, as an
+Engineer does, lights the fuse and steps two cells away. The charge does the
+`C4Warhead` share of the building's full strength, which is all of it with the
+installed `Super`. A Force Shield stops the damage and the charge is still
+spent. The kill counts for the planter. A building that refuses a charge is
+shot instead.
+
+[ModEnc C4](https://modenc.renegadeprojects.com/C4),
+[CanC4](https://modenc.renegadeprojects.com/CanC4),
+[C4Delay](https://modenc.renegadeprojects.com/C4Delay) and
+[C4Warhead](https://modenc.renegadeprojects.com/C4Warhead) support the rules.
+The [SovietRedNemesis guide](https://gamefaqs.gamespot.com/pc/914165-command-and-conquer-red-alert-2/faqs/9899)
+says a SEAL or Tanya never picks a building by themselves, so OpenYR plants on
+an order only.
+
+### Bombs
+
+A Crazy Ivan in reach of a unit or building sticks a bomb on it, friend or
+foe, but never on himself, never a second one and never on `Bombable=no`.
+When the fuse runs out, the carrier takes `IvanDamage` through `IvanWarhead`
+and so does everything around it, including the side that planted it. A Force
+Shield or the Iron Curtain keeps both off what it covers. An idle
+Ivan bombs the enemies he picks like any soldier. A Crazy Ivan with
+`Explodes=yes` and no `DeathWeapon` blows up when killed, with the `Damage` of
+his weapon through `IvanWarhead`. A bombed Ivan who dies gives both blasts.
+
+The picture over a carrier comes from `BOMBCURS.SHP` drawn with
+`MOUSEPAL.PAL`. Its first twelve frames are six pairs, one for each sixth of
+the fuse, as [ModEnc IvanIconFlickerRate](https://modenc.renegadeprojects.com/IvanIconFlickerRate)
+describes. The planting side sees its bombs, and so does a side with a
+`BombSight=` unit close enough. The attach sound and the ticking play only
+for a bomb the player can see, and the blast only where the player has sight.
+
+With `CanDetonateTimeBomb=yes` a double click on the carrier sets off the
+player's own bomb. `CanDetonateDeathBomb=yes` does the same for a bomb on the
+player's own object only.
+
+[ModEnc Ivan](https://modenc.renegadeprojects.com/Ivan),
+[IvanBomb](https://modenc.renegadeprojects.com/IvanBomb),
+[IvanDamage](https://modenc.renegadeprojects.com/IvanDamage),
+[IvanWarhead](https://modenc.renegadeprojects.com/IvanWarhead),
+[IvanTimedDelay](https://modenc.renegadeprojects.com/IvanTimedDelay),
+[Bombable](https://modenc.renegadeprojects.com/Bombable),
+[CanDetonateTimeBomb](https://modenc.renegadeprojects.com/CanDetonateTimeBomb),
+[CanDetonateDeathBomb](https://modenc.renegadeprojects.com/CanDetonateDeathBomb),
+[BombTickingSound](https://modenc.renegadeprojects.com/BombTickingSound),
+[BombAttachSound](https://modenc.renegadeprojects.com/BombAttachSound),
+[AttackCursorOnFriendlies](https://modenc.renegadeprojects.com/AttackCursorOnFriendlies)
+and [FireOnce](https://modenc.renegadeprojects.com/FireOnce) support the rules.
+The [Crazy Ivan page](https://cnc.fandom.com/wiki/Crazy_Ivan) says a bomb goes
+off when its carrier is destroyed, waits while the carrier is inside a
+transport and that a dying Ivan explodes.
+
+### Removing a bomb
+
+An Engineer ordered onto a carrier whose bomb it can see walks up and removes
+it. The cursor is the disarm cursor. An idle Engineer also goes on its own to
+the nearest bomb that another side put on its own side's things within
+`BombSight=`. [ModEnc BombSight](https://modenc.renegadeprojects.com/BombSight)
+and [BombDisarm](https://modenc.renegadeprojects.com/BombDisarm) support this.
+The guide linked above says an Engineer does not disarm by itself, so the two
+sources disagree and OpenYR follows ModEnc.
+
+### What OpenYR chose
+
+Nothing public settles these points, so they are the simplest sensible
+behaviour.
+
+- A building holds one charge at a time. Selling it drops the charge, and a
+  capture leaves it burning.
+- A bomb whose carrier sits in a transport, a garrison or a Bio Reactor waits
+  and goes off when the carrier comes out. One whose carrier dies inside, is
+  ground up, consumed, sold or removed is gone.
+- A bomb stays on through deploying and packing up.
+- A bomb stays with the side that planted it when its carrier or its planter
+  changes sides. The kill counts for the planter.
+- An Engineer cannot remove a bomb from itself.
+- The bomb picture sits a little above the middle of its carrier.
+- The friendly bomb cursor shows only when every selected unit is a bomber,
+  and an order to enter something wins over it.
+
+### Still missing
+
+- Tanya's charges on vehicles and ships, which `Sapper` fires.
+- A Service Depot removing a bomb, which the guide linked above describes.
+- Charges on bridge huts, the Chrono Ivan and swimming.
+- The skull in the last frame of `BOMBCURS.SHP`.
+- Computers stick bombs but never plant a charge.
+- The ticking keeps the direction it started with when its carrier moves.
+
+None of this has been compared with a running copy of the original game.
+
+```sh
+cargo test -p yr-sim --lib demolition::
+cargo test -p yr-app --lib bombs::
+cargo test -p yr-app --bin openyr roster::charges
+```

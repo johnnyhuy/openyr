@@ -53,18 +53,19 @@ yard uses the vehicle's existing target and route fields. Selection and
 pending mouse clicks stay local to the window.
 
 The optional number `roster` says which list of units the match offers
-(#1814). New matches write 5, which adds the three shipyards (`GAYARD`,
-`NAYARD`, `YAYARD`) and the first ship per side (`DEST`, `SUB`, `BSUB`,
-#1850) after the Yuri Clone and Master Mind of roster 4 (#964), the V3
+(#1814). New matches write 6, which adds the Crazy Ivan (#1849) after the
+three shipyards (`GAYARD`, `NAYARD`, `YAYARD`) and the first ship per side
+(`DEST`, `SUB`, `BSUB`, #1850) of roster 5, the Yuri Clone and Master Mind
+of roster 4 (#964), the V3
 Launcher, Terrorist and Demolition Truck of roster 3, the four infantry
 types of roster 2 and the seven vehicles of roster 1. Without `roster` the
 match has the list from before #1814, and it stays absent when the save is
-written again. Rosters 1 to 4 keep their number when written again. The list
+written again. Rosters 1 to 5 keep their number when written again. The list
 sets the kind number of every unit and is part of the setup key, so the
 loader reads it first and rebuilds that list. It makes no extra attempt for
 any other list. Versions 1 to 3 have no configuration and always mean the
 first list. A new match therefore writes version 4 or 5 even with every
-other setting at its version 3 value. A number above 5 is refused as a newer
+other setting at its version 3 value. A number above 6 is refused as a newer
 save, and an OpenYR from before #1814 refuses the field.
 
 Only roster 2 and later lists carry `PrerequisiteOverride`, and a sidebar
@@ -346,6 +347,19 @@ between two sides, to a neutral or to itself, one that began later than the
 save, more victims than a controller can hold, and a wave the table does not
 know. A save without the table keeps its bytes, hash and events, and a match
 restarted from it goes on without mind control.
+
+New matches for #1849 save a `demolitions` table. It holds the kinds that
+plant, stick, disarm or refuse, the fuses, the blasts and the `BombSight=`
+ranges, which are all resolved when the match starts. It also holds the
+planters on their way by unit, the burning charges by building and the bombs
+by carrier, each with its planter, its side and the tick it goes off, and any
+explosion still waiting for its turn. The table enters the state hash under
+`DEMOLI01` and stays outside the setup fingerprint. Validation refuses an
+order from somebody who is not walking to plant, a charge on a building that
+cannot take one, a bomb whose carrier is gone, a fuse longer than the rules
+give and an explosion the table does not know. A save without the table keeps
+its bytes, hash and events, and a match restarted from it goes on without
+charges or bombs.
 
 Version numbers stay 4, 5 and 6. Existing snapshots still load, including
 legacy versions with absent provenance. A snapshot written after the retail

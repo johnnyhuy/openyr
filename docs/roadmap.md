@@ -1208,7 +1208,7 @@ Johnny on 2026-10-31.
       (#1814). Each system has its own issue.
   - [ ] Mind control for Yuri, Yuri Prime, the Mastermind and the Psychic
         Tower (#964).
-  - [ ] C4 and Crazy Ivan bombs (#1849).
+  - [x] C4 and Crazy Ivan bombs (#1849).
   - [ ] Attack dogs, Terror Drones and the Giant Squid (#1852).
   - [ ] Radiation from the Desolator and the Demolition Truck (#1853).
   - [ ] The Chrono Legionnaire (#1854), spies (#1855) and the Robot Tank
@@ -2417,6 +2417,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       (`docs/formats/rules.md`).
 - [ ] Draw the pips of a controller and the strain of an overloaded Master
       Mind, and let an IFV with a Yuri fire its wave around itself (#964).
+- [x] Plant charges and stick bombs in new matches (#1849). SEALs and Tanya
+      mine buildings, Soviet countries train the Crazy Ivan, and an Engineer
+      removes his bombs. Older saves keep their list, bytes and hashes
+      (`docs/formats/rules.md`).
+- [ ] Let Tanya mine vehicles and ships, let a Service Depot remove a bomb,
+      and let computers plant charges (#1849).
 - [ ] Complete broader Skirmish modes, country special abilities and remaining game rules. Original
       starting-force composition, speed and timing calibration remain part
       of #96.

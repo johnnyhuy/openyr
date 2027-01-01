@@ -7120,3 +7120,53 @@ issue = 1850
 groups = ["combat", "save-load"]
 target = "yr-app --bin openyr"
 test = "retail_sub_destroyer_and_boomer_obey_naval_and_land_targeting"
+
+[[scenario]]
+scope = "A SEAL ordered onto a building lights a charge that destroys it when C4Delay ends, and steps away. Not compared with the original"
+state = "approximate"
+issue = 1849
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement"]
+target = "yr-sim --lib"
+test = "a_seal_plants_a_charge_that_goes_off_after_the_delay"
+
+[[scenario]]
+scope = "A Crazy Ivan sticks a bomb that hurts the carrier and everything around it when its fuse ends. Not compared with the original"
+state = "approximate"
+issue = 1849
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "ivan_sticks_a_bomb_instead_of_hurting"
+
+[[scenario]]
+scope = "A Crazy Ivan bombs a tank in an installed match, the fuse picture moves on, it ticks and goes off. Not compared with the original"
+state = "approximate"
+issue = 1849
+evidence = "docs/formats/rules.md"
+groups = ["combat", "audio", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_crazy_ivan_sticks_a_bomb_that_counts_down_and_goes_off"
+
+[[scenario]]
+scope = "The fuse picture is drawn over its carrier. Its place is an OpenYR choice"
+state = "approximate"
+issue = 1849
+evidence = "docs/formats/rules.md"
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "retail_bomb_picture_is_drawn_over_its_carrier"
+
+[[scenario]]
+scope = "A save on any tick of a charge or a bomb goes on exactly"
+state = "implemented"
+issue = 1849
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_match_saved_with_a_charge_and_a_bomb_goes_on_the_same"
+
+[[scenario]]
+scope = "Tanya's charges on vehicles and ships, and a Service Depot removing a bomb"
+state = "missing"
+issue = 1849
+groups = ["combat"]
