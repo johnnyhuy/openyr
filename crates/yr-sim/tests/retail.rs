@@ -2277,3 +2277,381 @@ fn installed_build_limits_cover_all_rules_entries_and_cap_structure_and_yuri_pri
     sim.step(&[order_yuri, order_site]);
     assert!(sim.production().is_empty());
 }
+
+#[test]
+fn retail_prism_towers_combine_their_shots() {
+    use yr_sim::{terrain::Loco, Role, TerrainGrid, OWNER_ENEMY, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    assert_eq!(rules.globals.prism_type.as_deref(), Some("ATESLA"));
+    assert_eq!(
+        rules.globals.prism_support_modifier,
+        yr_rules::Decimal::parse("150%")
+    );
+    assert_eq!(rules.globals.prism_support_max, Some(8));
+    assert_eq!(rules.globals.prism_support_delay, Some(45));
+    let kinds: Vec<_> = rules.technos().map(|t| t.id.clone()).collect();
+    let index = |id: &str| kinds.iter().position(|s| s == id).unwrap() as u16;
+    let site = |kind, x, owner| Command::PlaceBuilding {
+        kind,
+        x,
+        y: 8,
+        w: 2,
+        h: 2,
+        hp: 5000,
+        armor: 0,
+        power: rules
+            .techno(&kinds[kind as usize])
+            .unwrap()
+            .power
+            .unwrap_or(0),
+        owner,
+        role: Role::Combat,
+    };
+    let alone = WeaponSpec::from_rules(&rules, "PrismShot")
+        .unwrap()
+        .damage_against(0);
+    for helpers in [0usize, 1, 2] {
+        let mut sim = Sim::new(42);
+        sim.set_terrain(TerrainGrid::new(0, 0, 64, 64));
+        sim.configure_target_rules(&kinds, &rules);
+        sim.configure_defences(&kinds, &rules);
+        sim.configure_prism_support(&kinds, &rules);
+        assert!(sim.lends_prism_support());
+        let mut cmds = vec![
+            site(index("ATESLA"), 20, OWNER_PLAYER),
+            site(index("GAPOWR"), 2, OWNER_PLAYER),
+            site(index("GAPOWR"), 6, OWNER_PLAYER),
+        ];
+        for i in 0..helpers {
+            cmds.push(site(index("ATESLA"), 12 + 3 * i as u16, OWNER_PLAYER));
+        }
+        sim.step(&cmds);
+        sim.drain_events();
+        let target_id = sim.next_id_peek();
+        sim.step(&[
+            Command::Spawn {
+                kind: index("MTNK"),
+                x: Fix::from_int(30),
+                y: Fix::from_int(9),
+                loco: Loco::Track,
+                speed: Fix::ZERO,
+                hp: 100_000,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id: target_id,
+                owner: OWNER_ENEMY,
+            },
+        ]);
+        let hp = sim.units()[0].hp;
+        // Each helper adds 150% of the unhelped hit.
+        assert_eq!(
+            100_000 - hp,
+            alone * (2 + 3 * helpers as i64) / 2,
+            "{helpers} helpers"
+        );
+        let beams = sim
+            .drain_events()
+            .into_iter()
+            .filter(|e| {
+                matches!(
+                    e,
+                    yr_sim::Event::Fired {
+                        secondary: true,
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert_eq!(beams, helpers, "{helpers} helper beams");
+    }
+}
+
+#[test]
+fn retail_tesla_troopers_charge_a_tesla_coil() {
+    use yr_sim::{terrain::Loco, Role, TerrainGrid, OWNER_ENEMY, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    assert_eq!(rules.techno("TESLA").unwrap().overpowerable, Some(true));
+    let assault = rules.techno("SHK").unwrap().secondary.clone().unwrap();
+    let warhead = rules
+        .weapons
+        .get(&assault)
+        .unwrap()
+        .warhead
+        .clone()
+        .unwrap();
+    assert_eq!(
+        rules.warheads.get(&warhead).unwrap().electric_assault,
+        Some(true)
+    );
+    let kinds: Vec<_> = rules.technos().map(|t| t.id.clone()).collect();
+    let index = |id: &str| kinds.iter().position(|s| s == id).unwrap() as u16;
+    let site = |kind, x, owner| Command::PlaceBuilding {
+        kind,
+        x,
+        y: 8,
+        w: 2,
+        h: 2,
+        hp: 100_000,
+        armor: 0,
+        power: rules
+            .techno(&kinds[kind as usize])
+            .unwrap()
+            .power
+            .unwrap_or(0),
+        owner,
+        role: Role::Combat,
+    };
+    let normal = WeaponSpec::from_rules(&rules, "CoilBolt")
+        .unwrap()
+        .damage_against(0);
+    let charged = WeaponSpec::from_rules(&rules, "OPCoilBolt")
+        .unwrap()
+        .damage_against(0);
+    assert!(charged > normal);
+    for (trooper, expected) in [(false, normal), (true, charged)] {
+        let mut sim = Sim::new(42);
+        sim.set_terrain(TerrainGrid::new(0, 0, 64, 64));
+        sim.configure_target_rules(&kinds, &rules);
+        sim.configure_defences(&kinds, &rules);
+        sim.configure_overpower(&kinds, &rules);
+        assert!(sim.charges_coils());
+        sim.step(&[
+            site(index("TESLA"), 20, OWNER_PLAYER),
+            site(index("GAPOWR"), 2, OWNER_PLAYER),
+        ]);
+        sim.drain_events();
+        if trooper {
+            let id = sim.next_id_peek();
+            sim.step(&[
+                Command::Spawn {
+                    kind: index("SHK"),
+                    x: Fix::from_int(19),
+                    y: Fix::from_int(9),
+                    loco: Loco::Foot,
+                    speed: Fix::ZERO,
+                    hp: 100_000,
+                    armor: 0,
+                    weapon: None,
+                },
+                Command::AssignOwner {
+                    id,
+                    owner: OWNER_PLAYER,
+                },
+                Command::Attack { id, target: 1 },
+            ]);
+            sim.drain_events();
+            assert!(sim.can_charge_coil(id, 1));
+        }
+        let target = sim.next_id_peek();
+        sim.step(&[
+            Command::Spawn {
+                kind: index("MTNK"),
+                x: Fix::from_int(29),
+                y: Fix::from_int(9),
+                loco: Loco::Track,
+                speed: Fix::ZERO,
+                hp: 100_000,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id: target,
+                owner: OWNER_ENEMY,
+            },
+        ]);
+        assert_eq!(
+            sim.units().last().unwrap().hp,
+            100_000 - expected,
+            "trooper={trooper}"
+        );
+        assert_eq!(
+            sim.buildings()[0].hp,
+            100_000,
+            "charging never hurts the coil"
+        );
+    }
+}
+
+/// Every kind in the installed rules, and a new match that arms its guns.
+fn retail_defence_match() -> Option<(Rules, Vec<String>, Sim)> {
+    use yr_sim::TerrainGrid;
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return None;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    let kinds: Vec<_> = rules.technos().map(|t| t.id.clone()).collect();
+    let mut sim = Sim::new(42);
+    sim.set_terrain(TerrainGrid::new(0, 0, 64, 64));
+    sim.configure_target_rules(&kinds, &rules);
+    sim.configure_defences(&kinds, &rules);
+    sim.configure_prism_support(&kinds, &rules);
+    sim.configure_overpower(&kinds, &rules);
+    Some((rules, kinds, sim))
+}
+
+/// A building of the player's that no shot here can destroy.
+fn retail_own_site(rules: &Rules, kinds: &[String], id: &str, x: u16, y: u16) -> Command {
+    let t = rules.techno(id).unwrap();
+    Command::PlaceBuilding {
+        kind: kinds.iter().position(|s| s == id).unwrap() as u16,
+        x,
+        y,
+        w: 1,
+        h: 1,
+        hp: 100_000,
+        armor: 0,
+        power: t.power.unwrap_or(0),
+        owner: yr_sim::OWNER_PLAYER,
+        role: yr_sim::Role::Combat,
+    }
+}
+
+fn retail_unit(
+    sim: &Sim,
+    kinds: &[String],
+    id: &str,
+    x: i32,
+    speed: Fix,
+    weapon: Option<WeaponSpec>,
+    owner: u8,
+) -> [Command; 2] {
+    [
+        Command::Spawn {
+            kind: kinds.iter().position(|s| s == id).unwrap() as u16,
+            x: Fix::from_int(x),
+            y: Fix::from_int(9),
+            loco: if weapon.is_some() {
+                yr_sim::terrain::Loco::Foot
+            } else {
+                yr_sim::terrain::Loco::Track
+            },
+            speed,
+            hp: 100_000,
+            armor: 0,
+            weapon,
+        },
+        Command::AssignOwner {
+            id: sim.next_id_peek(),
+            owner,
+        },
+    ]
+}
+
+#[test]
+fn retail_prism_towers_combine_every_volley() {
+    let Some((rules, kinds, mut sim)) = retail_defence_match() else {
+        return;
+    };
+    let site = |id, x, y| retail_own_site(&rules, &kinds, id, x, y);
+    sim.step(&[
+        site("ATESLA", 20, 9),
+        site("ATESLA", 20, 7),
+        site("ATESLA", 20, 11),
+        site("GAPOWR", 2, 2),
+        site("GAPOWR", 4, 2),
+    ]);
+    let alone = WeaponSpec::from_rules(&rules, "PrismShot")
+        .unwrap()
+        .damage_against(0);
+    let enemy = retail_unit(
+        &sim,
+        &kinds,
+        "MTNK",
+        26,
+        Fix::ZERO,
+        None,
+        yr_sim::OWNER_ENEMY,
+    );
+    let mut volleys = Vec::new();
+    let mut hp = 100_000;
+    for tick in 0..=180 {
+        sim.step(if tick == 0 { &enemy } else { &[] });
+        let now = sim.units()[0].hp;
+        if now != hp {
+            volleys.push((tick, hp - now));
+        }
+        hp = now;
+    }
+    // One shot and two helpers at 150% each make four times the damage.
+    assert_eq!(
+        volleys,
+        [0, 45, 90, 135, 180].map(|tick| (tick, alone * 4)),
+        "one tower alone deals {alone}"
+    );
+}
+
+#[test]
+fn retail_tesla_trooper_walks_to_a_coil_and_charges_it() {
+    let Some((rules, kinds, mut sim)) = retail_defence_match() else {
+        return;
+    };
+    let site = |id, x, y| retail_own_site(&rules, &kinds, id, x, y);
+    sim.step(&[site("TESLA", 20, 9), site("GAPOWR", 2, 2)]);
+    let bolt = WeaponSpec::from_rules(&rules, "ElectricBolt").unwrap();
+    let trooper = sim.next_id_peek();
+    let mut orders = retail_unit(
+        &sim,
+        &kinds,
+        "SHK",
+        10,
+        Fix::from_raw(20),
+        Some(bolt),
+        yr_sim::OWNER_PLAYER,
+    )
+    .to_vec();
+    orders.push(Command::Attack {
+        id: trooper,
+        target: 1,
+    });
+    sim.step(&orders);
+    for _ in 0..300 {
+        sim.step(&[]);
+    }
+    let beams = sim
+        .drain_events()
+        .into_iter()
+        .filter(|e| {
+            matches!(e, yr_sim::Event::Fired { shooter, target: 1, secondary: true, .. } if *shooter == trooper)
+        })
+        .count();
+    let u = &sim.units()[0];
+    assert!(beams >= 3, "{beams} beams from {:?}", (u.x, u.y));
+    let charged = WeaponSpec::from_rules(&rules, "OPCoilBolt")
+        .unwrap()
+        .damage_against(0);
+    let enemy = retail_unit(
+        &sim,
+        &kinds,
+        "MTNK",
+        26,
+        Fix::ZERO,
+        None,
+        yr_sim::OWNER_ENEMY,
+    );
+    sim.step(&enemy);
+    assert_eq!(sim.units()[1].hp, 100_000 - charged);
+    assert_eq!(sim.buildings()[0].hp, 100_000, "charging never hurts");
+}

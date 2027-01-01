@@ -249,6 +249,8 @@ pub struct Beam {
     pub window_cell: Option<(u16, u16)>,
     pub from_offset: (f32, f32),
     pub to: (Fix, Fix),
+    /// Screen offset from `to`, for a beam that ends above the ground.
+    pub to_offset: (f32, f32),
     pub from_foundation: Option<Foundation>,
     pub to_foundation: Option<Foundation>,
     pub born: u64,
@@ -810,17 +812,30 @@ impl EffectScene {
                     if !segment_has_sight(sight, from, to) {
                         continue;
                     }
-                    let from_offset = session
-                        .particle_sources
-                        .muzzles
-                        .point(
+                    // A helping tower aims at the top of the one it helps. The
+                    // installed art gives it no firing point for that weapon,
+                    // so the beam leaves where its own shot would.
+                    let helps = secondary && session.sim.lends_prism_shot(entity.kind_id);
+                    let muzzle = |gun| {
+                        session.particle_sources.muzzles.point(
                             entity.kind_id,
                             entity.facing,
                             gun,
                             follow_up,
                             session.particles.vehicle_tilt(shooter, tick, 0.),
                         )
+                    };
+                    let from_offset = muzzle(gun)
+                        .or_else(|| {
+                            let secondary = false;
+                            muzzle(Gun { secondary, ..gun }).filter(|_| helps)
+                        })
                         .map_or((0., 0.), |(_, p)| p);
+                    let to_offset = if helps {
+                        session.particle_sources.prism_support()
+                    } else {
+                        (0., 0.)
+                    };
                     self.push_beam(Beam {
                         shooter,
                         owner: entity.owner,
@@ -828,6 +843,7 @@ impl EffectScene {
                         window_cell: None,
                         from_offset,
                         to,
+                        to_offset,
                         from_foundation: entity.foundation,
                         to_foundation: entities.get(&target).and_then(|e| e.foundation),
                         born: tick,
@@ -858,6 +874,7 @@ impl EffectScene {
                         window_cell: None,
                         from_offset: (0., 0.),
                         to,
+                        to_offset: (0., 0.),
                         from_foundation: None,
                         to_foundation: (target != 0)
                             .then(|| entities.get(&target).and_then(|e| e.foundation))
@@ -905,6 +922,7 @@ impl EffectScene {
                         window_cell,
                         from_offset,
                         to,
+                        to_offset: (0., 0.),
                         from_foundation: host.foundation,
                         to_foundation: entities.get(&target).and_then(|e| e.foundation),
                         born: tick,

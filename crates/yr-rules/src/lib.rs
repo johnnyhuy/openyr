@@ -106,6 +106,9 @@ pub struct TechnoType {
     pub power: Option<i64>,
     /// Powered weapons require a functioning grid even if the site drains no power.
     pub powered: Option<bool>,
+    /// `Overpowerable=yes`: troopers with an electric assault weapon can
+    /// charge this building instead of hurting it.
+    pub overpowerable: Option<bool>,
     pub armor: Option<Armor>,
     pub cost: Option<i64>,
     /// `BuildLimit=`: positive caps owned plus queued, negative caps match
@@ -720,6 +723,20 @@ pub struct Globals {
     /// Scales the failure history term. Kept when it parses as a decimal.
     pub ai_trigger_track_record_coefficient: Option<Decimal>,
     pub base_defences: BaseDefences,
+    /// `[General] PrismType=`: the one building type that lends its shot.
+    pub prism_type: Option<String>,
+    /// `[General] PrismSupportModifier=`: damage each helper adds, as a
+    /// fraction of the firing tower's weapon damage.
+    pub prism_support_modifier: Option<Decimal>,
+    /// `[General] PrismSupportMax=`: most helpers for one shot.
+    pub prism_support_max: Option<i64>,
+    /// `[General] PrismSupportDelay=`: ticks a helper cannot fire after helping.
+    pub prism_support_delay: Option<i64>,
+    /// `[General] PrismSupportDuration=`: frames a support beam shows.
+    pub prism_support_duration: Option<i64>,
+    /// `[General] PrismSupportHeight=`: leptons above the firing tower a
+    /// support beam ends at.
+    pub prism_support_height: Option<i64>,
     pub ore_growth_rate: Option<Decimal>,
     pub tiberium_grows: Option<bool>,
     pub tiberium_spreads: Option<bool>,
@@ -1278,6 +1295,7 @@ fn load_techno(
         strength: int(sec, "Strength"),
         power: int(sec, "Power"),
         powered: sec.and_then(|s| s.get_bool("Powered")),
+        overpowerable: sec.and_then(|s| s.get_bool("Overpowerable")),
         armor: armor.flatten(),
         cost: int(sec, "Cost"),
         build_limit: int(sec, "BuildLimit"),
@@ -1662,6 +1680,12 @@ fn load_globals(rules: &IniFile) -> Globals {
         ai_trigger_failure_weight_delta: int(g, "AITriggerFailureWeightDelta"),
         ai_trigger_track_record_coefficient: dec(g, "AITriggerTrackRecordCoefficient"),
         base_defences: base_defence::load(rules),
+        prism_type: reference(g, "PrismType"),
+        prism_support_modifier: dec(g, "PrismSupportModifier"),
+        prism_support_max: int(g, "PrismSupportMax"),
+        prism_support_delay: int(g, "PrismSupportDelay"),
+        prism_support_duration: int(g, "PrismSupportDuration"),
+        prism_support_height: int(g, "PrismSupportHeight"),
         ore_growth_rate: dec(g, "GrowthRate"),
         tiberium_grows: boolean(g, "TiberiumGrows"),
         tiberium_spreads: boolean(g, "TiberiumSpreads"),

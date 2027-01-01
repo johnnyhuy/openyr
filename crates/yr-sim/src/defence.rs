@@ -128,6 +128,22 @@ impl Defences {
         }
     }
 
+    /// A site that can fire or help on this tick: no reload left and no
+    /// round still owed to a burst.
+    pub(crate) fn ready(&self, id: u32) -> bool {
+        self.active
+            .get(&id)
+            .is_none_or(|s| s.remaining == 0 && s.pending.is_none())
+    }
+
+    /// A helper that just lent its shot cannot fire for `delay` ticks. Its
+    /// order and facing stay, so it resumes on its own target afterwards.
+    pub(crate) fn delay_helper(&mut self, id: u32, delay: u32) {
+        let state = self.active.entry(id).or_default();
+        state.remaining = delay;
+        state.pending = None;
+    }
+
     pub fn order(&mut self, id: u32, target: u32) {
         let state = self.active.entry(id).or_default();
         if state.pending.is_some_and(|next| next.target() != target) {
@@ -362,9 +378,13 @@ impl Sim {
             } else {
                 gun.weapon.rof_ticks
             };
+            let charged = self.overpower.charged(b.kind).map(|w| w.rof_ticks);
             require(
                 b.owner != OWNER_NEUTRAL
-                    && state.remaining <= rof
+                    && state.remaining
+                        <= rof
+                            .max(self.prism_support.delay(b.kind))
+                            .max(charged.unwrap_or(0))
                     && state
                         .order
                         .is_none_or(|target| b.owner == OWNER_PLAYER && valid(target))
@@ -395,7 +415,7 @@ impl Sim {
                             gun.weapon.rof_ticks
                         };
                         travelling
-                            && state.remaining == pending_rof
+                            && (state.remaining == pending_rof || Some(state.remaining) == charged)
                             && valid(p.target())
                             // The target may have died after the round left.
                             && (!gun.gattling
@@ -519,9 +539,21 @@ impl Sim {
             .filter(|b| b.owner == OWNER_PLAYER)
             .is_some_and(|b| {
                 self.defences.guns.get(&b.kind).is_some_and(|gun| {
-                    (!gun.powered || self.grid_online(b.owner))
+                    let grid_online = !gun.powered || self.grid_online(b.owner);
+                    let supply = crate::overpower::effective(
+                        &self.units,
+                        &self.overpower,
+                        b,
+                        gun.weapon,
+                        grid_online,
+                    );
+                    let gun = Gun {
+                        weapon: supply.weapon,
+                        ..*gun
+                    };
+                    supply.online
                         && self
-                            .defence_shot(b, gun, self.spin_of(id), Some(target))
+                            .defence_shot(b, &gun, self.spin_of(id), Some(target))
                             .is_some()
                 })
             })
@@ -533,6 +565,12 @@ impl Sim {
             .get(&id)?
             .order
             .filter(|&target| self.can_order_defence_attack(id, target))
+    }
+
+    /// A Prism Tower lends its second weapon and a charged Tesla Coil
+    /// fires it. No other defence uses one.
+    pub fn defence_uses_secondary(&self, kind: u16) -> bool {
+        self.lends_prism_shot(kind) || self.overpower.is_coil(kind)
     }
 
     pub fn defence_facing(&self, id: u32) -> Option<u8> {
@@ -559,11 +597,20 @@ impl Sim {
         // Damage lands after the firing phase. Every site of one owner
         // sees the same power balance throughout this pass.
         let mut grid = [None; 256];
+        // Count every reload down before any gun fires. A gun may need to
+        // know whether a later one is ready on this tick.
+        for b in &self.buildings {
+            if b.owner != OWNER_NEUTRAL && b.hp > 0 && self.defences.guns.contains_key(&b.kind) {
+                if let Some(state) = self.defences.active.get_mut(&b.id) {
+                    state.remaining = state.remaining.saturating_sub(1);
+                }
+            }
+        }
         for b in &self.buildings {
             if b.owner == OWNER_NEUTRAL || b.hp <= 0 {
                 continue;
             }
-            let Some(gun) = self.defences.guns.get(&b.kind) else {
+            let Some(&gun) = self.defences.guns.get(&b.kind) else {
                 continue;
             };
             let mut state = Battery::default();
@@ -571,17 +618,28 @@ impl Sim {
             let mut reloading = false;
             if let Some(prev) = self.defences.active.get_mut(&b.id) {
                 had = true;
-                prev.remaining = prev.remaining.saturating_sub(1);
                 state = *prev;
                 reloading = prev.remaining != 0 && prev.pending.is_none();
                 prev.pending = None;
             }
+            if reloading && !gun.gattling && gun.rot == 0 {
+                continue;
+            }
+            let grid_online = !gun.powered
+                || *grid[usize::from(b.owner)].get_or_insert_with(|| self.grid_online(b.owner));
+            let crate::overpower::Supply {
+                weapon,
+                online,
+                charged,
+            } = crate::overpower::effective(
+                &self.units,
+                &self.overpower,
+                b,
+                gun.weapon,
+                grid_online,
+            );
+            let gun = &Gun { weapon, ..gun };
             if reloading {
-                if !gun.gattling && gun.rot == 0 {
-                    continue;
-                }
-                let online = !gun.powered
-                    || *grid[usize::from(b.owner)].get_or_insert_with(|| self.grid_online(b.owner));
                 if gun.rot != 0 && online {
                     // Choose the next target now and follow it through the
                     // reload. The order is only given up when the gun could
@@ -611,9 +669,7 @@ impl Sim {
                 self.defences.active.insert(b.id, state);
                 continue;
             }
-            if gun.powered
-                && !*grid[usize::from(b.owner)].get_or_insert_with(|| self.grid_online(b.owner))
-            {
+            if !online {
                 if gun.gattling && had {
                     // Without power the gun does not fire, so its timer
                     // falls at the usual rate until power returns.
@@ -699,21 +755,32 @@ impl Sim {
                 state.facing = heading;
                 state.pending = next;
                 state.remaining = found.weapon.rof_ticks;
+                let gattling = gun.gattling;
+                let weapon = crate::prism::lend(
+                    &self.buildings,
+                    &mut self.defences,
+                    &mut self.events,
+                    b,
+                    gattling,
+                    self.prism_support.get(b.kind),
+                    found.weapon,
+                );
                 self.events.push(Event::Fired {
                     shooter: b.id,
                     target: found.target,
                     mode: found.slot,
-                    secondary: false,
+                    secondary: charged && !gattling,
                     follow_up: alternate,
                     elite: false,
                 });
                 shots.fire(
                     (b.id, b.owner),
                     start,
-                    found.weapon,
+                    weapon,
                     (found.target, found.armor),
                     None,
-                    self.blasts.key(b.kind, found.slot, false, found.weapon),
+                    self.blasts
+                        .key(b.kind, found.slot, charged && !gattling, weapon),
                 );
             }
             if gun.gattling {

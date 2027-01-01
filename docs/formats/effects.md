@@ -1121,10 +1121,82 @@ gets no splash yet, the same as for other bullets that hit at once. The electroc
 `InfDeath=5` already follows the lethal weapon, so a fatal `CoilBolt`
 hit uses it through the existing route.
 
-Each shot draws its beam, as "Weapon beams" below describes. A Tesla Coil
-does not yet gain `OPCoilBolt` from charging Tesla Troopers, and a Prism
-Tower does not yet lend its shot to a neighbour through `PrismSupport`.
-Both are later parts of #1806.
+Each shot draws its beam, as "Weapon beams" below describes.
+
+In a new match a Tesla Trooper ordered to attack its own Tesla Coil
+charges it instead of hurting it. The trooper fires its secondary weapon
+at the coil on its reload while it is in reach, and the coil counts it
+as a donor for as long as the order holds in reach. One donor charges a
+powered coil, so it fires its secondary weapon. Two donors keep an
+unpowered coil working with its ordinary bolt, and three charge it even
+without power. This follows the `ElectricAssault` warhead page, which
+gives one trooper for a working coil and two for a coil without power,
+over the passing count of two on the `IsElectricBolt` page, and it
+matches the three trooper step described for an unpowered charged coil.
+When the troopers stop, die or leave, the coil returns to its ordinary
+bolt or to silence on the next tick, because the charge holds no timer
+of its own. That is the simplest choice here, and how long a charge
+lingers in the original game has not been measured. An enemy trooper
+attacking the coil still hurts it with its ordinary weapon. The player
+gives the order by selecting troopers and clicking the coil, which shows
+the ordinary attack cursor. The computer does not charge its coils yet.
+
+The installed `AssaultBolt` reaches 1.83 cells and the trooper's own
+`ElectricBolt` 3, so a trooper with this order walks on until the shorter
+weapon reaches the edge of the coil. A promoted trooper reloads faster
+there too. One still on its way out of a barracks does not count. A charged
+shot is the coil's second
+weapon for its sound and its bolt as well, so the installed coil plays
+`TeslaCoilSuper` and draws the bolt that `IsAlternateColor` asks for.
+
+In a new match a firing Prism Tower borrows the shots of its neighbours.
+The tower type comes from `PrismType` in `[General]`, and the reach of a
+borrowed shot is the range of that type's secondary weapon. A helper is a
+live tower of the same type and owner inside that reach, with no reload
+left and no round still owed. Power is shared by all structures of an
+owner, so a tower that can fire has helpers with power. Helpers are picked
+nearest first, with ties by building id, and at most `PrismSupportMax`
+help. Each helper draws its support beam to the firing tower before the
+firing tower shoots, and it cannot fire for `PrismSupportDelay` ticks.
+The shot deals the firing weapon's damage times one plus the number of
+helpers times `PrismSupportModifier`, in exact decimal arithmetic that
+stops at the most damage a save can hold. Two towers that fire on the same tick do
+not share a helper, because the first tower to fire delays every helper
+it took, and a delayed tower cannot fire, so helpers never chain. A
+helper with an order of its own keeps the order and fires on it once its
+delay runs out. A tower being repaired still helps, because repair does
+not switch a defence gun off in this engine. Own buildings need no sight
+to help. What the original game does about a helper with a target of its
+own, and whether it waits for helpers before firing, has not been
+measured.
+
+Helping can cost damage. A tower that could have fired at something of its
+own lends its shot all the same. With two installed towers 6 cells apart,
+one aiming at armour that takes 50% of the shot and the other at a target
+that takes 200%, 600 ticks dealt 2,100 damage instead of 4,200, because the
+first tower took every shot of the second.
+
+All reloads are counted down before any tower fires, so towers that fired
+or helped on one tick are ready together again. With the installed delay
+equal to the installed reload, three towers in reach of one target fire one
+shot with two helpers every 45 ticks. Counting down tower by tower instead
+made helpers ready a tick before or after their leader, depending on their
+ids, and after the first volley each fired for itself.
+
+A support beam ends `PrismSupportHeight` above the foot of the firing
+tower, 420 leptons as installed, which its comment in the rules calls the
+height above the target building.
+[ModEnc on the support beam](https://modenc.renegadeprojects.com/PrismSupportBeam)
+names the tower's `PrimaryFireFLH` instead, which is 378 leptons up. The
+installed art has no `SecondaryFireFLH`, so the beam leaves the helper at its
+`PrimaryFireFLH`. That is a choice. The beam stays for the `LaserDuration` of
+the support weapon. `PrismSupportDuration` has the same installed value, 15.
+
+Both towers fire at once. The installed art sets `IsAnimDelayedFire=yes` and
+`DelayedFireDelay=28` for both, and
+[ModEnc](https://modenc.renegadeprojects.com/DelayedFireDelay) says that
+holds the shot back for that many frames while the wind-up plays. OpenYR does
+not do that yet (#1835).
 
 The Paris Tower (`CAPARS01`, `EiffelBolt`), the Mayan pyramids
 (`MAYAN` and `CAMEX01`, `MayanPrism`) and the Easter Island statues

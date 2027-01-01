@@ -1254,8 +1254,17 @@ Johnny on 2026-10-31.
       orders, captured and computer owned sites, and saves on every tick.
       Neither fires at aircraft. Civilian monument beams stay silent.
       The original game's monument behaviour has not been measured.
-- [ ] Prism Towers help each other through `PrismSupport` (#1806, part 2).
-- [ ] Tesla Troopers charge a Tesla Coil (#1806, part 3).
+- [x] Prism Towers help each other through `PrismSupport` (#1806, part 2).
+      Check one, two, eight and nine helpers at the exact damage sum, the
+      range edge, a reloading helper, two towers firing on one tick, lost
+      power, an enemy neighbour, the beam order and saves on every tick.
+      Whether the original waits for helpers or lets a busy tower help
+      has not been measured.
+- [x] Tesla Troopers charge a Tesla Coil (#1806, part 3). Check one, two
+      and three troopers on a powered and an unpowered coil, leaving and
+      dying troopers, an enemy trooper, the click order and saves on
+      every tick. The computer does not charge its coils yet, and how
+      long a charge lingers in the original game has not been measured.
 - [x] Fire the Prism Tank's `Weapon1` and `EliteWeapon1` through
       `IsChargeTurret` (#1807, part 1). Check idle targets, orders,
       attack-move, a team, elite promotion, minimum range, area, saves on

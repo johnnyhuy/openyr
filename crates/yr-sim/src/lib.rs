@@ -44,8 +44,10 @@ mod charge;
 mod explode;
 mod force_shield;
 mod native;
+mod overpower;
 pub mod path;
 mod primary;
+mod prism;
 pub mod production;
 mod reach;
 mod rng;
@@ -810,6 +812,10 @@ pub struct Sim {
     /// Saves without this table leave numbered-only vehicles unarmed.
     #[serde(default, skip_serializing_if = "charge::ChargeTurrets::empty")]
     charge_turrets: charge::ChargeTurrets,
+    #[serde(default, skip_serializing_if = "prism::PrismSupport::empty")]
+    prism_support: prism::PrismSupport,
+    #[serde(default, skip_serializing_if = "overpower::Overpower::empty")]
+    overpower: overpower::Overpower,
     /// Saves without this table fire the first weapon of a gattling only.
     #[serde(default, skip_serializing_if = "gattling::Gattlings::empty")]
     gattlings: gattling::Gattlings,
@@ -921,6 +927,8 @@ impl Sim {
             veterancy: Default::default(),
             elites: Default::default(),
             charge_turrets: Default::default(),
+            prism_support: Default::default(),
+            overpower: Default::default(),
             gattlings: Default::default(),
             force_shield: Default::default(),
             build_limits: Default::default(),
@@ -1432,9 +1440,15 @@ impl Sim {
             };
             let (ex, ey) = target.pos;
             let (dx, dy) = (ex - self.units[i].x, ey - self.units[i].y);
-            if self.targeting(&self.units[i], mode, &w)(target.pos, target.air)
-                .is_some_and(|r| r.in_range)
-            {
+            let u = &self.units[i];
+            let near = if self.holds_charge(u, enemy) {
+                // The assault weapon reaches less far than the main gun,
+                // so go on until it can touch the coil.
+                self.charge_shot(u, enemy).is_some()
+            } else {
+                self.targeting(u, mode, &w)(target.pos, target.air).is_some_and(|r| r.in_range)
+            };
+            if near {
                 let turret = self.has_turret(&self.units[i]);
                 let turning = self.vehicle_gun_step(&self.units[i]).is_some();
                 self.units[i].path.clear();
@@ -2165,6 +2179,31 @@ impl Sim {
             let u = &self.units[i];
             let Some(enemy_id) = u.attack else { continue };
             if u.walking_out() {
+                continue;
+            }
+            // A trooper ordered at its own coil charges it and never hurts
+            // it. The coil counts donors from the same order, so the shot
+            // and the charge can never disagree.
+            if self.holds_charge(u, enemy_id) {
+                if release.is_some() {
+                    if let Some(w) = self.charge_shot(u, enemy_id) {
+                        // A rank shortens the reload. An elite keeps the
+                        // ordinary assault weapon, so the event says so.
+                        let w = self.veterancy.armed(u, w);
+                        self.events.push(Event::Fired {
+                            follow_up: false,
+                            secondary: true,
+                            shooter: u.id,
+                            target: enemy_id,
+                            mode: None,
+                            elite: false,
+                        });
+                        let u = &mut self.units[i];
+                        u.cooldown = w.rof_ticks;
+                        u.shots += 1;
+                    }
+                }
+                self.units[i].burst = pending;
                 continue;
             }
             let Some((mode, w)) = self.armament(u) else {
