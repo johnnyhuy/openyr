@@ -4,9 +4,11 @@
 pub mod animation;
 pub mod audio;
 pub mod beams;
+pub mod bombs;
 pub mod cursor;
 pub mod effects;
 pub mod interaction;
+pub mod limbo;
 pub mod loading;
 mod localization;
 pub mod match_config;

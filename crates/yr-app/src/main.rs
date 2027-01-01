@@ -142,10 +142,12 @@ struct App {
     view: View,
     camera: camera::Input,
     selected: BTreeSet<u32>,
+    limboed: yr_app::limbo::Limboed,
     groups: control_groups::ControlGroups,
     /// Last deliberate T press: time, represented types and resulting selection.
     type_press: Option<(Instant, BTreeSet<u16>, BTreeSet<u32>)>,
     order_feedback: order_feedback::Feedback,
+    bomb_click: Option<(u32, Instant)>,
     pending: Vec<Command>,
     attack_move: bool,
     shift: bool,
@@ -214,6 +216,7 @@ impl App {
         self.last_title = None;
         self.object_hits = Default::default();
         self.terrain_frame = Default::default();
+        self.limboed = Default::default();
         self.session = Some(session);
     }
 
@@ -338,7 +341,35 @@ impl App {
         Some(action)
     }
 
+    /// A second click on a bombed object sets it off, where the rules allow.
+    fn set_off_bomb(&mut self, pos: (f64, f64)) -> bool {
+        const DOUBLE_CLICK: Duration = Duration::from_millis(500);
+        let last = self.bomb_click.take();
+        if self.shift || self.control || self.attack_move_requested() {
+            return false;
+        }
+        let Some((session, hit)) = self.session.as_ref().zip(self.order_point(pos)) else {
+            return false;
+        };
+        let hits = self.object_hits.borrow();
+        let frame = hits.positions(self, session);
+        let Some(id) = yr_app::interaction::detonatable_at(session, frame, hit) else {
+            return false;
+        };
+        drop(hits);
+        let now = Instant::now();
+        if last.is_some_and(|(old, at)| old == id && now.duration_since(at) < DOUBLE_CLICK) {
+            self.pending.push(Command::DetonateBomb { id });
+            return true;
+        }
+        self.bomb_click = Some((id, now));
+        false
+    }
+
     fn left_click(&mut self, pos: (f64, f64)) {
+        if self.set_off_bomb(pos) {
+            return;
+        }
         let Some(action) = self.world_action(pos) else {
             return;
         };
@@ -1056,7 +1087,9 @@ impl App {
                     Some(x + f32::from(dx) / map.scale.max(1) as f32)
                 });
                 let Some(world_x) = window_x.or_else(|| {
-                    let (x, y) = session.sim.target_pos(host)?;
+                    let sim = &session.sim;
+                    let (x, y) =
+                        (sim.target_pos(host)).or_else(|| sim.leaper(host).map(|u| (u.x, u.y)))?;
                     Some(
                         map.cell_to_px(x.raw() as f32 / 256.0, y.raw() as f32 / 256.0)
                             .0,
@@ -1118,14 +1151,14 @@ impl App {
                 }
             }
         }
-        self.selected.retain(|id| {
+        self.limboed.prune(session, &mut self.selected, |id| {
             session
                 .sim
                 .units()
                 .iter()
-                .any(|u| u.id == *id && session.sight().unit(u))
+                .any(|u| u.id == id && session.sight().unit(u))
                 || session.sim.buildings().iter().any(|b| {
-                    b.id == *id
+                    b.id == id
                         && b.hp > 0
                         && session.sight().building(b)
                         && (b.owner == OWNER_PLAYER
@@ -2128,6 +2161,17 @@ impl App {
                 }
                 session.draw_building_status(frame, (fw, fh), b, pos, k, true);
             }
+            if let Some(art) = &session.bomb_art {
+                for icon in yr_app::bombs::icons(session) {
+                    let Some(contact) = session.sight().contact(icon.carrier) else {
+                        continue;
+                    };
+                    let point = contact.displayed_position(&session.animations);
+                    let at = yr_app::interaction::ground_point(map, session.sim.terrain(), point);
+                    let (x, y) = self.camera.screen_point(&self.view, at);
+                    art.draw(frame, (fw, fh), icon.frame, (x, y - 15.0 * k), k);
+                }
+            }
         }
         self.draw_psychic_orders(frame, (fw, fh), tick);
         let tint = if ghost_ok { GHOST_OK } else { GHOST_BAD };
@@ -2826,9 +2870,11 @@ fn new_app(gamedir: String, map_name: String, scale: u32) -> App {
         },
         camera: Default::default(),
         selected: BTreeSet::new(),
+        limboed: Default::default(),
         groups: Default::default(),
         type_press: None,
         order_feedback: Default::default(),
+        bomb_click: None,
         pending: Vec::new(),
         attack_move: false,
         shift: false,

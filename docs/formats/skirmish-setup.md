@@ -709,6 +709,45 @@ two can do is described in [mind control](rules.md#mind-control-964).
 cargo test -p yr-app --lib installed_rules_offer_the_two_mind_controllers_last
 ```
 
+## The Crazy Ivan (#1849)
+
+Roster 6 adds one soldier after the shipyards and first ships of roster 5, so
+each earlier slot keeps its number.
+
+| Type | Countries | Needs | TechLevel | Cost |
+| --- | --- | --- | ---: | ---: |
+| Crazy Ivan `IVAN` | the four Soviet countries | `NAHAND`, `NARADR` | 5 | 600 |
+
+The values come from the installed `rulesmd.ini`, read on 2 January 2027. The
+computer does not train him. What he does is described in
+[C4 and Crazy Ivan](rules.md#c4-and-crazy-ivan-1849).
+
+```sh
+cargo test -p yr-app --lib roster
+```
+
+## The dogs and the Terror Drone (#1852)
+
+Roster 7 adds four dogs and the drone after the Crazy Ivan of roster 6, so
+each earlier slot keeps its number.
+
+| Type | Countries | Needs | TechLevel | Cost |
+| --- | --- | --- | ---: | ---: |
+| `ADOG` | the five Allied countries | a barracks | 2 | 200 |
+| `DOG` | the four Soviet countries | a barracks | 2 | 200 |
+| `YADOG` | Yuri | `GAPILE` | 2 | 200 |
+| `YDOG` | Yuri | `NAHAND` | 2 | 200 |
+| Terror Drone `DRON` | the four Soviet countries | `NAWEAP` | 4 | 500 |
+
+The values come from the installed `rulesmd.ini`, read on 2 January 2027.
+Yuri's two need a barracks captured from another side. What they do is
+described in
+[attack dogs and Terror Drones](rules.md#attack-dogs-and-terror-drones-1852).
+
+```sh
+cargo test -p yr-app --bin openyr ownership::roster::parasites
+```
+
 ## Demonstration sessions
 
 On EB1.MMX with seed 7 and Yuri at start 1, the buildings around the

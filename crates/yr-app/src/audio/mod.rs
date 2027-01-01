@@ -169,6 +169,8 @@ pub struct AudioScene {
     force_shield: yr_rules::ForceShieldAudio,
     force_shield_ready: bool,
     last_force_shield_tick: Option<u64>,
+    /// The ticking of each bomb the player can see.
+    bombs: BTreeMap<u32, mixer::MovementSound>,
     production_shortfall: bool,
     outcome: Outcome,
     error: Option<String>,
@@ -368,6 +370,36 @@ impl AudioScene {
         }
     }
 
+    /// `BombTickingSound=` loops for as long as a bomb shows. Dropping its
+    /// handle silences it.
+    fn update_ticking(
+        &mut self,
+        session: &Session,
+        tick: u64,
+        pan: &impl Fn(u32, Option<u8>) -> f32,
+    ) {
+        let shown: std::collections::BTreeSet<u32> = (crate::bombs::icons(session).iter())
+            .map(|i| i.carrier)
+            .collect();
+        self.bombs.retain(|carrier, _| shown.contains(carrier));
+        let Some(name) =
+            (self.bank.rules.value("AudioVisual", "BombTickingSound")).map(str::to_owned)
+        else {
+            return;
+        };
+        for carrier in shown {
+            if self.bombs.contains_key(&carrier) {
+                continue;
+            }
+            if let Some((mut cue, handle)) = self.bank.sustained(&name) {
+                cue.playback.pan = pan(carrier, None);
+                if self.emit(tick, cue) {
+                    self.bombs.insert(carrier, handle);
+                }
+            }
+        }
+    }
+
     fn update_ranks(&mut self, sim: &Sim) {
         if !sim.promotes_units() {
             self.ranks.clear();
@@ -459,6 +491,7 @@ impl AudioScene {
             force_shield: Default::default(),
             force_shield_ready: false,
             last_force_shield_tick: None,
+            bombs: BTreeMap::new(),
             production_shortfall: false,
             outcome: Outcome::Ongoing,
             error: None,
@@ -896,6 +929,32 @@ impl AudioScene {
                         self.spatial_effect(tick, &name, balance);
                     }
                 }
+                Event::BombAttached { carrier, .. }
+                    if crate::bombs::icons(session)
+                        .iter()
+                        .any(|i| i.carrier == carrier) =>
+                {
+                    let balance = pan(carrier, None);
+                    self.audio_visual_effect_at(tick, "BombAttachSound", balance);
+                }
+                // The charge is the planter's `Secondary=`; its report marks
+                // the planting.
+                Event::ChargePlanted { planter, .. } => {
+                    let report = (self.entities.get(&planter))
+                        .filter(|e| e.in_sight)
+                        .and_then(|e| self.bank.rules.value(&e.kind, "Secondary"))
+                        .and_then(|weapon| self.bank.rules.value(weapon, "Report"))
+                        .map(str::to_owned);
+                    if let Some(name) = report {
+                        self.spatial_effect(tick, &name, pan(planter, None));
+                    }
+                }
+                Event::BombExploded { x, y } if session.sight().point(x, y) => {
+                    let fx = session.particle_sources.bomb.as_ref();
+                    if let Some(name) = fx.and_then(|fx| fx.report.as_deref()) {
+                        self.spatial_effect(tick, name, impact_pan(0, x, y));
+                    }
+                }
                 Event::MindControlled { victim: id, .. }
                 | Event::MindReleased { id }
                 | Event::MindOverloaded { id }
@@ -1210,6 +1269,7 @@ impl AudioScene {
             }
         }
         self.update_ranks(&session.sim);
+        self.update_ticking(session, tick, &pan);
         self.update_credits(tick, session.displayed_credits());
         let radar_enabled = session.radar.enabled();
         if radar_enabled != self.radar_enabled {

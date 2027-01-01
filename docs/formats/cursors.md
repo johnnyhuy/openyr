@@ -49,6 +49,9 @@ building observations below cover part of #98.
 | Invalid sale | 149 | 1 | Slashed dollar sign |
 | Force Shield | 450 | 10 | Blue force shield target (`MOUSE.SHA`) |
 | Invalid Force Shield | 460 | 10 | Slashed blue force shield target (`MOUSE.SHA`) |
+| Plant a charge | 309 | 10 | Charge with a blinking light (`MOUSE.SHA`) |
+| Stick a bomb | 204 | 5 | Lit dynamite (`MOUSE.SHA`) |
+| Remove a bomb | 369 | 15 | Wrench over dynamite (`MOUSE.SHA`) |
 
 The sheet does not encode action names, hotspots or frame durations.
 OpenYR places the arrow's authored origin at the hit point and centers
@@ -56,8 +59,9 @@ radial icons at (27,21), inferred from the 55x43 canvas geometry. Scroll
 arrows instead use inward placement: horizontal hotspot 0/27/54 for
 west/neutral/east, vertical hotspot 0/21/42 for north/neutral/south. This keeps
 the complete 55x43 canvas inside the world viewport at its edges and corners.
-Each scroll direction has one static frame. Move, Select, Enter, Deploy
-and Evacuate follow the [match speed](#cursor-timing). Other animated
+Each scroll direction has one static frame. Move, Select, Enter, Deploy,
+Evacuate and the three [C4 and bomb](rules.md#c4-and-crazy-ivan-1849)
+actions follow the [match speed](#cursor-timing). Other animated
 cursors advance every two ticks. Each icon keeps its UI size across map
 zooms. Drawing never steps the simulation or consumes its RNG.
 

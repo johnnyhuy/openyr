@@ -144,8 +144,9 @@ fn building(sim: &Sim, id: u32) -> Option<&Building> {
 /// The muzzle, trail and untrailed body share one firing pose.
 fn firing_pose(sim: &Sim, id: u32) -> Option<(u16, u8, (Fix, Fix))> {
     let units = sim.units();
-    if let Ok(i) = units.binary_search_by_key(&id, |u| u.id) {
-        let u = &units[i];
+    let unit = units.binary_search_by_key(&id, |u| u.id);
+    // A dog that leaps has left the map by the time its shot is seen.
+    if let Some(u) = unit.ok().map(|i| &units[i]).or_else(|| sim.leaper(id)) {
         return Some((u.kind, u.weapon_facing(), (u.x, u.y)));
     }
     let b = building(sim, id)?;

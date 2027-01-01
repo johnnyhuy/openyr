@@ -41,6 +41,8 @@ mod blast;
 mod build_limit;
 mod burst;
 mod charge;
+mod demolition;
+pub use demolition::{Bomb, BombMark, Charge, ChargeOrder};
 mod explode;
 mod force_shield;
 mod mind;
@@ -48,6 +50,7 @@ pub use mind::MindLink;
 mod native;
 mod naval;
 mod overpower;
+mod parasite;
 pub mod path;
 mod powers;
 mod primary;
@@ -290,6 +293,10 @@ pub enum Command {
         id: u32,
         spec: Option<RepairSpec>,
     },
+    /// Set off the player's own bomb on `id` before its fuse runs out.
+    DetonateBomb {
+        id: u32,
+    },
     /// Sell an owned structure. The session supplies its rules value.
     Sell {
         id: u32,
@@ -335,6 +342,8 @@ struct Shots {
     instant: Vec<InstantHit>,
     /// Controller and victim of each shot that takes a mind.
     minds: Vec<(u32, u32)>,
+    /// Bomber or Engineer and target of each shot that handles a bomb.
+    bombs: Vec<(u32, u32)>,
 }
 
 struct InstantHit {
@@ -517,6 +526,26 @@ pub enum Event {
     },
     Died {
         id: u32,
+    },
+    /// A C4 charge was laid on a building and its fuse lit.
+    ChargePlanted {
+        planter: u32,
+        building: u32,
+    },
+    /// A bomb was stuck on a unit or building.
+    BombAttached {
+        planter: u32,
+        carrier: u32,
+    },
+    /// A bomb went off, or a Crazy Ivan blew up, at `x`, `y`.
+    BombExploded {
+        x: Fix,
+        y: Fix,
+    },
+    /// An Engineer removed a bomb.
+    BombDisarmed {
+        engineer: u32,
+        carrier: u32,
     },
     /// A vehicle drove over this unit. No weapon was involved.
     /// Its ordinary `Died` follows on the same tick.
@@ -832,6 +861,26 @@ pub struct ShotOrigin {
     pub damage: i64,
 }
 
+/// What is about to reach a unit.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Blow {
+    /// After armour and distance.
+    damage: i64,
+    /// Before either.
+    strength: i64,
+    origin: Option<ShotOrigin>,
+}
+
+impl Blow {
+    pub(crate) fn new(damage: i64, origin: Option<ShotOrigin>) -> Self {
+        Self {
+            damage,
+            strength: origin.map_or(damage, |o| o.damage),
+            origin,
+        }
+    }
+}
+
 /// A homing projectile in flight. Presentation observes the saved position;
 /// it cannot change the flight or advance a separate movement clock.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy)]
@@ -938,6 +987,10 @@ pub struct Sim {
     /// Saves without this table keep support buildings inert.
     #[serde(default, skip_serializing_if = "support::Support::empty")]
     support: support::Support,
+    /// Attack dogs and Terror Drones. Saves without this table keep their
+    /// jumps as ordinary shots.
+    #[serde(default, skip_serializing_if = "parasite::Parasites::empty")]
+    parasites: parasite::Parasites,
     events: Vec<Event>,
     economies: std::collections::BTreeMap<u8, Economy>,
     ai: Option<ai::ComputerPlayers>,
@@ -959,6 +1012,9 @@ pub struct Sim {
     garrisons: garrison::Garrisons,
     #[serde(default, skip_serializing_if = "engineer::Engineers::empty")]
     engineers: engineer::Engineers,
+    /// Saves without this table keep guns where charges would be.
+    #[serde(default, skip_serializing_if = "demolition::Demolitions::empty")]
+    demolitions: demolition::Demolitions,
     #[serde(default, skip_serializing_if = "transport::Transports::empty")]
     transports: transport::Transports,
 }
@@ -1053,6 +1109,7 @@ impl Sim {
             suicides: Default::default(),
             ground_fire: false,
             support: Default::default(),
+            parasites: Default::default(),
             events: Vec::new(),
             economies: std::collections::BTreeMap::new(),
             ai: None,
@@ -1064,6 +1121,7 @@ impl Sim {
             reachable_ore: false,
             garrisons: Default::default(),
             engineers: Default::default(),
+            demolitions: Default::default(),
             transports: Default::default(),
         }
     }
@@ -1100,6 +1158,7 @@ impl Sim {
             .chain(self.transports.inside.values())
             .chain(self.support.inside.values())
             .flatten()
+            .chain(self.parasite_units())
     }
 
     fn interrupt_unit(&mut self, id: u32) -> Option<&mut Unit> {
@@ -1362,12 +1421,15 @@ impl Sim {
                     }
                 }
                 Command::Attack { id, target } => {
+                    if self.order_charge(id, target) {
+                        continue;
+                    }
                     if self.is_repair_carrier(id)
                         || self.ground_unit(id).is_some_and(|u| {
                             if u.stance.is_some() {
                                 !self.can_attack_target(u, target)
                             } else {
-                                !self.mind_accepts(u, target, true)
+                                !self.weapon_accepts(u, target, true)
                                     || self
                                         .target_info(target)
                                         .is_some_and(|t| self.rejects_target(u, t))
@@ -1482,6 +1544,7 @@ impl Sim {
                     self.units.retain(|u| u.id != id);
                 }
                 Command::FirePower { owner, power, x, y } => self.fire_power(owner, power, (x, y)),
+                Command::DetonateBomb { id } => self.detonate_bomb(id),
                 Command::FireForceShield { owner, x, y } => {
                     self.fire_force_shield(owner, (x, y));
                 }
@@ -1692,9 +1755,11 @@ impl Sim {
         self.admit_support();
         self.admit_passengers();
         self.resolve_engineers(sight);
+        self.resolve_planters();
         self.aim_vehicles(&turrets);
         let mut split_budget = Self::split_budget();
         self.fire_phase(&mut split_budget);
+        self.parasite_bites();
         self.projectile_phase(&mut split_budget);
         self.evacuate_damaged_garrisons();
         self.mind_overload_phase();
@@ -1702,6 +1767,8 @@ impl Sim {
         self.mind_release_phase();
         self.force_shield_phase();
         self.powers_phase();
+        self.demolition_phase();
+        self.settle_parasites();
         self.refresh_exploration();
         self.forget_dropped_targets();
         self.tick += 1;
@@ -1806,6 +1873,7 @@ impl Sim {
         let mut best: Option<(i64, u32)> = None;
         let hostile = |owner| owner != me.owner && owner != OWNER_NEUTRAL;
         let naval = self.naval.limits(me.kind);
+        let hunting = self.hunting_reach(me.kind);
         let mut consider = |id: u32, kind: u16, x: Fix, y: Fix, air: bool| {
             let class = match naval.filter(|_| !air) {
                 Some(_) => self.target_class(kind, (x, y)),
@@ -1815,7 +1883,15 @@ impl Sim {
                 return;
             }
             let (dx, dy) = (x - me.x, y - me.y);
-            if !reach((x, y), class).is_some_and(|r| r.in_range) {
+            let Some(found) = reach((x, y), class) else {
+                return;
+            };
+            // A dog or drone sets out after anything in its guard area, not
+            // only what it can already leap at.
+            let near = hunting.map_or(found.in_range, |scan| {
+                i64::from(native::lepton_distance(dx.raw(), dy.raw())) <= scan
+            });
+            if !near {
                 return;
             }
             let d = if legacy {
@@ -1823,7 +1899,7 @@ impl Sim {
             } else {
                 i64::from(native::lepton_distance(dx.raw(), dy.raw()))
             };
-            if best.is_none_or(|(bd, _)| d < bd) && self.mind_accepts(me, id, false) {
+            if best.is_none_or(|(bd, _)| d < bd) && self.weapon_accepts(me, id, false) {
                 best = Some((d, id));
             }
         };
@@ -2427,6 +2503,7 @@ impl Sim {
     fn fire_phase(&mut self, split_budget: &mut split::Budget) {
         let mut shots = Shots::default();
         let mut suicides = Vec::new();
+        let mut leaps = Vec::new();
         for i in 0..self.units.len() {
             let pending = self.units[i].burst.take();
             let release = self.units[i].firing_slot();
@@ -2634,9 +2711,13 @@ impl Sim {
                 if target.hp == target.max_hp {
                     self.end_repair(i);
                 }
+                self.cure(enemy_id);
             } else if self.takes_minds(u) {
                 shots.minds.push((u.id, enemy_id));
                 // One shot is the whole order.
+                self.units[i].attack = None;
+            } else if self.handles_bombs(u) {
+                shots.bombs.push((u.id, enemy_id));
                 self.units[i].attack = None;
             } else if let Some(slot) = suicide_slot {
                 let damage = w.damage_against(earmor);
@@ -2674,6 +2755,9 @@ impl Sim {
                     launcher.map(|l| l.launch(u, second, elite)),
                     blast,
                 );
+                if mode.is_none() && !secondary && self.hunts(u.kind) {
+                    leaps.push(u.id);
+                }
             }
             let u = &mut self.units[i];
             // A shot can change the hull heading after the movement phase.
@@ -2689,6 +2773,9 @@ impl Sim {
                 u.hp = 0;
                 suicides.push(u.id);
             }
+        }
+        for id in leaps {
+            self.take_off(id);
         }
         self.turn_gattlings();
         self.defence_fire_phase(&mut shots);
@@ -2737,6 +2824,7 @@ impl Sim {
         self.area_stance_phase();
         self.reap_dead_with(&suicides, None);
         self.take_minds(shots.minds);
+        self.handle_bombs(shots.bombs);
     }
 
     /// The homing step toward the current target position, also available after load.
@@ -2783,6 +2871,9 @@ impl Sim {
         let mut alive: Vec<Projectile> = Vec::new();
         for mut p in std::mem::take(&mut self.projectiles) {
             let Some(target) = p.ground.or_else(|| self.target_pos(p.target)) else {
+                if self.is_leap(&p) {
+                    self.drop_leap(&p);
+                }
                 continue;
             };
             let from = (p.x, p.y);
@@ -2804,6 +2895,11 @@ impl Sim {
         self.projectiles = alive;
         for (p, from) in hits {
             let seen = self.events.len();
+            if self.is_leap(&p) {
+                self.strike(&p, from);
+                self.credit_kills(seen, p.origin.map_or(p.owner, |o| o.shooter));
+                continue;
+            }
             let centre = self.apply_impact_at(p.target, p.damage, p.origin, Some(from), p.ground);
             if let Some(key) = p.blast {
                 self.apply_blast(key, p.target, (p.x, p.y), p.origin);
@@ -2823,7 +2919,6 @@ impl Sim {
         self.reap_dead();
     }
 
-    #[cfg(test)]
     fn apply_impact(
         &mut self,
         target: u32,
@@ -2855,8 +2950,8 @@ impl Sim {
         if self.curtain_ticks(target) > 0 {
             return centre;
         }
-        if let Some(u) = self.units.iter_mut().find(|x| x.id == target) {
-            Self::hit_unit(&mut self.events, &self.veterancy, u, damage, origin);
+        if self.ground_unit(target).is_some() {
+            self.hit(target, Blow::new(damage, origin));
         } else if !self.force_shield.blocks(target) {
             if let Some(b) = self.buildings.iter_mut().find(|b| b.id == target) {
                 Self::hit_building(&mut self.events, b, damage, origin);
@@ -2865,15 +2960,18 @@ impl Sim {
         centre
     }
 
-    fn hit_unit(
-        events: &mut Vec<Event>,
-        ranks: &veterancy::Veterancy,
-        u: &mut Unit,
-        damage: i64,
-        origin: Option<ShotOrigin>,
-    ) {
-        if u.hp > 0 && damage > 0 {
-            Self::damage_unit(events, u, ranks.absorbed(u, damage), origin);
+    fn hit(&mut self, target: u32, blow: Blow) {
+        if let Ok(i) = self.units.binary_search_by_key(&target, |u| u.id) {
+            self.hit_nth(i, blow);
+        }
+    }
+
+    fn hit_nth(&mut self, i: usize, blow: Blow) {
+        let u = &mut self.units[i];
+        if u.hp > 0 && blow.damage > 0 {
+            self.parasites.shake(self.tick, u.id, blow);
+            let damage = self.veterancy.absorbed(u, blow.damage);
+            Self::damage_unit(&mut self.events, u, damage, blow.origin);
         }
     }
 
@@ -3048,6 +3146,7 @@ impl Sim {
             for b in &dead_buildings {
                 let (x, y) = b.centre();
                 self.queue_death_explosion(b.id, b.kind, x, y);
+                self.demolition_death(b.id, b.kind, x, y);
                 self.release_structure(b);
                 self.events.push(Event::Died { id: b.id });
             }
@@ -3077,11 +3176,14 @@ impl Sim {
             if !suicide {
                 self.queue_death_explosion(id, kind, x, y);
             }
+            self.demolition_death(id, kind, x, y);
             self.garrisons.orders.remove(&id);
             self.engineers.orders.remove(&id);
             self.transports.orders.remove(&id);
             if suicide {
-                self.lose_transport(id);
+                for guest in self.take_passengers(id) {
+                    self.die_inside(guest.id, x, y);
+                }
             } else {
                 self.escape_transport(id, origin, facing, movement_terrain);
             }
@@ -3091,6 +3193,7 @@ impl Sim {
                     u.abandon_target();
                 }
             }
+            self.leave_host(id, (x, y), suicide);
         }
     }
 
@@ -3360,6 +3463,7 @@ impl Sim {
         if unit.kind != kind
             || unit.walking_out()
             || self.mind.holds(unit.id)
+            || self.parasite_in(unit.id).is_some()
             || self.transport_capacity(unit).is_some()
             || unit.owner != owner
             || unit.loco != terrain::Loco::Track
@@ -3417,6 +3521,7 @@ impl Sim {
         let vehicle = self.units.remove(index);
         let vehicle_id = vehicle.id;
         let id = self.place_structure(building_kind, x, y, &building, owner);
+        self.move_bomb(vehicle_id, id);
         let placed = self.buildings.last_mut().unwrap();
         placed.hp = (hp as i64).max(1);
         placed.experience = vehicle.experience;

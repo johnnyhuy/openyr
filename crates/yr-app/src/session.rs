@@ -15,8 +15,8 @@ mod opening;
 mod roster_tests;
 
 use crate::match_config::{
-    Country, MatchConfig, Side, COLOR_NAMES, ROSTER_INFANTRY, ROSTER_MINDS, ROSTER_NAVAL,
-    ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES, SECOND_COMPUTER,
+    Country, MatchConfig, Side, COLOR_NAMES, ROSTER_BOMBERS, ROSTER_INFANTRY, ROSTER_MINDS,
+    ROSTER_NAVAL, ROSTER_PARASITES, ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES, SECOND_COMPUTER,
 };
 use std::collections::{HashMap, HashSet};
 use yr_assets::{AssetFs, Theater};
@@ -112,10 +112,13 @@ pub struct Session {
     pub blended_fog: bool,
     pub(crate) selection: Option<crate::selection::SelectionArt>,
     pub cursor_art: crate::cursor::Art,
+    pub bomb_art: Option<crate::bombs::Art>,
     pub(crate) services: crate::service::Services,
     /// Rules ids by sim `kind` tag (units and buildings); the first
     /// entries are the sidebar slots, so a `Produce` kind indexes here too.
     pub kinds: Vec<String>,
+    /// Kinds with `ReselectIfLimboed=yes`.
+    pub(crate) reselected: std::collections::BTreeSet<u16>,
     /// Rules class at each sim kind tag, including the opponent's units.
     pub(crate) kind_classes: Vec<Option<TechnoKind>>,
     /// Keep setup constraints even when the live simulation is replaced on restore.
@@ -925,11 +928,13 @@ pub struct SetupMode {
     reachable_ore: bool,
     defence_wind_up: bool,
     naval: bool,
+    parasites: bool,
     suicide_rules: bool,
     ground_fire: bool,
     support_buildings: bool,
     mind_control: bool,
     vision: bool,
+    demolitions: bool,
     force_shield: bool,
     powers: Option<bool>,
     walk_out: bool,
@@ -965,11 +970,13 @@ impl From<MatchRules> for SetupMode {
             reachable_ore: true,
             defence_wind_up: true,
             naval: true,
+            parasites: true,
             suicide_rules: true,
             ground_fire: true,
             support_buildings: true,
             mind_control: true,
             vision: true,
+            demolitions: true,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -1061,11 +1068,13 @@ pub(crate) fn load_with_setup(
         reachable_ore: mode.reachable_ore,
         defence_wind_up: mode.defence_wind_up,
         naval: mode.naval,
+        parasites: mode.parasites,
         suicide_rules: mode.suicide_rules,
         ground_fire: mode.ground_fire,
         support_buildings: mode.support_buildings,
         mind_control: mode.mind_control,
         vision: mode.vision,
+        demolitions: mode.demolitions,
         force_shield: mode.force_shield,
         powers: mode.powers,
         walk_out: mode.walk_out,
@@ -1263,11 +1272,13 @@ pub fn setup(
             reachable_ore: true,
             defence_wind_up: true,
             naval: true,
+            parasites: true,
             suicide_rules: true,
             ground_fire: true,
             support_buildings: true,
             mind_control: true,
             vision: true,
+            demolitions: true,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -1384,11 +1395,13 @@ struct MatchSetup<'a> {
     reachable_ore: bool,
     defence_wind_up: bool,
     naval: bool,
+    parasites: bool,
     suicide_rules: bool,
     ground_fire: bool,
     support_buildings: bool,
     mind_control: bool,
     vision: bool,
+    demolitions: bool,
     force_shield: bool,
     powers: Option<bool>,
     walk_out: bool,
@@ -1436,11 +1449,13 @@ fn setup_profile(
         reachable_ore,
         defence_wind_up,
         naval,
+        parasites,
         suicide_rules,
         ground_fire,
         support_buildings,
         mind_control,
         vision,
+        demolitions,
         force_shield,
         powers,
         walk_out,
@@ -1947,6 +1962,10 @@ fn setup_profile(
         if mind_control {
             sim.configure_mind_control(&kinds, rules);
         }
+        // In older matches C4 infantry only shoot and bombs do plain damage.
+        if demolitions {
+            sim.configure_demolitions(&kinds, rules);
+        }
         // Once every gun is in the table. Guns of older matches jump.
         if defence_turns {
             sim.configure_defence_turns(&kinds, rules);
@@ -1958,6 +1977,10 @@ fn setup_profile(
         // Older matches had no naval/land targeting table.
         if naval {
             sim.configure_naval(&kinds, rules);
+        }
+        // Older matches had dogs and drones firing ordinary shots.
+        if parasites {
+            sim.configure_parasites(&kinds, rules);
         }
         // Older matches left support buildings standing idle.
         if support_buildings {
@@ -2158,6 +2181,16 @@ fn setup_profile(
         )?,
         selection: crate::selection::SelectionArt::load(fs),
         cursor_art: crate::cursor::Art::load_with_cancel(fs, cancelled)?,
+        bomb_art: crate::bombs::Art::load(fs),
+        reselected: (0..)
+            .zip(&kinds)
+            .filter(|(_, id)| {
+                rules
+                    .techno(id)
+                    .is_some_and(|t| t.reselect_if_limboed == Some(true))
+            })
+            .map(|(kind, _)| kind)
+            .collect(),
         kind_classes: kinds
             .iter()
             .map(|id| rules.techno(id).map(|t| t.kind))
@@ -2747,6 +2780,22 @@ fn catalog_buildables(
             }
             _ => (t.id.as_str(), Factory::Vehicle, false),
         });
+    let added_bombers = ROSTER_BOMBERS
+        .iter()
+        .filter(|_| roster >= 6)
+        .filter_map(|id| rules.techno(id))
+        .map(|t| (t.id.as_str(), Factory::Infantry, open_infantry(t)));
+    let added_parasites = ROSTER_PARASITES
+        .iter()
+        .filter(|_| roster >= 7)
+        .filter_map(|id| rules.techno(id))
+        .map(|t| match t.kind {
+            TechnoKind::Infantry => (t.id.as_str(), Factory::Infantry, open_infantry(t)),
+            _ => {
+                let eligible = !in_pack(t) && open_vehicle(t);
+                (t.id.as_str(), Factory::Vehicle, eligible)
+            }
+        });
     let specialists = rules
         .infantry
         .iter()
@@ -2769,6 +2818,8 @@ fn catalog_buildables(
         .chain(added_ordnance)
         .chain(added_minds)
         .chain(added_naval)
+        .chain(added_bombers)
+        .chain(added_parasites)
         .enumerate()
     {
         check_batch(index)?;
@@ -3120,11 +3171,13 @@ impl Session {
                 reachable_ore: self.sim.uses_reachable_ore(),
                 defence_wind_up: self.sim.winds_up_defences(),
                 naval: self.sim.uses_naval_rules(),
+                parasites: self.sim.has_parasites(),
                 suicide_rules: self.sim.has_suicide_rules(),
                 ground_fire: self.sim.uses_ground_fire(),
                 support_buildings: self.sim.has_support(),
                 mind_control: self.sim.controls_minds(),
                 vision: self.sim.has_vision(),
+                demolitions: self.sim.has_demolitions(),
                 force_shield: self.sim.force_shield_enabled(),
                 powers: self.sim.power_profile(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
@@ -3440,7 +3493,9 @@ impl Session {
         }
         let alive = |owner| {
             self.sim.buildings().iter().any(|b| b.owner == owner)
-                || (!self.match_config.short_game && self.sim.has_occupants(owner))
+                || (!self.match_config.short_game
+                    && (self.sim.has_occupants(owner)
+                        || self.sim.parasite_units().any(|u| u.owner == owner)))
                 || self.sim.units().iter().any(|u| {
                     u.owner == owner
                         && u.hp > 0
@@ -3894,7 +3949,9 @@ pub(crate) mod save_tests {
             blended_fog: true,
             selection: None,
             cursor_art: Default::default(),
+            bomb_art: None,
             services: Default::default(),
+            reselected: Default::default(),
             kind_classes: vec![None; kinds.len()],
             kinds,
             prerequisite_groups: Vec::new(),
@@ -4705,6 +4762,150 @@ pub(crate) mod save_tests {
             assert_eq!(restored.sim.uses_naval_rules(), current);
             assert_eq!(restored.restart_mode().naval, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_charges_and_bombs() {
+        assert!(SetupMode::from(MatchRules::Current).demolitions);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[InfantryTypes]\n0=Seal\n[Seal]\nC4=yes\n[Warheads]\n0=Blow\n[Blow]\n\
+                 [CombatDamage]\nC4Delay=.03\nC4Warhead=Blow\n",
+            ),
+            &yr_formats::IniFile::default(),
+        );
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session.sim.configure_demolitions(&["Seal".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.has_demolitions(), current);
+            assert_eq!(restored.restart_mode().demolitions, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    pub(crate) const DRONES: &str = "[VehicleTypes]\n0=Drone\n1=Tank\n[Drone]\n\
+         Primary=Jump\nReselectIfLimboed=yes\nParasiteable=no\n[Tank]\n[Jump]\nDamage=20\n\
+         ROF=9\nRange=2\nProjectile=P\nSpeed=30\nWarhead=Host\nLimboLaunch=yes\n[P]\nArm=0\n\
+         [Host]\nParasite=yes\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n";
+
+    pub(crate) fn drones() -> Rules {
+        Rules::load(
+            &yr_formats::IniFile::parse(DRONES),
+            &yr_formats::IniFile::default(),
+        )
+    }
+
+    /// A drone and the tank beside it that it has been told to enter, with
+    /// the ids 1 and 2.
+    pub(crate) fn drone_and_tank(drone_side: u8, tank_side: u8) -> Session {
+        let rules = drones();
+        let mut session = fresh("GI", 200, None);
+        session.sim = Sim::new(1);
+        let kinds = ["Drone".to_string(), "Tank".to_string()];
+        session.sim.configure_parasites(&kinds, &rules);
+        session.kinds = kinds.to_vec();
+        let spawn = |kind: u16, x| Command::Spawn {
+            kind,
+            x: Fix::from_int(x),
+            y: Fix::from_int(5),
+            loco: Loco::Track,
+            speed: Fix::ZERO,
+            hp: 1000,
+            armor: 0,
+            weapon: (kind == 0)
+                .then(|| yr_sim::WeaponSpec::from_rules(&rules, "Jump"))
+                .flatten(),
+        };
+        session.step(&[
+            spawn(0, 5),
+            Command::AssignOwner {
+                id: 1,
+                owner: drone_side,
+            },
+            spawn(1, 6),
+            Command::AssignOwner {
+                id: 2,
+                owner: tank_side,
+            },
+        ]);
+        session.step(&[Command::Attack { id: 1, target: 2 }]);
+        session
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_parasite_rules() {
+        assert!(SetupMode::from(MatchRules::Current).parasites);
+        let rules = drones();
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session.sim.configure_parasites(&["Drone".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.has_parasites(), current);
+            assert_eq!(restored.restart_mode().parasites, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn charges_and_bombs_leave_the_setup_key_alone() {
+        let directory = crate::retail_directory();
+        if !directory.is_dir() {
+            eprintln!("skip: retail install not present");
+            return;
+        }
+        let load = |demolitions| {
+            let mode = SetupMode {
+                demolitions,
+                ..MatchRules::Current.into()
+            };
+            let mut config = MatchConfig::default();
+            config.players[0].country = Country::Russia;
+            load_with_setup(
+                || AssetFs::open(&directory).map_err(|e| e.to_string()),
+                "EB1.MMX",
+                11,
+                StartOptions::default(),
+                config,
+                mode,
+                &|| false,
+            )
+            .unwrap()
+            .session
+        };
+        let [older, current] = [false, true].map(load);
+        assert!(current.sim.has_demolitions());
+        assert!(!older.sim.has_demolitions());
+        // Older saves are matched to their setup by this key.
+        assert_eq!(current.setup_hash, older.setup_hash);
+    }
+
+    /// In a long game a side lives as long as it has a unit, also one that
+    /// is inside an enemy vehicle.
+    #[test]
+    fn a_drone_inside_a_vehicle_keeps_its_side_in_a_long_game() {
+        for (side, other) in [(PLAYER, ENEMY), (ENEMY, PLAYER)] {
+            let mut session = drone_and_tank(side, other);
+            session.match_config.short_game = false;
+            session.had_enemy = true;
+            for _ in 0..10 {
+                session.step(&[]);
+            }
+            assert_eq!(session.sim.parasite_in(2), Some(1));
+            assert_eq!(session.outcome, Outcome::Ongoing);
         }
     }
 

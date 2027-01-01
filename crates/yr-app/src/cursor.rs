@@ -75,12 +75,18 @@ pub enum Kind {
     NoSell,
     ForceShield,
     NoForceShield,
+    /// A C4 charge on a building.
+    Demolish,
+    /// A Crazy Ivan's bomb.
+    IvanBomb,
+    /// An Engineer removing a bomb.
+    Disarm,
     /// True when both requested camera axes are blocked.
     Scroll(Direction, bool),
 }
 
 impl Kind {
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 39] = [
         Self::Pointer,
         Self::Select,
         Self::Move,
@@ -101,6 +107,9 @@ impl Kind {
         Self::NoSell,
         Self::ForceShield,
         Self::NoForceShield,
+        Self::Demolish,
+        Self::IvanBomb,
+        Self::Disarm,
         Self::Scroll(Direction::North, false),
         Self::Scroll(Direction::NorthEast, false),
         Self::Scroll(Direction::East, false),
@@ -141,6 +150,10 @@ impl Kind {
             // and NoForceShield (460, 10, interval 4, centre) in MOUSE.SHA.
             Self::ForceShield => (450, 10),
             Self::NoForceShield => (460, 10),
+            // Sabotage, IvanBomb and Disarm, from the same list.
+            Self::Demolish => (309, 10),
+            Self::IvanBomb => (204, 5),
+            Self::Disarm => (369, 15),
             Self::Scroll(direction, blocked) => {
                 (2 + direction as usize + usize::from(blocked) * 8, 1)
             }
@@ -157,7 +170,10 @@ impl Kind {
             | Self::Deploy
             | Self::Evacuate
             | Self::ForceShield
-            | Self::NoForceShield => u64::from(speed.ticks_per_second().div_ceil(15)),
+            | Self::NoForceShield
+            | Self::Demolish
+            | Self::IvanBomb
+            | Self::Disarm => u64::from(speed.ticks_per_second().div_ceil(15)),
             _ => 2,
         }
     }

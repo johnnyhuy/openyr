@@ -1,14 +1,18 @@
 //! Build, drive and use each vehicle that a new match adds (#1814).
 use super::*;
 mod bombers;
+mod charges;
 mod infantry;
 mod minds;
 mod naval;
+mod parasites;
 mod support;
 mod vision;
 use yr_app::{
     audio::AudioScene,
-    match_config::{Country, MatchConfig, ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES},
+    match_config::{
+        Country, MatchConfig, Side, ROSTER_NAVAL, ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES,
+    },
     session, sidebar, snapshot,
 };
 use yr_sim::{terrain::Loco, Event, Role, OWNER_ENEMY, OWNER_PLAYER};
@@ -540,7 +544,18 @@ fn retail_vehicle_tab_draws_every_slot_and_its_prerequisites() {
             _ => &[],
         };
         assert_eq!(listed[..4], *country.side().vehicles());
-        assert_eq!(listed[4..], [&added, minds].concat(), "{country:?}");
+        let ships: Vec<&str> = (listed.iter().copied())
+            .filter(|id| ROSTER_NAVAL.contains(id))
+            .collect();
+        let drone: &[&str] = match country.side() {
+            Side::Soviet => &["DRON"],
+            _ => &[],
+        };
+        assert_eq!(
+            listed[4..],
+            [&added, minds, &ships, drone].concat(),
+            "{country:?}"
+        );
     }
 }
 

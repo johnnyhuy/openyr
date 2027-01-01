@@ -138,6 +138,13 @@ impl Directions {
     }
 }
 
+/// Whether the second half of a 64 frame sheet holds only shadows, which are
+/// colour index 1, under bodies that have other colours. `DRONP.SHP` does.
+fn casts_shadows(shp: &ShpFile<'_>) -> bool {
+    let only_shadow = |i| (shp.decode_frame(i)).is_ok_and(|pixels| pixels.iter().all(|&c| c <= 1));
+    (32..64).all(only_shadow) && !(0..32).all(only_shadow)
+}
+
 struct Body {
     file: String,
     directions: Option<Directions>,
@@ -195,7 +202,8 @@ impl Body {
         let (valid, animated) = if rotating {
             (
                 shp.frames.len() == 32
-                    || shp.frames.len() == 64 && shp.frames[32..].iter().all(|f| f.is_empty()),
+                    || shp.frames.len() == 64
+                        && (shp.frames[32..].iter().all(|f| f.is_empty()) || casts_shadows(&shp)),
                 0,
             )
         } else if shp.frames.len() == 1 {
@@ -594,6 +602,41 @@ mod tests {
             );
         }
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The Terror Drone's jump keeps a shadow for each facing after the
+    /// bodies. A second half with colour in it stays ambiguous.
+    #[test]
+    fn a_rotating_sheet_may_keep_shadows_behind_its_bodies() {
+        let rules = Rules::load(
+            &IniFile::parse(
+                "[VehicleTypes]\n0=T\n[T]\nPrimary=G\n[G]\nProjectile=P\n[P]\nImage=SAFE\n",
+            ),
+            &IniFile::parse(""),
+        );
+        let source = rules.weapons.get("G").unwrap().source_id();
+        for (body, shadow, valid) in [(5, 1, true), (5, 2, false), (1, 1, false)] {
+            let mut data = Vec::new();
+            for n in [0u16, 1, 1, 64] {
+                data.extend(n.to_le_bytes());
+            }
+            for i in 0..64u32 {
+                for n in [0u16, 0, 1, 1] {
+                    data.extend(n.to_le_bytes());
+                }
+                for n in [1u32, 0, 0, 8 + 64 * 24 + u32::from(i >= 32)] {
+                    data.extend(n.to_le_bytes());
+                }
+            }
+            data.extend([body, shadow]);
+            let fs = AssetFs::from_files(vec![("SAFE.SHP".into(), data)]);
+            let art = IniFile::parse("[SAFE]\nRotates=yes");
+            assert_eq!(
+                Body::load(&fs, &rules, &art, source).is_some(),
+                valid,
+                "body {body}, second half {shadow}"
+            );
+        }
     }
 
     #[test]

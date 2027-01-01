@@ -802,7 +802,7 @@ impl Sim {
         let (x, y) = centre(origin);
         for mut guest in group {
             let Some((tx, ty)) = stops.next() else {
-                self.events.push(Event::Died { id: guest.id });
+                self.die_inside(guest.id, x, y);
                 continue;
             };
             (guest.x, guest.y) = (x, y);

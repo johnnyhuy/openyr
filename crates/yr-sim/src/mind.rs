@@ -6,7 +6,7 @@ use crate::{
     combat::{types, Types},
     hash::Hasher,
     save::{require, SaveError},
-    Event, FiringStance, ShotOrigin, Sim, Unit, WeaponSpec, OWNER_NEUTRAL, OWNER_PLAYER,
+    Blow, Event, FiringStance, ShotOrigin, Sim, Unit, WeaponSpec, OWNER_NEUTRAL, OWNER_PLAYER,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -285,9 +285,12 @@ impl Sim {
         u.stance.is_none() && self.mind.controllers.contains_key(&u.kind)
     }
 
-    /// Any target suits an ordinary weapon here.
-    pub(crate) fn mind_accepts(&self, u: &Unit, target: u32, ordered: bool) -> bool {
-        !self.takes_minds(u) || self.can_control(u.id, target, ordered)
+    /// Whether the weapon of this unit may be aimed at that target. Only
+    /// mind controllers, bombers, Engineers and hunters are particular.
+    pub(crate) fn weapon_accepts(&self, u: &Unit, target: u32, ordered: bool) -> bool {
+        self.parasite_accepts(u, target)
+            && (!self.takes_minds(u) || self.can_control(u.id, target, ordered))
+            && self.bomb_accepts(u, target)
     }
 
     /// Whether this unit or building can take control of that one now. An
@@ -470,7 +473,7 @@ impl Sim {
 
     /// The new side starts without the orders of the old one. Cargo, health,
     /// rank and passengers stay. The passengers keep their own side.
-    fn change_sides(&mut self, id: u32, side: u8) {
+    pub(crate) fn change_sides(&mut self, id: u32, side: u8) {
         if let Some(u) = self.interrupt_unit(id) {
             u.abandon_target();
             u.blocked = 0;
@@ -555,8 +558,7 @@ impl Sim {
             return;
         }
         for (id, damage) in hurt {
-            let u = self.units.iter_mut().find(|u| u.id == id).unwrap();
-            Self::hit_unit(&mut self.events, &self.veterancy, u, damage, None);
+            self.hit(id, Blow::new(damage, None));
         }
         self.reap_dead();
     }

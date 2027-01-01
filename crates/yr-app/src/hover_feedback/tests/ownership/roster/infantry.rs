@@ -1479,7 +1479,20 @@ fn retail_infantry_tab_lists_the_added_types_last() {
             },
         };
         assert_eq!(added, expected_added, "{country:?}");
-        let clone = listed.len() - 1;
+        // The dogs of roster 7 follow everything that came before.
+        let dogs: &[&str] = match country.side() {
+            Side::Allied => &["ADOG"],
+            Side::Soviet => &["DOG"],
+            Side::Yuri => &["YADOG", "YDOG"],
+        };
+        let end = listed.len() - dogs.len();
+        assert_eq!(listed[end..], *dogs, "{country:?}");
+        // Roster 6 puts the Crazy Ivan after the Yuri Clone.
+        let end = end - usize::from(country.side() == Side::Soviet);
+        if country.side() == Side::Soviet {
+            assert_eq!(listed[end], "IVAN", "{country:?}");
+        }
+        let clone = end - 1;
         assert_eq!(listed[clone], "YURI", "{country:?}");
         assert_eq!(listed[clone - added.len()..clone], added, "{country:?}");
     }

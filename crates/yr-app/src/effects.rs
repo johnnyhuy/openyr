@@ -406,6 +406,27 @@ impl EffectScene {
         let mut fatal_hits = BTreeMap::new();
         let mut impact_shooters = std::collections::BTreeSet::new();
         for event in events {
+            if let Event::BombExploded { x, y } = *event {
+                if let Some(fx) =
+                    (session.particle_sources.bomb.as_ref()).filter(|_| session.sight().point(x, y))
+                {
+                    self.push(
+                        bank,
+                        Effect {
+                            shooter: None,
+                            impact_target: None,
+                            offset: (0., 0.),
+                            window: None,
+                            name: fx.name.clone(),
+                            x,
+                            y,
+                            born: tick,
+                            foundation: None,
+                        },
+                    );
+                }
+                continue;
+            }
             if let Event::Impact { target, x, y, .. } | Event::SplitImpact { target, x, y, .. } =
                 *event
             {

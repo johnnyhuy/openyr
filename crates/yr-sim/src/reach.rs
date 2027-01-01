@@ -188,6 +188,10 @@ impl Sim {
         let permitted = self.suicide_slot(u, reach.mode, reach.secondary).is_some()
             || (self.ground_fire
                 && !self.takes_minds(u)
+                // A bomb needs something to stick to, and a dog somebody to
+                // leap at.
+                && !self.handles_bombs(u)
+                && !self.hunts(u.kind)
                 && pos != (u.x, u.y)
                 && reach.weapon.hurts());
         (permitted && !reach.too_close && (u.stance.is_none() || reach.in_range))
@@ -275,7 +279,7 @@ impl Sim {
         if self
             .target_info(id)
             .map_or(self.uses_field_timing(), |t| self.rejects_target(u, t))
-            || !self.mind_accepts(u, id, true)
+            || !self.weapon_accepts(u, id, true)
         {
             let u = &mut self.units[index];
             u.abandon_target();

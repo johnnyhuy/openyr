@@ -80,8 +80,10 @@ impl Sim {
         setup.exploration = None;
         setup.vehicle_turn_rates = None;
         setup.support = Default::default();
+        setup.parasites = Default::default();
         setup.garrisons = Default::default();
         setup.engineers = Default::default();
+        setup.demolitions = Default::default();
         setup.transports = Default::default();
         setup.launchers = Default::default();
         setup.minimum_ranges = Default::default();
@@ -646,8 +648,10 @@ impl Sim {
             }
         }
         self.validate_support()?;
+        self.validate_parasites()?;
         self.validate_garrisons()?;
         self.validate_engineers()?;
+        self.validate_demolitions()?;
         self.validate_transports()?;
         self.launchers.validate()?;
         self.minimum_ranges.validate()?;

@@ -1,7 +1,7 @@
 //! Infantry inside a structure keep their identities but leave the ground unit list.
 use crate::{
-    beside_footprint, path, terrain::Loco, Building, Event, Fix, Harvest, Role, Sim, Unit,
-    OWNER_NEUTRAL, OWNER_PLAYER,
+    beside_footprint, path, terrain::Loco, Building, Fix, Harvest, Role, Sim, Unit, OWNER_NEUTRAL,
+    OWNER_PLAYER,
 };
 use std::collections::BTreeMap;
 use yr_rules::Decimal;
@@ -421,6 +421,7 @@ impl Sim {
         let id = self.units[index].id;
         self.engineers.orders.remove(&id);
         self.transports.orders.remove(&id);
+        self.demolitions.orders.remove(&id);
         self.garrisons.orders.insert(id, building);
     }
 
@@ -440,6 +441,7 @@ impl Sim {
         if self.garrisons.orders.remove(&id).is_some()
             || self.support.orders.remove(&id).is_some()
             || self.engineers.orders.remove(&id).is_some()
+            || self.demolitions.orders.remove(&id).is_some()
             || self.transports.orders.remove(&id).is_some()
         {
             if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
@@ -639,7 +641,8 @@ impl Sim {
                 let at = self.units.partition_point(|o| o.id < u.id);
                 self.units.insert(at, u);
             } else {
-                self.events.push(Event::Died { id: u.id });
+                let (x, y) = b.centre();
+                self.die_inside(u.id, x, y);
             }
         }
     }

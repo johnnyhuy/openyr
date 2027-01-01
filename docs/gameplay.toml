@@ -7136,3 +7136,143 @@ issue = 1850
 groups = ["combat", "save-load"]
 target = "yr-app --bin openyr"
 test = "retail_sub_destroyer_and_boomer_obey_naval_and_land_targeting"
+
+[[scenario]]
+scope = "A SEAL ordered onto a building lights a charge that destroys it when C4Delay ends, and steps away. Not compared with the original"
+state = "approximate"
+issue = 1849
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement"]
+target = "yr-sim --lib"
+test = "a_seal_plants_a_charge_that_goes_off_after_the_delay"
+
+[[scenario]]
+scope = "A Crazy Ivan sticks a bomb that hurts the carrier and everything around it when its fuse ends. Not compared with the original"
+state = "approximate"
+issue = 1849
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "ivan_sticks_a_bomb_instead_of_hurting"
+
+[[scenario]]
+scope = "A Crazy Ivan bombs a tank in an installed match, the fuse picture moves on, it ticks and goes off. Not compared with the original"
+state = "approximate"
+issue = 1849
+evidence = "docs/formats/rules.md"
+groups = ["combat", "audio", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_crazy_ivan_sticks_a_bomb_that_counts_down_and_goes_off"
+
+[[scenario]]
+scope = "The fuse picture is drawn over its carrier. Its place is an OpenYR choice"
+state = "approximate"
+issue = 1849
+evidence = "docs/formats/rules.md"
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "retail_bomb_picture_is_drawn_over_its_carrier"
+
+[[scenario]]
+scope = "A save on any tick of a charge or a bomb goes on exactly"
+state = "implemented"
+issue = 1849
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_match_saved_with_a_charge_and_a_bomb_goes_on_the_same"
+
+[[scenario]]
+scope = "An Engineer defuses on an order only, and only a bomb that its side can see within BombSight of some Engineer. Guides and ModEnc disagree on both. Original game not compared"
+state = "approximate"
+issue = 1849
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "an_engineer_defuses_only_on_an_order_and_only_a_bomb_its_side_can_see"
+
+[[scenario]]
+scope = "A bomb on a passenger goes off when he dies in the wreck and burns on when he gets out. Not compared with the original"
+state = "approximate"
+issue = 1849
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_passenger_who_dies_inside_sets_off_the_bomb_he_carries"
+
+[[scenario]]
+scope = "Charges of Tanya and the SEAL on vehicles and ships"
+state = "missing"
+issue = 1880
+groups = ["combat"]
+
+[[scenario]]
+scope = "A Service Depot taking a bomb off a vehicle"
+state = "missing"
+issue = 1881
+groups = ["combat"]
+
+[[scenario]]
+scope = "Charges and bombs on bridge repair huts"
+state = "missing"
+issue = 1882
+groups = ["combat"]
+
+[[scenario]]
+scope = "A dog leaps, kills a soldier outright whatever its health, and stands where the soldier stood. Original game not compared"
+state = "approximate"
+issue = 1852
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_dog_leaps_kills_a_soldier_outright_and_stands_where_it_stood"
+
+[[scenario]]
+scope = "A drone inside a vehicle bites on its reload clock and climbs out when its bites destroy the host, saving cleanly on every tick. Original game not compared"
+state = "approximate"
+issue = 1852
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_drone_gets_inside_and_bites_on_its_reload_clock_until_the_vehicle_dies"
+
+[[scenario]]
+scope = "A heavy blow from another weapon holds the rider for twice its damage less the threshold, so that a host dying then takes it along"
+state = "approximate"
+issue = 1852
+evidence = "docs/formats/rules.md"
+groups = ["combat", "determinism"]
+target = "yr-sim --lib"
+test = "a_blow_holds_the_rider_for_twice_its_damage_less_the_threshold"
+
+[[scenario]]
+scope = "A vehicle with a drone inside drives to a repair depot and comes out clean"
+state = "approximate"
+issue = 1852
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement", "save-load"]
+target = "yr-sim --lib"
+test = "a_depot_takes_the_rider_off_a_vehicle_that_drives_to_it"
+
+[[scenario]]
+scope = "Older matches without the table fire the jump as an ordinary shot and keep their bytes and setup key"
+state = "implemented"
+issue = 1852
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_match_without_parasites_keeps_the_old_shot"
+
+[[scenario]]
+scope = "Installed Terror Drone leaves the War Factory, enters a Rhino and takes it apart from inside"
+state = "implemented"
+issue = 1852
+groups = ["combat", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_terror_drone_takes_a_tank_apart_from_inside"
+
+[[scenario]]
+scope = "Installed Allied dog trains, leaps on an enemy soldier and refuses a tank"
+state = "implemented"
+issue = 1852
+groups = ["combat", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_allied_attack_dog_kills_a_soldier_with_one_leap"

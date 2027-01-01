@@ -6,7 +6,7 @@ use crate::{
     save::{require, SaveError, MAX_PROJECTILE_DAMAGE},
     terrain::Loco,
     veterancy::Veterancy,
-    Building, Fix, ShotOrigin, Sim, WeaponSpec, LEPTONS_PER_CELL,
+    Blow, Building, Fix, ShotOrigin, Sim, WeaponSpec, LEPTONS_PER_CELL,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -65,14 +65,18 @@ impl Profile {
     /// Damage still uses the same falloff as a travelling round.
     pub(crate) fn load_death(rules: &Rules, name: &str, modifier: Decimal) -> Option<Self> {
         let weapon = rules.weapons.get(name)?;
-        let wh = rules.warheads.get(weapon.impact_warhead()?)?;
+        let damage = weapon.damage.filter(|&v| v > 0)?;
+        Self::load_blast(rules, weapon.impact_warhead()?, modifier.mul_int(damage))
+    }
+
+    /// An area explosion of `damage` through that warhead.
+    pub(crate) fn load_blast(rules: &Rules, warhead: &str, damage: i64) -> Option<Self> {
+        let wh = rules.warheads.get(warhead)?;
         let radius = wh.cell_spread?.to_leptons();
         if !(1..=MAX_RADIUS).contains(&radius) {
             return None;
         }
-        let damage = weapon.damage.filter(|&v| v > 0)?;
-        let scaled = modifier.mul_int(damage);
-        if scaled <= 0 {
+        if damage <= 0 {
             return None;
         }
         Some(Self {
@@ -85,7 +89,7 @@ impl Profile {
                 .clamp(0, SCALE),
             // Saves reject anything outside this range.
             damage: std::array::from_fn(|i| {
-                let damage = wh.verse(Armor::ALL[i]).mul_int(scaled);
+                let damage = wh.verse(Armor::ALL[i]).mul_int(damage);
                 damage.clamp(-MAX_PROJECTILE_DAMAGE, MAX_PROJECTILE_DAMAGE)
             }),
         })
@@ -120,6 +124,19 @@ impl Profile {
         h.write_i64(self.edge);
         for n in self.damage {
             h.write_i64(n);
+        }
+    }
+
+    /// A blast that nobody fired keeps no strength of its own, and some
+    /// armour always takes all of it.
+    pub(crate) fn blow(&self, damage: i64, origin: Option<ShotOrigin>) -> Blow {
+        Blow {
+            damage,
+            strength: origin.map_or_else(
+                || self.damage.into_iter().max().unwrap_or_default(),
+                |o| o.damage,
+            ),
+            origin,
         }
     }
 
@@ -231,21 +248,22 @@ impl Sim {
         if air != profile.airburst {
             return;
         }
-        let covered = |id| self.powers.as_ref().is_some_and(|p| p.covers(id));
-        for u in &mut self.units {
+        for i in 0..self.units.len() {
+            let u = &self.units[i];
             if u.id != target
                 && u.hp > 0
                 && (u.loco == Loco::Fly) == air
                 && !spares(u.kind, u.owner)
-                && !covered(u.id)
+                && !self.powers.as_ref().is_some_and(|p| p.covers(u.id))
             {
                 let damage = profile.damage_at(centre, (u.x, u.y), u.armor);
-                Self::hit_unit(&mut self.events, &self.veterancy, u, damage, origin);
+                self.hit_nth(i, profile.blow(damage, origin));
             }
         }
         if air {
             return;
         }
+        let covered = |id| self.powers.as_ref().is_some_and(|p| p.covers(id));
         let shield = &self.force_shield;
         for b in &mut self.buildings {
             if b.id != target
