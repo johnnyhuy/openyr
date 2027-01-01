@@ -513,3 +513,119 @@ fn a_loaded_transport_is_refused_and_a_flying_unit_cannot_be_ground() {
     }
     assert!(sim.units().iter().any(|u| u.id == flyer), "aircraft stay");
 }
+
+pub(crate) const REACTOR_RULES: &str = "\
+[General]\n\
+[BuildingTypes]\n0=BIO\n\
+[InfantryTypes]\n0=SOLD\n\
+[BIO]\nStrength=1000\nInfantryAbsorb=yes\nPassengers=5\nExtraPower=100\nPower=150\n\
+[SOLD]\nStrength=100\n";
+
+fn reactor_kinds() -> Vec<String> {
+    ["BIO", "SOLD"].map(String::from).to_vec()
+}
+
+fn reactor_scene() -> Sim {
+    let r = rules(REACTOR_RULES);
+    let mut sim = Sim::new(7);
+    sim.set_terrain(TerrainGrid::new(0, 0, 24, 24));
+    sim.configure_support(&reactor_kinds(), &r);
+    sim.step(&[building(0, 4, 4, 150, OWNER_PLAYER, Role::Combat)]);
+    sim.drain_events();
+    sim
+}
+
+fn soldier(sim: &mut Sim, cell: (u16, u16), owner: u8) -> u32 {
+    ground_unit(sim, 1, Loco::Foot, cell, owner)
+}
+
+fn absorb(sim: &mut Sim, id: u32) {
+    sim.step(&[Command::EnterBuilding { id, building: 1 }]);
+    for _ in 0..30 {
+        sim.step(&[]);
+        if sim.units().iter().all(|u| u.id != id) {
+            break;
+        }
+    }
+}
+
+#[test]
+fn each_soldier_inside_a_reactor_adds_its_extra_power() {
+    let mut sim = reactor_scene();
+    assert_eq!(sim.power_of(OWNER_PLAYER), (150, 0));
+    let a = soldier(&mut sim, (3, 4), OWNER_PLAYER);
+    let b = soldier(&mut sim, (3, 5), OWNER_PLAYER);
+    absorb(&mut sim, a);
+    assert_eq!(sim.power_of(OWNER_PLAYER), (250, 0));
+    absorb(&mut sim, b);
+    assert_eq!(sim.power_of(OWNER_PLAYER), (350, 0));
+    assert_eq!(sim.support_occupants(1).len(), 2);
+}
+
+#[test]
+fn a_full_reactor_refuses_more_and_soldiers_can_come_out_again() {
+    let mut sim = reactor_scene();
+    let mut ids = Vec::new();
+    for n in 0..6 {
+        ids.push(soldier(&mut sim, (3, 4 + n), OWNER_PLAYER));
+    }
+    for &id in &ids {
+        absorb(&mut sim, id);
+    }
+    assert_eq!(
+        sim.support_occupants(1).len(),
+        5,
+        "Passengers=5 caps the reactor"
+    );
+    assert_eq!(sim.units().len(), 1, "the sixth soldier stays outside");
+    sim.step(&[Command::Evacuate { building: 1 }]);
+    for _ in 0..10 {
+        sim.step(&[]);
+    }
+    assert_eq!(sim.support_occupants(1).len(), 0);
+    assert_eq!(sim.units().len(), 6, "everyone walked out again");
+    assert_eq!(sim.power_of(OWNER_PLAYER), (150, 0));
+}
+
+#[test]
+fn selling_or_destroying_a_reactor_lets_its_soldiers_out() {
+    for destroy in [false, true] {
+        let mut sim = reactor_scene();
+        let a = soldier(&mut sim, (3, 4), OWNER_PLAYER);
+        absorb(&mut sim, a);
+        if destroy {
+            sim.step(&[Command::Destroy { id: 1 }]);
+        } else {
+            sim.step(&[Command::Sell {
+                id: 1,
+                cost: 600,
+                percent: yr_rules::Decimal::HALF,
+            }]);
+        }
+        for _ in 0..10 {
+            sim.step(&[]);
+        }
+        assert_eq!(sim.buildings().len(), 0, "destroy={destroy}");
+        assert_eq!(
+            sim.units().len(),
+            1,
+            "the soldier survived, destroy={destroy}"
+        );
+        assert_eq!(sim.support_occupants(1).len(), 0);
+    }
+}
+
+#[test]
+fn enemy_soldiers_cannot_enter_and_vehicles_cannot_either() {
+    let mut sim = reactor_scene();
+    let enemy = soldier(&mut sim, (3, 4), OWNER_ENEMY);
+    sim.step(&[Command::EnterBuilding {
+        id: enemy,
+        building: 1,
+    }]);
+    for _ in 0..10 {
+        sim.step(&[]);
+    }
+    assert_eq!(sim.support_occupants(1).len(), 0);
+    assert_eq!(sim.units().len(), 1);
+}

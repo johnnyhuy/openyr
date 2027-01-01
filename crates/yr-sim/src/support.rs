@@ -22,6 +22,13 @@ pub(crate) struct Plant {
     pub powered: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Reactor {
+    pub capacity: u8,
+    pub extra_power: i64,
+}
+
 #[derive(Default, Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Support {
@@ -31,6 +38,8 @@ pub(crate) struct Support {
     pub plants: BTreeMap<u16, Plant>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub clones: BTreeSet<u16>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub reactors: BTreeMap<u16, Reactor>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub grinders: BTreeSet<u16>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -48,6 +57,7 @@ impl Support {
         self.purifiers.is_empty()
             && self.plants.is_empty()
             && self.clones.is_empty()
+            && self.reactors.is_empty()
             && self.grinders.is_empty()
             && self.orders.is_empty()
             && self.inside.is_empty()
@@ -81,6 +91,15 @@ impl Support {
             for (&kind, &value) in &self.soylent {
                 h.write_u64(u64::from(kind));
                 h.write_i64(value);
+            }
+        }
+        if !self.reactors.is_empty() {
+            h.write_u64(u64::from_be_bytes(*b"SUPBIO01"));
+            h.write_u64(self.reactors.len() as u64);
+            for (&kind, r) in &self.reactors {
+                h.write_u64(u64::from(kind));
+                h.write_u64(u64::from(r.capacity));
+                h.write_i64(r.extra_power);
             }
         }
         if !self.orders.is_empty() || !self.inside.is_empty() {
@@ -147,6 +166,23 @@ impl Sim {
                         powered: t.powered == Some(true),
                     },
                 );
+            }
+            if t.infantry_absorb == Some(true) && t.kind == TechnoKind::Building {
+                if let (Some(cap), Some(extra)) = (
+                    t.passengers
+                        .and_then(|n| u8::try_from(n).ok())
+                        .filter(|n| (1..=16).contains(n)),
+                    t.extra_power
+                        .filter(|v| (0..=crate::save::MAX_STAT).contains(v)),
+                ) {
+                    support.reactors.insert(
+                        kind,
+                        Reactor {
+                            capacity: cap,
+                            extra_power: extra,
+                        },
+                    );
+                }
             }
             if t.grinding == Some(true) && t.kind == TechnoKind::Building {
                 support.grinders.insert(kind);
@@ -270,7 +306,57 @@ impl Sim {
             ) && !u.walking_out()
                 && self.passengers(u.id).is_empty();
         }
+        if let Some(r) = self.support.reactors.get(&b.kind) {
+            return u.loco == crate::terrain::Loco::Foot
+                && !u.walking_out()
+                && self.support_occupants(b.id).len() < usize::from(r.capacity);
+        }
         false
+    }
+
+    pub fn support_occupants(&self, building: u32) -> &[crate::Unit] {
+        self.support
+            .inside
+            .get(&building)
+            .map_or(&[], Vec::as_slice)
+    }
+
+    pub fn can_evacuate_support(&self, b: &crate::Building) -> bool {
+        b.owner == crate::OWNER_PLAYER && !self.support_occupants(b.id).is_empty()
+    }
+
+    pub(crate) fn reactor_power(&self, b: &crate::Building) -> i64 {
+        self.support.reactors.get(&b.kind).map_or(0, |r| {
+            r.extra_power * self.support_occupants(b.id).len() as i64
+        })
+    }
+
+    pub(crate) fn evacuate_support(&mut self, building: u32) {
+        let Some(host) = self.buildings.iter().find(|b| b.id == building).cloned() else {
+            return;
+        };
+        let Some(group) = self.support.inside.remove(&building) else {
+            return;
+        };
+        for mut u in group {
+            let dest = crate::footprint_perimeter(host.cell, host.size)
+                .find(|&cell| self.free_exit(cell))
+                .or_else(|| self.exit_cell(crate::terrain::Loco::Foot, host.cell, host.size));
+            if let Some(dest) = dest {
+                (u.x, u.y) = crate::garrison::centre(dest);
+                let (id, kind) = (u.id, u.kind);
+                let at = self.units.partition_point(|o| o.id < u.id);
+                self.units.insert(at, u);
+                self.events.push(crate::Event::Absorbed {
+                    id,
+                    kind,
+                    building,
+                    entered: false,
+                });
+            } else {
+                self.events.push(crate::Event::Died { id: u.id });
+            }
+        }
     }
 
     pub(crate) fn order_support_entry(&mut self, id: u32, building: u32) -> bool {
@@ -326,6 +412,19 @@ impl Sim {
                 }
                 continue;
             }
+            if self.support.reactors.contains_key(&host.kind) {
+                let mut unit = self.units.remove(i);
+                crate::garrison::stop_entry(&mut unit);
+                let kind = unit.kind;
+                self.support.inside.entry(building).or_default().push(unit);
+                self.events.push(crate::Event::Absorbed {
+                    id,
+                    kind,
+                    building,
+                    entered: true,
+                });
+                continue;
+            }
             if self.support.grinders.contains(&host.kind) {
                 let unit = self.units.remove(i);
                 let value = self
@@ -351,6 +450,19 @@ impl Sim {
     /// Forget orders aimed at a building that left, and let its reactor
     /// occupants out beside it.
     pub(crate) fn release_support(&mut self, building: &crate::Building) {
+        if self.support.inside.contains_key(&building.id) {
+            // The building may already be out of the list. Put a copy back
+            // only for the exit search, then take it out again.
+            let present = self.buildings.iter().any(|b| b.id == building.id);
+            if !present {
+                let at = self.buildings.partition_point(|b| b.id < building.id);
+                self.buildings.insert(at, building.clone());
+                self.evacuate_support(building.id);
+                self.buildings.retain(|b| b.id != building.id);
+            } else {
+                self.evacuate_support(building.id);
+            }
+        }
         let stuck: Vec<u32> = self
             .support
             .orders
@@ -382,9 +494,25 @@ impl Sim {
             )?;
         }
         for (host, group) in &self.support.inside {
+            let host_b = self.buildings.iter().find(|b| b.id == *host);
             require(
-                self.buildings.iter().any(|b| b.id == *host) && !group.is_empty(),
+                host_b.is_some()
+                    && !group.is_empty()
+                    && host_b.is_some_and(|b| {
+                        self.support
+                            .reactors
+                            .get(&b.kind)
+                            .is_some_and(|r| group.len() <= usize::from(r.capacity))
+                    })
+                    && group.iter().all(|u| u.owner == host_b.unwrap().owner),
                 "invalid support occupants",
+            )?;
+        }
+        for r in self.support.reactors.values() {
+            require(
+                (1..=16).contains(&r.capacity)
+                    && (0..=crate::save::MAX_STAT).contains(&r.extra_power),
+                "invalid bio reactor",
             )?;
         }
         for p in self.support.plants.values() {

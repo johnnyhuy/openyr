@@ -6503,3 +6503,11 @@ issue = 1847
 groups = ["save-load", "determinism"]
 target = "yr-sim --lib"
 test = "a_tank_sent_into_the_grinder_is_gone_and_pays_its_soylent"
+
+[[scenario]]
+scope = "Each own soldier inside a bio reactor adds ExtraPower up to Passengers, and can walk out again in new matches"
+state = "implemented"
+issue = 1847
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "each_soldier_inside_a_reactor_adds_its_extra_power"

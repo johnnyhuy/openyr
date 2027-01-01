@@ -550,6 +550,13 @@ pub enum Event {
         value: i64,
         total: i64,
     },
+    /// A soldier entered or left a bio reactor.
+    Absorbed {
+        id: u32,
+        kind: u16,
+        building: u32,
+        entered: bool,
+    },
     /// A free copy of a trained soldier left the cloning building `vats`.
     Cloned {
         id: u32,
@@ -1103,7 +1110,11 @@ impl Sim {
                 Command::Board { id, carrier } => self.order_boarding(id, carrier),
                 Command::Unload { id } => self.unload(id),
                 Command::Evacuate { building } => {
-                    if let Some(b) = self
+                    if !self.support_occupants(building).is_empty()
+                        && self.buildings.iter().any(|b| b.id == building && b.hp > 0)
+                    {
+                        self.evacuate_support(building);
+                    } else if let Some(b) = self
                         .buildings
                         .iter()
                         .find(|b| b.id == building && self.can_evacuate(b))
@@ -2891,6 +2902,9 @@ impl Sim {
             } else {
                 drained -= power;
             }
+        }
+        for b in self.buildings.iter().filter(|b| b.owner == owner) {
+            produced += self.reactor_power(b);
         }
         if self.force_shield_blacked_out(owner) {
             produced = 0;

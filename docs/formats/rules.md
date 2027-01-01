@@ -2090,6 +2090,19 @@ still destroyed and pays nothing. The entry plays `GrinderGrinding`
 from the sound data. None of this has been compared with the original
 game.
 
+A bio reactor (`InfantryAbsorb=yes`, YAPOWR in the installed rules)
+takes own infantry through the same entry order, up to its
+`Passengers` count, five in the installed rules. Each soldier inside
+adds `ExtraPower`, 100 in the installed rules, to the power its owner
+produces, on top of the building's own `Power`. The extra power does
+not scale with the building's health. Soldiers inside can be sent out
+again with the ordinary evacuation order, and they walk out beside the
+building when it is sold, destroyed or captured. A full reactor
+refuses more, and enemy soldiers and vehicles cannot enter. Entry and
+exit play `BioReactorEnter` from the sound data. The capture ejection
+is an OpenYR choice. None of this has been compared with the original
+game.
+
 ## Manual gathering orders
 
 A resource click chooses the first deposit of a trip (#1584). In the

@@ -1059,6 +1059,9 @@ impl AudioScene {
                         self.event(tick, "EVA_UnitReady", Bus::Eva, 15);
                     }
                 }
+                Event::Absorbed { .. } => {
+                    self.effect(tick, "BioReactorEnter");
+                }
                 Event::Ground { .. } => {
                     self.effect(tick, "GrinderGrinding");
                 }

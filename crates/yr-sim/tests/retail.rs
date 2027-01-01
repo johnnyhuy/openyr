@@ -3021,3 +3021,69 @@ fn retail_grinder_pays_the_soylent_of_a_ground_tank() {
     assert_eq!(sim.credits(), soylent);
     println!("YAGRND paid {soylent} for an HTNK");
 }
+
+#[test]
+fn retail_bio_reactor_adds_extra_power_for_each_soldier_inside() {
+    use yr_sim::{terrain::Loco, Role, TerrainGrid, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).expect("install opens");
+    let ini = |n: &str| yr_formats::IniFile::parse(&String::from_utf8_lossy(fs.read(n).expect(n)));
+    let rules = Rules::load(&ini("RULESMD.INI"), &ini("ARTMD.INI"));
+    let reactor = rules.techno("YAPOWR").expect("YAPOWR exists");
+    assert_eq!(reactor.infantry_absorb, Some(true));
+    let extra = reactor.extra_power.expect("ExtraPower exists");
+    let capacity = reactor.passengers.expect("Passengers exists");
+    let base = reactor.power.expect("Power exists");
+    let kinds: Vec<String> = ["YAPOWR", "E1"].map(String::from).to_vec();
+    let mut sim = Sim::new(9);
+    sim.set_terrain(TerrainGrid::new(0, 0, 24, 24));
+    sim.configure_support(&kinds, &rules);
+    sim.step(&[Command::PlaceBuilding {
+        kind: 0,
+        x: 4,
+        y: 4,
+        w: 2,
+        h: 2,
+        hp: reactor.strength.unwrap_or(500),
+        armor: 0,
+        power: base,
+        owner: OWNER_PLAYER,
+        role: Role::Combat,
+    }]);
+    assert_eq!(sim.power_of(OWNER_PLAYER).0, base);
+    let spawn = |x: i32| Command::Spawn {
+        kind: 1,
+        x: Fix::from_int(x),
+        y: Fix::from_int(4),
+        loco: Loco::Foot,
+        speed: Fix::from_raw(128),
+        hp: rules.techno("E1").and_then(|t| t.strength).unwrap_or(100),
+        armor: 0,
+        weapon: None,
+    };
+    sim.step(&[spawn(3), spawn(7)]);
+    let ids: Vec<u32> = sim.units().iter().map(|u| u.id).collect();
+    for id in ids {
+        sim.step(&[Command::AssignOwner {
+            id,
+            owner: OWNER_PLAYER,
+        }]);
+        sim.step(&[Command::EnterBuilding { id, building: 1 }]);
+        for _ in 0..60 {
+            sim.step(&[]);
+            if sim.units().iter().all(|u| u.id != id) {
+                break;
+            }
+        }
+    }
+    assert_eq!(sim.support_occupants(1).len(), 2);
+    assert!(2 <= capacity, "retail reactor holds at least two");
+    assert_eq!(sim.power_of(OWNER_PLAYER).0, base + 2 * extra);
+    println!(
+        "YAPOWR with two inside produces {} (base {base} plus 2 x {extra})",
+        base + 2 * extra
+    );
+}

@@ -591,7 +591,7 @@ fn frame_orders(
         if !attack_move && (selected.is_empty() || selected_building.is_some()) {
             let mut action = select();
             if selected_building == Some(b.id) {
-                if sim.can_evacuate(b) {
+                if sim.can_evacuate(b) || sim.can_evacuate_support(b) {
                     action.select = None;
                     action.cursor = Kind::Evacuate;
                     action.commands.push(Command::Evacuate { building: b.id });
