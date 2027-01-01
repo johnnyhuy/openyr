@@ -39,7 +39,9 @@ fn rules_text(detonate: &str) -> String {
          [HUT]\nStrength=1000\n\
          [STATUE]\nStrength=1000\nCanC4=no\n\
          [BIO]\nStrength=1000\nInfantryAbsorb=yes\nPassengers=5\nExtraPower=100\n\
-         [GRND]\nStrength=1000\nGrinding=yes\n\
+         [GRND]\nStrength=1000\nGrinding=yes\nSuperWeapon=Ward\n\
+         [SuperWeaponTypes]\n0=Ward\n\
+         [Ward]\nType=IronCurtain\nRechargeTime=.005\nIsPowered=false\nRange=1.4\n\
          [LAB]\nStrength=400\nSuperWeapon=Shield\n\
          [PLANT]\nStrength=400\nPower=200\n\
          [Gun]\nDamage=20\nROF=20\nRange=5\nProjectile=Inviso\nWarhead=SA\n\
@@ -53,7 +55,7 @@ fn rules_text(detonate: &str) -> String {
          [Blow]\nVerses={all}\n\
          [Shield]\nType=ForceShield\nRechargeTime=1\nIsPowered=true\n\
          [General]\nForceShieldRadius=2\nForceShieldDuration=500\nForceShieldBlackoutDuration=4\n\
-         [CombatDamage]\nC4Delay=.03\nC4Warhead=Blow\nIvanWarhead=Boom\nIvanDamage=450\n\
+         [CombatDamage]\nIronCurtainDuration=100\nC4Delay=.03\nC4Warhead=Blow\nIvanWarhead=Boom\nIvanDamage=450\n\
          IvanTimedDelay=450\nIvanIconFlickerRate=8\n{detonate}"
     )
 }
@@ -876,4 +878,53 @@ fn hostile_charge_and_bomb_saves_are_refused() {
     let mut json = base.clone();
     (json["demolitions"].as_object_mut().unwrap()).remove("orders");
     assert_ne!(hash(&json), s.sim.state_hash(), "orders are not hashed");
+}
+
+#[test]
+fn a_force_shield_keeps_a_bomb_off_a_building() {
+    let mut s = Scene::new();
+    s.sim.configure_force_shield(&kinds(), &s.rules);
+    s.building(PLANT, (1, 1), FOE);
+    s.building(LAB, (1, 4), FOE);
+    let hut = s.building(HUT, (10, 4), FOE);
+    // The shield takes longer to charge than the fuse burns.
+    assert!(s.until(1000, |sim, _| sim.force_shield_ready(FOE)));
+    let ivan = s.bomb(ME, (9, 4), hut);
+    s.run(&[Command::Remove { id: ivan }]);
+    let at = s.sim.bomb_on(hut).unwrap().at;
+    while s.sim.tick() + 20 < at {
+        s.wait(1);
+    }
+    s.run(&[Command::FireForceShield {
+        owner: FOE,
+        x: 10,
+        y: 4,
+    }]);
+    s.wait(40);
+    assert_eq!((s.exploded(), s.hp(hut)), (1, Some(1000)));
+    assert!(s.sim.bomb_on(hut).is_none(), "the bomb is spent");
+}
+
+#[test]
+fn the_iron_curtain_keeps_a_bomb_off_a_tank() {
+    let mut s = Scene::new();
+    s.sim.configure_powers(&kinds(), &s.rules, true);
+    s.building(GRND, (1, 1), FOE);
+    let tank = s.unit(TANK, (10, 10), FOE);
+    let ivan = s.bomb(ME, (9, 10), tank);
+    s.run(&[Command::Remove { id: ivan }]);
+    assert!(s.until(1000, |sim, _| sim.power_ready(FOE, crate::Power::Curtain)));
+    let at = s.sim.bomb_on(tank).unwrap().at;
+    while s.sim.tick() + 20 < at {
+        s.wait(1);
+    }
+    s.run(&[Command::FirePower {
+        owner: FOE,
+        power: crate::Power::Curtain,
+        x: 10,
+        y: 10,
+    }]);
+    s.wait(40);
+    assert_eq!((s.exploded(), s.hp(tank)), (1, Some(1000)));
+    assert!(s.sim.bomb_on(tank).is_none(), "the bomb is spent");
 }
