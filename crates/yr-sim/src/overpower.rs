@@ -35,7 +35,7 @@ fn gap(pos: crate::Fix, min: u16, len: u16) -> i64 {
 }
 
 /// Distance from a point to a footprint's edge, in leptons.
-fn edge_distance(u: &Unit, b: &Building) -> (crate::Fix, crate::Fix) {
+pub(crate) fn edge_distance(u: &Unit, b: &Building) -> (crate::Fix, crate::Fix) {
     (
         crate::Fix::from_raw(gap(u.x, b.cell.0, b.size.0) as i32),
         crate::Fix::from_raw(gap(u.y, b.cell.1, b.size.1) as i32),

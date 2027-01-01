@@ -168,6 +168,11 @@ pub(crate) fn unit(h: &mut Hasher, u: &crate::Unit) {
         spin.hash(h);
     }
     h.write_u64(u.attack.map_or(0, u64::from));
+    if let Some((x, y)) = u.attack_ground {
+        h.write_u64(u64::from_be_bytes(*b"ATKGRND1"));
+        h.write_i64(i64::from(x.raw()));
+        h.write_i64(i64::from(y.raw()));
+    }
     if let Some(target) = u.kept {
         h.write_u64(u64::from_be_bytes(*b"TEAMKEPT"));
         h.write_u64(target.into());
@@ -452,6 +457,7 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     sim.force_shield.hash(&mut h);
     sim.build_limits.hash(&mut h);
     sim.splits.hash(&mut h);
+    sim.suicides.hash(&mut h);
     h.finish()
 }
 

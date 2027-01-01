@@ -86,6 +86,8 @@ pub(crate) struct Sources {
     prism_support: Option<(f32, f32)>,
     /// `(normal, damaged)` `Report=` cues for each building's `SpecialAnim`.
     wind_up_reports: BTreeMap<u16, (Option<String>, Option<String>)>,
+    /// Impact `Report=` cue for an `Explodes=yes` type's `DeathWeapon` warhead.
+    death_reports: BTreeMap<u16, String>,
 }
 
 impl Sources {
@@ -147,6 +149,10 @@ impl Sources {
         }
     }
 
+    pub(crate) fn death_weapon_report(&self, kind: u16) -> Option<&str> {
+        self.death_reports.get(&kind).map(String::as_str)
+    }
+
     pub(crate) fn trail(
         &self,
         source: u64,
@@ -203,6 +209,30 @@ impl Sources {
                     out.destruction.insert(kind, blast);
                 }
                 out.register_wind_up_report(kind, t, art);
+                if t.explodes == Some(true) {
+                    if let Some(report) = t
+                        .death_weapon
+                        .as_deref()
+                        .and_then(|w| rules.weapons.get(w))
+                        .and_then(|w| {
+                            let damage = w.damage.filter(|&d| d > 0)?;
+                            let scaled = t
+                                .death_weapon_damage_modifier
+                                .unwrap_or(yr_rules::Decimal::ONE)
+                                .mul_int(damage);
+                            let wh = ini.section(w.impact_warhead()?)?;
+                            yr_render::ImpactList::load(wh, |name| {
+                                let report = art.value(name, "Report")?.trim();
+                                (!report.is_empty() && report.len() <= 128)
+                                    .then(|| report.to_owned())
+                            })?
+                            .get(scaled)
+                            .cloned()
+                        })
+                    {
+                        out.death_reports.insert(kind, report);
+                    }
+                }
             }
             if rules
                 .techno(id)

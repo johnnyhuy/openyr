@@ -172,6 +172,7 @@ impl Sim {
         stop_entry(u);
         u.guard = None;
         u.attack = None;
+        u.attack_ground = None;
         let deploying = stance.is_some();
         let phase = if deploying {
             InfantryPhase::Deploying(0)

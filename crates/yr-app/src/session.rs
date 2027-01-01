@@ -15,7 +15,8 @@ mod opening;
 mod roster_tests;
 
 use crate::match_config::{
-    Country, MatchConfig, Side, COLOR_NAMES, ROSTER_INFANTRY, ROSTER_VEHICLES, SECOND_COMPUTER,
+    Country, MatchConfig, Side, COLOR_NAMES, ROSTER_INFANTRY, ROSTER_ROCKETS_AND_BOMBERS,
+    ROSTER_VEHICLES, SECOND_COMPUTER,
 };
 use std::collections::{HashMap, HashSet};
 use yr_assets::{AssetFs, Theater};
@@ -908,6 +909,7 @@ pub struct SetupMode {
     tesla_charge: bool,
     reachable_ore: bool,
     defence_wind_up: bool,
+    suicide_rules: bool,
     force_shield: bool,
     walk_out: bool,
     roll_out: bool,
@@ -941,6 +943,7 @@ impl From<MatchRules> for SetupMode {
             tesla_charge: true,
             reachable_ore: true,
             defence_wind_up: true,
+            suicide_rules: true,
             force_shield: true,
             walk_out: true,
             roll_out: true,
@@ -1029,6 +1032,7 @@ pub(crate) fn load_with_setup(
         tesla_charge: mode.tesla_charge,
         reachable_ore: mode.reachable_ore,
         defence_wind_up: mode.defence_wind_up,
+        suicide_rules: mode.suicide_rules,
         force_shield: mode.force_shield,
         walk_out: mode.walk_out,
         roll_out: mode.roll_out,
@@ -1224,6 +1228,7 @@ pub fn setup(
             tesla_charge: true,
             reachable_ore: true,
             defence_wind_up: true,
+            suicide_rules: true,
             force_shield: true,
             walk_out: true,
             roll_out: true,
@@ -1338,6 +1343,7 @@ struct MatchSetup<'a> {
     tesla_charge: bool,
     reachable_ore: bool,
     defence_wind_up: bool,
+    suicide_rules: bool,
     force_shield: bool,
     walk_out: bool,
     roll_out: bool,
@@ -1383,6 +1389,7 @@ fn setup_profile(
         tesla_charge,
         reachable_ore,
         defence_wind_up,
+        suicide_rules,
         force_shield,
         walk_out,
         roll_out,
@@ -1899,6 +1906,10 @@ fn setup_profile(
         }
         if build_limits {
             sim.configure_build_limits(&kinds, rules);
+        }
+        // Older matches kept passive target acquisition and non-suicide shots.
+        if suicide_rules {
+            sim.configure_suicides(&kinds, rules);
         }
     }
     let sight: Vec<_> = kinds
@@ -2557,6 +2568,33 @@ fn catalog_buildables(
                     .is_some_and(|cost| (0..=i64::from(i32::MAX)).contains(&cost));
             (t.id.as_str(), Factory::Infantry, eligible)
         });
+    let added_ordnance = ROSTER_ROCKETS_AND_BOMBERS
+        .iter()
+        .filter(|_| roster >= 3)
+        .filter_map(|id| rules.techno(id))
+        .map(|t| match t.kind {
+            TechnoKind::Vehicle => {
+                let eligible = !in_pack(t) && open_vehicle(t);
+                (t.id.as_str(), Factory::Vehicle, eligible)
+            }
+            TechnoKind::Infantry => {
+                let eligible = t.defined
+                    && !(engineers && t.engineer == Some(true))
+                    && !side
+                        .infantry()
+                        .iter()
+                        .any(|id| id.eq_ignore_ascii_case(&t.id))
+                    && t.owner
+                        .iter()
+                        .any(|owner| owner.eq_ignore_ascii_case(country))
+                    && t.tech_level
+                        .is_some_and(|level| (1..=tech_level).contains(&level))
+                    && t.cost
+                        .is_some_and(|cost| (0..=i64::from(i32::MAX)).contains(&cost));
+                (t.id.as_str(), Factory::Infantry, eligible)
+            }
+            _ => (t.id.as_str(), Factory::Vehicle, false),
+        });
     let specialists = rules
         .infantry
         .iter()
@@ -2576,6 +2614,7 @@ fn catalog_buildables(
         .chain(specialists)
         .chain(added)
         .chain(added_infantry)
+        .chain(added_ordnance)
         .enumerate()
     {
         check_batch(index)?;
@@ -2912,6 +2951,7 @@ impl Session {
                 tesla_charge: self.sim.charges_coils(),
                 reachable_ore: self.sim.uses_reachable_ore(),
                 defence_wind_up: self.sim.winds_up_defences(),
+                suicide_rules: self.sim.has_suicide_rules(),
                 force_shield: self.sim.force_shield_enabled(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
                 roll_out: self
@@ -4425,6 +4465,33 @@ pub(crate) mod save_tests {
             crate::snapshot::restore(&mut restored, &saved).unwrap();
             assert_eq!(restored.sim.winds_up_defences(), current);
             assert_eq!(restored.restart_mode().defence_wind_up, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_suicide_rules() {
+        assert!(SetupMode::from(MatchRules::Current).suicide_rules);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[InfantryTypes]\n0=Bomber\n[Bomber]\nPrimary=Bomb\nCanPassiveAquire=no\nCanRetaliate=no\n\
+                 [Bomb]\nDamage=225\nROF=10\nRange=1.5\nProjectile=Invis\nWarhead=Boom\nSuicide=yes\n\
+                 [Invis]\nInviso=yes\n[Boom]\nCellSpread=2\nPercentAtMax=.5\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%",
+            ),
+            &yr_formats::IniFile::default(),
+        );
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session.sim.configure_suicides(&["Bomber".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.has_suicide_rules(), current);
+            assert_eq!(restored.restart_mode().suicide_rules, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }

@@ -53,6 +53,7 @@ mod reach;
 mod rng;
 mod routes;
 mod split;
+mod suicide;
 mod targets;
 pub use routes::Routes;
 pub mod save;
@@ -145,6 +146,12 @@ pub enum Command {
     Attack {
         id: u32,
         target: u32,
+    },
+    /// Force-fire on a ground point (suicide weapons in new matches).
+    AttackGround {
+        id: u32,
+        x: Fix,
+        y: Fix,
     },
     /// Send a harvester into its auto-loop (ore -> refinery -> ore).
     Harvest {
@@ -321,6 +328,8 @@ struct InstantHit {
     target: u32,
     damage: i64,
     blast: Option<blast::Key>,
+    impact_at: Option<(Fix, Fix)>,
+    suicide_blast: Option<(blast::Profile, Option<u8>)>,
 }
 
 struct TargetInfo {
@@ -352,6 +361,8 @@ impl Shots {
                 target,
                 damage,
                 blast,
+                impact_at: None,
+                suicide_blast: None,
             });
         } else {
             self.spawned.push(Projectile {
@@ -643,6 +654,9 @@ pub struct Unit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     spin: Option<gattling::Spin>,
     pub attack: Option<u32>,
+    /// Ground point for an explicit force-fire order. Absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    attack_ground: Option<(Fix, Fix)>,
     /// What a computer team chose for a gun that turns, until the next shot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     kept: Option<u32>,
@@ -692,6 +706,7 @@ impl Unit {
     /// Release the pursuit but keep any guard destination for acquisition.
     fn abandon_target(&mut self) {
         self.attack = None;
+        self.attack_ground = None;
         self.cancel_salvo();
         self.drive_leg = None;
         self.target = None;
@@ -838,6 +853,9 @@ pub struct Sim {
     /// Saves without this table never split a shot on impact.
     #[serde(default, skip_serializing_if = "split::Splits::empty")]
     splits: split::Splits,
+    /// Saves without this table keep earlier target acquisition and firing.
+    #[serde(default, skip_serializing_if = "suicide::Suicides::empty")]
+    suicides: suicide::Suicides,
     events: Vec<Event>,
     economies: std::collections::BTreeMap<u8, Economy>,
     ai: Option<ai::ComputerPlayers>,
@@ -947,6 +965,7 @@ impl Sim {
             force_shield: Default::default(),
             build_limits: Default::default(),
             splits: Default::default(),
+            suicides: Default::default(),
             events: Vec::new(),
             economies: std::collections::BTreeMap::new(),
             ai: None,
@@ -1091,6 +1110,7 @@ impl Sim {
                         kept: None,
                         spin: None,
                         attack: None,
+                        attack_ground: None,
                         guard: None,
                         shots: 0,
                         role: Role::Combat,
@@ -1235,6 +1255,7 @@ impl Sim {
                         let host = self.interrupt_unit(id).unwrap();
                         garrison::stop_entry(host);
                         host.attack = Some(target);
+                        host.attack_ground = None;
                         host.guard = None;
                     }
                 }
@@ -1258,11 +1279,30 @@ impl Sim {
                             u.burst = None;
                         }
                         u.attack = Some(target);
+                        u.attack_ground = None;
                         u.guard = None;
                     } else if self.can_order_defence_attack(id, target) {
                         self.defences.order(id, target);
                     } else if self.can_order_garrison_attack(id, target) {
                         self.garrisons.volleys.entry(id).or_default().target = Some(target);
+                    }
+                }
+                Command::AttackGround { id, x, y } => {
+                    if !self
+                        .ground_unit(id)
+                        .is_some_and(|u| self.can_attack_ground(u, (x, y)))
+                    {
+                        continue;
+                    }
+                    if let Some(u) = self.interrupt_route(id) {
+                        u.drive_turn = None;
+                        if u.attack_ground != Some((x, y)) {
+                            u.drive_leg = None;
+                            u.burst = None;
+                        }
+                        u.attack = None;
+                        u.attack_ground = Some((x, y));
+                        u.guard = None;
                     }
                 }
                 Command::AttackMove { id, x, y } => {
@@ -1278,6 +1318,7 @@ impl Sim {
                             || u.guard != Some((x, y))
                             || u.target != u.guard
                             || u.attack.is_some()
+                            || u.attack_ground.is_some()
                         {
                             u.path.clear();
                             if field {
@@ -1286,6 +1327,7 @@ impl Sim {
                         }
                         u.burst = None;
                         u.attack = None;
+                        u.attack_ground = None;
                         u.guard = Some((x, y));
                         u.target = Some((x, y));
                     }
@@ -1307,6 +1349,7 @@ impl Sim {
                         u.drive_leg = None;
                         u.cancel_salvo();
                         u.attack = None;
+                        u.attack_ground = None;
                         u.guard = None;
                         u.target = None;
                         u.path.clear();
@@ -1318,6 +1361,7 @@ impl Sim {
                     if let Some(u) = self.interrupt_route(id).filter(|u| u.stance.is_none()) {
                         u.burst = None;
                         u.attack = None;
+                        u.attack_ground = None;
                         u.guard = None;
                         if clear_route && u.target != Some((x, y)) {
                             u.drive_leg = None;
@@ -1397,7 +1441,9 @@ impl Sim {
                 || u.walking_out()
                 || u.guard.is_some()
                 || u.attack.is_some()
+                || u.attack_ground.is_some()
                 || u.target.is_some()
+                || !self.can_passive_acquire(u)
             {
                 continue;
             }
@@ -1417,7 +1463,10 @@ impl Sim {
             if self.units[i].attack.is_some() {
                 continue;
             }
-            let hostile = self.nearest_hostile_in_range(i);
+            let hostile = self
+                .can_passive_acquire(&self.units[i])
+                .then(|| self.nearest_hostile_in_range(i))
+                .flatten();
             let u = &mut self.units[i];
             if let Some(id) = hostile {
                 u.attack = Some(id);
@@ -1440,6 +1489,34 @@ impl Sim {
             if self.units[i].walking_out() {
                 continue;
             }
+            if let Some(pos) = self.units[i].attack_ground {
+                let Some((_, _, _, _, near)) = self.suicide_ground_reach(&self.units[i], pos)
+                else {
+                    self.units[i].abandon_target();
+                    continue;
+                };
+                if near {
+                    let (dx, dy) = (pos.0 - self.units[i].x, pos.1 - self.units[i].y);
+                    let turret = self.has_turret(&self.units[i]);
+                    let turning = self.vehicle_gun_step(&self.units[i]).is_some();
+                    self.units[i].path.clear();
+                    let u = &mut self.units[i];
+                    u.target = None;
+                    u.drive_turn = None;
+                    if turning || (dx, dy) == (Fix::ZERO, Fix::ZERO) {
+                        // Turns after movement, or already standing on the point.
+                    } else if turret {
+                        u.aim_turret(dx, dy);
+                    } else {
+                        u.facing = native::facing(dx.raw(), dy.raw());
+                    }
+                } else if self.units[i].stance.is_some() {
+                    self.units[i].attack_ground = None;
+                } else {
+                    self.units[i].target = Some(pos);
+                }
+                continue;
+            }
             let Some(enemy) = self.units[i].attack else {
                 continue;
             };
@@ -1453,16 +1530,26 @@ impl Sim {
             let Some(target) = self.target_info(enemy) else {
                 continue;
             };
-            let (ex, ey) = target.pos;
-            let (dx, dy) = (ex - self.units[i].x, ey - self.units[i].y);
             let u = &self.units[i];
-            let near = if self.holds_charge(u, enemy) {
+            let (ex, ey, near) = if self.holds_charge(u, enemy) {
                 // The assault weapon reaches less far than the main gun,
                 // so go on until it can touch the coil.
-                self.charge_shot(u, enemy).is_some()
+                (
+                    target.pos.0,
+                    target.pos.1,
+                    self.charge_shot(u, enemy).is_some(),
+                )
+            } else if let Some((ax, ay, in_range)) = self.suicide_building_reach(u, mode, &w, enemy)
+            {
+                (ax, ay, in_range)
             } else {
-                self.targeting(u, mode, &w)(target.pos, target.air).is_some_and(|r| r.in_range)
+                (
+                    target.pos.0,
+                    target.pos.1,
+                    self.targeting(u, mode, &w)(target.pos, target.air).is_some_and(|r| r.in_range),
+                )
             };
+            let (dx, dy) = (ex - self.units[i].x, ey - self.units[i].y);
             if near {
                 let turret = self.has_turret(&self.units[i]);
                 let turning = self.vehicle_gun_step(&self.units[i]).is_some();
@@ -1525,7 +1612,7 @@ impl Sim {
             // hold the tile against the next unit to move.
             let crushed = |e: &Event| matches!(e, Event::Crushed { .. });
             if self.events[seen..].iter().any(crushed) {
-                self.reap_dead_with_terrain(terrain);
+                self.reap_dead_with(&[], terrain);
                 i = self.units.partition_point(|u| u.id <= id);
             } else {
                 i += 1;
@@ -2218,6 +2305,7 @@ impl Sim {
 
     fn fire_phase(&mut self, split_budget: &mut split::Budget) {
         let mut shots = Shots::default();
+        let mut suicides = Vec::new();
         for i in 0..self.units.len() {
             let pending = self.units[i].burst.take();
             let release = self.units[i].firing_slot();
@@ -2225,10 +2313,68 @@ impl Sim {
                 continue;
             }
             let u = &self.units[i];
-            let Some(enemy_id) = u.attack else { continue };
             if u.walking_out() {
                 continue;
             }
+            if let Some(pos) = u.attack_ground {
+                let Some((mode, secondary, base_w, slot, in_range)) =
+                    self.suicide_ground_reach(u, pos)
+                else {
+                    self.units[i].abandon_target();
+                    continue;
+                };
+                if !in_range || pending.is_some() {
+                    continue;
+                }
+                let (dx, dy) = (pos.0 - u.x, pos.1 - u.y);
+                if !self.vehicle_on_target(u, &base_w, (dx, dy)) {
+                    continue;
+                }
+                if self.vehicle_gun_step(u).is_some() {
+                    // Already turned.
+                } else if self.has_turret(u) && (dx, dy) != (Fix::ZERO, Fix::ZERO) {
+                    self.units[i].aim_turret(dx, dy);
+                } else if !self.rng.is_legacy() && (dx, dy) != (Fix::ZERO, Fix::ZERO) {
+                    let gun = &mut self.units[i];
+                    gun.drive_turn = None;
+                    gun.facing = native::facing(dx.raw(), dy.raw());
+                }
+                let u = &self.units[i];
+                let w = self.veterancy.armed(u, base_w);
+                let elite = self.tables_for(u).elite;
+                let suicide_blast = slot.profile(w, u.owner);
+                self.events.push(Event::Fired {
+                    follow_up: false,
+                    secondary,
+                    shooter: u.id,
+                    target: 0,
+                    mode,
+                    elite,
+                });
+                shots.instant.push(InstantHit {
+                    origin: ShotOrigin {
+                        shooter: u.id,
+                        weapon: w.source,
+                        damage: w.damage,
+                    },
+                    house: u.owner,
+                    target: 0,
+                    damage: 0,
+                    blast: None,
+                    impact_at: Some(pos),
+                    suicide_blast,
+                });
+                let u = &mut self.units[i];
+                u.drive_leg = None;
+                u.kept = None;
+                u.shots += 1;
+                u.cooldown = w.rof_ticks;
+                u.attack_ground = None;
+                u.hp = 0;
+                suicides.push(u.id);
+                continue;
+            }
+            let Some(enemy_id) = u.attack else { continue };
             // A trooper ordered at its own coil charges it and never hurts
             // it. The coil counts donors from the same order, so the shot
             // and the charge can never disagree.
@@ -2263,51 +2409,69 @@ impl Sim {
                 continue;
             }
             let Some(TargetInfo {
-                pos: (ex, ey),
+                pos: (tx, ty),
                 armor: earmor,
                 air,
             }) = self.target_info(enemy_id)
             else {
                 continue;
             };
-            let Some(reach) = self.targeting(u, mode, &w)((ex, ey), air) else {
-                continue;
-            };
-            if !reach.in_range {
-                continue;
-            }
-            let launcher = reach.launcher.copied();
-            let (mode, secondary) = (reach.mode, reach.secondary);
-            let w = self.veterancy.armed(u, *reach.weapon);
+            let suicide_bldg = self.suicide_building_reach(u, mode, &w, enemy_id);
+            let (ex, ey, reach_mode, secondary, base_weapon, launcher) =
+                if let Some((ax, ay, in_range)) = suicide_bldg {
+                    if !in_range {
+                        continue;
+                    }
+                    (ax, ay, mode, u.stance.is_some(), w, None)
+                } else {
+                    let Some(reach) = self.targeting(u, mode, &w)((tx, ty), air) else {
+                        continue;
+                    };
+                    if !reach.in_range {
+                        continue;
+                    }
+                    (
+                        tx,
+                        ty,
+                        reach.mode,
+                        reach.secondary,
+                        *reach.weapon,
+                        reach.launcher.copied(),
+                    )
+                };
+            let mode = reach_mode;
+            let w = self.veterancy.armed(u, base_weapon);
             let tables = self.tables_for(u);
             let elite = tables.elite;
             let blast = tables.blast(u.kind, mode, secondary, w);
+            let suicide_slot = self.suicide_slot(u, mode, secondary);
             let second = matches!(release, Some(launcher::Release::FollowUp));
             // A burst or a pair that has begun goes on, because the gun was
             // on the target when it did. Any other round waits for the gun.
             if pending.is_none()
                 && !second
-                && !self.vehicle_on_target(u, reach.weapon, (ex - u.x, ey - u.y))
+                && !self.vehicle_on_target(u, &base_weapon, (ex - u.x, ey - u.y))
             {
                 continue;
             }
-            let (alternate, next) = if launcher.is_none() && burst::travelling(w) {
-                let Some(round) = tables.bursts.round(
-                    (u.kind, u.id),
-                    combat::slot(mode, secondary),
-                    enemy_id,
-                    pending,
-                ) else {
+            let (alternate, next) =
+                if launcher.is_none() && suicide_slot.is_none() && burst::travelling(w) {
+                    let Some(round) = tables.bursts.round(
+                        (u.kind, u.id),
+                        combat::slot(mode, secondary),
+                        enemy_id,
+                        pending,
+                    ) else {
+                        continue;
+                    };
+                    round
+                } else if pending.is_some() {
+                    // Losing the passenger or switching to the missile rack
+                    // cannot spend a round reserved for a different weapon.
                     continue;
+                } else {
+                    (second, None)
                 };
-                round
-            } else if pending.is_some() {
-                // Losing the passenger or switching to the missile rack
-                // cannot spend a round reserved for a different weapon.
-                continue;
-            } else {
-                (second, None)
-            };
             let rack = launcher.and_then(|l| l.rack);
             if (rack.is_some() && enemy_id == u.id)
                 || (second && !rack.is_some_and(|r| r.paired()))
@@ -2347,6 +2511,33 @@ impl Sim {
                 if target.hp == target.max_hp {
                     self.end_repair(i);
                 }
+            } else if let Some(slot) = suicide_slot {
+                let damage = w.damage_against(earmor);
+                let origin = ShotOrigin {
+                    shooter: u.id,
+                    weapon: w.source,
+                    damage: w.damage,
+                };
+                if w.projectile_speed == Fix::ZERO {
+                    shots.instant.push(InstantHit {
+                        origin,
+                        house: u.owner,
+                        target: enemy_id,
+                        damage,
+                        blast: None,
+                        impact_at: suicide_bldg.map(|(ax, ay, _)| (ax, ay)),
+                        suicide_blast: slot.profile(w, u.owner),
+                    });
+                } else {
+                    shots.fire(
+                        (u.id, u.owner),
+                        (u.x, u.y),
+                        w,
+                        (enemy_id, earmor),
+                        launcher.map(|l| l.launch(u, second, elite)),
+                        blast,
+                    );
+                }
             } else {
                 shots.fire(
                     (u.id, u.owner),
@@ -2367,6 +2558,10 @@ impl Sim {
             if let Some(spec) = rack {
                 spec.release(u, enemy_id, second);
             }
+            if suicide_slot.is_some() {
+                u.hp = 0;
+                suicides.push(u.id);
+            }
         }
         self.turn_gattlings();
         self.defence_fire_phase(&mut shots);
@@ -2380,8 +2575,23 @@ impl Sim {
         for hit in shots.instant {
             let seen = self.events.len();
             let origin = Some(hit.origin);
-            let centre = self.apply_impact(hit.target, hit.damage, origin, None);
-            if let (Some(key), Some(pos)) = (hit.blast, centre) {
+            let centre = if hit.target == 0 {
+                if let Some((x, y)) = hit.impact_at {
+                    self.events.push(Event::Impact {
+                        target: 0,
+                        x,
+                        y,
+                        origin,
+                        flight_from: None,
+                    });
+                }
+                hit.impact_at
+            } else {
+                self.apply_impact_at(hit.target, hit.damage, origin, None, hit.impact_at)
+            };
+            if let (Some((profile, skip_owner)), Some(pos)) = (hit.suicide_blast, centre) {
+                self.apply_profile_filtered(profile, hit.target, pos, origin, skip_owner);
+            } else if let (Some(key), Some(pos)) = (hit.blast, centre) {
                 self.apply_blast(key, hit.target, pos, origin);
             }
             if let Some(pos) = centre {
@@ -2396,7 +2606,7 @@ impl Sim {
             }
             self.credit_kills(seen, hit.origin.shooter);
         }
-        self.reap_dead();
+        self.reap_dead_with(&suicides, None);
     }
 
     /// The homing step toward the current target position, also available after load.
@@ -2490,7 +2700,18 @@ impl Sim {
         origin: Option<ShotOrigin>,
         flight_from: Option<(Fix, Fix)>,
     ) -> Option<(Fix, Fix)> {
-        let centre = self.target_pos(target);
+        self.apply_impact_at(target, damage, origin, flight_from, None)
+    }
+
+    fn apply_impact_at(
+        &mut self,
+        target: u32,
+        damage: i64,
+        origin: Option<ShotOrigin>,
+        flight_from: Option<(Fix, Fix)>,
+        at: Option<(Fix, Fix)>,
+    ) -> Option<(Fix, Fix)> {
+        let centre = at.or_else(|| self.target_pos(target));
         if let Some((x, y)) = centre {
             self.events.push(Event::Impact {
                 target,
@@ -2662,10 +2883,12 @@ impl Sim {
     }
 
     fn reap_dead(&mut self) {
-        self.reap_dead_with_terrain(None);
+        self.reap_dead_with(&[], None);
     }
 
-    fn reap_dead_with_terrain(&mut self, movement_terrain: Option<&TerrainGrid>) {
+    /// Units in `suicides` died by firing. Their blast already happened, and
+    /// whoever they carried dies with them.
+    fn reap_dead_with(&mut self, suicides: &[u32], movement_terrain: Option<&TerrainGrid>) {
         let dead_buildings: Vec<Building> = self
             .buildings
             .iter()
@@ -2702,11 +2925,18 @@ impl Sim {
         self.units.retain(|u| u.hp > 0);
         for (id, kind, x, y, origin, facing) in dead {
             self.forget_refinery(id);
-            self.queue_death_explosion(id, kind, x, y);
+            let suicide = suicides.contains(&id);
+            if !suicide {
+                self.queue_death_explosion(id, kind, x, y);
+            }
             self.garrisons.orders.remove(&id);
             self.engineers.orders.remove(&id);
             self.transports.orders.remove(&id);
-            self.escape_transport(id, origin, facing, movement_terrain);
+            if suicide {
+                self.lose_transport(id);
+            } else {
+                self.escape_transport(id, origin, facing, movement_terrain);
+            }
             self.events.push(Event::Died { id });
             for u in &mut self.units {
                 if u.attack == Some(id) {
@@ -2894,6 +3124,7 @@ impl Sim {
             kept: None,
             spin: None,
             attack: None,
+            attack_ground: None,
             guard: None,
             shots: 0,
             role: s.role,

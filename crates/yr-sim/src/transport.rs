@@ -229,7 +229,8 @@ impl Sim {
                 continue;
             };
             if t.kind == TechnoKind::Infantry {
-                if let Some(size) = positive(t.passenger_size) {
+                let size = t.passenger_size.or_else(|| t.ifv_mode.map(|_| 1));
+                if let Some(size) = positive(size) {
                     table.sizes.insert(kind, size);
                 }
             } else if t.ground_vehicle && t.deploys_into.is_none() && t.harvester != Some(true) {
@@ -525,7 +526,11 @@ impl Sim {
                 .entry(carrier)
                 .or_default()
                 .push(guest);
-            if self.is_repair_carrier(carrier) {
+            let clear_attack = self.is_repair_carrier(carrier)
+                || self
+                    .ground_unit(carrier)
+                    .is_some_and(|host| self.has_suicide_weapon(host));
+            if clear_attack {
                 let host = self.units.iter_mut().find(|u| u.id == carrier).unwrap();
                 if host.attack.take().is_some() {
                     stop_entry(host);
@@ -633,6 +638,7 @@ impl Sim {
         let host = self.interrupt_unit(id).unwrap();
         stop_entry(host);
         host.attack = None;
+        host.attack_ground = None;
         host.guard = None;
         if host.facing == 0 {
             self.transports.exit_turns.insert(id);

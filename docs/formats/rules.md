@@ -318,9 +318,10 @@ when a unit with `Explodes=yes` is destroyed, it fires its death weapon,
 or its current primary if none is named, or the combat-damage default.
 [ModEnc DeathWeapon](https://modenc.renegadeprojects.com/DeathWeapon) says
 the flag applies when `Explodes=yes` or the current primary has
-`Suicide=yes`. OpenYR applies a named death weapon only when `Explodes=yes`.
-The primary-weapon and default-weapon cases stay open. Suicide attacks
-are out of scope.
+`Suicide=yes`. OpenYR applies a named death weapon when `Explodes=yes` on
+ordinary destruction, and handles `Suicide=yes` weapons directly on firing so
+a unit with both flags never detonates twice (#1814). The primary-weapon and
+default-weapon `Explodes=yes` cases stay open.
 
 In a new match a unit or building with both flags deals that weapon's
 damage at the point of death when hit points reach zero. The damage uses
@@ -346,8 +347,11 @@ Retail barrel and oil warheads omit `AffectsAllies`. Only `PsiPulse` and
 defaults the flag to yes.
 
 A barrel today plays `Explosion=BRRLEXP2` on death. It has no `DieSound`.
-`BarrelExplosion` names `Anim=RING1` and no `Report`. OpenYR keeps the
-type explosion and does not play the weapon animation a second time.
+`BarrelExplosion` names `Anim=RING1` and no `Report`, and `OilExplosionWH`
+names no `AnimList`. OpenYR keeps the type explosion for barrels and also
+plays the death-weapon warhead's `AnimList` (and its `Report`) when present,
+such as `MININUKE` (`ExplosionBarrel`) for a shot Terrorist and `DEMTEXP` for
+a shot Demolition Truck.
 
 A new match stores the resolved types. A save without that table keeps
 silent deaths, its state hash and its bytes, including after a restart.
@@ -358,7 +362,33 @@ These parts are not modelled.
 - `Explodes=yes` without a `DeathWeapon`.
 - `DeathWeapon` without `Explodes`.
 - Radiation from `RadLevel`.
-- Suicide attacks.
+
+## Suicide weapons and target discipline (#1814)
+
+Four weapons in the installed `rulesmd.ini` set `Suicide=yes`: `TerrorBomb`
+(`TERROR`), `Demobomb` (`DTRUCK`), `CRTerrorBomb` (`FV` `Weapon12` for
+`IFVMode=11`) and `CRNuke` (`FV` `Weapon8`). All four use invisible instant
+projectiles (`Invisible` or `InvisibleLow`) with positive `CellSpread`
+warheads (`TerrorBombWH`, `DemobombWH`, `CRNUKEWH`) that omit `AffectsAllies`
+(defaulting to yes).
+
+In a new match, firing a `Suicide=yes` weapon deals its direct hit and area
+falloff once, destroys the firer on the same tick without queueing its
+`DeathWeapon` a second time, and kills any passenger carried by a suicide
+transport instead of releasing it. Range to multi-cell buildings is measured
+to the nearest footprint edge so short-range bombers (`Range=1` and
+`Range=1.5`) can detonate beside any structure. `Command::AttackGround`
+(issued by `Ctrl` plus left-click on bare ground or on the bomber itself)
+drives a suicide unit into range of a ground point and detonates there.
+
+`CanPassiveAquire=no` prevents idle and attack-move target acquisition in new
+matches, and a unit currently armed with a `Suicide=yes` weapon (including an
+Allied IFV carrying a Terrorist) also suppresses passive acquisition.
+`CanRetaliate`, `FireInTransport=no` and `RadLevel` are parsed in `yr-rules`
+and have no effect yet, because no unit retaliates when hit and there are no
+open-topped transports or radiation.
+None of these interactions have been compared with a running copy of the
+original game.
 
 ## Unit ranks (#1785)
 

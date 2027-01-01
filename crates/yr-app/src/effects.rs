@@ -404,6 +404,7 @@ impl EffectScene {
             return;
         };
         let mut fatal_hits = BTreeMap::new();
+        let mut impact_shooters = std::collections::BTreeSet::new();
         for event in events {
             if let Event::GarrisonFired {
                 building,
@@ -538,6 +539,7 @@ impl EffectScene {
                 ..
             } = *event
             {
+                impact_shooters.insert(origin.shooter);
                 if let Some(name) = origin
                     .weapon
                     .and_then(|weapon| bank.impact_effect(weapon, origin.damage))
@@ -546,14 +548,16 @@ impl EffectScene {
                         bank,
                         Effect {
                             shooter: None,
-                            impact_target: Some(target),
+                            impact_target: (target != 0).then_some(target),
                             offset: (0., 0.),
                             window: None,
                             name,
                             x,
                             y,
                             born: tick,
-                            foundation: entities.get(&target).and_then(|e| e.foundation),
+                            foundation: (target != 0)
+                                .then(|| entities.get(&target).and_then(|e| e.foundation))
+                                .flatten(),
                         },
                     );
                 }
@@ -579,6 +583,26 @@ impl EffectScene {
                 _ => continue,
             };
             if fired.is_none() {
+                if session.sim.explodes_on_death() && !impact_shooters.contains(&id) {
+                    if let Some(entity) = entities.get(&id) {
+                        if let Some(name) = bank.death_weapon_effect(&entity.kind) {
+                            self.push(
+                                bank,
+                                Effect {
+                                    shooter: None,
+                                    impact_target: None,
+                                    offset: (0., 0.),
+                                    window: None,
+                                    name,
+                                    x: entity.x,
+                                    y: entity.y,
+                                    born: tick,
+                                    foundation: entity.foundation,
+                                },
+                            );
+                        }
+                    }
+                }
                 if let Some((victim, sequence)) =
                     fatal_hits.remove(&id).and_then(|(victim, origin)| {
                         let source = origin?.weapon?;

@@ -221,6 +221,9 @@ impl Sim {
         let (kind, owner, experience) =
             if let Ok(i) = self.units.binary_search_by_key(&shooter, |u| u.id) {
                 let u = &mut self.units[i];
+                if u.hp <= 0 {
+                    return;
+                }
                 (u.kind, u.owner, &mut u.experience)
             } else if let Ok(i) = self.buildings.binary_search_by_key(&shooter, |b| b.id) {
                 let b = &mut self.buildings[i];

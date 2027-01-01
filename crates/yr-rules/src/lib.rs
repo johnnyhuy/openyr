@@ -229,6 +229,10 @@ pub struct TechnoType {
     pub explodes: Option<bool>,
     /// `DeathWeaponDamageModifier=`: scales death-weapon damage. Default 1.
     pub death_weapon_damage_modifier: Option<Decimal>,
+    /// `CanPassiveAquire=`: whether an idle unit picks its own targets.
+    pub can_passive_acquire: Option<bool>,
+    /// `CanRetaliate=`: whether the unit fires back when hit.
+    pub can_retaliate: Option<bool>,
     /// Lengths of Deploy and Undeploy for a directional secondary weapon.
     pub firing_stance: Option<(u8, u8)>,
     pub elite_primary: Option<String>,
@@ -324,6 +328,12 @@ pub struct WeaponType {
     pub missile: Option<Missile>,
     /// Fires without turning towards its target.
     pub omni_fire: bool,
+    /// `Suicide=yes`: firing this weapon destroys the unit that fired it.
+    pub suicide: Option<bool>,
+    /// `FireInTransport=`: whether a passenger may fire this from an open-topped transport.
+    pub fire_in_transport: Option<bool>,
+    /// `RadLevel=`: radiation left by this weapon. Parsed, not yet simulated.
+    pub rad_level: Option<i64>,
     pub is_laser: Option<bool>,
     pub laser_duration: Option<i64>,
     pub laser_inner_color: Option<[u8; 3]>,
@@ -381,6 +391,7 @@ pub struct WarheadType {
     pub verses: Option<[Decimal; 11]>,
     pub cell_spread: Option<Decimal>,
     pub percent_at_max: Option<Decimal>,
+    pub affects_allies: Option<bool>,
     pub bullets: Option<bool>,
     pub mind_control: Option<bool>,
     pub temporal: Option<bool>,
@@ -1391,6 +1402,8 @@ fn load_techno(
         death_weapon: reference(sec, "DeathWeapon"),
         explodes: sec.and_then(|x| x.get_bool("Explodes")),
         death_weapon_damage_modifier: dec(sec, "DeathWeaponDamageModifier"),
+        can_passive_acquire: sec.and_then(|x| x.get_bool("CanPassiveAquire")),
+        can_retaliate: sec.and_then(|x| x.get_bool("CanRetaliate")),
         elite_primary: reference(sec, "ElitePrimary"),
         elite_secondary: reference(sec, "EliteSecondary"),
         aimed_turret: sec.and_then(|s| s.get_bool("Turret")) == Some(true)
@@ -1468,6 +1481,9 @@ fn load_weapon(rules: &IniFile, id: &str) -> WeaponType {
         burst: int(sec, "Burst"),
         missile: None,
         omni_fire: sec.and_then(|s| s.get_bool("OmniFire")) == Some(true),
+        suicide: sec.and_then(|s| s.get_bool("Suicide")),
+        fire_in_transport: sec.and_then(|s| s.get_bool("FireInTransport")),
+        rad_level: int(sec, "RadLevel"),
         is_laser: sec.and_then(|s| s.get_bool("IsLaser")),
         laser_duration: int(sec, "LaserDuration"),
         laser_inner_color: rgb(sec, "LaserInnerColor"),
@@ -1517,6 +1533,7 @@ fn load_warhead(rules: &IniFile, id: &str, issues: &mut Vec<Issue>) -> WarheadTy
         verses,
         cell_spread: dec(sec, "CellSpread"),
         percent_at_max: dec(sec, "PercentAtMax"),
+        affects_allies: sec.and_then(|s| s.get_bool("AffectsAllies")),
         bullets: sec.and_then(|s| s.get_bool("Bullets")),
         mind_control: sec.and_then(|s| s.get_bool("MindControl")),
         temporal: sec.and_then(|s| s.get_bool("Temporal")),
@@ -2601,5 +2618,39 @@ BuildLimit=99999999999999999999999999
         assert_eq!(check("Coil"), (true, Some(60)));
         assert_eq!(check("Plain"), (false, None));
         assert_eq!(check("Off"), (false, Some(28)));
+    }
+
+    #[test]
+    fn reads_suicide_discipline_transport_radiation_and_ally_flags() {
+        let rules = Rules::load(
+            &IniFile::parse(
+                "[InfantryTypes]\n0=Bomber\n1=Plain\n\
+                 [Bomber]\nCanPassiveAquire=no\nCanRetaliate=no\nPrimary=Bomb\n\
+                 [Plain]\nPrimary=Rifle\n\
+                 [Bomb]\nDamage=225\nROF=10\nRange=1.5\nSuicide=yes\nFireInTransport=no\nRadLevel=100\nWarhead=Boom\n\
+                 [Rifle]\nDamage=15\nROF=20\nRange=4\nWarhead=PlainWH\n\
+                 [Boom]\nAffectsAllies=no\n[PlainWH]\n",
+            ),
+            &IniFile::default(),
+        );
+        let bomber = rules.techno("Bomber").unwrap();
+        assert_eq!(bomber.can_passive_acquire, Some(false));
+        assert_eq!(bomber.can_retaliate, Some(false));
+        let plain = rules.techno("Plain").unwrap();
+        assert_eq!(plain.can_passive_acquire, None);
+        assert_eq!(plain.can_retaliate, None);
+        let bomb = rules.weapons.get("Bomb").unwrap();
+        assert_eq!(bomb.suicide, Some(true));
+        assert_eq!(bomb.fire_in_transport, Some(false));
+        assert_eq!(bomb.rad_level, Some(100));
+        let rifle = rules.weapons.get("Rifle").unwrap();
+        assert_eq!(rifle.suicide, None);
+        assert_eq!(rifle.fire_in_transport, None);
+        assert_eq!(rifle.rad_level, None);
+        assert_eq!(
+            rules.warheads.get("Boom").unwrap().affects_allies,
+            Some(false)
+        );
+        assert_eq!(rules.warheads.get("PlainWH").unwrap().affects_allies, None);
     }
 }

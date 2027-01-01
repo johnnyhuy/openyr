@@ -1191,8 +1191,37 @@ Johnny on 2026-10-31.
       [the infantry list](formats/skirmish-setup.md#the-infantry-list-1814).
 - [ ] Add C4 charges for Tanya and the SEAL, swimming for amphibious
       infantry, Boris's airstrike flare and Virus victim gas clouds (#1814).
+- [x] Offer the V3 Launcher to Soviet countries, the Terrorist to Cuba and
+      the Demolition Truck to Libya in new matches (#1814, part 3, roster 3).
+      Adds `Suicide=yes` single-detonation attacks on units, multi-cell
+      building edges and ground (`Ctrl` plus click), `CanPassiveAquire=no`,
+      death-weapon explosion art and audio (`MININUKE`,
+      `DEMTEXP`, `ExplosionBarrel`), and Terrorist IFV boarding (`IFVMode=11`,
+      `CRTerrorBomb`). Older saves with rosters 0, 1 and 2 keep their lists,
+      keys, bytes and behaviour. See
+      [the rockets and bombers](formats/skirmish-setup.md#the-rockets-and-bombers-1814).
+- [ ] Let anti-air weapons shoot down V3 rockets and ship missiles (#1868).
+- [ ] Turn a unit that is hit on its attacker, unless its type sets
+      `CanRetaliate=no` (#1866).
+- [ ] Fire ordinary weapons at bare ground with `Ctrl` (#1867).
 - [ ] Offer the remaining infantry and vehicles that need a new system
-      (#1814).
+      (#1814). Each system has its own issue.
+  - [ ] Mind control for Yuri, Yuri Prime, the Mastermind and the Psychic
+        Tower (#964).
+  - [ ] C4 and Crazy Ivan bombs (#1849).
+  - [ ] Attack dogs, Terror Drones and the Giant Squid (#1852).
+  - [ ] Radiation from the Desolator and the Demolition Truck (#1853).
+  - [ ] The Chrono Legionnaire (#1854), spies (#1855) and the Robot Tank
+        (#1857).
+  - [ ] Passengers that fire from the Battle Fortress (#1856) and vehicles
+        parked in the Tank Bunker (#1859).
+  - [ ] Shipyards and ships (#1850), aircraft and jumpjets (#1851).
+- [ ] Give the support buildings their effects (#1847), and let the Spy
+      Satellite, Gap Generator and Psychic Sensor change what each side sees
+      (#1848).
+- [ ] Build walls (#1858) and drop crates (#1860).
+- [ ] Offer Easy, Medium and Brutal computer opponents (#1861).
+- [ ] Plan several orders and start them together (#1862).
 - [x] Play the configured veteran and elite cues on local promotions,
       including a jump straight to elite. Loading a save stays silent
       for ranks the player already has (#1785).

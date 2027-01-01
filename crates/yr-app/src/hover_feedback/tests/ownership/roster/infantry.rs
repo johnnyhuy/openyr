@@ -3,7 +3,7 @@ use super::super::*;
 use super::{beside, own, resume, slot, start, unit, MAP};
 use yr_app::{
     audio::AudioScene,
-    match_config::{Country, MatchConfig, Side, ROSTER_INFANTRY},
+    match_config::{Country, MatchConfig, Side, ROSTER_INFANTRY, ROSTER_ROCKETS_AND_BOMBERS},
     session, sidebar,
 };
 use yr_assets::{AssetFs, Theater};
@@ -1467,13 +1467,17 @@ fn retail_infantry_tab_lists_the_added_types_last() {
             .map(|i| s.buildables[i].id.as_str())
             .collect();
         let added: Vec<&str> = (s.buildables.iter())
+            .filter(|b| b.category == session::BuildCategory::Infantry)
             .map(|b| b.id.as_str())
-            .filter(|id| ROSTER_INFANTRY.contains(id))
+            .filter(|id| ROSTER_INFANTRY.contains(id) || ROSTER_ROCKETS_AND_BOMBERS.contains(id))
             .collect();
-        let expected_added: &[&str] = match country.side() {
-            Side::Allied => &["TANY", "GHOST"],
-            Side::Soviet => &["BORIS"],
-            Side::Yuri => &["VIRUS"],
+        let expected_added: &[&str] = match country {
+            Country::Cuba => &["BORIS", "TERROR"],
+            _ => match country.side() {
+                Side::Allied => &["TANY", "GHOST"],
+                Side::Soviet => &["BORIS"],
+                Side::Yuri => &["VIRUS"],
+            },
         };
         assert_eq!(added, expected_added, "{country:?}");
         assert_eq!(listed[listed.len() - added.len()..], added, "{country:?}");

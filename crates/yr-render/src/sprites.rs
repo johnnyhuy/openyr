@@ -639,6 +639,26 @@ impl SpriteBank {
             .map(str::to_string)
     }
 
+    /// Impact animation for a type's `Explodes=yes` `DeathWeapon`, when its
+    /// warhead declares an `AnimList=`.
+    pub fn death_weapon_effect(&self, kind: &str) -> Option<String> {
+        let t = self.rules.techno(kind)?;
+        if t.explodes != Some(true) {
+            return None;
+        }
+        let weapon = self.rules.weapons.get(t.death_weapon.as_deref()?)?;
+        let damage = weapon.damage.filter(|&d| d > 0)?;
+        let scaled = t
+            .death_weapon_damage_modifier
+            .unwrap_or(yr_rules::Decimal::ONE)
+            .mul_int(damage);
+        if scaled <= 0 {
+            return None;
+        }
+        let warhead = self.rules_ini.section(weapon.impact_warhead()?)?;
+        crate::effects::impact_name(warhead, scaled)
+    }
+
     /// Keep each playable entry, including repeated names used as weights.
     pub fn building_explosions(&mut self, kind: &str) -> Vec<String> {
         let Some(list) = self.rules_ini.value(kind, "Explosion") else {
