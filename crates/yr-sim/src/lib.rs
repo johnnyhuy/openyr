@@ -1667,10 +1667,10 @@ impl Sim {
                                 if let Some(rc) = self.choose_dock(i) {
                                     self.units[i].harvest = Harvest::ToRefinery(rc.0, rc.1);
                                 } else {
-                                    self.units[i].harvest = Harvest::Idle;
+                                    self.units[i].finish_harvest();
                                 }
                             } else {
-                                self.units[i].harvest = Harvest::Idle;
+                                self.units[i].finish_harvest();
                             }
                         }
                     }
@@ -1690,7 +1690,7 @@ impl Sim {
                             if let Some(rc) = self.choose_dock(i) {
                                 self.units[i].harvest = Harvest::ToRefinery(rc.0, rc.1);
                             } else {
-                                self.units[i].harvest = Harvest::Idle;
+                                self.units[i].finish_harvest();
                             }
                         } else {
                             self.units[i].harvest = Harvest::Loading(self.gather_interval(i));
