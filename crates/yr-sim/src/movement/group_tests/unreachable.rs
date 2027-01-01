@@ -652,10 +652,43 @@ fn blocked_start_corners_ramps_and_absent_cells_match_full_search() {
 }
 
 #[test]
+fn a_new_movement_profile_relabels_the_whole_map() {
+    // Rough ground across the middle lets infantry through only for as long
+    // as their profile gives it a speed.
+    let mut grid = TerrainGrid::new(0, 0, 16, 16);
+    for y in 0..16 {
+        grid.cell_mut(8, y).unwrap().ground = Ground::Rough;
+    }
+    let crosses = |grid: &TerrainGrid| {
+        [false, true].map(|bare| grid.can_reach(Loco::Foot, bare, (2, 5), (12, 5)))
+    };
+    assert_eq!(crosses(&grid), [true; 2]);
+    grid.set_rough_foot(Fix::ZERO);
+    assert_eq!(crosses(&grid), [false; 2]);
+    grid.set_rough_foot(Fix::ONE);
+    assert_eq!(crosses(&grid), [true; 2]);
+    grid.set_rough_foot(Fix::ZERO);
+    assert_eq!(crosses(&grid), [false; 2]);
+    grid.reset_movement();
+    assert_eq!(crosses(&grid), [true; 2]);
+}
+
+#[test]
 fn unreachable_boarding_and_garrison_skip_full_map_searches() {
+    let (water, open) = (split_water_grid(), TerrainGrid::new(0, 0, 32, 32));
+    assert_eq!(boarding_and_garrison_searches(water), (0, [false; 2]));
+    // The same two orders are good ones once nothing is in the way.
+    let (searches, taken) = boarding_and_garrison_searches(open);
+    assert_eq!(taken, [true; 2]);
+    assert!(searches > 0);
+}
+
+/// Searches made by an order to board and an order to enter a house, and
+/// whether the soldier sets off for each.
+fn boarding_and_garrison_searches(grid: TerrainGrid) -> (usize, [bool; 2]) {
     use crate::GarrisonType;
     let mut sim = Sim::new(42);
-    sim.set_terrain(split_water_grid());
+    sim.set_terrain(grid);
     sim.set_field_timing(vec![5, 5, 5]);
     let ini = yr_formats::IniFile::parse(
         "[InfantryTypes]\n0=GI\n[VehicleTypes]\n0=FV\n[GI]\nSize=1\n[FV]\nPassengers=5\nSizeLimit=5\nSpeed=6\n",
@@ -721,11 +754,13 @@ fn unreachable_boarding_and_garrison_skip_full_map_searches() {
     ]);
 
     let before = SEARCHES.get();
-    sim.step(&[Command::Board { id: 1, carrier: 2 }]);
-    sim.step(&[Command::EnterBuilding { id: 1, building: 3 }]);
-    assert_eq!(
-        SEARCHES.get() - before,
-        0,
-        "unreachable boarding and garrison orders should not search the whole map"
-    );
+    let taken = [
+        Command::Board { id: 1, carrier: 2 },
+        Command::EnterBuilding { id: 1, building: 3 },
+    ]
+    .map(|order| {
+        sim.step(&[order]);
+        sim.units()[0].target.is_some()
+    });
+    (SEARCHES.get() - before, taken)
 }
