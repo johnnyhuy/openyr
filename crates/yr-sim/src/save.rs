@@ -273,6 +273,13 @@ impl Sim {
                     .is_none_or(|&k| usize::from(k) < rates.len()),
                 "invalid turret kind",
             )?;
+            // Every match that lets its vehicles aim has the newest clock.
+            require(
+                !self.aims_vehicles()
+                    || self.uses_yard_turns()
+                        && self.uses_measured_steering() == rates.contains(&5),
+                "invalid vehicle aim",
+            )?;
         }
         if let Some(g) = &self.terrain {
             g.validate_save()?;

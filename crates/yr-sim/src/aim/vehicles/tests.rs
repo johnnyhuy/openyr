@@ -605,6 +605,14 @@ fn hostile_lists_and_headings_are_refused() {
         Sim::from_save_bytes(&save)
     };
     assert!(load("\"free_aim\":[]", "\"free_aim\":[7]").is_ok());
+    // No match with an older clock had such a list.
+    for clock in ["\"yard_turns\":true,", "\"measured_steering\":true,"] {
+        assert!(load(clock, "").is_err(), "{clock}");
+    }
+    let rates = &text[text.find("\"field_rates\":").unwrap()..];
+    let rates = &rates[..rates.find("},").unwrap()];
+    let list = "\"rates\":[5,5,5,1,5,5,0,0],\"free_aim\":[]";
+    assert!(load(rates, list).is_err());
     for (from, to) in [
         ("\"free_aim\":[]", "\"free_aim\":[-1]"),
         ("\"free_aim\":[]", "\"free_aim\":[18446744073709551616]"),
@@ -964,6 +972,21 @@ fn a_computer_team_gives_up_an_occupied_house() {
     r.s.units[0].attack = Some(id);
     crate::ai::attack_quarry(&mut r.s, &[1], 1, &[], |o| o == OWNER_ENEMY);
     assert_ne!(r.s.units[0].attack, Some(id));
+}
+
+#[test]
+fn whatever_drives_or_sails_turns_its_gun() {
+    for (loco, tick) in [
+        (Loco::Track, 12),
+        (Loco::Ship, 12),
+        (Loco::Foot, 1),
+        (Loco::Fly, 1),
+    ] {
+        let mut r = Range::new("", HUNTER, 0, true);
+        r.s.units[0].loco = loco;
+        let foe = r.foe(EAST);
+        assert_eq!(r.first_shot(&foe), Some(tick), "{loco:?}");
+    }
 }
 
 #[test]

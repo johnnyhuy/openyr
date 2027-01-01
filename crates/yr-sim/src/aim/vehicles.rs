@@ -39,6 +39,12 @@ impl Sim {
         self.free_aim().is_some()
     }
 
+    /// Whether the vehicles of this save aim as they do in a fresh match. A
+    /// match without the list fits.
+    pub fn fits_vehicle_aim(&self, setup: &Sim) -> bool {
+        (self.free_aim().zip(setup.free_aim())).is_none_or(|(saved, fresh)| saved == fresh)
+    }
+
     pub(crate) fn validate_vehicle_aim(&self, u: &Unit) -> Result<(), SaveError> {
         require(
             u.kept.is_none_or(|target| {
@@ -51,8 +57,10 @@ impl Sim {
     }
 
     /// Heading units in one tick, or nothing for a gun that points at once.
+    /// Soldiers and aircraft do not turn a gun.
     pub(crate) fn vehicle_gun_step(&self, u: &Unit) -> Option<u8> {
-        self.free_aim().filter(|_| u.loco == Loco::Track)?;
+        self.free_aim()
+            .filter(|_| !matches!(u.loco, Loco::Foot | Loco::Fly))?;
         let rate = *self.vehicle_turn_rates()?.get(usize::from(u.kind))?;
         (rate != 0).then(|| gun_step(rate))
     }

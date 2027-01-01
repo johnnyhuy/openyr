@@ -3850,6 +3850,7 @@ pub(crate) mod save_tests {
         );
         let mut session = fresh("GI", 200, None);
         session.sim.set_field_timing(vec![5]);
+        session.sim.enable_measured_steering();
         session.sim.enable_yard_turns([]);
         for current in [false, true] {
             if current {
@@ -3861,6 +3862,41 @@ pub(crate) mod save_tests {
             assert_eq!(restored.sim.aims_vehicles(), current);
             assert_eq!(restored.restart_mode().vehicle_aim, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn a_save_with_other_weapons_without_aim_is_refused() {
+        let session = |omni: Option<&str>| {
+            let mut session = fresh("GI", 200, None);
+            session.sim.set_field_timing(vec![5]);
+            session.sim.enable_measured_steering();
+            session.sim.enable_yard_turns([]);
+            if let Some(omni) = omni {
+                let text = "[VehicleTypes]\n0=GI\n[GI]\nPrimary=Gun\nROT=5\n[Gun]\n";
+                let ini = yr_formats::IniFile::parse(&format!("{text}{omni}"));
+                let rules = Rules::load(&ini, &Default::default());
+                session.sim.configure_vehicle_aim(&rules);
+            }
+            session
+        };
+        let (none, aims, omni) = (None, Some(""), Some("OmniFire=yes\n"));
+        for (saved, setup, fits) in [
+            (aims, aims, true),
+            (omni, omni, true),
+            (omni, aims, false),
+            (aims, omni, false),
+            // An older save has no list, and an older setup cannot tell.
+            (none, omni, true),
+            (omni, none, true),
+        ] {
+            let bytes = crate::snapshot::encode(&session(saved)).unwrap();
+            let mut restored = session(setup);
+            let result = crate::snapshot::restore(&mut restored, &bytes);
+            assert_eq!(result.is_ok(), fits, "{saved:?} {setup:?} {result:?}");
+            if let Err(error) = result {
+                assert!(error.contains("without aim"), "{error}");
+            }
         }
     }
 
