@@ -336,6 +336,19 @@ unused ID, and any wait longer than the plan sets.
 It holds at most 100 planned and 128 standing defences, 32 choices, 16 losses
 and 1,024 unit kinds, values up to 1,000,000 and a fudge up to 100.
 
+In a new match each computer controller also stores `stuck_builds`, even when
+it has no base defence plan (#1821). It records per-kind waiting and rest
+lines (`next`, `stuck` and `given_up`) for ordinary structures that could not
+be placed, serializes as an empty map when nothing is waiting or resting and
+adds its own `STUCKBLD` tag to the state hash. A save without `stuck_builds`
+keeps its bytes and hash, leaves recovery off and keeps it off after a
+restart.
+
+Loading rejects any `stuck_builds` entry for a kind the yard does not build,
+an idle entry with neither `stuck` nor `given_up`, a future `stuck` tick, a
+`given_up` count above 4, or a `next` tick beyond `tick + 300` while stuck or
+`tick + 2,700 * given_up` while resting.
+
 The simulation's `ai` payload stores `null`, one controller object, or
 a two-element array for a local free-for-all (#695). The pair uses
 ascending owner order, distinct computer owners and the human as the

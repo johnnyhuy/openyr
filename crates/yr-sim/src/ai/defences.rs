@@ -24,12 +24,12 @@ const RESERVE: i64 = 2000;
 /// Ticks from placing one defence to ordering the next.
 const PAUSE: u64 = 300;
 /// Ticks to wait when nothing suits or nowhere is free.
-const RETRY: u64 = 300;
+pub(super) const RETRY: u64 = 300;
 /// Ticks to keep a finished order that has no room before taking the money back.
-const GIVE_UP: u64 = 1800;
+pub(super) const GIVE_UP: u64 = 1800;
 /// Ticks to order nothing more after that. Each one in a row adds as many again.
-const REST: u64 = 2700;
-const MOST_RESTS: u8 = 4;
+pub(super) const REST: u64 = 2700;
+pub(super) const MOST_RESTS: u8 = 4;
 /// Ticks without another soldier before a bunker counts as left to itself.
 const CREW: u64 = 2700;
 /// Bunkers that can stand empty before no more are tried.
@@ -124,13 +124,13 @@ struct Post {
 /// How the orders of one of the two yard queues are going.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Line {
+pub(super) struct Line {
     /// Tick of the next order or search.
-    next: u64,
+    pub(super) next: u64,
     /// Tick at which a finished order was first seen waiting.
-    stuck: Option<u64>,
+    pub(super) stuck: Option<u64>,
     /// Orders given up in a row.
-    given_up: u8,
+    pub(super) given_up: u8,
 }
 
 impl Line {
@@ -141,26 +141,31 @@ impl Line {
         }
     }
 
-    /// Whether an order that still has no room has waited long enough.
-    fn gives_up(&mut self, tick: u64) -> bool {
-        let since = *self.stuck.get_or_insert(tick);
-        if tick - since.min(tick) < GIVE_UP {
-            self.next = tick + RETRY;
-            return false;
-        }
+    /// Put this line to rest after giving up or failing a retry.
+    pub(super) fn rest(&mut self, tick: u64) {
         self.stuck = None;
         self.given_up = (self.given_up + 1).min(MOST_RESTS);
-        self.next = tick + REST * u64::from(self.given_up);
+        self.next = tick.saturating_add(REST * u64::from(self.given_up));
+    }
+
+    /// Whether an order that still has no room has waited long enough.
+    pub(super) fn gives_up(&mut self, tick: u64) -> bool {
+        let since = *self.stuck.get_or_insert(tick);
+        if tick - since.min(tick) < GIVE_UP {
+            self.next = tick.saturating_add(RETRY);
+            return false;
+        }
+        self.rest(tick);
         true
     }
 
-    fn valid(&self, tick: u64) -> bool {
+    pub(super) fn valid(&self, tick: u64) -> bool {
         self.next <= tick.saturating_add(REST * u64::from(MOST_RESTS))
             && self.stuck.is_none_or(|since| since <= tick)
             && self.given_up <= MOST_RESTS
     }
 
-    fn hash(&self, h: &mut Hasher) {
+    pub(super) fn hash(&self, h: &mut Hasher) {
         h.write_u64(self.next);
         h.write_u64(self.stuck.unwrap_or(u64::MAX));
         h.write_u64(self.given_up.into());
@@ -225,7 +230,7 @@ impl SkirmishAi {
     }
 
     /// The offered build of one kind, if the yard makes it.
-    fn structure(&self, kind: u16) -> Option<(&AiBuild, BuildingSpec)> {
+    pub(super) fn structure(&self, kind: u16) -> Option<(&AiBuild, BuildingSpec)> {
         self.builds.iter().find_map(|b| match b.product {
             Product::Building(spec) if b.kind == kind && b.factory.uses_yard() => Some((b, spec)),
             _ => None,
@@ -358,6 +363,13 @@ impl BasePlan {
                 .is_some_and(|(b, _)| self.can_order_plant(sim, ai, b))
     }
 
+    /// Whether this plan handles giving up a finished order of this kind.
+    pub(super) fn handles(&self, sim: &Sim, owner: u8, factory: Factory, kind: u16) -> bool {
+        factory == Factory::Defence
+            || self.unlocks.contains(&kind)
+            || (self.plant == Some(kind) && count(sim, owner, kind) > 0)
+    }
+
     /// Place what is finished, or give it up after a while. Returns whether
     /// this looked for a place.
     fn place(
@@ -377,8 +389,7 @@ impl BasePlan {
         });
         // The ordinary search places the first plant and the factories, as it
         // always did.
-        let extra = |kind| self.plant == Some(kind) && count(sim, owner, kind) > 0;
-        let ready = ready.filter(|&(k, _)| gun || extra(k) || self.unlocks.contains(&k));
+        let ready = ready.filter(|&(k, _)| self.handles(sim, owner, factory, k));
         let Some((kind, spec)) = ready else {
             self.line(gun).clear();
             return false;

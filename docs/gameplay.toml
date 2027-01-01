@@ -2063,6 +2063,65 @@ target = "yr-app --lib"
 test = "the_newest_older_matches_keep_every_byte_and_no_plan"
 
 [[scenario]]
+scope = "A computer gives up a finished ordinary structure that finds no room, refunds its cost, builds a smaller structure that fits and retries later without looping. The waits are OpenYR choices"
+state = "approximate"
+issue = 1821
+evidence = "docs/formats/ai.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "stuck_4x4_gives_up_refunds_builds_2x2_and_retries_later"
+
+[[scenario]]
+scope = "A computer that keeps failing to place a structure rests it for longer each time up to a cap. The waits are OpenYR choices"
+state = "approximate"
+issue = 1821
+evidence = "docs/formats/ai.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "repeated_failures_grow_rest_up_to_cap"
+
+[[scenario]]
+scope = "A computer retries a blocked prerequisite structure and forms its attack team once room opens"
+state = "approximate"
+issue = 1821
+evidence = "docs/formats/ai.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "structure_that_attack_team_waits_for_is_retried_and_forms_team"
+
+[[scenario]]
+scope = "A computer that always finds room plays tick for tick as before with stuck-structure recovery enabled"
+state = "implemented"
+issue = 1821
+groups = ["determinism"]
+target = "yr-sim --lib"
+test = "computer_that_always_finds_room_plays_tick_for_tick_identically"
+
+[[scenario]]
+scope = "Stuck-structure recovery saves on any tick, continues identically and hashes every field"
+state = "implemented"
+issue = 1821
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "save_on_any_tick_continues_identically_and_hashes_every_field"
+
+[[scenario]]
+scope = "Hostile stuck-structure save fields are refused while valid limits pass"
+state = "implemented"
+issue = 1821
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "hostile_stuck_build_saves_are_refused"
+
+[[scenario]]
+scope = "Stuck-structure recovery leaves the setup key alone and restart keeps the saved flag"
+state = "implemented"
+issue = 1821
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "stuck_structures_leave_the_setup_key_alone_and_restart_keeps_them"
+
+[[scenario]]
 scope = "Yuri computers building Psychic Towers and Tank Bunkers, which cannot fire yet"
 state = "missing"
 issue = 1813

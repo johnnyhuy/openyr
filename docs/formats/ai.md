@@ -408,3 +408,60 @@ cargo test -p yr-app --lib session::idle_miners
 cargo test --release -p yr-app --lib session::idle_miners::tests::measure_the_miner_look_on_a_large_map -- --ignored
 cargo test --release -p yr-app --lib session::idle_miners::tests::measure_idle_miners_matrix -- --ignored
 ```
+
+## Stuck structures
+
+In a new match a computer that finishes an ordinary structure and finds no
+room takes the money back after a while, orders the next structure that fits
+and tries the blocked one again later (#1821). Older saves leave the rule off
+and behave as before. Nothing here has been compared with the original game.
+
+The timings reuse the constants in `ai/defences.rs`. While a finished order
+cannot be placed, the computer looks again every 300 ticks so it does not
+scan every 30-tick decision. After 1,800 ticks without room it cancels the
+order and refunds what was paid, clamped to the save credit limit. That two
+minute wait gives moving units time to clear a tight spot without stalling
+the yard for the match.
+
+The given up kind then rests for 2,700 ticks, or three minutes at Normal
+speed. That window lets smaller structures finish and expand the base before
+the blocked one is checked again. Each consecutive failure adds another 2,700
+ticks up to four times that, or 10,800 ticks, so essential structures such as
+a refinery, war factory or radar are still retried while an impossible spot
+costs little.
+
+Resting is tracked per building kind. While one kind rests, the computer
+walks the same build list in the same order and skips only what is resting.
+When a rest expires, the computer checks whether a legal site exists before
+paying again. If none exists, the kind rests longer with no order and no
+cancel loop. Placing the structure clears its rest record.
+
+A computer that always finds room places on the same tick and cell as before
+and draws no random numbers. Base defences and any extra plant or unlocking
+structure bought by `BasePlan` keep their own lines and are not handled
+twice. A lost or packing construction yard pauses placement instead of
+cancelling a waiting order.
+
+These runs compare OpenYR with itself in an optimised build, before and after
+the change, across six installed maps (`EB1.MMX`, `EB2.MMX`, `EB3.MMX`,
+`EB4.MMX`, `EB5.MMX` and `XMP29U2.MAP`) for 18,000 ticks with both starts and
+all three sides. The human side kept a high-health building so the computer
+did not stop early. Across all 36 matches every structure found room, with 0
+give-ups and 0 differences in buildings, defences, units, credits, power or
+yard survival.
+
+On `EB1.MMX` from a mobile start with walls leaving two open rows between
+bands, the old code left Allied stuck on `GAREFN`, Soviet on `NAREFN` and
+Yuri on `YABRCK` for all 18,000 ticks. With recovery enabled each computer
+gave up the blocked structure once, refunded its cost and built what fit
+(`GAPILE` for Allied and `NAHAND` for Soviet), with nothing left stuck.
+
+On a crowded 200x200 base with 20 `base_normal` buildings, 620 units, 6
+offered structures and every open cell walled off over 18,000 ticks in an
+optimised build, the average decision tick dropped from 1.20 ms before to
+0.045 ms after, with a worst decision tick of 5.69 ms against 57.78 ms.
+
+```sh
+cargo test -p yr-sim --lib ai::stuck
+cargo test -p yr-app --lib stuck_structures_leave_the_setup_key_alone_and_restart_keeps_them
+```

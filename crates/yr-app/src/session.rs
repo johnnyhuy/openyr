@@ -896,6 +896,7 @@ pub struct SetupMode {
     split_shots: bool,
     base_defences: bool,
     idle_miners: bool,
+    stuck_structures: bool,
     force_shield: bool,
     walk_out: bool,
     roll_out: bool,
@@ -921,6 +922,7 @@ impl From<MatchRules> for SetupMode {
             split_shots: true,
             base_defences: true,
             idle_miners: true,
+            stuck_structures: true,
             force_shield: true,
             walk_out: true,
             roll_out: true,
@@ -1001,6 +1003,7 @@ pub(crate) fn load_with_setup(
         split_shots: mode.split_shots,
         base_defences: mode.base_defences,
         idle_miners: mode.idle_miners,
+        stuck_structures: mode.stuck_structures,
         force_shield: mode.force_shield,
         walk_out: mode.walk_out,
         roll_out: mode.roll_out,
@@ -1188,6 +1191,7 @@ pub fn setup(
             split_shots: true,
             base_defences: true,
             idle_miners: true,
+            stuck_structures: true,
             force_shield: true,
             walk_out: true,
             roll_out: true,
@@ -1294,6 +1298,7 @@ struct MatchSetup<'a> {
     split_shots: bool,
     base_defences: bool,
     idle_miners: bool,
+    stuck_structures: bool,
     force_shield: bool,
     walk_out: bool,
     roll_out: bool,
@@ -1331,6 +1336,7 @@ fn setup_profile(
         split_shots,
         base_defences,
         idle_miners,
+        stuck_structures,
         force_shield,
         walk_out,
         roll_out,
@@ -1794,6 +1800,13 @@ fn setup_profile(
         if idle_miners {
             for controller in &mut controllers {
                 controller.set_idle_miners(true);
+            }
+            install_computers(&mut sim, &controllers)?;
+        }
+        // Older matches left a finished structure waiting forever without room.
+        if stuck_structures && !controllers.is_empty() {
+            for controller in &mut controllers {
+                controller.set_stuck_structures(true);
             }
             install_computers(&mut sim, &controllers)?;
         }
@@ -2791,6 +2804,7 @@ impl Session {
                 split_shots: self.sim.splits_shots(),
                 base_defences: self.sim.plans_base_defences(),
                 idle_miners: self.sim.sends_idle_miners(),
+                stuck_structures: self.sim.gives_up_stuck_structures(),
                 force_shield: self.sim.force_shield_enabled(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
                 roll_out: self
@@ -4062,6 +4076,58 @@ pub(crate) mod save_tests {
         assert!(!older.sim.splits_shots());
         // Older saves are matched to their setup by this key.
         assert_eq!(current.setup_hash, older.setup_hash);
+    }
+
+    #[test]
+    fn stuck_structures_leave_the_setup_key_alone_and_restart_keeps_them() {
+        assert!(SetupMode::from(MatchRules::Current).stuck_structures);
+        let directory = crate::retail_directory();
+        if !directory.is_dir() {
+            eprintln!("skip: retail install not present");
+            return;
+        }
+        let load = |base_defences, stuck_structures| {
+            let mode = SetupMode {
+                base_defences,
+                stuck_structures,
+                ..MatchRules::Current.into()
+            };
+            load_with_setup(
+                || AssetFs::open(&directory).map_err(|e| e.to_string()),
+                "EB1.MMX",
+                11,
+                StartOptions::default(),
+                MatchConfig::default(),
+                mode,
+                &|| false,
+            )
+            .unwrap()
+            .session
+        };
+        let mut keys = Vec::new();
+        for (base_defences, stuck_structures) in [(true, false), (false, true), (true, true)] {
+            let mut session = load(base_defences, stuck_structures);
+            assert_eq!(session.sim.plans_base_defences(), base_defences);
+            assert_eq!(session.sim.gives_up_stuck_structures(), stuck_structures);
+            for _ in 0..60 {
+                session.step(&[]);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            assert_eq!(
+                String::from_utf8_lossy(&saved).contains("\"stuck_builds\""),
+                stuck_structures
+            );
+            for host_stuck in [false, true] {
+                let mut restored = load(base_defences, host_stuck);
+                crate::snapshot::restore(&mut restored, &saved).unwrap();
+                assert_eq!(restored.sim.gives_up_stuck_structures(), stuck_structures);
+                assert_eq!(restored.restart_mode().stuck_structures, stuck_structures);
+                assert_eq!(restored.restart_mode().base_defences, base_defences);
+                assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+            }
+            keys.push((session.setup_hash, session.kinds.clone()));
+        }
+        assert_eq!(keys[0], keys[2]);
     }
 
     #[test]
