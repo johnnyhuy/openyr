@@ -206,33 +206,6 @@ impl Sim {
         !self.suicides.no_passive_acquire.contains(&u.kind) && !self.has_suicide_weapon(u)
     }
 
-    /// Whether a ground point can be targeted by a force-fire order on this unit.
-    pub fn can_attack_ground(&self, u: &Unit, pos: (Fix, Fix)) -> bool {
-        if self.suicides.empty() || u.hp <= 0 || self.is_repair_carrier(u.id) {
-            return false;
-        }
-        if let Some(grid) = &self.terrain {
-            let (Ok(cx), Ok(cy)) = (
-                u16::try_from(pos.0.to_int_floor()),
-                u16::try_from(pos.1.to_int_floor()),
-            ) else {
-                return false;
-            };
-            if grid.cell(cx, cy).is_none() {
-                return false;
-            }
-        }
-        let Some((mode, w)) = self.armament(u).filter(|(_, w)| w.hurts()) else {
-            return false;
-        };
-        let Some(reach) = self.targeting(u, mode, &w)(pos, self.point_target_class(pos)) else {
-            return false;
-        };
-        self.suicide_slot(u, reach.mode, reach.secondary).is_some()
-            && !reach.too_close
-            && (u.stance.is_none() || reach.in_range)
-    }
-
     /// Measure range to a building's edge for short-range suicide weapons so
     /// 1-cell and 1.5-cell bombers can detonate against multi-cell structures.
     pub(crate) fn suicide_building_reach(

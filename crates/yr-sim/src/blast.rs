@@ -185,7 +185,8 @@ impl Sim {
             p.blast.is_none_or(|key| {
                 p.speed > Fix::ZERO
                     && self.blast_profile(key).is_some_and(|profile| {
-                        !profile.airburst && profile.damage.contains(&p.damage)
+                        !profile.airburst
+                            && (p.ground.is_some() || profile.damage.contains(&p.damage))
                     })
                     && (!key.elite() || self.fired_by_elite(p.owner))
             }),

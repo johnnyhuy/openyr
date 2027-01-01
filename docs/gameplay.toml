@@ -6407,7 +6407,7 @@ target = "yr-sim --lib"
 test = "hostile_suicide_and_attack_ground_saves_are_rejected"
 
 [[scenario]]
-scope = "Force-fire routes suicide units to AttackGround on bare ground or self and Attack on friendly units and buildings"
+scope = "Force-fire routes suicide units to ground, friends and self, and accepts ordinary ground fire only in new matches"
 state = "implemented"
 issue = 1814
 groups = ["combat"]
@@ -6415,7 +6415,23 @@ target = "yr-app --lib"
 test = "force_fire_orders_suicide_units_on_ground_friends_and_self"
 
 [[scenario]]
-scope = "Restarting a saved match preserves whether suicide and passive-acquire rules were enabled"
+scope = "An ordinary gun approaches the fixed point, observes minimum range, shells the point across reloads and stops on command"
+state = "implemented"
+issue = 1867
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "ordinary_ground_fire_moves_to_range_and_keeps_the_point_through_reload"
+
+[[scenario]]
+scope = "A launcher keeps its scheduled follow-up at a fixed ground point through reloads"
+state = "implemented"
+issue = 1867
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_ground_order_keeps_the_scheduled_missile_through_reload"
+
+[[scenario]]
+scope = "Restarting a saved match preserves the suicide, passive-acquire and ordinary ground-fire rules"
 state = "implemented"
 issue = 1814
 groups = ["save-load"]

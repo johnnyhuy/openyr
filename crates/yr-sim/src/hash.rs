@@ -360,6 +360,10 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
         point(&mut h, Some((p.x, p.y)));
         h.write_u64(u64::from(p.owner));
         h.write_u64(u64::from(p.target));
+        if let Some(pos) = p.ground {
+            h.write_u64(u64::from_be_bytes(*b"SHOTCELL"));
+            point(&mut h, Some(pos));
+        }
         h.write_i64(p.damage);
         h.write_i64(i64::from(p.speed.raw()));
         // A flying shot whose weapon can split decides future play
@@ -466,6 +470,9 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     sim.build_limits.hash(&mut h);
     sim.splits.hash(&mut h);
     sim.suicides.hash(&mut h);
+    if sim.uses_ground_fire() {
+        h.write_u64(u64::from_be_bytes(*b"GRNDFIRE"));
+    }
     sim.support.hash(&mut h);
     h.finish()
 }
@@ -529,6 +536,7 @@ mod tests {
             owner: 1,
             house: None,
             target: 2,
+            ground: None,
             damage: 50,
             speed: Fix::ONE,
         });

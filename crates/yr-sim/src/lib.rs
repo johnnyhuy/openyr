@@ -155,7 +155,7 @@ pub enum Command {
         id: u32,
         target: u32,
     },
-    /// Force-fire on a ground point (suicide weapons in new matches).
+    /// Force-fire on a ground point.
     AttackGround {
         id: u32,
         x: Fix,
@@ -354,17 +354,25 @@ struct TargetInfo {
     class: naval::TargetClass,
 }
 
+enum ShotTarget {
+    Object(u32, u8),
+    Ground((Fix, Fix)),
+}
+
 impl Shots {
     fn fire(
         &mut self,
         (shooter, house): (u32, u8),
         (x, y): (Fix, Fix),
         w: WeaponSpec,
-        (target, armor): (u32, u8),
+        target: ShotTarget,
         launch: Option<Launch>,
         blast: Option<blast::Key>,
     ) {
-        let damage = w.damage_against(armor);
+        let (target, damage, ground) = match target {
+            ShotTarget::Object(id, armor) => (id, w.damage_against(armor), None),
+            ShotTarget::Ground(point) => (0, 0, Some(point)),
+        };
         let origin = ShotOrigin {
             shooter,
             weapon: w.source,
@@ -377,7 +385,7 @@ impl Shots {
                 target,
                 damage,
                 blast,
-                impact_at: None,
+                impact_at: ground,
                 suicide_blast: None,
             });
         } else {
@@ -390,6 +398,7 @@ impl Shots {
                 owner: shooter,
                 house: Some(house),
                 target,
+                ground,
                 damage,
                 speed: w.projectile_speed,
             });
@@ -842,6 +851,8 @@ pub struct Projectile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     house: Option<u8>,
     target: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ground: Option<(Fix, Fix)>,
     damage: i64,
     speed: Fix,
 }
@@ -850,6 +861,10 @@ impl Projectile {
     /// Resolve through the viewer's sight policy before displaying a target.
     pub fn target_id(&self) -> u32 {
         self.target
+    }
+
+    pub fn ground_target(&self) -> Option<(Fix, Fix)> {
+        self.ground
     }
 }
 
@@ -917,6 +932,9 @@ pub struct Sim {
     /// Saves without this table keep earlier target acquisition and firing.
     #[serde(default, skip_serializing_if = "suicide::Suicides::empty")]
     suicides: suicide::Suicides,
+    /// Earlier matches reserve ground orders for suicide weapons.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    ground_fire: bool,
     /// Saves without this table keep support buildings inert.
     #[serde(default, skip_serializing_if = "support::Support::empty")]
     support: support::Support,
@@ -1033,6 +1051,7 @@ impl Sim {
             build_limits: Default::default(),
             splits: Default::default(),
             suicides: Default::default(),
+            ground_fire: false,
             support: Default::default(),
             events: Vec::new(),
             economies: std::collections::BTreeMap::new(),
@@ -1383,7 +1402,7 @@ impl Sim {
                         u.drive_turn = None;
                         if u.attack_ground != Some((x, y)) {
                             u.drive_leg = None;
-                            u.burst = None;
+                            u.cancel_salvo();
                         }
                         u.attack = None;
                         u.attack_ground = Some((x, y));
@@ -1580,8 +1599,7 @@ impl Sim {
                 continue;
             }
             if let Some(pos) = self.units[i].attack_ground {
-                let Some((_, _, _, _, near)) = self.suicide_ground_reach(&self.units[i], pos)
-                else {
+                let Some((_, near)) = self.ground_reach(&self.units[i], pos) else {
                     self.units[i].abandon_target();
                     continue;
                 };
@@ -2419,13 +2437,10 @@ impl Sim {
             if u.walking_out() {
                 continue;
             }
-            if let Some(pos) = u.attack_ground {
-                let Some((mode, secondary, base_w, slot, in_range)) =
-                    self.suicide_ground_reach(u, pos)
-                else {
-                    self.units[i].abandon_target();
-                    continue;
-                };
+            if let Some((pos, (mode, secondary, base_w, slot, in_range))) = u
+                .attack_ground
+                .and_then(|pos| self.suicide_ground_reach(u, pos).map(|reach| (pos, reach)))
+            {
                 if !in_range || pending.is_some() {
                     continue;
                 }
@@ -2477,7 +2492,10 @@ impl Sim {
                 suicides.push(u.id);
                 continue;
             }
-            let Some(enemy_id) = u.attack else { continue };
+            let Some(enemy_id) = u.firing_target() else {
+                continue;
+            };
+            let ground = u.attack_ground;
             // A trooper ordered at its own coil charges it and never hurts
             // it. The coil counts donors from the same order, so the shot
             // and the charge can never disagree.
@@ -2515,7 +2533,9 @@ impl Sim {
                 pos: (tx, ty),
                 armor: earmor,
                 class,
-            }) = self.target_info(enemy_id)
+            }) = ground
+                .map(|pos| self.ground_target_info(pos))
+                .or_else(|| self.target_info(enemy_id))
             else {
                 continue;
             };
@@ -2640,7 +2660,7 @@ impl Sim {
                         (u.id, u.owner),
                         (u.x, u.y),
                         w,
-                        (enemy_id, earmor),
+                        ShotTarget::Object(enemy_id, earmor),
                         launcher.map(|l| l.launch(u, second, elite)),
                         blast,
                     );
@@ -2650,7 +2670,7 @@ impl Sim {
                     (u.id, u.owner),
                     (u.x, u.y),
                     w,
-                    (enemy_id, earmor),
+                    ground.map_or(ShotTarget::Object(enemy_id, earmor), ShotTarget::Ground),
                     launcher.map(|l| l.launch(u, second, elite)),
                     blast,
                 );
@@ -2722,7 +2742,7 @@ impl Sim {
     /// The homing step toward the current target position, also available after load.
     /// Missing targets have no direction and will be removed by the flight phase.
     pub fn projectile_motion(&self, p: &Projectile) -> Option<(Fix, Fix)> {
-        let to = self.target_pos(p.target)?;
+        let to = p.ground.or_else(|| self.target_pos(p.target))?;
         Some(self.projectile_motion_towards(p, to))
     }
 
@@ -2762,7 +2782,7 @@ impl Sim {
         let mut hits = Vec::new();
         let mut alive: Vec<Projectile> = Vec::new();
         for mut p in std::mem::take(&mut self.projectiles) {
-            let Some(target) = self.target_pos(p.target) else {
+            let Some(target) = p.ground.or_else(|| self.target_pos(p.target)) else {
                 continue;
             };
             let from = (p.x, p.y);
@@ -2784,7 +2804,7 @@ impl Sim {
         self.projectiles = alive;
         for (p, from) in hits {
             let seen = self.events.len();
-            let centre = self.apply_impact(p.target, p.damage, p.origin, Some(from));
+            let centre = self.apply_impact_at(p.target, p.damage, p.origin, Some(from), p.ground);
             if let Some(key) = p.blast {
                 self.apply_blast(key, p.target, (p.x, p.y), p.origin);
             }
@@ -2803,6 +2823,7 @@ impl Sim {
         self.reap_dead();
     }
 
+    #[cfg(test)]
     fn apply_impact(
         &mut self,
         target: u32,
@@ -2920,6 +2941,14 @@ impl Sim {
     /// Aim point (leptons) for a unit or building id.
     pub fn target_pos(&self, id: u32) -> Option<(Fix, Fix)> {
         self.target_info(id).map(|t| t.pos)
+    }
+
+    fn ground_target_info(&self, pos: (Fix, Fix)) -> TargetInfo {
+        TargetInfo {
+            pos,
+            armor: 0,
+            class: self.point_target_class(pos),
+        }
     }
 
     fn target_info(&self, id: u32) -> Option<TargetInfo> {

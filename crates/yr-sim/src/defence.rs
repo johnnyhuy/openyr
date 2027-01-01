@@ -6,7 +6,7 @@ use crate::{
     gattling::{Gattling, Spin},
     hash::Hasher,
     save::{require, SaveError},
-    Building, Event, Fix, Shots, Sim, WeaponSpec, OWNER_NEUTRAL, OWNER_PLAYER,
+    Building, Event, Fix, ShotTarget, Shots, Sim, WeaponSpec, OWNER_NEUTRAL, OWNER_PLAYER,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -959,7 +959,7 @@ impl Sim {
                     (b.id, b.owner),
                     start,
                     weapon,
-                    (found.target, found.armor),
+                    ShotTarget::Object(found.target, found.armor),
                     None,
                     self.blasts
                         .key(b.kind, found.slot, charged && !gattling, weapon),

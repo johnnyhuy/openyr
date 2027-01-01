@@ -986,6 +986,7 @@ fn forged_elite_blast_is_refused_when_the_elite_warhead_has_no_area() {
         y: Fix::ONE,
         owner: 999,
         target: 0,
+        ground: None,
         damage: 220,
         speed: Fix::ONE,
     });

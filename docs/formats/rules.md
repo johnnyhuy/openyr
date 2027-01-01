@@ -390,6 +390,21 @@ open-topped transports or radiation.
 None of these interactions have been compared with a running copy of the
 original game.
 
+## Ground force-fire (#1867)
+
+In new matches, Ctrl-click on bare ground gives each selected armed unit
+a fixed target at the centre of the tile if its weapon can fire there.
+Use the weapon selected for that terrain, keep its minimum range, and
+approach until the point comes into range. A shot retains that point
+while it travels, even if another unit moves across it. Existing area
+damage applies around the point without a direct target. Gunfire,
+projectile motion and impact effects use the usual shot events.
+
+The order continues until it is replaced, stopped or becomes invalid.
+Ordinary weapons cannot force-fire on their own unit. Earlier matches
+keep their previous ground-order rules. The original game's order duration
+and retail missile presentation remain unmeasured.
+
 ## Unit ranks (#1785)
 
 `[General]` sets `VeteranRatio=3.0` and `VeteranCap=2`. Its comments say a

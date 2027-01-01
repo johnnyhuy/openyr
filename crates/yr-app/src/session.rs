@@ -926,6 +926,7 @@ pub struct SetupMode {
     defence_wind_up: bool,
     naval: bool,
     suicide_rules: bool,
+    ground_fire: bool,
     support_buildings: bool,
     mind_control: bool,
     vision: bool,
@@ -965,6 +966,7 @@ impl From<MatchRules> for SetupMode {
             defence_wind_up: true,
             naval: true,
             suicide_rules: true,
+            ground_fire: true,
             support_buildings: true,
             mind_control: true,
             vision: true,
@@ -1060,6 +1062,7 @@ pub(crate) fn load_with_setup(
         defence_wind_up: mode.defence_wind_up,
         naval: mode.naval,
         suicide_rules: mode.suicide_rules,
+        ground_fire: mode.ground_fire,
         support_buildings: mode.support_buildings,
         mind_control: mode.mind_control,
         vision: mode.vision,
@@ -1261,6 +1264,7 @@ pub fn setup(
             defence_wind_up: true,
             naval: true,
             suicide_rules: true,
+            ground_fire: true,
             support_buildings: true,
             mind_control: true,
             vision: true,
@@ -1381,6 +1385,7 @@ struct MatchSetup<'a> {
     defence_wind_up: bool,
     naval: bool,
     suicide_rules: bool,
+    ground_fire: bool,
     support_buildings: bool,
     mind_control: bool,
     vision: bool,
@@ -1432,6 +1437,7 @@ fn setup_profile(
         defence_wind_up,
         naval,
         suicide_rules,
+        ground_fire,
         support_buildings,
         mind_control,
         vision,
@@ -1976,6 +1982,9 @@ fn setup_profile(
         // Older matches kept passive target acquisition and non-suicide shots.
         if suicide_rules {
             sim.configure_suicides(&kinds, rules);
+        }
+        if ground_fire {
+            sim.enable_ground_fire();
         }
     }
     let sight: Vec<_> = kinds
@@ -3112,6 +3121,7 @@ impl Session {
                 defence_wind_up: self.sim.winds_up_defences(),
                 naval: self.sim.uses_naval_rules(),
                 suicide_rules: self.sim.has_suicide_rules(),
+                ground_fire: self.sim.uses_ground_fire(),
                 support_buildings: self.sim.has_support(),
                 mind_control: self.sim.controls_minds(),
                 vision: self.sim.has_vision(),
@@ -4821,7 +4831,8 @@ pub(crate) mod save_tests {
 
     #[test]
     fn restarting_keeps_the_saved_suicide_rules() {
-        assert!(SetupMode::from(MatchRules::Current).suicide_rules);
+        let current = SetupMode::from(MatchRules::Current);
+        assert!(current.suicide_rules && current.ground_fire);
         let rules = Rules::load(
             &yr_formats::IniFile::parse(
                 "[InfantryTypes]\n0=Bomber\n[Bomber]\nPrimary=Bomb\nCanPassiveAquire=no\nCanRetaliate=no\n\
@@ -4830,18 +4841,23 @@ pub(crate) mod save_tests {
             ),
             &yr_formats::IniFile::default(),
         );
-        let mut session = fresh("GI", 200, None);
-        session.sim.set_field_timing(vec![5]);
-        session.sim.enable_yard_turns([]);
-        for current in [false, true] {
-            if current {
+        for (suicide, ground_fire) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut session = fresh("GI", 200, None);
+            session.sim.set_field_timing(vec![5]);
+            session.sim.enable_yard_turns([]);
+            if ground_fire {
+                session.sim.enable_ground_fire();
+            }
+            if suicide {
                 session.sim.configure_suicides(&["Bomber".into()], &rules);
             }
             let saved = crate::snapshot::encode(&session).unwrap();
             let mut restored = fresh("GI", 200, None);
             crate::snapshot::restore(&mut restored, &saved).unwrap();
-            assert_eq!(restored.sim.has_suicide_rules(), current);
-            assert_eq!(restored.restart_mode().suicide_rules, current);
+            assert_eq!(restored.sim.has_suicide_rules(), suicide);
+            assert_eq!(restored.sim.uses_ground_fire(), ground_fire);
+            assert_eq!(restored.restart_mode().suicide_rules, suicide);
+            assert_eq!(restored.restart_mode().ground_fire, ground_fire);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }

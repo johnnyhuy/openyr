@@ -579,9 +579,10 @@ impl Session {
         let phase = self.animations.display_phase()?;
         let sight = self.sight();
         let track = self.animations.target_track(p.target_id());
+        let fixed_aim = p.ground_target().filter(|&(x, y)| sight.point(x, y));
         if (age >= LAUNCH_TICKS && track.is_none())
             || !sight.point(previous.0, previous.1)
-            || sight.target_position(p.target_id())? != aim
+            || fixed_aim.or_else(|| sight.target_position(p.target_id()))? != aim
         {
             return None;
         }

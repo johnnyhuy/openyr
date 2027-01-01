@@ -240,6 +240,7 @@ fn next_hit(sim: &mut Sim, damage: i64) {
         house: None,
         origin: None,
         target: 1,
+        ground: None,
         speed: Fix::ONE,
     });
 }

@@ -435,3 +435,118 @@ fn harvester_damage_records_the_owner_at_impact_even_for_lethal_hits() {
     }
     assert!(sim.target_pos(id).is_none());
 }
+
+#[test]
+fn ordinary_ground_fire_moves_to_range_and_keeps_the_point_through_reload() {
+    let rules = yr_rules::Rules::load(
+        &yr_formats::IniFile::parse(
+            "[VehicleTypes]\n0=GUN\n[GUN]\nPrimary=Shell\n[Shell]\nDamage=40\nROF=12\n\
+             Range=3\nMinimumRange=2\nProjectile=Arc\nWarhead=Blast\nSpeed=20\n\
+             [Arc]\nAG=yes\n[Blast]\nCellSpread=1\nPercentAtMax=1\nAffectsAllies=yes\n\
+             Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%",
+        ),
+        &Default::default(),
+    );
+    let mut sim = Sim::new(42);
+    sim.set_terrain(TerrainGrid::new(0, 0, 20, 8));
+    let kinds = ["GUN".into()];
+    sim.configure_blasts(&kinds, &rules);
+    sim.configure_minimum_ranges(&kinds, &rules);
+    let at = garrison::centre((10, 3));
+    let gun = UnitSpec {
+        loco: terrain::Loco::Track,
+        speed: Fix::from_raw(128),
+        hp: 200,
+        armor: 0,
+        weapon: WeaponSpec::trigger(&rules, "Shell"),
+        role: Role::Combat,
+    };
+    let id = sim.spawn_owned(0, &gun, (2, 3), OWNER_PLAYER);
+    let witness = sim.spawn_owned(
+        0,
+        &UnitSpec {
+            weapon: None,
+            ..gun
+        },
+        (10, 4),
+        OWNER_PLAYER,
+    );
+    let order = Command::AttackGround {
+        id,
+        x: at.0,
+        y: at.1,
+    };
+    let old = sim.save_bytes().unwrap();
+    let mut restored = Sim::from_save_bytes(&old).unwrap();
+    assert_eq!(restored.save_bytes().unwrap(), old);
+    restored.step(&[order]);
+    assert!(restored.units()[0].attack_ground.is_none());
+    let setup = sim.setup_fingerprint_bytes().unwrap();
+    sim.enable_ground_fire();
+    assert_eq!(sim.setup_fingerprint_bytes().unwrap(), setup);
+    sim.step(&[order]);
+    assert_eq!(
+        sim.units()[0].attack_ground,
+        Some(at),
+        "ground order was discarded"
+    );
+    assert!(!sim.can_attack_ground(&sim.units()[0], garrison::centre((3, 3))));
+
+    let mut shots = 0;
+    let mut impacts = 0;
+    let mut checked_flight = false;
+    for _ in 0..90 {
+        let mut restored = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+        restored.step(&[]);
+        sim.step(&[]);
+        assert_eq!(restored.state_hash(), sim.state_hash());
+        let events = sim.drain_events();
+        assert_eq!(restored.drain_events(), events);
+        for event in events {
+            match event {
+                Event::Fired {
+                    shooter, target: 0, ..
+                } if shooter == id => {
+                    shots += 1;
+                    eprintln!("tick {}: gun {id} fired on the fixed cell", sim.tick());
+                }
+                Event::Impact {
+                    target: 0,
+                    x,
+                    y,
+                    flight_from: Some(_),
+                    ..
+                } => {
+                    assert_eq!((x, y), at);
+                    impacts += 1;
+                    eprintln!("tick {}: shell hit cell (10, 3)", sim.tick());
+                }
+                _ => {}
+            }
+        }
+        if !checked_flight && !sim.projectiles().is_empty() {
+            checked_flight = true;
+            let mut changed = sim.clone();
+            changed.projectiles[0].ground = Some(garrison::centre((9, 3)));
+            assert_ne!(changed.state_hash(), sim.state_hash());
+            changed.projectiles[0].ground = Some(garrison::centre((20, 3)));
+            assert!(changed.save_bytes().is_err());
+        }
+        if impacts == 2 {
+            break;
+        }
+    }
+    assert!(checked_flight);
+    assert_eq!(
+        (shots, impacts, sim.units()[1].id, sim.units()[1].hp),
+        (2, 2, witness, 120)
+    );
+    assert!(sim.units()[0].x > garrison::centre((2, 3)).0);
+    sim.step(&[Command::Stop { id }]);
+    assert!(sim.units()[0].attack_ground.is_none());
+    for _ in 0..20 {
+        sim.step(&[]);
+    }
+    assert_eq!(sim.units()[0].shots, 2);
+    eprintln!("two 40-damage blasts, every tick survived reload, and Stop ended fire");
+}

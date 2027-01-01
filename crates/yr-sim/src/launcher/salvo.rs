@@ -123,8 +123,8 @@ impl crate::Sim {
                 && rack.left[1] <= regen(true).unwrap_or(0)
                 && !fired.is_empty()
                 && rack.pending.is_none_or(|next| {
-                    (1..self.next_id).contains(&next.target)
-                        && next.target != u.id
+                    ((1..self.next_id).contains(&next.target) && next.target != u.id
+                        || (next.target == 0 && self.ground_fire && u.attack_ground.is_some()))
                         && (fired.iter()).any(|&(spec, rof)| rack.valid(spec, rof, longest, u))
                 }),
             "invalid missile rack",
@@ -160,24 +160,30 @@ impl Unit {
         }
     }
 
+    /// A zero target denotes the fixed point on this unit's ground order.
+    pub(crate) fn firing_target(&self) -> Option<u32> {
+        self.attack.or_else(|| self.attack_ground.map(|_| 0))
+    }
+
     /// Whether more rounds are to follow at the same target.
     pub(crate) fn mid_salvo(&self) -> bool {
         let missile = self.rack.as_ref().and_then(|rack| rack.pending);
         let next = missile.map(|next| next.target);
         next.or(self.burst.map(|next| next.target()))
-            .is_some_and(|target| self.attack == Some(target))
+            .is_some_and(|target| self.firing_target() == Some(target))
     }
 
     /// Count down even while idle. Only a follow-up for the same target
     /// can bypass the weapon cooldown, and only on its scheduled tick.
     pub(crate) fn firing_slot(&mut self) -> Option<Release> {
         self.cooldown = self.cooldown.saturating_sub(1);
+        let target = self.firing_target();
         if let Some(rack) = self.rack.as_mut() {
             for left in &mut rack.left {
                 *left = left.saturating_sub(1);
             }
             if let Some(mut next) = rack.pending.take() {
-                if Some(next.target) == self.attack {
+                if Some(next.target) == target {
                     next.wait -= 1;
                     if next.wait == 0 {
                         return Some(Release::FollowUp);
@@ -205,6 +211,39 @@ mod tests {
     use super::*;
     use crate::launcher::tests::{launch_with, paired};
     use crate::terrain::Ground;
+
+    #[test]
+    fn a_ground_order_keeps_the_scheduled_missile_through_reload() {
+        use crate::{Command, Fix, Sim};
+
+        let mut sim = launch_with(Ground::Clear, 10, &paired());
+        sim.step(&[Command::Stop { id: 1 }]);
+        for _ in 0..100 {
+            sim.step(&[]);
+        }
+        sim.enable_ground_fire();
+        let point = (Fix::from_int(10), Fix::from_int(2));
+        sim.step(&[Command::AttackGround {
+            id: 1,
+            x: point.0,
+            y: point.1,
+        }]);
+        assert_eq!(sim.projectiles()[0].ground_target(), Some(point));
+        assert!(sim.units()[0].mid_salvo());
+        for step in 1..=4 {
+            let bytes = sim.save_bytes().unwrap();
+            let mut restored = Sim::from_save_bytes(&bytes).unwrap();
+            assert_eq!(restored.save_bytes().unwrap(), bytes);
+            sim.step(&[]);
+            restored.step(&[]);
+            assert_eq!(restored.state_hash(), sim.state_hash());
+            assert_eq!(restored.drain_events(), sim.drain_events());
+            assert_eq!(sim.projectiles().len(), if step == 4 { 2 } else { 1 });
+        }
+        let second = sim.projectiles()[1];
+        assert_eq!(second.ground_target(), Some(point));
+        assert!(second.launch.unwrap().second);
+    }
 
     #[test]
     fn charge_and_follow_up_are_hashed_and_checked_on_save() {

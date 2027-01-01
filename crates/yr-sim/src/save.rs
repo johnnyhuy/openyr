@@ -110,6 +110,7 @@ impl Sim {
         setup.powers = None;
         setup.build_limits = Default::default();
         setup.suicides = Default::default();
+        setup.ground_fire = false;
         setup.reachable_ore = false;
         for unit in &mut setup.units {
             // The same goes for ships that the map itself puts down.
@@ -481,8 +482,7 @@ impl Sim {
             if let Some(pos) = u.attack_ground {
                 point(pos)?;
                 require(
-                    self.has_suicide_rules()
-                        && !self.uses_legacy_kernels()
+                    !self.uses_legacy_kernels()
                         && self.ground_unit(u.id).is_some()
                         && u.attack.is_none()
                         && u.guard.is_none()
@@ -688,7 +688,22 @@ impl Sim {
                 "invalid repair fraction",
             )?;
         }
+        require(
+            !self.ground_fire || !self.uses_legacy_kernels(),
+            "ordinary ground fire in an earlier kernel",
+        )?;
         for p in &self.projectiles {
+            if let Some(pos) = p.ground {
+                require(
+                    self.ground_fire
+                        && p.target == 0
+                        && p.origin.is_some()
+                        && p.damage == 0
+                        && p.speed > crate::Fix::ZERO
+                        && self.ground_point_valid(pos),
+                    "invalid projectile ground target",
+                )?;
+            }
             if let Some(origin) = p.origin {
                 require(
                     (-MAX_STAT..=MAX_STAT).contains(&origin.damage),
@@ -1008,6 +1023,7 @@ mod tests {
             owner: 1,
             house: None,
             target: 77,
+            ground: None,
             damage: 65,
             speed: Fix::from_raw(16),
         });

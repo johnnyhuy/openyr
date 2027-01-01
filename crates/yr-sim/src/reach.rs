@@ -6,7 +6,7 @@ use crate::{
     hash::Hasher,
     launcher::Launcher,
     naval::TargetClass,
-    save::{require, SaveError},
+    save::{self, require, SaveError},
     weapon_reaches, Fix, Sim, Unit, WeaponSpec,
 };
 use serde::{Deserialize, Serialize};
@@ -144,6 +144,54 @@ impl Sim {
     /// and snapshots without this table retain maximum-only checks.
     pub fn configure_minimum_ranges(&mut self, kinds: &[String], rules: &Rules) {
         self.minimum_ranges = MinimumRanges::load(&types(kinds, rules), rules);
+    }
+
+    /// Enable ordinary ground fire in new matches without changing older orders.
+    pub fn enable_ground_fire(&mut self) {
+        self.ground_fire = !self.uses_legacy_kernels();
+    }
+
+    pub fn uses_ground_fire(&self) -> bool {
+        self.ground_fire
+    }
+
+    /// Whether a ground point can be targeted by a force-fire order on this unit.
+    pub fn can_attack_ground(&self, u: &Unit, pos: (Fix, Fix)) -> bool {
+        self.ground_point_valid(pos) && self.ground_reach(u, pos).is_some()
+    }
+
+    pub(crate) fn ground_point_valid(&self, pos: (Fix, Fix)) -> bool {
+        if save::point(pos).is_err() {
+            return false;
+        }
+        if let Some(grid) = &self.terrain {
+            let (Ok(cx), Ok(cy)) = (
+                u16::try_from(pos.0.to_int_floor()),
+                u16::try_from(pos.1.to_int_floor()),
+            ) else {
+                return false;
+            };
+            if grid.cell(cx, cy).is_none() {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub(crate) fn ground_reach(&self, u: &Unit, pos: (Fix, Fix)) -> Option<(WeaponSpec, bool)> {
+        if (self.suicides.empty() && !self.ground_fire)
+            || u.hp <= 0
+            || self.takes_minds(u)
+            || self.is_repair_carrier(u.id)
+        {
+            return None;
+        }
+        let (mode, w) = self.armament(u).filter(|(_, w)| w.hurts())?;
+        let reach = self.targeting(u, mode, &w)(pos, self.point_target_class(pos))?;
+        let permitted = self.suicide_slot(u, reach.mode, reach.secondary).is_some()
+            || (self.ground_fire && reach.weapon.hurts());
+        (permitted && !reach.too_close && (u.stance.is_none() || reach.in_range))
+            .then_some((*reach.weapon, reach.in_range))
     }
 
     /// Look up the available slots once per shooter. A dual-weapon

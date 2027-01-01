@@ -102,9 +102,9 @@ impl Sim {
         };
         require(
             self.held_ranks(u).any(fired)
-                && u.attack == Some(next.target)
-                && next.target != u.id
-                && (1..self.next_id).contains(&next.target)
+                && u.firing_target() == Some(next.target)
+                && ((1..self.next_id).contains(&next.target) && next.target != u.id
+                    || (next.target == 0 && self.ground_fire && u.attack_ground.is_some()))
                 && u.shots >= u32::from(next.fired),
             "invalid pending burst",
         )
