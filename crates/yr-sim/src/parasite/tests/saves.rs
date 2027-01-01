@@ -3,7 +3,7 @@
 use super::*;
 
 #[test]
-fn a_match_without_the_table_keeps_the_old_shot() {
+fn a_match_without_parasites_keeps_the_old_shot() {
     let mut w = World::with(false);
     assert!(!w.sim.has_parasites());
     w.keep_sides();

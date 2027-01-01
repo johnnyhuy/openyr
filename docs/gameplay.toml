@@ -7200,3 +7200,63 @@ scope = "Charges and bombs on bridge repair huts"
 state = "missing"
 issue = 1882
 groups = ["combat"]
+
+[[scenario]]
+scope = "A dog leaps, kills a soldier outright whatever its health, and stands where the soldier stood. Original game not compared"
+state = "approximate"
+issue = 1852
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_dog_leaps_kills_a_soldier_outright_and_stands_where_it_stood"
+
+[[scenario]]
+scope = "A drone inside a vehicle bites on its reload clock and climbs out when its bites destroy the host, saving cleanly on every tick. Original game not compared"
+state = "approximate"
+issue = 1852
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_drone_gets_inside_and_bites_on_its_reload_clock_until_the_vehicle_dies"
+
+[[scenario]]
+scope = "A heavy blow from another weapon holds the rider for twice its damage less the threshold, so that a host dying then takes it along"
+state = "approximate"
+issue = 1852
+evidence = "docs/formats/rules.md"
+groups = ["combat", "determinism"]
+target = "yr-sim --lib"
+test = "a_blow_holds_the_rider_for_twice_its_damage_less_the_threshold"
+
+[[scenario]]
+scope = "A vehicle with a drone inside drives to a repair depot and comes out clean"
+state = "approximate"
+issue = 1852
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement", "save-load"]
+target = "yr-sim --lib"
+test = "a_depot_takes_the_rider_off_a_vehicle_that_drives_to_it"
+
+[[scenario]]
+scope = "Older matches without the table fire the jump as an ordinary shot and keep their bytes and setup key"
+state = "implemented"
+issue = 1852
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_match_without_parasites_keeps_the_old_shot"
+
+[[scenario]]
+scope = "Installed Terror Drone leaves the War Factory, enters a Rhino and takes it apart from inside"
+state = "implemented"
+issue = 1852
+groups = ["combat", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_terror_drone_takes_a_tank_apart_from_inside"
+
+[[scenario]]
+scope = "Installed Allied dog trains, leaps on an enemy soldier and refuses a tank"
+state = "implemented"
+issue = 1852
+groups = ["combat", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_allied_attack_dog_kills_a_soldier_with_one_leap"
