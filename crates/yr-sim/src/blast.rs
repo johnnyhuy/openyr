@@ -65,14 +65,18 @@ impl Profile {
     /// Damage still uses the same falloff as a travelling round.
     pub(crate) fn load_death(rules: &Rules, name: &str, modifier: Decimal) -> Option<Self> {
         let weapon = rules.weapons.get(name)?;
-        let wh = rules.warheads.get(weapon.impact_warhead()?)?;
+        let damage = weapon.damage.filter(|&v| v > 0)?;
+        Self::load_blast(rules, weapon.impact_warhead()?, modifier.mul_int(damage))
+    }
+
+    /// An area explosion of `damage` through that warhead.
+    pub(crate) fn load_blast(rules: &Rules, warhead: &str, damage: i64) -> Option<Self> {
+        let wh = rules.warheads.get(warhead)?;
         let radius = wh.cell_spread?.to_leptons();
         if !(1..=MAX_RADIUS).contains(&radius) {
             return None;
         }
-        let damage = weapon.damage.filter(|&v| v > 0)?;
-        let scaled = modifier.mul_int(damage);
-        if scaled <= 0 {
+        if damage <= 0 {
             return None;
         }
         Some(Self {
@@ -85,7 +89,7 @@ impl Profile {
                 .clamp(0, SCALE),
             // Saves reject anything outside this range.
             damage: std::array::from_fn(|i| {
-                let damage = wh.verse(Armor::ALL[i]).mul_int(scaled);
+                let damage = wh.verse(Armor::ALL[i]).mul_int(damage);
                 damage.clamp(-MAX_PROJECTILE_DAMAGE, MAX_PROJECTILE_DAMAGE)
             }),
         })

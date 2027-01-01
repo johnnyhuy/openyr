@@ -440,6 +440,7 @@ impl Sim {
         if self.garrisons.orders.remove(&id).is_some()
             || self.support.orders.remove(&id).is_some()
             || self.engineers.orders.remove(&id).is_some()
+            || self.demolitions.orders.remove(&id).is_some()
             || self.transports.orders.remove(&id).is_some()
         {
             if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {

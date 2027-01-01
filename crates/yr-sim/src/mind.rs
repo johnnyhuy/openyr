@@ -285,9 +285,11 @@ impl Sim {
         u.stance.is_none() && self.mind.controllers.contains_key(&u.kind)
     }
 
-    /// Any target suits an ordinary weapon here.
-    pub(crate) fn mind_accepts(&self, u: &Unit, target: u32, ordered: bool) -> bool {
-        !self.takes_minds(u) || self.can_control(u.id, target, ordered)
+    /// Whether the weapon of this unit may be aimed at that target. Only
+    /// mind controllers, bombers and Engineers are particular.
+    pub(crate) fn weapon_accepts(&self, u: &Unit, target: u32, ordered: bool) -> bool {
+        (!self.takes_minds(u) || self.can_control(u.id, target, ordered))
+            && self.bomb_accepts(u, target)
     }
 
     /// Whether this unit or building can take control of that one now. An
@@ -470,7 +472,7 @@ impl Sim {
 
     /// The new side starts without the orders of the old one. Cargo, health,
     /// rank and passengers stay. The passengers keep their own side.
-    fn change_sides(&mut self, id: u32, side: u8) {
+    pub(crate) fn change_sides(&mut self, id: u32, side: u8) {
         if let Some(u) = self.interrupt_unit(id) {
             u.abandon_target();
             u.blocked = 0;

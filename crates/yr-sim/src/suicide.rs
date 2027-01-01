@@ -200,6 +200,10 @@ impl Sim {
 
     /// Whether this unit may acquire targets on its own (idle or attack-move).
     pub(crate) fn can_passive_acquire(&self, u: &Unit) -> bool {
+        // An Engineer waits to be told, or to see a bomb.
+        if self.disarms(u) {
+            return false;
+        }
         if self.suicides.empty() {
             return true;
         }
@@ -242,7 +246,9 @@ impl Sim {
         w: &WeaponSpec,
         target: u32,
     ) -> Option<(Fix, Fix, bool)> {
-        self.suicide_slot(u, mode, u.stance.is_some())?;
+        if !self.handles_bombs(u) {
+            self.suicide_slot(u, mode, u.stance.is_some())?;
+        }
         let b = self
             .buildings
             .binary_search_by_key(&target, |b| b.id)

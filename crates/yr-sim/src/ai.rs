@@ -485,7 +485,7 @@ impl SkirmishAi {
                                 !r.too_close && !(afloat && sim.out_of_depth(u, *pos, *class))
                             })
                         })
-                        && sim.mind_accepts(u, *target, false)
+                        && sim.weapon_accepts(u, *target, false)
                 })
                 .min_by_key(|(target, (x, y), _)| {
                     let dx = i64::from(x.raw()) - i64::from(u.x.raw());
@@ -1529,7 +1529,7 @@ pub(crate) fn attack_quarry(
             .map(|(mode, w)| sim.targeting(shooter, *mode, w));
         let Some(target) = nearest_quarry(sim, origin, argument, defense_kinds, &is_rival, |q| {
             reach.is_none_or(|check| check(q.aim, q.class).is_some_and(|r| !r.too_close))
-                && sim.mind_accepts(shooter, q.id, false)
+                && sim.weapon_accepts(shooter, q.id, false)
         }) else {
             continue;
         };

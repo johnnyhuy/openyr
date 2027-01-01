@@ -242,6 +242,7 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
         unit(&mut h, u);
     }
     sim.engineers.hash(&mut h);
+    sim.demolitions.hash(&mut h);
     sim.transports.hash(&mut h);
     sim.launchers.hash(&mut h);
     sim.minimum_ranges.hash(&mut h);
