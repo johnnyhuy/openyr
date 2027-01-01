@@ -2093,15 +2093,15 @@ with the original game.
 
 A grinder (`Grinding=yes`, YAGRND in the installed rules) destroys an
 own ground unit sent into it and pays that type's `Soylent` to its
-owner. The order is the ordinary order for entering a building, and
-the cursor is the entry cursor. Infantry and vehicles both go in.
-A unit carrying passengers is refused, because grinding it would take
-the passengers with it, and aircraft cannot be sent in. Both points
-are OpenYR choices. A unit with no `Soylent`, or a value of zero, pays
-`RefundPercent` of its `Cost`, as ModEnc describes. Every ground type a
-player can train in the installed rules has its own value. The entry plays `GrinderGrinding`
-from the sound data. None of this has been compared with the original
-game.
+owner. The order is the ordinary order for entering a building, and the
+cursor is the entry cursor. Infantry and vehicles both go in. A loaded
+transport goes in as well and pays for its passengers too, as the [1.001
+patch](https://cnc.fandom.com/wiki/Grinder_(Yuri%27s_Revenge)) made it.
+Aircraft cannot be sent in. A unit with no `Soylent`, or a value of
+zero, pays `RefundPercent` of its `Cost`, as ModEnc describes. Every
+ground type a player can train in the installed rules has its own value.
+The entry plays `GrinderGrinding` from the sound data. None of this has
+been compared with the original game.
 
 A bio reactor (`InfantryAbsorb=yes`, YAPOWR in the installed rules)
 takes own infantry through the same entry order, up to its

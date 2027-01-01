@@ -262,7 +262,7 @@ impl Sim {
     }
 
     /// Whether `u` may walk into `b` for a support effect: an own ground
-    /// unit with no passengers for a grinder, in a match that has one.
+    /// unit for a grinder, an own soldier for a reactor with room.
     pub fn can_enter_support(&self, u: &crate::Unit, b: &crate::Building) -> bool {
         if b.hp <= 0 || u.hp <= 0 || u.owner != b.owner || u.master().is_some() {
             return false;
@@ -271,8 +271,7 @@ impl Sim {
             return matches!(
                 u.loco,
                 crate::terrain::Loco::Foot | crate::terrain::Loco::Track
-            ) && !u.walking_out()
-                && self.passengers(u.id).is_empty();
+            ) && !u.walking_out();
         }
         if let Some(r) = self.support.reactors.get(&b.kind) {
             return u.loco == crate::terrain::Loco::Foot
@@ -414,13 +413,11 @@ impl Sim {
             }
             if self.support.grinders.contains(&host.kind) {
                 let unit = self.take_inside(i);
-                let value = self
-                    .support
-                    .soylent
-                    .get(&unit.kind)
-                    .copied()
-                    .unwrap_or(0)
-                    .max(0);
+                let riders = self.take_passengers(id);
+                let value = std::iter::once(&unit)
+                    .chain(&riders)
+                    .filter_map(|u| self.support.soylent.get(&u.kind))
+                    .sum();
                 let economy = self.economies.entry(unit.owner).or_default();
                 economy.add_credits(value);
                 let total = economy.credits;

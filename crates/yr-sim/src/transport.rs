@@ -732,7 +732,7 @@ impl Sim {
         }
     }
 
-    fn take_passengers(&mut self, id: u32) -> Vec<Unit> {
+    pub(crate) fn take_passengers(&mut self, id: u32) -> Vec<Unit> {
         self.transports.cancel_unload(id);
         self.cancel_boarders(id);
         self.transports.inside.remove(&id).unwrap_or_default()

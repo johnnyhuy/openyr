@@ -503,12 +503,11 @@ fn infantry_pays_too_but_an_enemy_unit_and_an_unconfigured_match_do_not_grind() 
 }
 
 #[test]
-fn a_loaded_transport_is_refused_and_a_flying_unit_cannot_be_ground() {
+fn a_loaded_transport_pays_for_its_passengers_and_aircraft_cannot_be_ground() {
     let mut sim = grinder_scene(true);
     let carrier = ground_unit(&mut sim, 1, Loco::Track, (3, 4), OWNER_PLAYER);
     let rider = ground_unit(&mut sim, 2, Loco::Foot, (2, 4), OWNER_PLAYER);
-    // Put the rider inside the carrier through the transport table directly:
-    // a loaded carrier must keep both.
+    // Put the rider inside the carrier through the transport table directly.
     sim.transports.inside.insert(
         carrier,
         vec![sim.units.iter().find(|u| u.id == rider).unwrap().clone()],
@@ -521,8 +520,15 @@ fn a_loaded_transport_is_refused_and_a_flying_unit_cannot_be_ground() {
     for _ in 0..10 {
         sim.step(&[]);
     }
-    assert_eq!(sim.units().len(), 1, "loaded carrier stays");
-    assert_eq!(sim.credits(), 0);
+    assert!(sim.units().is_empty() && sim.passengers(carrier).is_empty());
+    assert_eq!(sim.credits(), 350, "the tank and the soldier inside");
+    assert_eq!(
+        sim.drain_events()
+            .iter()
+            .filter(|e| matches!(e, Event::Ground { value: 350, .. }))
+            .count(),
+        1
+    );
 
     let flyer = ground_unit(&mut sim, 1, Loco::Fly, (3, 4), OWNER_PLAYER);
     sim.step(&[Command::EnterBuilding {

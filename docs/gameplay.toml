@@ -6539,12 +6539,20 @@ target = "yr-sim --lib"
 test = "trained_infantry_also_walks_out_of_the_vats_for_free"
 
 [[scenario]]
-scope = "An own ground unit sent into a grinder is destroyed for its Soylent in new matches, and a loaded transport is refused"
+scope = "An own ground unit sent into a grinder is destroyed for its Soylent in new matches"
 state = "implemented"
 issue = 1847
 groups = ["save-load", "determinism"]
 target = "yr-sim --lib"
 test = "a_tank_sent_into_the_grinder_is_gone_and_pays_its_soylent"
+
+[[scenario]]
+scope = "A loaded transport is ground with everyone inside and pays for them too, as the 1.001 patch notes describe. Aircraft are refused"
+state = "implemented"
+issue = 1847
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_loaded_transport_pays_for_its_passengers_and_aircraft_cannot_be_ground"
 
 [[scenario]]
 scope = "Each own soldier inside a bio reactor adds ExtraPower up to Passengers, and can walk out again in new matches"

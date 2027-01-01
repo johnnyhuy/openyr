@@ -543,7 +543,8 @@ pub enum Event {
         id: u32,
         kind: u16,
     },
-    /// A unit was ground at `building` for `value` credits.
+    /// A unit and everyone it carried were ground at `building` for `value`
+    /// credits together.
     Ground {
         id: u32,
         kind: u16,
