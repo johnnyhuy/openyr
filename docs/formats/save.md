@@ -52,23 +52,29 @@ Short Game, the native speed enum and optional `mobile_start` and
 yard uses the vehicle's existing target and route fields. Selection and
 pending mouse clicks stay local to the window.
 
-The optional number `roster` says which list of vehicles the match offers
-(#1814). New matches write 1. Without it the match has the list from before
-#1814, and it stays absent when the save is written again. The list sets the
-kind number of every unit and is part of the setup key, so the loader reads
-it first and rebuilds that list. It makes no extra attempt for either list.
-Versions 1 to 3 have no configuration and always mean the first list. A new
-match therefore writes version 4 or 5 even with every other setting at its
-version 3 value. A number above 1 is refused as a newer save, and an OpenYR
-from before #1814 refuses the field.
+The optional number `roster` says which list of units the match offers
+(#1814). New matches write 2, which adds four infantry types after the seven
+vehicles of roster 1. Without `roster` the match has the list from before
+#1814, and it stays absent when the save is written again. Roster 1 stays 1
+when written again. The list sets the kind number of every unit and is part
+of the setup key, so the loader reads it first and rebuilds that list. It
+makes no extra attempt for any other list. Versions 1 to 3 have no
+configuration and always mean the first list. A new match therefore writes
+version 4 or 5 even with every other setting at its version 3 value. A number
+above 2 is refused as a newer save, and an OpenYR from before #1814 refuses
+the field.
 
-The tests build a match of each older kind with the current code and the first
-list, then save and load it. The review of #1814 also loaded 156 real saves
-from commit `489d2c3f`, for Germany, Russia and Yuri, with one and two
-computers, both starts, and an add-on vehicle or none. Each kept its key and
-vehicles. Each also kept its bytes, apart from matches older than transports,
-which gain the transport rules on loading as they did before #1814. Those saves
-hold game data, so they are not in the repository.
+`PrerequisiteOverride` is omitted from serialized sidebar definitions when
+empty, so older matches without an override keep their setup key unchanged.
+
+The tests build a match of each older kind with the current code and both
+earlier lists (0 and 1), then save and load it with unchanged setup keys and
+bytes. The review of #1814 part 1 also loaded 156 real saves from commit
+`489d2c3f`, for Germany, Russia and Yuri, with one and two computers, both
+starts, and an add-on vehicle or none. Each kept its key and vehicles. Each
+also kept its bytes, apart from matches older than transports, which gain the
+transport rules on loading as they did before #1814. Those saves hold game
+data, so they are not in the repository.
 
 New mobile skirmishes set the flag (#935). An omitted flag selects the
 prebuilt setup and remains omitted when written again. A computer waiting

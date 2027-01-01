@@ -516,6 +516,85 @@ drawn with its turret model although they set `Turret=no`. The elite
 `EliteSecondary` it names has no ordinary secondary, so an elite one fires
 its usual gun.
 
+## The infantry list (#1814)
+
+Each side starts with three infantry types in fixed slots, followed by its
+engineer when field rules are on. Roster 2 adds four more infantry types
+after the roster-1 vehicles, so every slot of rosters 0 and 1 keeps its
+number.
+
+| Infantry | Countries | Needs | TechLevel | Cost | Limit |
+| --- | --- | --- | ---: | ---: | ---: |
+| Tanya `TANY` | the five Allied countries | `GAPILE`, `GATECH` | 9 | 1500 | 1 |
+| SEAL `GHOST`, image `SEAL` | the five Allied countries | `GAPILE`, `RADAR` | 9 | 1000 | none |
+| Boris `BORIS` | the four Soviet countries | `NAHAND`, `NATECH` | 9 | 1500 | 1 |
+| Virus `VIRUS` | Yuri | `YABRCK`, `RADAR` | 1 | 700 | none |
+
+The values come from the installed `rulesmd.ini`, read on 1 January 2027.
+OpenYR names the four types and reads `Owner`, `RequiredHouses`,
+`ForbiddenHouses`, `TechLevel`, `Prerequisite`, `PrerequisiteOverride`,
+`Cost` and `BuildLimit` from the rules in use. A map or an add-on can change
+or withdraw any of them. If an earlier slot (such as an add-on specialist
+slot) already lists one of them, it keeps that slot and appears once.
+
+`GHOST` sets `PrerequisiteOverride=CAWA2A,CAWA2B,CAWA2C,CAWA2D`. Public
+modding descriptions (and the comment in `rulesmd.ini`) state that owning
+any one building listed in `PrerequisiteOverride` satisfies the unit's
+prerequisites in place of `Prerequisite`. OpenYR honours this when checking
+prerequisites while still requiring a live barracks to train infantry.
+
+Tanya and Boris carry `BuildLimit=1`, so a second one cannot be queued while
+one is queued or alive, and opens again once she or he dies. Both set
+`Crushable=no`, so enemy crusher vehicles cannot run them over, whereas the
+SEAL sets `Crushable=yes` and Virus uses the default crushable behaviour.
+All four gain veteran and elite ranks and switch to their elite primary
+weapons (`DoublePistolsE`, `MP5E`, `AKME`, `VirusgunE`).
+
+OpenYR plays `Ready`, `Walk`, `Idle1`, `Idle2`, `FireUp`, `Die1` and `Die2`
+from each type's `Sequence=` in `artmd.ini`, including Boris's shifted layout
+(`Idle2` of 20 frames, `Die1` at 139, `Die2` at 154, `FireUp` at 169) and
+Virus's `GenericMDSequence` (`FireUp` at 204). Firing points read
+`PrimaryFireFLH` (`100,0,100` for Tanya, SEAL and Boris; `80,0,85` for
+Virus). `FireUp=3` and `FireUp=5` in `artmd.ini` are not used as pre-fire
+delays. Prone and crawling sequences (`Crawl`, `Prone`, `FireProne`, `Down`,
+`Up`) are not wired to simulation state yet, so no infantry crawls and
+Boris's `Crawls=no` is naturally respected.
+
+All four can board ordinary infantry transports (`HTK`) and the Allied IFV
+(`FV`). Tanya, the SEAL and Boris set `IFVMode=4`, which selects `FV`
+`Weapon5=CRMP5` (125 damage, ROF 10, range 7, `HollowPoint3`, `SealAttack`)
+and turret index 1 (`FVTUR1`). Virus sets `IFVMode=14`, which selects
+`Weapon15=CRVirusGun` (125 damage, ROF 80, range 12, `Virus`, `VirusAttack`)
+and turret index 3 (`FVTUR3`). Both match the installed `FV` rules today.
+
+The computer does not build these four types. Its offered builds, produced
+units and random draws remain unchanged across rosters 0, 1 and 2.
+
+Several rules features on these four units remain unimplemented and harmless
+today. None of this has been compared with a running copy of the original
+game.
+
+- Placing charges (`C4=yes`, `Secondary=Sapper`) on Tanya and the SEAL is
+  missing. Neither fires `Sapper` as a ranged gun. Ordered to attack a tank
+  or building, they fire their primary gun (`DoublePistols` deals 0 damage
+  to heavy armour and 1 to steel; `MP5` deals 1 damage to both).
+- Swimming (`SpeedType=Amphibious`) on Tanya and the SEAL is missing. They
+  walk on land and stop at the edge of water without entering water cells.
+- Boris's airstrike (`Secondary=Flare`, `AirstrikeTeam=2`, `BPLN`) is
+  missing. He never fires `Flare` as a gun and never plays
+  `BorisAirstrikeVoice`. Ordered to attack a building, he fires `AKM` for 0
+  damage against steel and concrete.
+- The poison gas cloud spawned by Virus victims (`VIRUSD`
+  `SpawnsParticle=VirusCloud1`, `NumParticles=3`) is missing. Lethal shots
+  play the `VIRUSD` death clip (`InfDeath=8`), without spawning clouds.
+- Unconditional `SelfHealing=yes` (#1799) on Tanya and Boris is missing,
+  though elite `SELF_HEAL` works once promoted.
+- Psionic immunities (`ImmuneToPsionics=yes` on Tanya and Boris,
+  `ImmuneToPsionicWeapons=no` on Boris) are not parsed yet. Mind control
+  itself is unimplemented in OpenYR, so Yuri Prime cannot take control of
+  Tanya today; `SuperMindControl` lands as 1 damage and leaves her owner
+  unchanged.
+
 ```sh
 cargo test -p yr-app --lib roster -- --nocapture
 cargo test -p yr-app --bin openyr ownership::roster -- --nocapture

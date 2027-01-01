@@ -1997,6 +1997,108 @@ issue = 1814
 groups = ["rendering"]
 
 [[scenario]]
+scope = "Changed rules can alter or withdraw an infantry type that roster 2 adds"
+state = "implemented"
+issue = 1814
+groups = ["replay"]
+target = "yr-app --lib"
+test = "changed_rules_can_withdraw_or_alter_an_added_infantry"
+
+[[scenario]]
+scope = "An earlier slot for an added infantry type keeps its place and appears once"
+state = "implemented"
+issue = 1814
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "an_earlier_slot_for_an_added_infantry_keeps_its_place_and_appears_once"
+
+[[scenario]]
+scope = "Owning any building listed in PrerequisiteOverride opens a slot without its ordinary Prerequisite while still needing a factory"
+state = "implemented"
+issue = 1814
+evidence = "docs/formats/skirmish-setup.md"
+groups = ["replay"]
+target = "yr-app --lib"
+test = "prerequisite_override_opens_a_slot_with_any_listed_building"
+
+[[scenario]]
+scope = "The installed rules give each of the ten countries its added infantry with the cost, name, build limit, icon and prerequisites they name"
+state = "implemented"
+issue = 1814
+evidence = "docs/formats/skirmish-setup.md"
+groups = ["replay"]
+target = "yr-app --lib"
+test = "installed_rules_offer_the_four_infantry_with_icons_limits_and_prerequisites"
+
+[[scenario]]
+scope = "The firing point of Tanya, SEAL, Boris and Virus follows PrimaryFireFLH in artmd.ini. FireUp delay is not used"
+state = "approximate"
+issue = 1814
+evidence = "docs/formats/skirmish-setup.md"
+groups = ["rendering", "combat"]
+target = "yr-app --lib"
+test = "installed_infantry_firing_points_follow_primary_fire_flh"
+
+[[scenario]]
+scope = "An Allied country builds Tanya with BuildLimit=1, shoots infantry without firing Sapper, ranks up, rides an IFV in mode 4, resists crushing and keeps her owner against Yuri Prime. Not compared with the original"
+state = "approximate"
+issue = 1814
+evidence = "docs/formats/skirmish-setup.md"
+groups = ["combat", "audio", "movement", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_tanya_is_built_walks_fires_ranks_and_rides"
+
+[[scenario]]
+scope = "An Allied country builds a SEAL without firing Sapper, ranks up, rides an IFV in mode 4, stops at water and is crushed by a tank. Not compared with the original"
+state = "approximate"
+issue = 1814
+evidence = "docs/formats/skirmish-setup.md"
+groups = ["combat", "audio", "movement", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_seal_is_built_walks_fires_ranks_rides_and_is_crushed"
+
+[[scenario]]
+scope = "A Soviet country builds Boris with BuildLimit=1, shoots without firing Flare, ranks up, rides a transport and an IFV in mode 4 and resists crushing. Not compared with the original"
+state = "approximate"
+issue = 1814
+evidence = "docs/formats/skirmish-setup.md"
+groups = ["combat", "audio", "movement", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_boris_is_built_walks_fires_ranks_and_rides"
+
+[[scenario]]
+scope = "Yuri builds a Virus that fires Virusgun and VirusgunE with InfDeath=8, rides a transport and an IFV in mode 14 and is crushed by a tank. Not compared with the original"
+state = "approximate"
+issue = 1814
+evidence = "docs/formats/skirmish-setup.md"
+groups = ["combat", "audio", "movement", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_virus_is_built_walks_fires_ranks_and_rides"
+
+[[scenario]]
+scope = "Standing, walking, both idles, standing fire and both deaths of Tanya, SEAL, Boris and Virus match their retail SHP canvases"
+state = "approximate"
+issue = 1814
+evidence = "docs/formats/skirmish-setup.md"
+groups = ["animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "retail_infantry_sequences_match_source_canvases"
+
+[[scenario]]
+scope = "The infantry sidebar tab lists the added roster-2 infantry after the side's earlier slots for all ten countries"
+state = "implemented"
+issue = 1814
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "retail_infantry_tab_draws_every_slot_and_its_prerequisites"
+
+[[scenario]]
+scope = "C4 charges for Tanya and the SEAL, amphibious swimming, Boris airstrikes, Virus victim gas clouds, prone crawling and psionic immunities"
+state = "missing"
+issue = 1814
+groups = ["combat", "movement", "animation"]
+
+[[scenario]]
 scope = "A computer in a new match builds defences up to the count for the middle difficulty and keeps its power on. When it starts and how it pays are OpenYR choices"
 state = "approximate"
 issue = 1813
