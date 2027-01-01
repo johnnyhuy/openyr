@@ -2002,6 +2002,55 @@ the load (#1585). Ctrl+H resumes automatic gathering. A full miner goes to
 a refinery first. These are OpenYR input rules. The original timing and
 behaviour during unloading have not been measured.
 
+## Reachable ore in new matches (#1830)
+
+Nobody has measured how the original game chooses among ore a harvester
+cannot reach. The rule in this section is an OpenYR choice.
+
+In a new match a harvester that looks for ore takes the nearest it has a way
+to. Nearest means what it meant before, a straight line with the same ties,
+so a match where every patch can be reached plays exactly as it did. The rule
+covers new harvesters, ones that have just unloaded and ones whose patch has
+run out, on both sides, and the slaves of a Slave Miner. Only ground and
+buildings count. Other units in the way do not.
+
+It checks the way again on every tick while it drives, so a harvester whose
+way closes turns to other ore. That goes for ore named by an order as well.
+The check is a lookup in the map of connected areas (#1828).
+
+A player's harvester uses the real map too. It always drove out to ore its
+player had not seen, and with only known ground to go by it stood still at
+the base on three of ten installed maps, or for good beside a building nobody
+had seen. An order still takes only ore the player can see, and says nothing
+about buildings in the way that the player has not seen.
+
+With no ore in reach a harvester takes any load home and waits. After 150
+ticks it looks again, and it looks at once when it is told to harvest. A
+harvester that was stopped stays stopped.
+
+New matches store a boolean for this rule, with its own tag in the hash. A
+save without it chooses ore by distance alone and keeps its bytes and hash,
+and a restart keeps the saved rule. A wait of 1 to 150 ticks is only valid on
+a harvester in a save with the rule.
+
+These are the credits that harvesters brought in on ten installed maps in
+9,000 ticks. Two computers played beside an idle player, with three seeds for
+each map.
+
+| Map | By distance | By reach |
+| --- | ---: | ---: |
+| INVASION | 8,000 | 14,000 |
+| AMAZON | 13,500 | 21,000 |
+| XMP26S6 | 28,500 | 32,500 |
+| The other seven | 140,625 | 140,625 |
+
+A player with no opponent, who sent the first harvester out and did nothing
+else, earned 38,650 on the ten maps together, the same on each map with and
+without the rule. A tick of the EB1 match took 38 microseconds on average with
+the rule and 37 without. The ignored tests in
+`crates/yr-app/src/session/idle_miners/measure_reachable.rs` print these
+numbers.
+
 ## Superweapons
 
 `Rules::load` registers superweapons from `[SuperWeaponTypes]`, then any

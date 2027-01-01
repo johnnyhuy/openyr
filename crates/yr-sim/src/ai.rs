@@ -534,6 +534,13 @@ impl SkirmishAi {
         if idle.is_empty() {
             return;
         }
+        if sim.uses_reachable_ore() {
+            // The harvest loop itself finds ore that can be reached.
+            for i in idle {
+                sim.order_harvest(sim.units[i].id, None, PlayerSight::Current);
+            }
+            return;
+        }
         let starts: Vec<(u16, u16)> = idle
             .iter()
             .map(|&i| crate::garrison::cell(&sim.units[i]))

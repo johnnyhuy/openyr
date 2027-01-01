@@ -901,6 +901,7 @@ pub struct SetupMode {
     stuck_structures: bool,
     prism_support: bool,
     tesla_charge: bool,
+    reachable_ore: bool,
     force_shield: bool,
     walk_out: bool,
     roll_out: bool,
@@ -931,6 +932,7 @@ impl From<MatchRules> for SetupMode {
             stuck_structures: true,
             prism_support: true,
             tesla_charge: true,
+            reachable_ore: true,
             force_shield: true,
             walk_out: true,
             roll_out: true,
@@ -1016,6 +1018,7 @@ pub(crate) fn load_with_setup(
         stuck_structures: mode.stuck_structures,
         prism_support: mode.prism_support,
         tesla_charge: mode.tesla_charge,
+        reachable_ore: mode.reachable_ore,
         force_shield: mode.force_shield,
         walk_out: mode.walk_out,
         roll_out: mode.roll_out,
@@ -1208,6 +1211,7 @@ pub fn setup(
             stuck_structures: true,
             prism_support: true,
             tesla_charge: true,
+            reachable_ore: true,
             force_shield: true,
             walk_out: true,
             roll_out: true,
@@ -1319,6 +1323,7 @@ struct MatchSetup<'a> {
     stuck_structures: bool,
     prism_support: bool,
     tesla_charge: bool,
+    reachable_ore: bool,
     force_shield: bool,
     walk_out: bool,
     roll_out: bool,
@@ -1361,6 +1366,7 @@ fn setup_profile(
         stuck_structures,
         prism_support,
         tesla_charge,
+        reachable_ore,
         force_shield,
         walk_out,
         roll_out,
@@ -1838,6 +1844,11 @@ fn setup_profile(
                 controller.set_idle_miners(true);
             }
             install_computers(&mut sim, &controllers)?;
+        }
+        // Older matches chose ore by distance alone, even when a nearer
+        // patch could not be reached.
+        if reachable_ore {
+            sim.enable_reachable_ore();
         }
         // Older matches left a finished structure waiting forever without room.
         if stuck_structures && !controllers.is_empty() {
@@ -2849,6 +2860,7 @@ impl Session {
                 stuck_structures: self.sim.gives_up_stuck_structures(),
                 prism_support: self.sim.lends_prism_support(),
                 tesla_charge: self.sim.charges_coils(),
+                reachable_ore: self.sim.uses_reachable_ore(),
                 force_shield: self.sim.force_shield_enabled(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
                 roll_out: self
@@ -4399,6 +4411,53 @@ pub(crate) mod save_tests {
             keys.push((session.setup_hash, session.kinds.clone()));
         }
         assert_eq!(keys[0], keys[2]);
+    }
+
+    #[test]
+    fn reachable_ore_leaves_the_setup_key_alone_and_restart_keeps_it() {
+        assert!(SetupMode::from(MatchRules::Current).reachable_ore);
+        let load = |reachable_ore| {
+            let mode = SetupMode {
+                reachable_ore,
+                ..MatchRules::Current.into()
+            };
+            let directory = crate::retail_directory();
+            if !directory.is_dir() {
+                return None;
+            }
+            Some(
+                load_with_setup(
+                    || AssetFs::open(&directory).map_err(|e| e.to_string()),
+                    "EB1.MMX",
+                    11,
+                    StartOptions::default(),
+                    MatchConfig::default(),
+                    mode,
+                    &|| false,
+                )
+                .unwrap()
+                .session,
+            )
+        };
+        let (Some(mut current), Some(mut older)) = (load(true), load(false)) else {
+            eprintln!("skip: retail install not present");
+            return;
+        };
+        assert!(current.sim.uses_reachable_ore());
+        assert!(!older.sim.uses_reachable_ore());
+        assert_eq!(current.setup_hash, older.setup_hash);
+        for _ in 0..60 {
+            current.step(&[]);
+            older.step(&[]);
+        }
+        let saved = crate::snapshot::encode(&current).unwrap();
+        assert!(String::from_utf8_lossy(&saved).contains("\"reachable_ore\":true"));
+        let older_saved = crate::snapshot::encode(&older).unwrap();
+        assert!(!String::from_utf8_lossy(&older_saved).contains("reachable_ore"));
+        crate::snapshot::restore(&mut older, &saved).unwrap();
+        assert!(older.sim.uses_reachable_ore());
+        assert!(older.restart_mode().reachable_ore);
+        assert_eq!(crate::snapshot::encode(&older).unwrap(), saved);
     }
 
     #[test]

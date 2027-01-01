@@ -590,6 +590,9 @@ enum Harvest {
     Loading(u32),
     ToRefinery(u16, u16),
     Unloading(u32),
+    /// No ore this gatherer can reach. The number counts down to the
+    /// next look, so a waiting gatherer does not search every tick.
+    Waiting(u32),
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -841,6 +844,10 @@ pub struct Sim {
     /// Saves without this table keep the earlier waypoint and turning rules.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     vehicle_turn_rates: Option<movement::VehicleTiming>,
+    /// Saves without this flag pick ore by distance alone, even when a
+    /// nearer patch cannot be reached.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    reachable_ore: bool,
     #[serde(default, skip_serializing_if = "garrison::Garrisons::empty")]
     garrisons: garrison::Garrisons,
     #[serde(default, skip_serializing_if = "engineer::Engineers::empty")]
@@ -941,6 +948,7 @@ impl Sim {
             repairs: Default::default(),
             exploration: None,
             vehicle_turn_rates: None,
+            reachable_ore: false,
             garrisons: Default::default(),
             engineers: Default::default(),
             transports: Default::default(),
@@ -1618,6 +1626,35 @@ impl Sim {
         best.map(|(_, id)| id)
     }
 
+    /// The ore this gatherer heads for, `chosen` as long as it can be
+    /// worked. With the reachable rule that means a way there is open too,
+    /// on the real map for a player as well. Movement uses that map, so a
+    /// gatherer sent by what its owner knows could stand still for good.
+    fn ore_for(
+        &mut self,
+        grid: &mut TerrainGrid,
+        i: usize,
+        from: (u16, u16),
+        chosen: (u16, u16),
+    ) -> Option<(u16, u16, terrain::Overlay)> {
+        let kept = (grid.cell(chosen.0, chosen.1).filter(|c| c.resource != 0))
+            .map(|c| (chosen.0, chosen.1, c.overlay));
+        if !self.reachable_ore {
+            return kept.or_else(|| grid.nearest_resource(from));
+        }
+        // Route checks read the grid from its usual place.
+        self.terrain = Some(std::mem::replace(grid, TerrainGrid::new(0, 0, 0, 0)));
+        let (routes, unit) = (self.routes(), &self.units[i]);
+        let open = |cell| routes.can_harvest_at(unit, cell);
+        let ore = kept.filter(|&(x, y, _)| open((x, y))).or_else(|| {
+            let grid = self.terrain.as_ref()?;
+            grid.nearest_resource_where(from, open)
+        });
+        drop(routes);
+        *grid = self.terrain.take().unwrap();
+        ore
+    }
+
     /// Harvester state machine (runs before movement): pick ore, drive,
     /// load bails, return to a refinery, unload into credits.
     fn harvest_phase(&mut self, grid: &mut TerrainGrid) {
@@ -1634,15 +1671,15 @@ impl Sim {
             );
             match self.units[i].harvest {
                 Harvest::Idle => {}
-                Harvest::ToOre(tx, ty) => {
-                    let target = if (tx, ty) == (u16::MAX, u16::MAX)
-                        || grid.cell(tx, ty).is_none_or(|c| c.resource == 0)
-                    {
-                        grid.nearest_resource(cell)
+                Harvest::Waiting(left) => {
+                    self.units[i].harvest = if left > 1 {
+                        Harvest::Waiting(left - 1)
                     } else {
-                        grid.cell(tx, ty).map(|c| (tx, ty, c.overlay))
+                        Harvest::ToOre(u16::MAX, u16::MAX)
                     };
-                    match target {
+                }
+                Harvest::ToOre(tx, ty) => {
+                    match self.ore_for(grid, i, cell, (tx, ty)) {
                         Some((ox, oy, _)) => {
                             if (ox, oy) != (tx, ty) {
                                 garrison::stop_entry(&mut self.units[i]);
@@ -1662,15 +1699,19 @@ impl Sim {
                         None => {
                             // An exhausted deposit must not leave a route to empty ground.
                             garrison::stop_entry(&mut self.units[i]);
+                            let mut dock = None;
                             if self.units[i].bails > 0 {
                                 self.units[i].refinery = None;
-                                if let Some(rc) = self.choose_dock(i) {
-                                    self.units[i].harvest = Harvest::ToRefinery(rc.0, rc.1);
-                                } else {
-                                    self.units[i].finish_harvest();
-                                }
+                                dock = self.choose_dock(i);
+                            }
+                            if let Some(rc) = dock {
+                                self.units[i].harvest = Harvest::ToRefinery(rc.0, rc.1);
                             } else {
                                 self.units[i].finish_harvest();
+                                if self.reachable_ore {
+                                    self.units[i].harvest =
+                                        Harvest::Waiting(harvest::ORE_WAIT_TICKS);
+                                }
                             }
                         }
                     }

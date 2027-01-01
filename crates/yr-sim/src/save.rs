@@ -101,6 +101,7 @@ impl Sim {
         }
         setup.force_shield = Default::default();
         setup.build_limits = Default::default();
+        setup.reachable_ore = false;
         for unit in &mut setup.units {
             unit.rack = None;
             unit.burst = None;
@@ -483,11 +484,19 @@ impl Sim {
             if u.capacity > 0 {
                 require(u.bails <= u.capacity, "too many carried bails")?;
             }
+            if let crate::Harvest::Waiting(left) = u.harvest {
+                require(
+                    self.reachable_ore
+                        && u.role == crate::Role::Harvester
+                        && (1..=crate::harvest::ORE_WAIT_TICKS).contains(&left),
+                    "invalid wait for reachable ore",
+                )?;
+            }
             if let Some((x, y)) = u.resume_ore {
                 let active = match u.harvest {
                     crate::Harvest::ToOre(..) | crate::Harvest::Loading(_) => true,
                     crate::Harvest::ToRefinery(..) | crate::Harvest::Unloading(_) => u.bails > 0,
-                    crate::Harvest::Idle => false,
+                    crate::Harvest::Idle | crate::Harvest::Waiting(_) => false,
                 };
                 require(
                     u.role == crate::Role::Harvester

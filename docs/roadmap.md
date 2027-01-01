@@ -3721,6 +3721,14 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Yuri's miner vehicle cannot gather as a vehicle, so it is left
       standing and its refinery earns through slaves. The interval has
       not been compared with the original (`docs/formats/ai.md`).
+- [x] Send every harvester to ore it can reach in new matches (#1830).
+      The pick keeps the old distance order and skips only ore that
+      cannot be reached, for player and computer harvesters and for
+      slaves. A harvester whose way closes turns to other ore. With none
+      in reach it takes any load home, waits 150 ticks and looks again.
+      Older saves keep their bytes and hashes. How the original game
+      chooses in this case has not been measured, so the rule is an
+      OpenYR choice (`docs/formats/rules.md`).
 - [ ] Give a Yuri computer the Psychic Tower and the Tank Bunker once they
       work. It builds Gattling Cannons for now (#1813).
 - [ ] Let a computer build walls in place of a gun and send units home to

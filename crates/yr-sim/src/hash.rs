@@ -197,6 +197,10 @@ pub(crate) fn unit(h: &mut Hasher, u: &crate::Unit) {
             h.write_u64(4);
             h.write_u64(u64::from(t));
         }
+        crate::Harvest::Waiting(t) => {
+            h.write_u64(5);
+            h.write_u64(u64::from(t));
+        }
     }
     if let Some((x, y)) = u.resume_ore {
         h.write_u64(0x4f5245);
@@ -419,6 +423,9 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     }
     if sim.uses_nearest_refinery() {
         h.write_u64(u64::from_be_bytes(*b"REFNEAR1"));
+    }
+    if sim.uses_reachable_ore() {
+        h.write_u64(u64::from_be_bytes(*b"REACHORE"));
     }
     if let Some(kinds) = sim.turret_kinds() {
         h.write_u64(u64::from_be_bytes(*b"TURRETS1"));

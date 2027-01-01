@@ -589,6 +589,12 @@ Returning or unloading still requires cargo. An idle miner cannot carry
 this field. When ore exhaustion or refinery loss ends the trip, the
 gathering loop clears the choice. The save layout and hash are unchanged.
 
+Before #1840 a miner that went idle this way kept the choice, so the match
+could not be saved, and it returned to that cell once it was sent out again.
+An older match that gets there now plays on a little differently, because the
+miner picks the nearest ore instead. With reachable ore (#1830) a computer
+names no cell, and only an order to a miner with a load sets the field.
+
 The cell contributes to the state hash only when present. Saves without a
 queued deposit omit the field. Older readers can reject a save containing
 the new field.
