@@ -6473,6 +6473,8 @@ scope = "Radiation fields left by Demolition Truck Demobomb (RadLevel=100)"
 state = "missing"
 issue = 1814
 groups = ["combat", "rendering"]
+
+[[scenario]]
 scope = "An ore purifier adds PurifierBonus once to each delivery of its owner in new matches, and nothing while its Powered grid is down"
 state = "implemented"
 issue = 1847
