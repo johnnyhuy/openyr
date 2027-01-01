@@ -1508,7 +1508,8 @@ pub(crate) fn attack_quarry(
         };
         engaged = true;
         let unit = &mut sim.units[index];
-        unit.kept = turns.then_some(target);
+        // A vehicle that has just changed sides can find itself here.
+        unit.kept = turns.then_some(target).filter(|&t| t != unit.id);
         if unit.attack == Some(target) {
             continue;
         }

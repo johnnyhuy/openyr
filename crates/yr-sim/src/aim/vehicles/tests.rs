@@ -970,8 +970,50 @@ fn a_computer_team_gives_up_an_occupied_house() {
     r.s.garrisons.inside.insert(id, vec![soldier]);
     assert_eq!(r.s.building_controller(&r.s.buildings[0]), OWNER_ENEMY);
     r.s.units[0].attack = Some(id);
+    r.s.units[0].kept = Some(id);
+    assert_eq!(r.s.kept_target(&r.s.units[0]), Some(id));
     crate::ai::attack_quarry(&mut r.s, &[1], 1, &[], |o| o == OWNER_ENEMY);
     assert_ne!(r.s.units[0].attack, Some(id));
+}
+
+#[test]
+fn a_computer_team_forgets_its_choice_with_the_order() {
+    let mut r = two_targets("", HUNTER);
+    assert_eq!(team_tick(&mut r, [5, 3]), (Some(3), vec![]));
+    assert_eq!(r.s.units[0].kept, Some(3));
+    // Sent away before it fired, it has no choice to save any more.
+    let away = [r.go(1, (16, 17))];
+    r.step(&away);
+    assert_eq!((r.s.units[0].attack, r.s.units[0].kept), (None, None));
+    // It meets the same target again by itself, and a nearer one turns up.
+    r.step(&[Command::Attack { id: 1, target: 3 }]);
+    assert_eq!(team_tick(&mut r, [2, 5]).0, Some(2));
+}
+
+#[test]
+fn a_vehicle_that_changes_sides_can_still_be_saved() {
+    // The team may take the vehicle itself for a rival then.
+    let mut r = Range::new("", HUNTER, 0, true);
+    r.step(&[Command::AssignOwner {
+        id: 1,
+        owner: OWNER_ENEMY,
+    }]);
+    crate::ai::attack_quarry(&mut r.s, &[1], 1, &[], |o| o == OWNER_ENEMY);
+    assert_eq!(r.s.units[0].attack, Some(1));
+    assert!(r.s.save_bytes().is_ok());
+    for _ in 0..30 {
+        r.step(&[]);
+    }
+}
+
+#[test]
+fn the_key_of_a_setup_leaves_out_what_a_team_chose() {
+    let mut r = two_targets("", HUNTER);
+    assert_eq!(team_tick(&mut r, [5, 3]), (Some(3), vec![]));
+    assert!(r.s.units[0].kept.is_some());
+    let key = r.s.setup_fingerprint_bytes().unwrap();
+    r.s.units[0].kept = None;
+    assert_eq!(r.s.setup_fingerprint_bytes().unwrap(), key);
 }
 
 #[test]
@@ -986,6 +1028,14 @@ fn whatever_drives_or_sails_turns_its_gun() {
         r.s.units[0].loco = loco;
         let foe = r.foe(EAST);
         assert_eq!(r.first_shot(&foe), Some(tick), "{loco:?}");
+    }
+    // A turret turns alone, at sea as well.
+    for loco in [Loco::Track, Loco::Ship] {
+        let mut r = Range::new("", TANK, 0, true);
+        r.s.units[0].loco = loco;
+        let foe = r.foe(EAST);
+        assert_eq!(r.first_shot(&foe), Some(12), "{loco:?}");
+        assert_eq!(r.pose(), (0, 60), "{loco:?}");
     }
 }
 

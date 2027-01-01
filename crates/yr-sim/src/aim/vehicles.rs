@@ -132,6 +132,13 @@ impl Sim {
         u.attack.filter(|_| waits || u.mid_salvo())
     }
 
+    /// Any other order ends the choice of the team as well.
+    pub(crate) fn forget_dropped_targets(&mut self) {
+        for u in &mut self.units {
+            u.kept = u.kept.filter(|_| u.kept == u.attack);
+        }
+    }
+
     /// How far away the target of this vehicle is, and the weapon in range
     /// of it, if there is one.
     fn vehicle_target(&self, u: &Unit) -> Option<(Offset, Option<WeaponSpec>)> {

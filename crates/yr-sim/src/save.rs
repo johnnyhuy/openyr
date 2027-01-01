@@ -109,6 +109,7 @@ impl Sim {
             unit.drive_turn = None;
             unit.drive_leg = None;
             unit.turret_aim = None;
+            unit.kept = None;
             unit.refinery = None;
             unit.experience = 0;
             if let Some(weapon) = &mut unit.weapon {

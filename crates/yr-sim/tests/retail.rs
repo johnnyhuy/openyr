@@ -752,6 +752,7 @@ fn the_installed_vehicles_turn_before_they_fire() {
     let rate = |id: &String| rules.techno(id).and_then(|t| u8::try_from(t.rot?).ok());
     base.set_field_timing(kinds.iter().map(|id| rate(id).unwrap_or(0)).collect());
     base.enable_measured_steering();
+    base.enable_yard_turns([]);
     base.configure_turrets(&kinds, &rules);
     // The guns need to turn 60 of the 64. ROT 5 is 5 a tick, ROT 10 is 8 and
     // ROT 40 is 32. The weapons of the last four need no aim.
@@ -844,6 +845,7 @@ fn the_installed_elite_launchers_fire_without_turning() {
     let rate = |id: &String| rules.techno(id).and_then(|t| u8::try_from(t.rot?).ok());
     base.set_field_timing(kinds.iter().map(|id| rate(id).unwrap_or(0)).collect());
     base.enable_measured_steering();
+    base.enable_yard_turns([]);
     base.configure_turrets(&kinds, &rules);
     base.configure_vehicle_aim(&rules);
     let spawn = |sim: &mut Sim, id: &str, x, owner, hp| {

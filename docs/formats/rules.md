@@ -2425,9 +2425,10 @@ other tick got no shot at all in 400 ticks. A script now leaves a vehicle the
 target it chose until the next shot, as long as the vehicle can hit it and
 the same step of the script could choose it. A team sent against structures
 gives up a unit at once. A shot ends the choice whatever the gun or the rank
-is afterwards. A burst or a pair of missiles that has begun goes on first,
-also with a weapon that needs no aim. Between shots such a weapon leaves the
-script free to choose on every tick.
+is afterwards, and so does any other order or the loss of the target. A burst
+or a pair of missiles that has begun goes on first, also with a weapon that
+needs no aim. Between shots such a weapon leaves the script free to choose on
+every tick.
 
 A target can stay ahead of a gun by circling a little faster than the gun
 turns. On a perfect circle at 5.06 units a tick a gun with `ROT=5` waited

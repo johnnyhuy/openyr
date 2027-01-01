@@ -1474,6 +1474,7 @@ impl Sim {
         self.resolve_death_explosions();
         self.force_shield_phase();
         self.refresh_exploration();
+        self.forget_dropped_targets();
         self.tick += 1;
         self.build_limits.invalidate();
     }

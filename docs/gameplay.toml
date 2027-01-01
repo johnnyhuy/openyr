@@ -5506,6 +5506,31 @@ target = "yr-sim --lib"
 test = "a_computer_team_keeps_only_what_its_step_could_choose"
 
 [[scenario]]
+scope = "A computer team's vehicle forgets the target it chose when it gets another order"
+state = "approximate"
+issue = 1784
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_computer_team_forgets_its_choice_with_the_order"
+
+[[scenario]]
+scope = "A vehicle that changes sides while a team sends it to attack can still be saved"
+state = "implemented"
+issue = 1784
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_vehicle_that_changes_sides_can_still_be_saved"
+
+[[scenario]]
+scope = "What a team chose for a vehicle is no part of the key of a setup"
+state = "implemented"
+issue = 1784
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "the_key_of_a_setup_leaves_out_what_a_team_chose"
+
+[[scenario]]
 scope = "Restarting an installed older match does not make its vehicles aim"
 state = "implemented"
 issue = 1784
