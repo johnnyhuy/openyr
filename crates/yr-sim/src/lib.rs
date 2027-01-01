@@ -543,6 +543,13 @@ pub enum Event {
         id: u32,
         kind: u16,
     },
+    /// A unit was ground at building `grinder` for `value` credits.
+    Ground {
+        id: u32,
+        kind: u16,
+        value: i64,
+        total: i64,
+    },
     /// A free copy of a trained soldier left the cloning building `vats`.
     Cloned {
         id: u32,
@@ -1033,6 +1040,7 @@ impl Sim {
             .inside
             .values()
             .chain(self.transports.inside.values())
+            .chain(self.support.inside.values())
             .flatten()
     }
 
@@ -1087,7 +1095,11 @@ impl Sim {
                     building,
                     action,
                 } => self.order_engineer(id, building, action, sight),
-                Command::EnterBuilding { id, building } => self.order_entry(id, building),
+                Command::EnterBuilding { id, building } => {
+                    if !self.order_support_entry(id, building) {
+                        self.order_entry(id, building);
+                    }
+                }
                 Command::Board { id, carrier } => self.order_boarding(id, carrier),
                 Command::Unload { id } => self.unload(id),
                 Command::Evacuate { building } => {
@@ -1604,6 +1616,7 @@ impl Sim {
         self.terrain = terrain;
         self.release_passengers();
         self.admit_infantry();
+        self.admit_support();
         self.admit_passengers();
         self.resolve_engineers(sight);
         self.aim_vehicles(&turrets);

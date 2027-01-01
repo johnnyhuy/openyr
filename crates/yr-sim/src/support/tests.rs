@@ -369,3 +369,147 @@ fn vehicles_are_not_cloned_and_a_fallen_vats_clones_nobody() {
     }
     assert_eq!(sim.units().len(), 1, "only the barracks soldier");
 }
+
+pub(crate) const GRINDER_RULES: &str = "\
+[General]\n\
+[BuildingTypes]\n0=GRND\n\
+[VehicleTypes]\n0=TANK\n\
+[InfantryTypes]\n0=SOLD\n\
+[GRND]\nStrength=1000\nGrinding=yes\n\
+[TANK]\nStrength=200\nSoylent=300\n\
+[SOLD]\nStrength=100\nSoylent=50\n";
+
+fn grinder_kinds() -> Vec<String> {
+    ["GRND", "TANK", "SOLD"].map(String::from).to_vec()
+}
+
+fn grinder_scene(configure: bool) -> Sim {
+    let r = rules(GRINDER_RULES);
+    let mut sim = Sim::new(7);
+    sim.set_terrain(TerrainGrid::new(0, 0, 24, 24));
+    if configure {
+        sim.configure_support(&grinder_kinds(), &r);
+    }
+    sim.step(&[building(0, 4, 4, 0, OWNER_PLAYER, Role::Combat)]);
+    sim.drain_events();
+    sim
+}
+
+fn ground_unit(sim: &mut Sim, kind: u16, loco: Loco, cell: (u16, u16), owner: u8) -> u32 {
+    let id = sim.spawn_owned(
+        kind,
+        &UnitSpec {
+            loco,
+            speed: Fix::from_raw(128),
+            hp: 100,
+            armor: 0,
+            weapon: None,
+            role: Role::Combat,
+        },
+        cell,
+        owner,
+    );
+    sim.drain_events();
+    id
+}
+
+#[test]
+fn a_tank_sent_into_the_grinder_is_gone_and_pays_its_soylent() {
+    let mut sim = grinder_scene(true);
+    let tank = ground_unit(&mut sim, 1, Loco::Track, (3, 4), OWNER_PLAYER);
+    sim.step(&[Command::EnterBuilding {
+        id: tank,
+        building: 1,
+    }]);
+    let mut paid = None;
+    for _ in 0..30 {
+        sim.step(&[]);
+        paid = sim
+            .drain_events()
+            .into_iter()
+            .find_map(|e| match e {
+                Event::Ground { value, .. } => Some(value),
+                _ => None,
+            })
+            .or(paid);
+        if sim.units().is_empty() {
+            break;
+        }
+    }
+    assert!(sim.units().is_empty(), "the tank was ground");
+    assert_eq!(paid, Some(300));
+    assert_eq!(sim.credits(), 300);
+}
+
+#[test]
+fn infantry_pays_too_but_an_enemy_unit_and_an_unconfigured_match_do_not_grind() {
+    let mut sim = grinder_scene(true);
+    let soldier = ground_unit(&mut sim, 2, Loco::Foot, (3, 4), OWNER_PLAYER);
+    sim.step(&[Command::EnterBuilding {
+        id: soldier,
+        building: 1,
+    }]);
+    for _ in 0..30 {
+        sim.step(&[]);
+        if sim.units().is_empty() {
+            break;
+        }
+    }
+    assert_eq!(sim.credits(), 50);
+
+    let mut sim = grinder_scene(true);
+    let enemy = ground_unit(&mut sim, 1, Loco::Track, (3, 4), OWNER_ENEMY);
+    sim.step(&[Command::EnterBuilding {
+        id: enemy,
+        building: 1,
+    }]);
+    for _ in 0..10 {
+        sim.step(&[]);
+    }
+    assert_eq!(sim.units().len(), 1, "only own units enter");
+    assert_eq!(sim.credits_of(OWNER_ENEMY), 0);
+
+    let mut sim = grinder_scene(false);
+    let tank = ground_unit(&mut sim, 1, Loco::Track, (3, 4), OWNER_PLAYER);
+    sim.step(&[Command::EnterBuilding {
+        id: tank,
+        building: 1,
+    }]);
+    for _ in 0..10 {
+        sim.step(&[]);
+    }
+    assert_eq!(sim.units().len(), 1, "older matches leave the grinder idle");
+}
+
+#[test]
+fn a_loaded_transport_is_refused_and_a_flying_unit_cannot_be_ground() {
+    let mut sim = grinder_scene(true);
+    let carrier = ground_unit(&mut sim, 1, Loco::Track, (3, 4), OWNER_PLAYER);
+    let rider = ground_unit(&mut sim, 2, Loco::Foot, (2, 4), OWNER_PLAYER);
+    // Put the rider inside the carrier through the transport table directly:
+    // a loaded carrier must keep both.
+    sim.transports.inside.insert(
+        carrier,
+        vec![sim.units.iter().find(|u| u.id == rider).unwrap().clone()],
+    );
+    sim.units.retain(|u| u.id != rider);
+    sim.step(&[Command::EnterBuilding {
+        id: carrier,
+        building: 1,
+    }]);
+    for _ in 0..10 {
+        sim.step(&[]);
+    }
+    assert_eq!(sim.units().len(), 1, "loaded carrier stays");
+    assert_eq!(sim.credits(), 0);
+
+    let flyer = ground_unit(&mut sim, 1, Loco::Fly, (3, 4), OWNER_PLAYER);
+    sim.step(&[Command::EnterBuilding {
+        id: flyer,
+        building: 1,
+    }]);
+    for _ in 0..10 {
+        sim.step(&[]);
+    }
+    assert!(sim.units().iter().any(|u| u.id == flyer), "aircraft stay");
+}

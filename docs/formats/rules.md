@@ -2079,6 +2079,17 @@ The vats play their `CreateUnitSound`, `CloningVatsCreate` in the
 installed rules, when a copy leaves. None of this has been compared
 with the original game.
 
+A grinder (`Grinding=yes`, YAGRND in the installed rules) destroys an
+own ground unit sent into it and pays that type's `Soylent` to its
+owner. The order is the ordinary order for entering a building, and
+the cursor is the entry cursor. Infantry and vehicles both go in.
+A unit carrying passengers is refused, because grinding it would take
+the passengers with it, and aircraft cannot be sent in. Both points
+are OpenYR choices. A unit with no `Soylent`, or a value of zero, is
+still destroyed and pays nothing. The entry plays `GrinderGrinding`
+from the sound data. None of this has been compared with the original
+game.
+
 ## Manual gathering orders
 
 A resource click chooses the first deposit of a trip (#1584). In the

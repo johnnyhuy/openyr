@@ -2953,3 +2953,71 @@ fn retail_cloning_vats_copy_trained_infantry_for_free() {
     );
     println!("NACLON cloned E1 for free; credits {}", sim.credits());
 }
+
+#[test]
+fn retail_grinder_pays_the_soylent_of_a_ground_tank() {
+    use yr_sim::{terrain::Loco, Role, TerrainGrid, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).expect("install opens");
+    let ini = |n: &str| yr_formats::IniFile::parse(&String::from_utf8_lossy(fs.read(n).expect(n)));
+    let rules = Rules::load(&ini("RULESMD.INI"), &ini("ARTMD.INI"));
+    let grinder = rules.techno("YAGRND").expect("YAGRND exists");
+    assert_eq!(grinder.grinding, Some(true));
+    let tank = rules.techno("HTNK").expect("HTNK exists");
+    let soylent = tank.soylent.expect("HTNK Soylent exists");
+    let kinds: Vec<String> = ["YAGRND", "HTNK"].map(String::from).to_vec();
+    let mut sim = Sim::new(9);
+    sim.set_terrain(TerrainGrid::new(0, 0, 24, 24));
+    sim.configure_support(&kinds, &rules);
+    sim.step(&[
+        Command::PlaceBuilding {
+            kind: 0,
+            x: 4,
+            y: 4,
+            w: 2,
+            h: 2,
+            hp: grinder.strength.unwrap_or(500),
+            armor: 0,
+            power: grinder.power.unwrap_or(0),
+            owner: OWNER_PLAYER,
+            role: Role::Combat,
+        },
+        Command::Spawn {
+            kind: 1,
+            x: Fix::from_int(3),
+            y: Fix::from_int(4),
+            loco: Loco::Track,
+            speed: Fix::from_raw(128),
+            hp: tank.strength.unwrap_or(100),
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: 2,
+            owner: OWNER_PLAYER,
+        },
+    ]);
+    sim.step(&[Command::EnterBuilding { id: 2, building: 1 }]);
+    let mut paid = None;
+    for _ in 0..60 {
+        sim.step(&[]);
+        paid = sim
+            .drain_events()
+            .into_iter()
+            .find_map(|e| match e {
+                Event::Ground { value, .. } => Some(value),
+                _ => None,
+            })
+            .or(paid);
+        if sim.units().is_empty() {
+            break;
+        }
+    }
+    assert!(sim.units().is_empty(), "the tank was ground");
+    assert_eq!(paid, Some(soylent));
+    assert_eq!(sim.credits(), soylent);
+    println!("YAGRND paid {soylent} for an HTNK");
+}

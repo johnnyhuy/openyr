@@ -31,11 +31,26 @@ pub(crate) struct Support {
     pub plants: BTreeMap<u16, Plant>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub clones: BTreeSet<u16>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub grinders: BTreeSet<u16>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub soylent: BTreeMap<u16, i64>,
+    /// Units walking to a grinder or bio reactor, by unit id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub orders: BTreeMap<u32, u32>,
+    /// Infantry inside a bio reactor, by building id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub inside: BTreeMap<u32, Vec<crate::Unit>>,
 }
 
 impl Support {
     pub(crate) fn empty(&self) -> bool {
-        self.purifiers.is_empty() && self.plants.is_empty() && self.clones.is_empty()
+        self.purifiers.is_empty()
+            && self.plants.is_empty()
+            && self.clones.is_empty()
+            && self.grinders.is_empty()
+            && self.orders.is_empty()
+            && self.inside.is_empty()
     }
 
     pub(crate) fn hash(&self, h: &mut crate::hash::Hasher) {
@@ -54,6 +69,34 @@ impl Support {
             h.write_u64(self.clones.len() as u64);
             for &kind in &self.clones {
                 h.write_u64(u64::from(kind));
+            }
+        }
+        if !self.grinders.is_empty() {
+            h.write_u64(u64::from_be_bytes(*b"SUPGRN01"));
+            h.write_u64(self.grinders.len() as u64);
+            for &kind in &self.grinders {
+                h.write_u64(u64::from(kind));
+            }
+            h.write_u64(self.soylent.len() as u64);
+            for (&kind, &value) in &self.soylent {
+                h.write_u64(u64::from(kind));
+                h.write_i64(value);
+            }
+        }
+        if !self.orders.is_empty() || !self.inside.is_empty() {
+            h.write_u64(u64::from_be_bytes(*b"SUPORD01"));
+            h.write_u64(self.orders.len() as u64);
+            for (&id, &host) in &self.orders {
+                h.write_u64(u64::from(id));
+                h.write_u64(u64::from(host));
+            }
+            h.write_u64(self.inside.len() as u64);
+            for (&host, group) in &self.inside {
+                h.write_u64(u64::from(host));
+                h.write_u64(group.len() as u64);
+                for u in group {
+                    crate::hash::unit(h, u);
+                }
             }
         }
         if !self.plants.is_empty() {
@@ -87,6 +130,12 @@ impl Sim {
             let (Ok(kind), Some(t)) = (u16::try_from(index), rules.techno(name)) else {
                 continue;
             };
+            if let Some(value) = t
+                .soylent
+                .filter(|v| (0..=crate::save::MAX_STAT).contains(v))
+            {
+                support.soylent.insert(kind, value);
+            }
             if t.kind != TechnoKind::Building {
                 continue;
             }
@@ -98,6 +147,9 @@ impl Sim {
                         powered: t.powered == Some(true),
                     },
                 );
+            }
+            if t.grinding == Some(true) && t.kind == TechnoKind::Building {
+                support.grinders.insert(kind);
             }
             if t.cloning == Some(true) {
                 support.clones.insert(kind);
@@ -205,6 +257,114 @@ impl Sim {
         Some(id)
     }
 
+    /// Whether `u` may walk into `b` for a support effect: an own ground
+    /// unit with no passengers for a grinder, in a match that has one.
+    pub fn can_enter_support(&self, u: &crate::Unit, b: &crate::Building) -> bool {
+        if b.hp <= 0 || u.hp <= 0 || u.owner != b.owner || u.master().is_some() {
+            return false;
+        }
+        if self.support.grinders.contains(&b.kind) {
+            return matches!(
+                u.loco,
+                crate::terrain::Loco::Foot | crate::terrain::Loco::Track
+            ) && !u.walking_out()
+                && self.passengers(u.id).is_empty();
+        }
+        false
+    }
+
+    pub(crate) fn order_support_entry(&mut self, id: u32, building: u32) -> bool {
+        let Some(index) = self.units.iter().position(|u| u.id == id) else {
+            return false;
+        };
+        let u = &self.units[index];
+        let Some(host) = self.buildings.iter().find(|b| b.id == building) else {
+            return false;
+        };
+        if !self.can_enter_support(u, host) {
+            return false;
+        }
+        let Some(path) = self.routes().approach_path(u, host) else {
+            return false;
+        };
+        self.start_approach(index, path);
+        let id = self.units[index].id;
+        self.engineers.orders.remove(&id);
+        self.transports.orders.remove(&id);
+        self.garrisons.orders.remove(&id);
+        self.support.orders.insert(id, building);
+        true
+    }
+
+    pub(crate) fn admit_support(&mut self) {
+        if self.support.orders.is_empty() {
+            return;
+        }
+        for (id, building) in std::mem::take(&mut self.support.orders) {
+            let Some(i) = self.units.iter().position(|u| u.id == id) else {
+                continue;
+            };
+            let Some(host) = self
+                .buildings
+                .iter()
+                .find(|b| b.id == building && b.hp > 0)
+                .cloned()
+            else {
+                crate::garrison::stop_entry(&mut self.units[i]);
+                continue;
+            };
+            let u = &self.units[i];
+            if !self.can_enter_support(u, &host)
+                || u.walking_out()
+                || !crate::beside_footprint(host.cell, host.size, crate::garrison::cell(u))
+                || !u.path.is_empty()
+            {
+                if self.can_enter_support(u, &host) {
+                    self.support.orders.insert(id, building);
+                } else {
+                    crate::garrison::stop_entry(&mut self.units[i]);
+                }
+                continue;
+            }
+            if self.support.grinders.contains(&host.kind) {
+                let unit = self.units.remove(i);
+                let value = self
+                    .support
+                    .soylent
+                    .get(&unit.kind)
+                    .copied()
+                    .unwrap_or(0)
+                    .max(0);
+                let economy = self.economies.entry(unit.owner).or_default();
+                economy.add_credits(value);
+                let total = economy.credits;
+                self.events.push(crate::Event::Ground {
+                    id: unit.id,
+                    kind: unit.kind,
+                    value,
+                    total,
+                });
+            }
+        }
+    }
+
+    /// Forget orders aimed at a building that left, and let its reactor
+    /// occupants out beside it.
+    pub(crate) fn release_support(&mut self, building: &crate::Building) {
+        let stuck: Vec<u32> = self
+            .support
+            .orders
+            .iter()
+            .filter_map(|(&id, &host)| (host == building.id).then_some(id))
+            .collect();
+        for id in stuck {
+            self.support.orders.remove(&id);
+            if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
+                crate::garrison::stop_entry(u);
+            }
+        }
+    }
+
     pub(crate) fn validate_support(&self) -> Result<(), crate::save::SaveError> {
         use crate::save::require;
         for (&kind, p) in &self.support.purifiers {
@@ -212,6 +372,19 @@ impl Sim {
                 usize::from(kind) <= usize::from(u16::MAX)
                     && (Decimal::ZERO..=Decimal::from_int(10)).contains(&p.bonus),
                 "invalid purifier",
+            )?;
+        }
+        for (&id, &host) in &self.support.orders {
+            require(
+                self.units.iter().any(|u| u.id == id)
+                    && self.buildings.iter().any(|b| b.id == host),
+                "invalid support entry order",
+            )?;
+        }
+        for (host, group) in &self.support.inside {
+            require(
+                self.buildings.iter().any(|b| b.id == *host) && !group.is_empty(),
+                "invalid support occupants",
             )?;
         }
         for p in self.support.plants.values() {

@@ -6495,3 +6495,11 @@ issue = 1847
 groups = ["save-load", "determinism"]
 target = "yr-sim --lib"
 test = "trained_infantry_also_walks_out_of_the_vats_for_free"
+
+[[scenario]]
+scope = "An own ground unit sent into a grinder is destroyed for its Soylent in new matches, and a loaded transport is refused"
+state = "implemented"
+issue = 1847
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_tank_sent_into_the_grinder_is_gone_and_pays_its_soylent"

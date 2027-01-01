@@ -652,6 +652,23 @@ fn frame_orders(
                 return action;
             }
         }
+        if !attack_move && b.owner == yr_sim::OWNER_PLAYER {
+            let entrants: Vec<Command> = sim
+                .units()
+                .iter()
+                .filter(|u| selected.contains(&u.id) && sim.can_enter_support(u, b))
+                .map(|u| Command::EnterBuilding {
+                    id: u.id,
+                    building: b.id,
+                })
+                .collect();
+            if !entrants.is_empty() {
+                let mut action = Action::new(Kind::Enter);
+                action.building_target = Some(b.id);
+                action.commands = entrants;
+                return action;
+            }
+        }
         if !attack_move {
             if let Some(commands) = sight.routes().garrison_group(b, selected) {
                 let mut action = Action::new(match commands.last() {

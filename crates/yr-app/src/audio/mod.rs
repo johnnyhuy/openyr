@@ -1059,6 +1059,9 @@ impl AudioScene {
                         self.event(tick, "EVA_UnitReady", Bus::Eva, 15);
                     }
                 }
+                Event::Ground { .. } => {
+                    self.effect(tick, "GrinderGrinding");
+                }
                 Event::Cloned { vats, .. } => {
                     let sound = self
                         .entities
