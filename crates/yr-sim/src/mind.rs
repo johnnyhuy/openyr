@@ -2,10 +2,11 @@
 //! every question about sides asks that field. This table alone remembers
 //! the first owner, and only to hand the unit back when the link ends.
 use crate::{
-    combat::types,
+    blast::Profile,
+    combat::{types, Types},
     hash::Hasher,
     save::{require, SaveError},
-    Event, Sim, Unit, WeaponSpec, OWNER_NEUTRAL, OWNER_PLAYER,
+    Event, FiringStance, ShotOrigin, Sim, Unit, WeaponSpec, OWNER_NEUTRAL, OWNER_PLAYER,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,6 +24,43 @@ pub(crate) struct MindControl {
     links: BTreeMap<u32, Link>,
     /// Ticks since an overloaded controller was last hurt.
     strain: BTreeMap<u32, u32>,
+    /// The psychic weapons of soldiers who deploy to use them.
+    waves: BTreeMap<u16, Wave>,
+}
+
+/// It hurts everybody around the soldier once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Wave {
+    stance: FiringStance,
+    profile: Profile,
+    /// Types this warhead cannot hurt.
+    spared: BTreeSet<u16>,
+    /// `AffectsAllies=no` spares the own side, `TypeImmune=yes` only the
+    /// same type on it.
+    spares_side: bool,
+    spares_kin: bool,
+}
+
+impl Wave {
+    fn load(rules: &Rules, types: &Types<'_>, t: &TechnoType, kind: u16) -> Option<Self> {
+        let name = t.secondary.as_deref()?;
+        let weapon = rules.weapons.get(name).filter(|w| w.area_fire)?;
+        let warhead = rules.warheads.get(weapon.warhead.as_deref()?)?;
+        if !warhead.psychic_damage {
+            return None;
+        }
+        Some(Self {
+            stance: FiringStance::area(rules, t, kind)?,
+            profile: Profile::load_death(rules, name, Decimal::ONE)?,
+            spared: (types.iter())
+                .filter(|(_, t)| t.immune_to_psionic_weapons)
+                .map(|&(kind, _)| kind)
+                .collect(),
+            spares_side: warhead.affects_allies == Some(false),
+            spares_kin: t.type_immune,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -169,6 +207,18 @@ impl MindControl {
             h.write_u64(id.into());
             h.write_u64(ticks.into());
         }
+        h.write_u64(self.waves.len() as u64);
+        for (&kind, w) in &self.waves {
+            h.write_u64(kind.into());
+            w.stance.weapon().hash(h);
+            w.profile.hash_into(h);
+            h.write_u64(w.spared.len() as u64);
+            for &kind in &w.spared {
+                h.write_u64(kind.into());
+            }
+            h.write_u64(w.spares_side.into());
+            h.write_u64(w.spares_kin.into());
+        }
     }
 }
 
@@ -191,6 +241,9 @@ impl Sim {
                 .map(|&(kind, _)| kind)
                 .collect(),
             overload: loads(&rules.globals),
+            waves: (types.iter())
+                .filter_map(|&(kind, t)| Some((kind, Wave::load(rules, &types, t, kind)?)))
+                .collect(),
             ..Default::default()
         };
     }
@@ -271,6 +324,45 @@ impl Sim {
                     && self.occupants(target).is_empty()
                     && !self.force_shield.blocks(target)
             })
+    }
+
+    /// The stance in which this type uses a weapon that goes off around it.
+    pub fn area_stance(&self, kind: u16) -> Option<FiringStance> {
+        self.mind.waves.get(&kind).map(|w| w.stance)
+    }
+
+    /// Every soldier who has just finished deploying. The dead are removed
+    /// by the caller.
+    pub(crate) fn area_stance_phase(&mut self) {
+        let ready: Vec<_> = (self.units.iter())
+            .filter(|u| u.hp > 0 && u.goes_off_now())
+            .map(|u| (u.id, u.kind, u.owner, (u.x, u.y)))
+            .collect();
+        for (id, kind, side, centre) in ready {
+            let Some(wave) = self.mind.waves.get(&kind).cloned() else {
+                continue;
+            };
+            self.events.push(Event::Fired {
+                shooter: id,
+                target: id,
+                mode: None,
+                secondary: true,
+                follow_up: false,
+                elite: false,
+            });
+            let weapon = wave.stance.weapon();
+            let origin = ShotOrigin {
+                shooter: id,
+                weapon: weapon.source,
+                damage: weapon.damage,
+            };
+            let seen = self.events.len();
+            self.apply_profile_filtered(wave.profile, id, centre, Some(origin), |victim, owner| {
+                wave.spared.contains(&victim)
+                    || (owner == side && (wave.spares_side || (wave.spares_kin && victim == kind)))
+            });
+            self.credit_kills(seen, id);
+        }
     }
 
     /// Resolve the shots of this tick in order. An earlier one can use the
@@ -466,6 +558,13 @@ impl Sim {
 
     pub(crate) fn validate_mind_control(&self) -> Result<(), SaveError> {
         let m = &self.mind;
+        for u in self.units.iter().filter(|u| u.firing_stance().is_some()) {
+            let stance = *u.firing_stance().unwrap();
+            require(
+                !stance.goes_off() || self.area_stance(u.kind) == Some(stance),
+                "psychic wave without its rules",
+            )?;
+        }
         if m.empty() {
             return require(*m == MindControl::default(), "links without controllers");
         }
@@ -475,6 +574,12 @@ impl Sim {
             }),
             "invalid mind controller",
         )?;
+        for (&kind, w) in &m.waves {
+            require(
+                w.profile.valid() && w.stance.valid_area(kind),
+                "invalid psychic wave",
+            )?;
+        }
         for (i, load) in m.overload.iter().enumerate() {
             let before = i.checked_sub(1).map(|i| &m.overload[i]);
             require(load.valid(before), "invalid overload step")?;

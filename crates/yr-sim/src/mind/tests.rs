@@ -2,9 +2,9 @@ use super::*;
 use crate::{terrain::Loco, Command, Fix, Role, TerrainGrid, UnitSpec, OWNER_ENEMY};
 use yr_formats::IniFile;
 
-const KINDS: [&str; 16] = [
+const KINDS: [&str; 18] = [
     "Mind", "Prime", "Tower", "Brain", "Man", "Dog", "Tank", "Bus", "Digger", "Van", "Yard",
-    "Plant", "Barracks", "Vault", "Hut", "Wall",
+    "Plant", "Barracks", "Vault", "Hut", "Wall", "Mage", "Vest",
 ];
 const MIND: u16 = 0;
 const PRIME: u16 = 1;
@@ -21,13 +21,15 @@ const PLANT: u16 = 11;
 const BARRACKS: u16 = 12;
 const VAULT: u16 = 13;
 const HUT: u16 = 14;
+const MAGE: u16 = 16;
+const VEST: u16 = 17;
 const P: u8 = OWNER_PLAYER;
 const E: u8 = OWNER_ENEMY;
 const N: u8 = OWNER_NEUTRAL;
 
 /// The names, numbers and armours here are this test's own.
 const RULES: &str = "\
-[InfantryTypes]\n0=Mind\n1=Prime\n2=Man\n3=Dog\n\
+[InfantryTypes]\n0=Mind\n1=Prime\n2=Man\n3=Dog\n4=Mage\n5=Vest\n\
 [VehicleTypes]\n0=Brain\n1=Tank\n2=Bus\n3=Digger\n4=Van\n\
 [BuildingTypes]\n0=Tower\n1=Yard\n2=Plant\n3=Barracks\n4=Vault\n5=Hut\n6=Wall\n\
 [CombatDamage]\nOverloadCount=2,4,9\nOverloadDamage=0,7,90\nOverloadFrames=5,6,4\n\
@@ -44,6 +46,15 @@ const RULES: &str = "\
 MaxNumberOccupants=2\nCanOccupyFire=yes\n\
 [One]\nDamage=1\nROF=30\nRange=6\nProjectile=Ray\nWarhead=Ctl\n\
 [Super]\nDamage=1\nROF=30\nRange=6\nProjectile=Ray\nWarhead=CtlAll\n\
+[Mage]\nPrimary=One\nSecondary=Boom\nDeployer=yes\nDeployFire=yes\nUndeployDelay=6\n\
+ImmuneToPsionics=yes\n\
+[Boom]\nDamage=40\nROF=5\nRange=1\nProjectile=Ray\nWarhead=Pulse\nAreaFire=yes\n\
+[Pulse]\nCellSpread=2\nPercentAtMax=.5\nPsychicDamage=yes\nAffectsAllies=no\n\
+Verses=100%,100%,100%,50%,50%,50%,0%,0%,0%,0%,0%\n\
+[Vest]\nPrimary=Bomb\nExplodes=yes\nDeathWeapon=Bomb\nCanPassiveAquire=no\n\
+[Bomb]\nDamage=60\nROF=10\nRange=1.5\nProjectile=Ray\nWarhead=Bang\nSuicide=yes\n\
+[Bang]\nCellSpread=1\nPercentAtMax=1\n\
+Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n\
 [Three]\nDamage=3\nROF=4\nRange=6\nProjectile=Ray\nWarhead=Ctl\n\
 [Many]\nDamage=2\nROF=3\nRange=6\nProjectile=Ray\nWarhead=Ctl\nInfiniteMindControl=yes\n\
 [Gun]\nDamage=10\nROF=20\nRange=4\nProjectile=Ray\nWarhead=Lead\n\
@@ -51,6 +62,8 @@ MaxNumberOccupants=2\nCanOccupyFire=yes\n\
 [Ctl]\nMindControl=yes\nVerses=100%,100%,100%,100%,100%,100%,0%,0%,0%,100%,100%\n\
 [CtlAll]\nMindControl=yes\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n\
 [Lead]\nBullets=yes\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n";
+
+const ART: &str = "[Mage]\nSequence=Pose\n[Pose]\nDeploy=0,3,0\nDeployed=3,2,0\nUndeploy=5,2,0\n";
 
 fn kinds() -> Vec<String> {
     KINDS.map(str::to_owned).to_vec()
@@ -69,7 +82,13 @@ impl World {
     }
 
     fn with(minds: bool) -> Self {
-        let rules = Rules::load(&IniFile::parse(RULES), &IniFile::default());
+        Self::with_rules(minds, "")
+    }
+
+    fn with_rules(minds: bool, changes: &str) -> Self {
+        let mut ini = IniFile::parse(RULES);
+        ini.merge_from(&IniFile::parse(changes));
+        let rules = Rules::load(&ini, &IniFile::parse(ART));
         let kinds = kinds();
         let mut sim = Sim::new(5);
         sim.set_terrain(TerrainGrid::new(0, 0, 60, 60));
@@ -87,6 +106,8 @@ impl World {
                 })
                 .collect(),
         );
+        sim.configure_explosions(&kinds, &rules);
+        sim.configure_suicides(&kinds, &rules);
         if minds {
             sim.configure_mind_control(&kinds, &rules);
         }
@@ -729,4 +750,210 @@ fn an_occupied_building_and_a_shielded_one_keep_their_side() {
     let guest = w.sim.units.remove(i);
     w.sim.garrisons.inside.insert(hut, vec![guest]);
     assert!(!w.sim.can_control(prime, hut, true));
+}
+
+fn deploy(w: &World, id: u32) -> Command {
+    let stance = w.sim.area_stance(MAGE).unwrap();
+    w.get(id).stance_order(stance).unwrap()
+}
+
+#[test]
+fn deploying_hurts_everybody_around_once_and_then_packs_up() {
+    let mut w = World::new();
+    w.keep_sides();
+    let mage = w.unit(MAGE, P, 20, 20);
+    let near = w.unit(MAN, N, 21, 20);
+    let edge = w.unit(MAN, N, 22, 20);
+    let far = w.unit(MAN, N, 23, 20);
+    let tank = w.unit(TANK, N, 20, 21);
+    let dog = w.unit(DOG, N, 19, 20);
+    let friend = w.unit(MAN, P, 20, 19);
+    let hut = w.building(HUT, N, 18, 21, 0);
+    let order = deploy(&w, mage);
+    let mut log = Vec::new();
+    for tick in 0..16 {
+        let orders = [order];
+        for e in w.step(if tick == 0 { &orders } else { &[] }) {
+            match e {
+                Event::Hit { target, damage, .. } => log.push((tick, target, damage)),
+                Event::StanceChanged { id, deploying } => {
+                    log.push((tick, id, i64::from(deploying)));
+                }
+                Event::Fired {
+                    shooter, secondary, ..
+                } => log.push((tick, shooter, if secondary { -1 } else { -2 })),
+                _ => {}
+            }
+        }
+        // It has no other weapon until it stands again.
+        if tick < 11 {
+            assert!(w.get(mage).infantry_phase().is_some(), "{tick}");
+            assert!(!w.sim.can_attack_target(w.get(mage), near));
+        }
+    }
+    // Three frames to deploy, six to wait and two to pack up.
+    assert_eq!(
+        log,
+        [
+            (0, mage, 1),
+            (3, mage, -1),
+            (3, near, 30),
+            (3, edge, 20),
+            (3, tank, 15),
+            (9, mage, 0),
+        ]
+    );
+    assert_eq!(w.get(mage).infantry_phase(), None);
+    for id in [far, dog, friend, mage] {
+        assert_eq!(w.get(id).hp, 200, "{id}");
+    }
+    assert!(w.sim.buildings().iter().any(|b| b.id == hut && b.hp == 900));
+}
+
+#[test]
+fn the_rules_decide_whom_a_wave_spares() {
+    let damaged = |changes: &str, kind, owner| {
+        let mut w = World::with_rules(true, changes);
+        w.keep_sides();
+        let mage = w.unit(MAGE, P, 20, 20);
+        let other = w.unit(kind, owner, 21, 20);
+        let order = deploy(&w, mage);
+        w.step(&[order]);
+        w.run(4);
+        w.get(other).hp < 200
+    };
+    let open = "[Pulse]\nAffectsAllies=yes\n[Mage]\nImmuneToPsionicWeapons=no\n";
+    assert!(!damaged("", MAN, P) && damaged(open, MAN, P));
+    assert!(!damaged("", MAGE, N) && damaged(open, MAGE, N));
+    let kin = format!("{open}TypeImmune=yes\n");
+    assert!(damaged(open, MAGE, P) && !damaged(&kin, MAGE, P));
+    assert!(damaged(&kin, MAGE, N), "only its own side");
+    assert!(!damaged("", DOG, N));
+    assert!(damaged("[Dog]\nImmuneToPsionicWeapons=no\n", DOG, N));
+}
+
+#[test]
+fn a_running_wave_cannot_be_cut_short_or_moved_by_a_save() {
+    let mut w = World::new();
+    w.keep_sides();
+    let mage = w.unit(MAGE, P, 20, 20);
+    let order = deploy(&w, mage);
+    w.step(&[order]);
+    w.run(4);
+    let stance = w.sim.area_stance(MAGE).unwrap();
+    assert_eq!(w.get(mage).stance_order(stance), None);
+    w.step(&[Command::SetStance {
+        id: mage,
+        stance: None,
+    }]);
+    assert_eq!(
+        w.get(mage).infantry_phase(),
+        Some(crate::InfantryPhase::Deployed)
+    );
+    // A match without the table does not know the order.
+    let mut old = World::with(false);
+    old.keep_sides();
+    let id = old.unit(MAGE, P, 20, 20);
+    old.step(&[Command::SetStance {
+        id,
+        stance: Some(stance),
+    }]);
+    assert_eq!(old.get(id).infantry_phase(), None);
+    let mut stray = w.sim.clone();
+    stray.mind = Default::default();
+    assert!(stray.save_bytes().is_err());
+}
+
+#[test]
+fn a_held_unit_counts_toward_the_build_limit_of_the_new_side() {
+    let changes = "[Tank]\nBuildLimit=1\n";
+    let mut w = World::with_rules(true, changes);
+    w.sim.configure_build_limits(&kinds(), &w.rules);
+    w.keep_sides();
+    let tank = w.unit(TANK, E, 13, 10);
+    assert!(w.sim.within_build_limit(P, TANK));
+    let yuri = w.unit(MIND, P, 10, 10);
+    assert_eq!(w.owner(tank), P);
+    assert!(!w.sim.within_build_limit(P, TANK));
+    w.step(&[kill(yuri)]);
+    assert_eq!(w.owner(tank), E);
+    assert!(w.sim.within_build_limit(P, TANK));
+}
+
+fn at(x: i32, y: i32) -> (Fix, Fix) {
+    let centre = |c| Fix::from_int(c) + Fix::from_raw(128);
+    (centre(x), centre(y))
+}
+
+#[test]
+fn a_held_bomber_that_goes_off_leaves_no_link_and_hurts_its_old_side() {
+    for order in 0..3 {
+        let mut w = World::new();
+        w.keep_sides();
+        let yuri = w.unit(MIND, P, 10, 10);
+        let bomber = w.unit(VEST, E, 13, 10);
+        assert_eq!(w.links(), [(yuri, bomber)]);
+        let man = w.unit(DOG, E, 16, 10);
+        let (x, y) = at(16, 10);
+        let events = w.step(&[match order {
+            0 => Command::Attack {
+                id: bomber,
+                target: man,
+            },
+            1 => Command::AttackGround { id: bomber, x, y },
+            // Somebody shoots it down.
+            _ => kill(bomber),
+        }]);
+        let events: Vec<_> = events.into_iter().chain(w.run(60)).collect();
+        assert!(w.sim.ground_unit(bomber).is_none(), "{order}");
+        assert_eq!(w.get(man).hp < 200, order < 2, "{order}");
+        assert_eq!((w.links(), w.get(yuri).hp), (vec![], 200));
+        // It is gone, so nobody hears that it went home.
+        assert!(!events.contains(&Event::MindReleased { id: bomber }));
+        // The place is free again.
+        let tank = w.unit(TANK, E, 10, 14);
+        w.run(40);
+        assert_eq!(w.links(), [(yuri, tank)], "{order}");
+    }
+}
+
+#[test]
+fn a_controller_that_goes_off_frees_its_mind_on_that_tick() {
+    let mut w = World::new();
+    w.keep_sides();
+    let yuri = w.unit(MIND, P, 10, 10);
+    let tank = w.unit(TANK, E, 13, 10);
+    assert_eq!(w.links(), [(yuri, tank)]);
+    // From here on its weapon destroys it.
+    let mut ini = IniFile::parse(RULES);
+    ini.merge_from(&IniFile::parse("[One]\nSuicide=yes\n"));
+    let rules = Rules::load(&ini, &IniFile::parse(ART));
+    w.sim.configure_suicides(&kinds(), &rules);
+    w.run(40);
+    let (x, y) = at(10, 12);
+    let events = w.step(&[Command::AttackGround { id: yuri, x, y }]);
+    assert!(w.sim.ground_unit(yuri).is_none());
+    assert!(events.contains(&Event::MindReleased { id: tank }));
+    assert_eq!((w.links(), w.owner(tank), w.get(tank).hp), (vec![], E, 200));
+}
+
+#[test]
+fn a_bomber_drops_its_order_at_the_ground_when_it_changes_sides() {
+    let mut w = World::new();
+    w.keep_sides();
+    let bomber = w.unit(VEST, E, 13, 10);
+    let (x, y) = at(30, 10);
+    w.step(&[Command::AttackGround { id: bomber, x, y }]);
+    assert!(w.get(bomber).attack_ground.is_some());
+    let yuri = w.unit(MIND, P, 10, 10);
+    assert_eq!(w.links(), [(yuri, bomber)]);
+    assert_eq!(w.get(bomber).attack_ground, None);
+    w.run(200);
+    assert_eq!(w.get(bomber).hp, 200);
+    // And again on the way home.
+    w.step(&[Command::AttackGround { id: bomber, x, y }]);
+    w.step(&[kill(yuri)]);
+    assert_eq!((w.owner(bomber), w.get(bomber).attack_ground), (E, None));
+    w.run(200);
+    assert_eq!(w.get(bomber).hp, 200);
 }

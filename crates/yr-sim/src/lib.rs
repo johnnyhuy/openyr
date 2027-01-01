@@ -1106,7 +1106,10 @@ impl Sim {
         self.force_shield_begin();
         self.powers_begin();
         for u in &mut self.units {
-            u.advance_stance();
+            if u.advance_stance() {
+                let (id, deploying) = (u.id, false);
+                self.events.push(Event::StanceChanged { id, deploying });
+            }
         }
         let group_moves = self.group_moves(commands, sight);
         let mut limits_dirty = false;
@@ -2675,7 +2678,8 @@ impl Sim {
                 self.apply_impact_at(hit.target, hit.damage, origin, None, hit.impact_at)
             };
             if let (Some((profile, skip_owner)), Some(pos)) = (hit.suicide_blast, centre) {
-                self.apply_profile_filtered(profile, hit.target, pos, origin, skip_owner);
+                let spares = |_, owner| skip_owner == Some(owner);
+                self.apply_profile_filtered(profile, hit.target, pos, origin, spares);
             } else if let (Some(key), Some(pos)) = (hit.blast, centre) {
                 self.apply_blast(key, hit.target, pos, origin);
             }
@@ -2691,6 +2695,7 @@ impl Sim {
             }
             self.credit_kills(seen, hit.origin.shooter);
         }
+        self.area_stance_phase();
         self.reap_dead_with(&suicides, None);
         self.take_minds(shots.minds);
     }

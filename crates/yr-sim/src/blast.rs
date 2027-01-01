@@ -27,7 +27,7 @@ pub(crate) struct Key(u16, u16);
 #[serde(transparent)]
 pub(crate) struct Blasts(BTreeMap<u16, BTreeMap<u8, Profile>>);
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Profile {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -213,7 +213,7 @@ impl Sim {
         centre: (Fix, Fix),
         origin: Option<ShotOrigin>,
     ) {
-        self.apply_profile_filtered(profile, target, centre, origin, None);
+        self.apply_profile_filtered(profile, target, centre, origin, |_, _| false);
     }
 
     pub(crate) fn apply_profile_filtered(
@@ -222,7 +222,7 @@ impl Sim {
         target: u32,
         centre: (Fix, Fix),
         origin: Option<ShotOrigin>,
-        skip_owner: Option<u8>,
+        spares: impl Fn(u16, u8) -> bool,
     ) {
         let air = self
             .ground_unit(target)
@@ -235,7 +235,7 @@ impl Sim {
             if u.id != target
                 && u.hp > 0
                 && (u.loco == Loco::Fly) == air
-                && skip_owner != Some(u.owner)
+                && !spares(u.kind, u.owner)
                 && !covered(u.id)
             {
                 let damage = profile.damage_at(centre, (u.x, u.y), u.armor);
@@ -250,7 +250,7 @@ impl Sim {
             if b.id != target
                 && b.hp > 0
                 && !shield.blocks(b.id)
-                && skip_owner != Some(b.owner)
+                && !spares(b.kind, b.owner)
                 && !covered(b.id)
             {
                 let damage = profile.damage_at(centre, nearest_cell(b, centre), b.armor);
