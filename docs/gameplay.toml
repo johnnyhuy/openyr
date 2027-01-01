@@ -5575,6 +5575,8 @@ issue = 1832
 groups = ["save-load"]
 target = "yr-sim --lib"
 test = "fallback_income_credits_respect_save_limit"
+
+[[scenario]]
 scope = "A firing Prism Tower borrows up to the support maximum of ready same owner towers in support range, each adding the modifier share of its damage, and each helper beams to it first and then cannot fire for the support delay. Helper choice against the original game has not been measured"
 state = "implemented"
 issue = 1806
