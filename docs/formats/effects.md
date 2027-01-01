@@ -1121,9 +1121,25 @@ gets no splash yet, the same as for other bullets that hit at once. The electroc
 `InfDeath=5` already follows the lethal weapon, so a fatal `CoilBolt`
 hit uses it through the existing route.
 
-Each shot draws its beam, as "Weapon beams" below describes. A Tesla Coil
-does not yet gain `OPCoilBolt` from charging Tesla Troopers. That is the
-last part of #1806.
+Each shot draws its beam, as "Weapon beams" below describes.
+
+In a new match a Tesla Trooper ordered to attack its own Tesla Coil
+charges it instead of hurting it. The trooper fires its secondary weapon
+at the coil on its reload while it is in reach, and the coil counts it
+as a donor for as long as the order holds in reach. One donor charges a
+powered coil, so it fires its secondary weapon. Two donors keep an
+unpowered coil working with its ordinary bolt, and three charge it even
+without power. This follows the `ElectricAssault` warhead page, which
+gives one trooper for a working coil and two for a coil without power,
+over the passing count of two on the `IsElectricBolt` page, and it
+matches the three trooper step described for an unpowered charged coil.
+When the troopers stop, die or leave, the coil returns to its ordinary
+bolt or to silence on the next tick, because the charge holds no timer
+of its own. That is the simplest choice here, and how long a charge
+lingers in the original game has not been measured. An enemy trooper
+attacking the coil still hurts it with its ordinary weapon. The player
+gives the order by selecting troopers and clicking the coil, which shows
+the ordinary attack cursor. The computer does not charge its coils yet.
 
 In a new match a firing Prism Tower borrows the shots of its neighbours.
 The tower type comes from `PrismType` in `[General]`, and the reach of a

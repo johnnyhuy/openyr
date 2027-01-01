@@ -5589,3 +5589,27 @@ issue = 1806
 groups = ["combat"]
 target = "yr-sim --test retail"
 test = "retail_prism_towers_combine_their_shots"
+
+[[scenario]]
+scope = "Tesla Troopers ordered at their own coil charge it and never hurt it: one charges a powered coil, two keep an unpowered coil working, three charge it without power, and the coil reverts when they stop, die or leave. How long a charge lingers in the original game has not been measured"
+state = "implemented"
+issue = 1806
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "one_two_and_three_troopers_on_powered_and_unpowered_coils"
+
+[[scenario]]
+scope = "The installed Tesla Trooper charges the installed Tesla Coil to its charged bolt and the coil takes no damage from it"
+state = "implemented"
+issue = 1806
+groups = ["combat"]
+target = "yr-sim --test retail"
+test = "retail_tesla_troopers_charge_a_tesla_coil"
+
+[[scenario]]
+scope = "Selecting a Tesla Trooper and clicking its own Tesla Coil shows the attack cursor and gives the charge order"
+state = "implemented"
+issue = 1806
+groups = ["combat"]
+target = "yr-app --lib"
+test = "a_trooper_clicking_its_own_coil_gets_the_attack_cursor_and_order"

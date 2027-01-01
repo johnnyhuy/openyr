@@ -283,6 +283,15 @@ that bound from the same constants, without clipping damage or changing flight
 timing. Raw weapon and shot-origin damage keep their previous bounds; values
 outside the derived applied-damage domain are still rejected.
 
+New matches for #1806 save two more tables by kind. The prism table
+holds the support weapon, modifier, maximum and delay for the tower type
+named by `PrismType`. The overpower table holds the charged weapon of
+each overpowerable building kind and the assault weapon of each charging
+infantry kind. A non-empty table enters the state hash under its own tag
+and stays outside the setup fingerprint. Older matches without either
+table keep towers firing alone and coils on grid power, with every byte
+and hash unchanged. Invalid weapons and support values fail validation.
+
 Version numbers stay 4, 5 and 6. Existing snapshots still load, including
 legacy versions with absent provenance. A snapshot written after the retail
 random tables replaced the single integer has a larger `rng` object, so its
