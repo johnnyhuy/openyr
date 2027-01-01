@@ -737,8 +737,7 @@ fn check_infantry(case: InfantryCase) {
             "{} IFV weapon range",
             case.id
         );
-        let typed = yr_rules::Rules::load(&rules, &fs.read_ini("ARTMD.INI").unwrap());
-        let wanted = yr_sim::WeaponSpec::from_rules(&typed, case.ifv_weapon).unwrap();
+        let wanted = yr_sim::WeaponSpec::from_rules(&rules_typed, case.ifv_weapon).unwrap();
         assert!(wanted.source.is_some());
         assert_eq!(gun.source, wanted.source, "{} IFV weapon", case.id);
         // A GI selects turret 1 and a Tesla Trooper turret 3 in the same rules.
@@ -1343,16 +1342,21 @@ fn retail_added_infantry_never_use_the_second_weapon_beside_a_target() {
         return;
     };
     let root = dir.to_str().unwrap();
-    for (country, id) in [
-        (Country::America, "TANY"),
-        (Country::Britain, "GHOST"),
-        (Country::Russia, "BORIS"),
-        (Country::Yuri, "VIRUS"),
+    for (country, id, needs) in [
+        (Country::America, "TANY", "GATECH"),
+        (Country::Britain, "GHOST", "GAAIRC"),
+        (Country::Russia, "BORIS", "NATECH"),
+        (Country::Yuri, "VIRUS", "NAPSIS"),
     ] {
         let mut s = start(root, country);
         let kind = slot(&s, id);
-        let yr_sim::Product::Unit(spec) = s.buildables[kind].product else {
-            panic!("{id} is not a unit");
+        own(&mut s, needs);
+        let Some(Command::Produce {
+            product: yr_sim::Product::Unit(spec),
+            ..
+        }) = s.produce(kind)
+        else {
+            panic!("{id} cannot be ordered");
         };
         let grid = s.sim.terrain().unwrap();
         let (x, y) = (0..200)
