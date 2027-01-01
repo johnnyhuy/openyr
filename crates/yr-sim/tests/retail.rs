@@ -2832,3 +2832,53 @@ fn retail_ore_purifier_pays_the_rules_bonus_on_a_delivery() {
     assert_eq!(boosted, plain + bonus.mul_int(plain));
     println!("GAOREP delivery paid {boosted} against {plain} with PurifierBonus {bonus}");
 }
+
+#[test]
+fn retail_industrial_plant_discounts_vehicle_cost_by_the_rules_bonus() {
+    use yr_sim::{Factory, Role, TerrainGrid, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).expect("install opens");
+    let ini = |n: &str| yr_formats::IniFile::parse(&String::from_utf8_lossy(fs.read(n).expect(n)));
+    let rules = Rules::load(&ini("RULESMD.INI"), &ini("ARTMD.INI"));
+    let plant = rules.techno("NAINDP").expect("NAINDP exists");
+    assert_eq!(plant.factory_plant, Some(true));
+    let bonus = plant.units_cost_bonus.expect("UnitsCostBonus exists");
+    let kinds: Vec<String> = ["NAWEAP", "NAINDP"].map(String::from).to_vec();
+    let mut sim = Sim::new(9);
+    sim.set_terrain(TerrainGrid::new(0, 0, 20, 20));
+    sim.configure_support(&kinds, &rules);
+    let site = |kind: u16, x: u16, id: &str, role: Role| Command::PlaceBuilding {
+        kind,
+        x,
+        y: 2,
+        w: 2,
+        h: 2,
+        hp: rules.techno(id).and_then(|t| t.strength).unwrap_or(500),
+        armor: 0,
+        power: rules.techno(id).and_then(|t| t.power).unwrap_or(0),
+        owner: OWNER_PLAYER,
+        role,
+    };
+    sim.step(&[
+        site(0, 2, "NAWEAP", Role::WarFactory),
+        site(1, 6, "NAINDP", Role::Combat),
+    ]);
+    assert_eq!(
+        sim.support_cost(OWNER_PLAYER, Factory::Vehicle, 1000),
+        bonus.mul_int(1000)
+    );
+    assert_eq!(
+        sim.support_cost(OWNER_PLAYER, Factory::Infantry, 1000),
+        plant
+            .infantry_cost_bonus
+            .expect("InfantryCostBonus")
+            .mul_int(1000)
+    );
+    println!(
+        "NAINDP vehicle cost 1000 becomes {} with UnitsCostBonus {bonus}",
+        bonus.mul_int(1000)
+    );
+}

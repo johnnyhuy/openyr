@@ -6479,3 +6479,11 @@ issue = 1847
 groups = ["movement", "save-load", "determinism"]
 target = "yr-sim --lib"
 test = "purifier_adds_a_quarter_to_every_delivery"
+
+[[scenario]]
+scope = "An Industrial Plant charges each category at its own CostBonus once in new matches, and a queued order keeps that price"
+state = "implemented"
+issue = 1847
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "plant_discounts_each_category_by_its_own_bonus"

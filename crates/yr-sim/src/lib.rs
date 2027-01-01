@@ -2991,6 +2991,7 @@ impl Sim {
         cost: i64,
         ticks: u32,
     ) {
+        let cost = self.support_cost(owner, factory, cost);
         let economy = self.economies.entry(owner).or_default();
         production::apply(
             &mut economy.production,

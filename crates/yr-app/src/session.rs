@@ -3077,7 +3077,7 @@ impl Session {
     pub fn slot_available(&self, slot: usize) -> bool {
         self.slot_ready(slot)
             || self.buildables.get(slot).is_some_and(|b| {
-                self.sim.credits() >= b.cost
+                self.sim.credits() >= self.sim.support_cost(PLAYER, b.factory, b.cost)
                     && self.can_build(slot)
                     && u16::try_from(slot)
                         .is_ok_and(|kind| self.sim.within_build_limit(PLAYER, kind))
@@ -3109,7 +3109,7 @@ impl Session {
             factory: b.factory,
             kind,
             product: b.product,
-            cost: b.cost,
+            cost: self.sim.support_cost(PLAYER, b.factory, b.cost),
             ticks: b.ticks,
         })
     }

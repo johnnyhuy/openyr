@@ -130,3 +130,104 @@ fn purifier_state_survives_a_save_reload() {
     assert_eq!(copy.save_bytes().unwrap(), bytes);
     assert_eq!(deliver(&mut copy), 500);
 }
+
+pub(crate) const PLANT_RULES: &str = "\
+[General]\n\
+[BuildingTypes]\n0=WARF\n1=BARR\n2=PLNT\n3=YARD\n\
+[WARF]\nStrength=1000\n\
+[BARR]\nStrength=1000\n\
+[PLNT]\nStrength=1000\nFactoryPlant=yes\nInfantryCostBonus=0.5\nUnitsCostBonus=0.75\nAircraftCostBonus=1\nBuildingsCostBonus=0.8\nDefensesCostBonus=0.9\n\
+[YARD]\nStrength=1000\n";
+
+fn plant_kinds() -> Vec<String> {
+    ["WARF", "BARR", "PLNT", "YARD"].map(String::from).to_vec()
+}
+
+fn unit_product() -> Product {
+    Product::Unit(UnitSpec {
+        loco: Loco::Track,
+        speed: Fix::from_raw(128),
+        hp: 100,
+        armor: 0,
+        weapon: None,
+        role: Role::Combat,
+    })
+}
+
+fn plant_scene(configure: bool, plant: bool) -> Sim {
+    let r = rules(PLANT_RULES);
+    let mut sim = Sim::new(7);
+    sim.set_terrain(TerrainGrid::new(0, 0, 24, 24));
+    if configure {
+        sim.configure_support(&plant_kinds(), &r);
+    }
+    let mut cmds = vec![
+        building(0, 1, 1, 0, OWNER_PLAYER, Role::WarFactory),
+        building(1, 5, 1, 0, OWNER_PLAYER, Role::Barracks),
+        building(3, 9, 1, 0, OWNER_PLAYER, Role::ConstructionYard),
+    ];
+    if plant {
+        cmds.push(building(2, 13, 1, 0, OWNER_PLAYER, Role::Combat));
+    }
+    sim.step(&cmds);
+    sim.set_credits(100_000);
+    sim.drain_events();
+    sim
+}
+
+#[test]
+fn plant_discounts_each_category_by_its_own_bonus() {
+    let sim = plant_scene(true, true);
+    assert_eq!(sim.support_cost(OWNER_PLAYER, Factory::Vehicle, 1000), 750);
+    assert_eq!(sim.support_cost(OWNER_PLAYER, Factory::Infantry, 1000), 500);
+    assert_eq!(sim.support_cost(OWNER_PLAYER, Factory::Building, 1000), 800);
+    assert_eq!(sim.support_cost(OWNER_PLAYER, Factory::Defence, 1000), 900);
+}
+
+#[test]
+fn without_a_plant_or_configuration_costs_stay_full() {
+    assert_eq!(
+        plant_scene(true, false).support_cost(OWNER_PLAYER, Factory::Vehicle, 1000),
+        1000
+    );
+    assert_eq!(
+        plant_scene(false, true).support_cost(OWNER_PLAYER, Factory::Vehicle, 1000),
+        1000
+    );
+}
+
+#[test]
+fn two_plants_do_not_multiply_the_discount() {
+    let mut sim = plant_scene(true, true);
+    sim.step(&[building(2, 17, 1, 0, OWNER_PLAYER, Role::Combat)]);
+    assert_eq!(sim.support_cost(OWNER_PLAYER, Factory::Vehicle, 1000), 750);
+}
+
+#[test]
+fn a_queued_order_keeps_its_price_when_the_plant_falls() {
+    let mut sim = plant_scene(true, true);
+    sim.queue_produce(OWNER_PLAYER, Factory::Vehicle, 9, unit_product(), 1000, 10);
+    assert_eq!(sim.production()[0].cost, 750);
+    let plant = sim.buildings().iter().find(|b| b.kind == 2).unwrap().id;
+    sim.step(&[Command::Destroy { id: plant }]);
+    assert_eq!(sim.production()[0].cost, 750);
+}
+
+#[test]
+fn cancelling_a_discounted_order_never_refunds_more_than_it_drew() {
+    let mut sim = plant_scene(true, true);
+    sim.set_credits(750);
+    sim.queue_produce(OWNER_PLAYER, Factory::Vehicle, 9, unit_product(), 1000, 10);
+    for _ in 0..5 {
+        sim.step(&[]);
+    }
+    let paid = sim.production()[0].paid;
+    assert!(paid > 0 && paid <= 750);
+    let before = sim.credits();
+    sim.step(&[Command::CancelProduce {
+        factory: Factory::Vehicle,
+        kind: 9,
+    }]);
+    assert_eq!(sim.credits(), before + paid);
+    assert!(sim.credits() <= 750);
+}

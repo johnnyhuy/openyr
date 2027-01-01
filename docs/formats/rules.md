@@ -2051,6 +2051,22 @@ same unloading step as ordinary harvesters, so both earn the bonus.
 None of this has been compared with the original game. The single
 counting, the low power gate and the truncation are OpenYR choices.
 
+A factory plant (`FactoryPlant=yes`, NAINDP in the installed rules)
+charges its owner a share of each order instead of the full price. The
+five shares are `InfantryCostBonus`, `UnitsCostBonus`,
+`AircraftCostBonus`, `BuildingsCostBonus` and `DefensesCostBonus`. The
+installed plant charges .75 for vehicles and 1 for the other four, and
+this engine has no aircraft queue, so the aircraft share is read but
+unused. The sidebar tooltip and the queue both use the discounted
+price. Build time does not shorten, because the queue keeps the ticks
+the full price bought. An order keeps the price from the tick it was
+queued, so building or losing a plant in between changes nothing for
+work already queued, and cancelling refunds only what that order drew,
+never more than it cost. One plant counts once however many stand. A
+plant with `Powered=yes` would count only while its owner is not on low
+power, under the same choice as the purifier. None of this has been
+compared with the original game.
+
 ## Manual gathering orders
 
 A resource click chooses the first deposit of a trip (#1584). In the

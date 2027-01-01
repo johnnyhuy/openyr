@@ -3,7 +3,7 @@
 //! earlier behaviour exactly, so every map defaults to `None` and the
 //! table is omitted from saves and hashes while it is empty.
 
-use crate::{Building, Sim};
+use crate::{Building, Factory, Sim};
 use std::collections::BTreeMap;
 use yr_rules::{Decimal, Rules, TechnoKind};
 
@@ -14,16 +14,26 @@ pub(crate) struct Purifier {
     pub powered: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Plant {
+    /// Infantry, vehicle, building and defence shares, in that order.
+    pub bonuses: [Decimal; 4],
+    pub powered: bool,
+}
+
 #[derive(Default, Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Support {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub purifiers: BTreeMap<u16, Purifier>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub plants: BTreeMap<u16, Plant>,
 }
 
 impl Support {
     pub(crate) fn empty(&self) -> bool {
-        self.purifiers.is_empty()
+        self.purifiers.is_empty() && self.plants.is_empty()
     }
 
     pub(crate) fn hash(&self, h: &mut crate::hash::Hasher) {
@@ -37,6 +47,17 @@ impl Support {
             h.write_i64(p.bonus.units());
             h.write_u64(u64::from(p.powered));
         }
+        if !self.plants.is_empty() {
+            h.write_u64(u64::from_be_bytes(*b"SUPPLT01"));
+            h.write_u64(self.plants.len() as u64);
+            for (&kind, p) in &self.plants {
+                h.write_u64(u64::from(kind));
+                for bonus in p.bonuses {
+                    h.write_i64(bonus.units());
+                }
+                h.write_u64(u64::from(p.powered));
+            }
+        }
     }
 }
 
@@ -45,24 +66,43 @@ impl Sim {
     /// 0..=10 or a missing global leaves the type out of the table.
     pub fn configure_support(&mut self, kinds: &[String], rules: &Rules) {
         let mut support = Support::default();
-        if let Some(bonus) = rules
+        let bonus = rules
             .globals
             .purifier_bonus
-            .filter(|b| (Decimal::ZERO..=Decimal::from_int(10)).contains(b))
-        {
-            for (index, name) in kinds.iter().enumerate() {
-                let (Ok(kind), Some(t)) = (u16::try_from(index), rules.techno(name)) else {
-                    continue;
-                };
-                if t.kind == TechnoKind::Building && t.ore_purifier == Some(true) {
-                    support.purifiers.insert(
-                        kind,
-                        Purifier {
-                            bonus,
-                            powered: t.powered == Some(true),
-                        },
-                    );
-                }
+            .filter(|b| (Decimal::ZERO..=Decimal::from_int(10)).contains(b));
+        let sane = |d: Option<Decimal>| {
+            d.filter(|b| (Decimal::ZERO..=Decimal::from_int(10)).contains(b))
+                .unwrap_or(Decimal::ONE)
+        };
+        for (index, name) in kinds.iter().enumerate() {
+            let (Ok(kind), Some(t)) = (u16::try_from(index), rules.techno(name)) else {
+                continue;
+            };
+            if t.kind != TechnoKind::Building {
+                continue;
+            }
+            if let (Some(bonus), true) = (bonus, t.ore_purifier == Some(true)) {
+                support.purifiers.insert(
+                    kind,
+                    Purifier {
+                        bonus,
+                        powered: t.powered == Some(true),
+                    },
+                );
+            }
+            if t.factory_plant == Some(true) {
+                support.plants.insert(
+                    kind,
+                    Plant {
+                        bonuses: [
+                            sane(t.infantry_cost_bonus),
+                            sane(t.units_cost_bonus),
+                            sane(t.buildings_cost_bonus),
+                            sane(t.defenses_cost_bonus),
+                        ],
+                        powered: t.powered == Some(true),
+                    },
+                );
             }
         }
         self.support = support;
@@ -106,6 +146,27 @@ impl Sim {
         cargo.saturating_add(bonus.mul_int(cargo))
     }
 
+    /// What `owner` pays for an order of `factory` at base `cost`. The
+    /// first standing plant counts once. Build time is unchanged, and an
+    /// order keeps the price it queued at.
+    pub fn support_cost(&self, owner: u8, factory: Factory, cost: i64) -> i64 {
+        let cost = cost.max(0);
+        let slot = match factory {
+            Factory::Infantry => 0,
+            Factory::Vehicle => 1,
+            Factory::Building => 2,
+            Factory::Defence => 3,
+        };
+        let factor = self
+            .buildings
+            .iter()
+            .filter(|b| b.owner == owner && b.hp > 0)
+            .filter_map(|b| self.support.plants.get(&b.kind))
+            .find(|p| !p.powered || self.support_grid_online(owner))
+            .map_or(Decimal::ONE, |p| p.bonuses[slot]);
+        factor.mul_int(cost).max(0)
+    }
+
     pub(crate) fn validate_support(&self) -> Result<(), crate::save::SaveError> {
         use crate::save::require;
         for (&kind, p) in &self.support.purifiers {
@@ -113,6 +174,14 @@ impl Sim {
                 usize::from(kind) <= usize::from(u16::MAX)
                     && (Decimal::ZERO..=Decimal::from_int(10)).contains(&p.bonus),
                 "invalid purifier",
+            )?;
+        }
+        for p in self.support.plants.values() {
+            require(
+                p.bonuses
+                    .iter()
+                    .all(|b| (Decimal::ZERO..=Decimal::from_int(10)).contains(b)),
+                "invalid factory plant",
             )?;
         }
         Ok(())
