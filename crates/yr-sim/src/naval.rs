@@ -1,8 +1,8 @@
 //! Naval and land target restrictions for ships, submarines, defences and
 //! land units (#1850).
 //!
-//! `LandTargeting` (0..=2) and `NavalTargeting` (0..=7) follow the ModEnc
-//! tables. Air targets (`TargetClass::air`) bypass these rules and stay
+//! `LandTargeting` (0..=2) and `NavalTargeting` (0..=6, where every other
+//! value means 5) follow the ModEnc tables. Air targets (`TargetClass::air`) bypass these rules and stay
 //! under projectile AA/AG checks (`TargetRules`). Older saves omit this
 //! table and retain unrestricted target selection.
 
@@ -18,14 +18,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use yr_rules::{Rules, TechnoKind};
 
-const MAX_NAVAL_TARGETING: u8 = 7;
+const MAX_NAVAL_TARGETING: u8 = 6;
 const MAX_LAND_TARGETING: u8 = 2;
 
 /// Target domain and classification for naval/land targeting checks.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct TargetClass {
     pub air: bool,
-    /// Target is a `Naval=yes` type, a `Loco::Ship`, or stands on water.
+    /// Target stands on water or on a beach.
     pub water: bool,
     /// Target type has `Naval=yes`.
     pub naval: bool,
@@ -33,6 +33,20 @@ pub(crate) struct TargetClass {
     pub underwater: bool,
     /// Target type has `Organic=yes` (defaults true for `InfantryTypes`).
     pub organic: bool,
+    /// Target type has `Unnatural=yes`.
+    pub unnatural: bool,
+    /// Target type has `SpeedType=Hover`.
+    pub hover: bool,
+}
+
+impl TargetClass {
+    /// For a shooter that only cares about aircraft.
+    pub(crate) fn only(air: bool) -> Self {
+        Self {
+            air,
+            ..Default::default()
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +55,8 @@ pub(crate) enum NavalChoice {
     Allow,
     Primary,
     Secondary,
+    /// The second weapon if there is one that works, else the first.
+    PreferSecondary,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -62,6 +78,8 @@ pub(crate) struct NavalProfile {
     pub organic: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub unnatural: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hover: bool,
     #[serde(default, skip_serializing_if = "is_zero_u8")]
     pub naval_targeting: u8,
     #[serde(default, skip_serializing_if = "is_zero_u8")]
@@ -70,13 +88,70 @@ pub(crate) struct NavalProfile {
     pub secondary: Option<WeaponSpec>,
 }
 
+/// A type that the rules say nothing about.
+const PLAIN: NavalProfile = NavalProfile {
+    naval: false,
+    underwater: false,
+    organic: false,
+    unnatural: false,
+    hover: false,
+    naval_targeting: 0,
+    land_targeting: 0,
+    secondary: None,
+};
+
 impl NavalProfile {
-    fn can_request_secondary(self) -> bool {
-        matches!(self.naval_targeting, 1 | 3 | 4 | 7) || self.land_targeting == 2
+    fn can_request_secondary(&self) -> bool {
+        matches!(self.naval_targeting, 1 | 3 | 4) || self.land_targeting == 2
+    }
+
+    fn choice(&self, target: TargetClass) -> NavalChoice {
+        select_choice(self.land_targeting, self.naval_targeting, target)
+    }
+
+    /// The weapon for `target`, where the other rules chose `weapon`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn select<'a>(
+        &'a self,
+        mode: Option<u8>,
+        secondary: bool,
+        stance: bool,
+        takes_minds: bool,
+        weapon: &'a WeaponSpec,
+        target_profile: Option<&TargetProfile>,
+        target: TargetClass,
+    ) -> Option<(&'a WeaponSpec, bool)> {
+        match self.choice(target) {
+            NavalChoice::Refuse => None,
+            NavalChoice::Allow => Some((weapon, secondary)),
+            NavalChoice::Primary => (!secondary || stance).then_some((weapon, secondary)),
+            choice => {
+                if secondary {
+                    return Some((weapon, true));
+                }
+                (self.secondary.as_ref())
+                    .filter(|_| {
+                        mode.is_none()
+                            && !stance
+                            && !takes_minds
+                            && target_profile.is_none_or(TargetProfile::allows_secondary_ground)
+                    })
+                    .map(|w| (w, true))
+                    .or((choice == NavalChoice::PreferSecondary).then_some((weapon, false)))
+            }
+        }
+    }
+
+    /// `LandTargeting=2` shoots at land on an order only.
+    pub(crate) fn waits_for_order(&self, target: TargetClass) -> bool {
+        !target.air && !target.water && self.land_targeting == 2
     }
 }
 
-/// Apply `LandTargeting` (0..=2) and `NavalTargeting` (0..=7) to a target.
+/// Apply `LandTargeting` and `NavalTargeting` to a target, as ModEnc lists
+/// their values. The second one only counts for a target that stands on
+/// water or beach, and the first one only for the others. Nothing dives yet,
+/// so every submarine is on the surface, where any weapon may hit it.
 pub(crate) fn select_choice(
     land_targeting: u8,
     naval_targeting: u8,
@@ -85,73 +160,25 @@ pub(crate) fn select_choice(
     if target.air {
         return NavalChoice::Allow;
     }
-    let in_water = target.water || target.naval || target.underwater;
-    if !in_water {
-        if naval_targeting == 2 {
-            return NavalChoice::Refuse;
-        }
+    if !target.water {
         return match land_targeting {
             1 => NavalChoice::Refuse,
             2 => NavalChoice::Secondary,
-            _ => {
-                if naval_targeting == 7 {
-                    NavalChoice::Secondary
-                } else {
-                    NavalChoice::Allow
-                }
-            }
+            _ => NavalChoice::Allow,
         };
     }
     match naval_targeting {
-        // 0: UNDERWATER_NEVER
-        0 => {
-            if target.underwater {
-                NavalChoice::Refuse
-            } else {
-                NavalChoice::Allow
-            }
-        }
-        // 1: UNDERWATER_SECONDARY
-        1 => {
-            if target.underwater {
-                NavalChoice::Secondary
-            } else {
-                NavalChoice::Allow
-            }
-        }
-        // 2: UNDERWATER_ONLY
-        2 => {
-            if target.underwater {
-                NavalChoice::Primary
-            } else {
-                NavalChoice::Refuse
-            }
-        }
-        // 3: ORGANIC_SECONDARY
-        3 => {
-            if target.organic {
-                NavalChoice::Secondary
-            } else {
-                NavalChoice::Primary
-            }
-        }
-        // 4: SEAL_SPECIAL
-        4 => {
-            if target.organic {
-                NavalChoice::Primary
-            } else if target.naval || target.underwater {
-                NavalChoice::Secondary
-            } else {
-                NavalChoice::Primary
-            }
-        }
-        // 5: NAVAL_ALL
-        5 => NavalChoice::Primary,
-        // 6: NAVAL_NONE
+        0 => NavalChoice::Allow,
+        1 if target.underwater => NavalChoice::PreferSecondary,
+        1 => NavalChoice::Allow,
+        2 if !target.underwater => NavalChoice::Refuse,
+        3 if target.organic || target.unnatural => NavalChoice::Secondary,
+        4 if target.organic || target.hover => NavalChoice::Primary,
+        // Nobody sets charges yet, so the guns of Tanya, the SEALs and
+        // Boris stand in.
+        4 => NavalChoice::PreferSecondary,
         6 => NavalChoice::Refuse,
-        // 7: NAVAL_PRIMARY
-        7 => NavalChoice::Primary,
-        _ => NavalChoice::Refuse,
+        _ => NavalChoice::Primary,
     }
 }
 
@@ -163,10 +190,10 @@ impl NavalRules {
     pub(crate) fn load(types: &Types<'_>, rules: &Rules) -> Self {
         let mut table = BTreeMap::new();
         for &(kind, t) in types {
-            let naval_targeting = t
-                .naval_targeting
-                .filter(|&v| v <= MAX_NAVAL_TARGETING)
-                .unwrap_or(0);
+            let naval_targeting = match t.naval_targeting.unwrap_or(0) {
+                v @ 0..=MAX_NAVAL_TARGETING => v,
+                _ => 5,
+            };
             let land_targeting = t
                 .land_targeting
                 .filter(|&v| v <= MAX_LAND_TARGETING)
@@ -177,6 +204,7 @@ impl NavalRules {
                 // ModEnc Organic: default true on InfantryTypes, false elsewhere.
                 organic: t.organic.unwrap_or(t.kind == TechnoKind::Infantry),
                 unnatural: t.unnatural == Some(true),
+                hover: (t.speed_type.as_deref()).is_some_and(|s| s.eq_ignore_ascii_case("Hover")),
                 naval_targeting,
                 land_targeting,
                 secondary: None,
@@ -213,65 +241,18 @@ impl NavalRules {
         self.0.is_empty()
     }
 
-    pub(crate) fn profile(&self, kind: u16) -> NavalProfile {
-        self.0.get(&kind).copied().unwrap_or_default()
+    fn profile(&self, kind: u16) -> &NavalProfile {
+        self.0.get(&kind).unwrap_or(&PLAIN)
+    }
+
+    /// What limits the targets of a shooter. Most types have no limit, and
+    /// nobody has to look at the map for their targets.
+    pub(crate) fn limits(&self, shooter: u16) -> Option<&NavalProfile> {
+        (self.0.get(&shooter)).filter(|p| p.naval_targeting != 0 || p.land_targeting != 0)
     }
 
     pub(crate) fn secondary_weapon(&self, kind: u16) -> Option<&WeaponSpec> {
         self.0.get(&kind).and_then(|p| p.secondary.as_ref())
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn select<'a>(
-        &'a self,
-        shooter: u16,
-        mode: Option<u8>,
-        secondary: bool,
-        stance: bool,
-        takes_minds: bool,
-        weapon: &'a WeaponSpec,
-        target_profile: Option<&TargetProfile>,
-        target: TargetClass,
-    ) -> Option<(&'a WeaponSpec, bool)> {
-        if self.empty() || target.air {
-            return Some((weapon, secondary));
-        }
-        let p = self.profile(shooter);
-        match select_choice(p.land_targeting, p.naval_targeting, target) {
-            NavalChoice::Refuse => None,
-            NavalChoice::Allow => Some((weapon, secondary)),
-            NavalChoice::Primary => {
-                if secondary && !stance {
-                    None
-                } else {
-                    Some((weapon, secondary))
-                }
-            }
-            NavalChoice::Secondary => {
-                if secondary {
-                    Some((weapon, true))
-                } else if mode.is_none()
-                    && !stance
-                    && !takes_minds
-                    && target_profile.is_none_or(TargetProfile::allows_secondary_ground)
-                {
-                    self.secondary_weapon(shooter).map(|w| (w, true))
-                } else {
-                    None
-                }
-            }
-        }
-    }
-
-    pub(crate) fn allows_primary(&self, shooter: u16, target: TargetClass) -> bool {
-        if self.empty() || target.air {
-            return true;
-        }
-        let p = self.profile(shooter);
-        matches!(
-            select_choice(p.land_targeting, p.naval_targeting, target),
-            NavalChoice::Allow | NavalChoice::Primary
-        )
     }
 
     pub(crate) fn validate(&self) -> Result<(), SaveError> {
@@ -304,7 +285,8 @@ impl NavalRules {
             let flags = u64::from(p.naval)
                 | (u64::from(p.underwater) << 1)
                 | (u64::from(p.organic) << 2)
-                | (u64::from(p.unnatural) << 3);
+                | (u64::from(p.unnatural) << 3)
+                | (u64::from(p.hover) << 4);
             h.write_u64(flags);
             h.write_u64(p.naval_targeting.into());
             h.write_u64(p.land_targeting.into());
@@ -337,47 +319,65 @@ impl Sim {
         self.terrain
             .as_ref()
             .and_then(|g| g.cell(cx, cy))
-            .is_some_and(|c| c.ground == Ground::Water)
+            .is_some_and(|c| matches!(c.ground, Ground::Water | Ground::Beach))
+    }
+
+    /// Whether `u` cannot follow a target to where it floats.
+    pub(crate) fn out_of_depth(&self, u: &Unit, at: (Fix, Fix), target: TargetClass) -> bool {
+        target.water
+            && !self.terrain.as_ref().is_some_and(|g| {
+                u16::try_from(at.0.to_int_floor())
+                    .ok()
+                    .zip(u16::try_from(at.1.to_int_floor()).ok())
+                    .is_some_and(|(x, y)| g.passable_ignoring_buildings(u.loco, x, y))
+            })
     }
 
     pub(crate) fn target_class_unit(&self, u: &Unit) -> TargetClass {
-        let p = self.naval.profile(u.kind);
-        TargetClass {
-            air: u.loco == Loco::Fly,
-            water: p.naval || u.loco == Loco::Ship || self.point_on_water((u.x, u.y)),
-            naval: p.naval,
-            underwater: p.underwater,
-            organic: p.organic,
+        if u.loco == Loco::Fly {
+            return TargetClass::only(true);
         }
+        self.target_class(u.kind, (u.x, u.y))
     }
 
     pub(crate) fn target_class_building(&self, b: &Building) -> TargetClass {
-        let p = self.naval.profile(b.kind);
+        self.target_class(b.kind, b.centre())
+    }
+
+    /// Nothing asks about water in a match without the rules for it.
+    pub(crate) fn target_class(&self, kind: u16, at: (Fix, Fix)) -> TargetClass {
+        if self.naval.empty() {
+            return TargetClass::default();
+        }
+        let p = self.naval.profile(kind);
         TargetClass {
             air: false,
-            water: p.naval || self.point_on_water(b.centre()),
+            water: self.point_on_water(at),
             naval: p.naval,
             underwater: p.underwater,
             organic: p.organic,
+            unnatural: p.unnatural,
+            hover: p.hover,
         }
     }
 
     pub(crate) fn point_target_class(&self, pos: (Fix, Fix)) -> TargetClass {
         TargetClass {
-            air: false,
-            water: self.point_on_water(pos),
-            naval: false,
-            underwater: false,
-            organic: false,
+            water: !self.naval.empty() && self.point_on_water(pos),
+            ..Default::default()
         }
     }
 
     pub(crate) fn naval_allows_primary(&self, shooter_kind: u16, target_id: u32) -> bool {
-        if self.naval.empty() {
+        let Some(naval) = self.naval.limits(shooter_kind) else {
             return true;
-        }
-        self.target_info(target_id)
-            .is_none_or(|t| self.naval.allows_primary(shooter_kind, t.class))
+        };
+        self.target_info(target_id).is_none_or(|t| {
+            !matches!(
+                naval.choice(t.class),
+                NavalChoice::Refuse | NavalChoice::Secondary
+            )
+        })
     }
 }
 

@@ -1570,6 +1570,7 @@ fn setup_profile(
             owner: NEUTRAL,
         });
     }
+    let afloat = naval && shared_forces && match_rules == MatchRules::Current;
     let mut map_unit_houses = std::collections::BTreeMap::new();
     for (index, obj) in map
         .units
@@ -1590,6 +1591,14 @@ fn setup_profile(
             &mut extra,
         ) {
             map_unit_houses.insert(id, (intern(&mut kinds, &obj.kind), obj.owner.clone()));
+            // Older matches put ships down as vehicles on land.
+            for command in extra.iter_mut().filter(|_| !afloat) {
+                if let Command::Spawn { loco, .. } = command {
+                    if *loco == Loco::Ship {
+                        *loco = Loco::Track;
+                    }
+                }
+            }
             extra.push(Command::SetMapUnitHealth {
                 id,
                 health: obj.health,
@@ -3117,27 +3126,14 @@ impl Session {
         mode
     }
 
-    fn water_site_available(&self, b: &Buildable) -> bool {
-        let Product::Building(spec) = b.product else {
-            return true;
-        };
-        !spec.water_bound
-            || self
-                .sim
-                .terrain()
-                .is_none_or(|g| g.has_water_foundation(spec.w, spec.h))
-    }
-
     fn can_build(&self, slot: usize) -> bool {
         let Some(b) = self.buildables.get(slot) else {
             return false;
         };
-        self.water_site_available(b)
-            && self
-                .sim
-                .buildings()
-                .iter()
-                .any(|h| h.owner == PLAYER && h.role == b.factory.role() && h.packing.is_none())
+        self.sim
+            .buildings()
+            .iter()
+            .any(|h| h.owner == PLAYER && h.role == b.factory.role() && h.packing.is_none())
             && self.prerequisites_met(slot)
     }
 
@@ -3148,22 +3144,13 @@ impl Session {
         }) {
             return false;
         }
-        let queued = self
-            .sim
-            .production()
-            .iter()
-            .any(|o| usize::from(o.kind) == slot);
-        if queued {
-            return true;
-        }
-        if !self
-            .buildables
-            .get(slot)
-            .is_some_and(|b| self.water_site_available(b))
-        {
-            return false;
-        }
-        !self.match_config.mobile_start || self.can_build(slot)
+        !self.match_config.mobile_start
+            || self.can_build(slot)
+            || self
+                .sim
+                .production()
+                .iter()
+                .any(|o| usize::from(o.kind) == slot)
     }
 
     /// Presentation only. Affordability and spending always use the simulation.
@@ -3195,7 +3182,7 @@ impl Session {
         let open = if self.match_config.mobile_start || !b.prerequisite_override.is_empty() {
             self.can_build(slot)
         } else {
-            self.water_site_available(b) && self.prerequisites_met(slot)
+            self.prerequisites_met(slot)
         };
         if !open {
             return None;

@@ -511,46 +511,6 @@ impl TerrainGrid {
         })
     }
 
-    /// Whether the map has any flat water area large enough for a `(w, h)`
-    /// water-bound footprint, ignoring existing buildings.
-    pub fn has_water_foundation(&self, w: u16, h: u16) -> bool {
-        if w == 0 || h == 0 || !self.cells.iter().any(|c| c.ground == Ground::Water) {
-            return false;
-        }
-        let (w_usize, h_usize) = (usize::from(w), usize::from(h));
-        if w_usize > self.width || h_usize > self.height {
-            return false;
-        }
-        for ly in 0..=self.height - h_usize {
-            for lx in 0..=self.width - w_usize {
-                let (x, y) = self.cell_at_local(lx, ly);
-                let Some(origin) = self.cell(x, y) else {
-                    continue;
-                };
-                if origin.ramp != 0
-                    || origin.overlay != Overlay::None
-                    || self.ground_speed(origin.ground, Loco::Ship).is_none()
-                {
-                    continue;
-                }
-                let fits = (0..h).all(|dy| {
-                    (0..w).all(|dx| {
-                        self.cell(x + dx, y + dy).is_some_and(|c| {
-                            c.ramp == 0
-                                && c.height == origin.height
-                                && c.overlay == Overlay::None
-                                && self.ground_speed(c.ground, Loco::Ship).is_some()
-                        })
-                    })
-                });
-                if fits {
-                    return true;
-                }
-            }
-        }
-        false
-    }
-
     /// The vehicle itself must stand on a passable cell in a reserved yard.
     /// The outer cells at its preferred waypoint can include deposits or
     /// dry ground that prevents immediate deployment.

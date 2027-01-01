@@ -1,10 +1,10 @@
 //! Water shipyards and first naval ships for all three sides (#1850).
 use super::*;
-use yr_sim::{terrain::Ground, Factory, TerrainGrid};
+use yr_sim::{terrain::Ground, Factory};
 
 /// Retail map with open water and shipyards enabled.
 const WATER_MAP: &str = "AMAZON.MMX";
-/// The Alamo disables shipyards in its map rules and has no water.
+/// The Alamo has no water and switches the shipyards off in its map rules.
 const DRY_MAP: &str = "XMP29U2.MAP";
 
 fn water_match(root: &str, country: Country) -> Session {
@@ -255,7 +255,7 @@ fn retail_yuri_submarine_pen_and_boomer_build_on_water() {
 }
 
 #[test]
-fn retail_dry_map_and_replaced_dry_terrain_do_not_offer_shipyard() {
+fn retail_dry_map_switches_its_shipyards_off() {
     let Some(dir) = retail_directory() else {
         return;
     };
@@ -274,24 +274,6 @@ fn retail_dry_map_and_replaced_dry_terrain_do_not_offer_shipyard() {
             "{DRY_MAP} disables {yard_id} in map rules"
         );
     }
-
-    // Even when map rules keep the shipyard enabled, a terrain with no water
-    // footprint must hide and refuse it.
-    let mut s = water_match(root, Country::America);
-    let yard_slot = slot(&s, "GAYARD");
-    assert!(slot_in_sidebar(
-        &s,
-        sidebar::Category::Structures,
-        yard_slot
-    ));
-    assert!(s.produce(yard_slot).is_some());
-    s.sim.set_terrain(TerrainGrid::new(0, 0, 20, 20));
-    assert!(
-        !slot_in_sidebar(&s, sidebar::Category::Structures, yard_slot),
-        "shipyard must stay hidden when the map has no water"
-    );
-    assert!(!s.slot_available(yard_slot));
-    assert!(s.produce(yard_slot).is_none());
 }
 
 fn find_shore_pair(s: &Session) -> ((u16, u16), (u16, u16)) {
@@ -360,69 +342,55 @@ fn retail_sub_destroyer_and_boomer_obey_naval_and_land_targeting() {
     assert!(sov.sim.uses_naval_rules());
     let ((wx, wy), (lx, ly)) = find_shore_pair(&sov);
     let sub_slot = slot(&sov, "SUB");
-    let sub_w = match sov.produce(sub_slot) {
-        Some(Command::Produce {
-            product: yr_sim::Product::Unit(u),
-            ..
-        }) => u.weapon,
-        _ => None,
+    let yard_kind = slot(&sov, "NAYARD") as u16;
+    sov.step(&[Command::PlaceBuilding {
+        kind: yard_kind,
+        x: wx,
+        y: wy,
+        w: 1,
+        h: 1,
+        hp: 1500,
+        armor: 0,
+        power: 0,
+        owner: OWNER_PLAYER,
+        role: Role::Shipyard,
+    }]);
+    let Command::Produce {
+        product: yr_sim::Product::Unit(spec),
+        ..
+    } = sov.produce(sub_slot).unwrap()
+    else {
+        panic!("expected SUB unit product");
     };
-    // Build a quick yard or spawn directly using the catalog weapon spec.
-    let sub_id = spawn_kind(&mut sov, "SUB", (wx, wy), Loco::Ship, OWNER_PLAYER, sub_w);
-    // Load weapon via retail rules directly when SUB is gated by NAYARD.
-    let sub_unit = sov.sim.units().iter().find(|u| u.id == sub_id).unwrap();
-    if sub_unit.weapon.is_none() {
-        // Place NAYARD so produce(sub_slot) succeeds and yields SUB's real WeaponSpec.
-        let yard_kind = slot(&sov, "NAYARD") as u16;
-        sov.step(&[Command::PlaceBuilding {
-            kind: yard_kind,
-            x: wx,
-            y: wy,
-            w: 1,
-            h: 1,
-            hp: 1500,
-            armor: 0,
-            power: 0,
-            owner: OWNER_PLAYER,
-            role: Role::Shipyard,
-        }]);
-        let Command::Produce {
-            product: yr_sim::Product::Unit(spec),
-            ..
-        } = sov.produce(sub_slot).unwrap()
-        else {
-            panic!("expected SUB unit product");
-        };
-        let sub2 = spawn_kind(
-            &mut sov,
-            "SUB",
-            (wx, wy),
-            Loco::Ship,
-            OWNER_PLAYER,
-            spec.weapon,
-        );
-        let land_tank = spawn_kind(&mut sov, "MTNK", (lx, ly), Loco::Track, OWNER_ENEMY, None);
-        let water_ship = spawn_kind(
-            &mut sov,
-            "DEST",
-            (if wx > lx { wx - 2 } else { wx + 2 }, wy),
-            Loco::Ship,
-            OWNER_ENEMY,
-            None,
-        );
-        let u_sub = sov.sim.units().iter().find(|u| u.id == sub2).unwrap();
-        assert!(
-            !sov.sim.can_attack_target(u_sub, land_tank),
-            "retail SUB must refuse land MTNK"
-        );
-        assert!(
-            sov.sim.can_attack_target(u_sub, water_ship),
-            "retail SUB must attack enemy DEST on water"
-        );
-        let _ = save_and_reload(root, WATER_MAP, &sov);
-    }
+    let sub2 = spawn_kind(
+        &mut sov,
+        "SUB",
+        (wx, wy),
+        Loco::Ship,
+        OWNER_PLAYER,
+        spec.weapon,
+    );
+    let land_tank = spawn_kind(&mut sov, "MTNK", (lx, ly), Loco::Track, OWNER_ENEMY, None);
+    let water_ship = spawn_kind(
+        &mut sov,
+        "DEST",
+        (if wx > lx { wx - 2 } else { wx + 2 }, wy),
+        Loco::Ship,
+        OWNER_ENEMY,
+        None,
+    );
+    let u_sub = sov.sim.units().iter().find(|u| u.id == sub2).unwrap();
+    assert!(
+        !sov.sim.can_attack_target(u_sub, land_tank),
+        "retail SUB must refuse land MTNK"
+    );
+    assert!(
+        sov.sim.can_attack_target(u_sub, water_ship),
+        "retail SUB must attack enemy DEST on water"
+    );
+    let _ = save_and_reload(root, WATER_MAP, &sov);
 
-    // Allied DEST vs land tank (allowed), surface ship (allowed), underwater SUB (refused).
+    // Allied DEST vs land tank (allowed), surface ship and a surfaced SUB (all allowed).
     let mut ally = water_match(root, Country::America);
     let ((wx, wy), (lx, ly)) = find_shore_pair(&ally);
     let yard_kind = slot(&ally, "GAYARD") as u16;
@@ -461,10 +429,9 @@ fn retail_sub_destroyer_and_boomer_obey_naval_and_land_targeting() {
     let u_dest = ally.sim.units().iter().find(|u| u.id == dest_id).unwrap();
     assert!(ally.sim.can_attack_target(u_dest, land_tank));
     assert!(ally.sim.can_attack_target(u_dest, enemy_dest));
-    assert!(
-        !ally.sim.can_attack_target(u_dest, enemy_sub),
-        "retail DEST 155mm gun must refuse underwater SUB"
-    );
+    // Nothing dives yet, and its anti-submarine aircraft do not fly yet.
+    assert!(ally.sim.can_attack_target(u_dest, enemy_sub));
+    assert!(!ally.sim.attack_uses_secondary(dest_id, enemy_sub));
     let _ = save_and_reload(root, WATER_MAP, &ally);
 
     // Yuri BSUB vs water ship (primary torpedo) and distant land building (secondary cruise missile).

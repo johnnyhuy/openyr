@@ -823,6 +823,7 @@ struct Older {
     match_rules: MatchRules,
     engineer_slots: bool,
     pack: bool,
+    naval: bool,
 }
 
 /// Every setup that `load` tries, newest first.
@@ -834,6 +835,7 @@ fn older_setups(pack: bool) -> Vec<Older> {
         match_rules: MatchRules::Current,
         engineer_slots: true,
         pack,
+        naval: false,
     };
     let mut setups = vec![
         shared(Varied { scatter: true }, false),
@@ -933,7 +935,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             tesla_charge: false,
             reachable_ore: false,
             defence_wind_up: false,
-            naval: false,
+            naval: older.naval,
             suicide_rules: false,
             support_buildings: false,
             mind_control: false,
@@ -1334,4 +1336,37 @@ fn the_computer_offers_the_same_builds_with_either_list() {
         assert_eq!(trace(4), r0, "{country:?} roster 4");
         assert_eq!(trace(CURRENT_ROSTER), r0, "{country:?} roster 5");
     }
+}
+
+/// Ships that a map puts down used to be vehicles on land.
+#[test]
+fn an_older_match_keeps_the_ships_of_its_map_as_they_were() {
+    let Some(directory) = installed() else { return };
+    let mut inputs = Inputs::open(&directory, "AMAZON.MMX");
+    let setup = older_setups(false)[0];
+    let config = MatchConfig::default();
+    let grid = (build(&mut inputs, &config, setup).sim.terrain().cloned()).unwrap();
+    let cells = (0..grid.width()).flat_map(|x| (0..grid.height()).map(move |y| (x, y)));
+    let (x, y) = cells
+        .map(|(x, y)| grid.cell_at_local(x, y))
+        .find(|&(x, y)| grid.supports_water_foundation(x, y, 4, 4))
+        .unwrap();
+    inputs.map.units.push(yr_formats::MapObject {
+        owner: "Neutral".into(),
+        kind: "DEST".into(),
+        health: 256,
+        x,
+        y,
+        facing: None,
+    });
+    let mut load = |naval| build(&mut inputs, &config, Older { naval, ..setup });
+    let (older, new) = (load(false), load(true));
+    let loco = |session: &Session| {
+        let mut units = session.sim.units().iter();
+        let ship = units.find(|u| session.kinds[usize::from(u.kind)] == "DEST");
+        ship.unwrap().loco
+    };
+    assert_eq!((loco(&older), loco(&new)), (Loco::Track, Loco::Ship));
+    // One key for both, so that a new setup still recognises an older save.
+    assert_eq!(older.setup_hash, new.setup_hash);
 }

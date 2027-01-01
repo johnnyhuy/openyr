@@ -20,94 +20,120 @@ fn save_round_trip(sim: &Sim) {
     assert_eq!(bytes, loaded.save_bytes().expect("resave"));
 }
 
+/// What ModEnc says for each value, with every submarine on the surface.
 #[test]
-fn select_choice_matches_modenc_tables_across_all_values() {
-    let air = TargetClass {
-        air: true,
-        ..Default::default()
-    };
-    let land = TargetClass::default();
-    let land_organic = TargetClass {
-        organic: true,
-        ..Default::default()
-    };
-    let surface = TargetClass {
+fn land_and_naval_targeting_choose_the_weapon_modenc_lists() {
+    use NavalChoice::{Allow, PreferSecondary, Primary, Refuse, Secondary};
+    let afloat = TargetClass {
         water: true,
-        naval: true,
         ..Default::default()
     };
-    let underwater = TargetClass {
-        water: true,
+    let ship = TargetClass {
         naval: true,
+        ..afloat
+    };
+    let submarine = TargetClass {
         underwater: true,
-        ..Default::default()
+        ..ship
     };
-    let uw_organic = TargetClass {
-        air: false,
-        water: true,
-        naval: true,
-        underwater: true,
+    let boomer = TargetClass {
+        unnatural: true,
+        ..submarine
+    };
+    let squid = TargetClass {
         organic: true,
+        ..submarine
     };
-    let water_amphib = TargetClass {
-        water: true,
-        ..Default::default()
-    };
-    let water_organic = TargetClass {
-        water: true,
+    let swimmer = TargetClass {
         organic: true,
-        ..Default::default()
+        ..afloat
     };
-
-    // Air always bypasses naval/land targeting (handled by AA/AG).
-    for lt in 0..=2 {
-        for nt in 0..=7 {
-            assert_eq!(select_choice(lt, nt, air), NavalChoice::Allow);
+    let hovercraft = TargetClass {
+        hover: true,
+        ..ship
+    };
+    let targets = [afloat, ship, submarine, boomer, squid, swimmer, hovercraft];
+    for (naval, expected) in [
+        (0, [Allow; 7]),
+        (
+            1,
+            [
+                Allow,
+                Allow,
+                PreferSecondary,
+                PreferSecondary,
+                PreferSecondary,
+                Allow,
+                Allow,
+            ],
+        ),
+        (
+            2,
+            [Refuse, Refuse, Primary, Primary, Primary, Refuse, Refuse],
+        ),
+        (
+            3,
+            [
+                Primary, Primary, Primary, Secondary, Secondary, Secondary, Primary,
+            ],
+        ),
+        (
+            4,
+            [
+                PreferSecondary,
+                PreferSecondary,
+                PreferSecondary,
+                PreferSecondary,
+                Primary,
+                Primary,
+                Primary,
+            ],
+        ),
+        (5, [Primary; 7]),
+        (6, [Refuse; 7]),
+    ] {
+        // What may happen on land changes nothing on water.
+        for land in 0..=MAX_LAND_TARGETING {
+            assert_eq!(
+                targets.map(|t| select_choice(land, naval, t)),
+                expected,
+                "NavalTargeting={naval}"
+            );
         }
     }
-
-    // LandTargeting on land (for naval_targeting != 2 and != 7).
-    for target in [land, land_organic] {
-        assert_eq!(select_choice(0, 0, target), NavalChoice::Allow);
-        assert_eq!(select_choice(1, 0, target), NavalChoice::Refuse);
-        assert_eq!(select_choice(2, 0, target), NavalChoice::Secondary);
-        // NavalTargeting=2 is UNDERWATER_ONLY even on land.
-        assert_eq!(select_choice(0, 2, target), NavalChoice::Refuse);
-        // NavalTargeting=7 uses secondary on land unless LandTargeting=1 forbids it.
-        assert_eq!(select_choice(2, 7, target), NavalChoice::Secondary);
-        assert_eq!(select_choice(0, 7, target), NavalChoice::Secondary);
-        assert_eq!(select_choice(1, 7, target), NavalChoice::Refuse);
+    // The same things on land, a ship in a dry dock included.
+    for target in targets.map(|t| TargetClass { water: false, ..t }) {
+        for naval in 0..=MAX_NAVAL_TARGETING {
+            let chosen = [0, 1, 2].map(|land| select_choice(land, naval, target));
+            assert_eq!(chosen, [Allow, Refuse, Secondary], "NavalTargeting={naval}");
+        }
     }
+    // The anti-air and anti-ground flags of the projectile decide about aircraft.
+    let air = TargetClass {
+        air: true,
+        ..boomer
+    };
+    for naval in 0..=MAX_NAVAL_TARGETING {
+        assert_eq!([0, 1, 2].map(|l| select_choice(l, naval, air)), [Allow; 3]);
+    }
+}
 
-    // NavalTargeting 0..=7 on water targets.
-    assert_eq!(select_choice(0, 0, surface), NavalChoice::Allow);
-    assert_eq!(select_choice(0, 0, underwater), NavalChoice::Refuse);
-
-    assert_eq!(select_choice(0, 1, surface), NavalChoice::Allow);
-    assert_eq!(select_choice(0, 1, underwater), NavalChoice::Secondary);
-
-    assert_eq!(select_choice(1, 2, surface), NavalChoice::Refuse);
-    assert_eq!(select_choice(1, 2, underwater), NavalChoice::Primary);
-
-    assert_eq!(select_choice(1, 3, surface), NavalChoice::Primary);
-    assert_eq!(select_choice(1, 3, underwater), NavalChoice::Primary);
-    assert_eq!(select_choice(1, 3, uw_organic), NavalChoice::Secondary);
-    assert_eq!(select_choice(1, 3, water_organic), NavalChoice::Secondary);
-
-    assert_eq!(select_choice(0, 4, surface), NavalChoice::Secondary);
-    assert_eq!(select_choice(0, 4, underwater), NavalChoice::Secondary);
-    assert_eq!(select_choice(0, 4, water_organic), NavalChoice::Primary);
-    assert_eq!(select_choice(0, 4, water_amphib), NavalChoice::Primary);
-
-    assert_eq!(select_choice(1, 5, surface), NavalChoice::Primary);
-    assert_eq!(select_choice(1, 5, underwater), NavalChoice::Primary);
-
-    assert_eq!(select_choice(1, 6, surface), NavalChoice::Refuse);
-    assert_eq!(select_choice(1, 6, underwater), NavalChoice::Refuse);
-    assert_eq!(select_choice(0, 6, water_amphib), NavalChoice::Refuse);
-
-    assert_eq!(select_choice(2, 7, surface), NavalChoice::Primary);
-    assert_eq!(select_choice(2, 7, underwater), NavalChoice::Primary);
+#[test]
+fn naval_targeting_outside_the_list_means_every_target_on_water() {
+    for (value, expected) in [
+        ("-1", 5),
+        ("7", 5),
+        ("8", 5),
+        ("300", 5),
+        ("6", 6),
+        ("0", 0),
+    ] {
+        let text = format!("[VehicleTypes]\n0=S\n[S]\nNaval=yes\nNavalTargeting={value}\n");
+        let rules = Rules::load(&IniFile::parse(&text), &IniFile::default());
+        let mut sim = Sim::new(1);
+        sim.configure_naval(&["S".into()], &rules);
+        assert_eq!(sim.naval.profile(0).naval_targeting, expected, "{value}");
+    }
 }
 
 const NAVAL_RULES: &str = "
@@ -181,6 +207,7 @@ Naval=yes
 WaterBound=yes
 [GAPILL]
 Primary=105mm
+NavalTargeting=6
 [E1]
 Primary=Rifle
 [YURI]
@@ -546,12 +573,14 @@ fn sub_bsub_aegis_dest_and_hyd_respect_naval_and_land_targeting() {
     assert!(!sim.can_attack_target(bsub, land_tank));
     assert!(!sim.can_attack_target(bsub, plane));
 
-    // DEST: land and surface ships OK, underwater sub refused (ASWLauncher unresolved), air refused.
+    // DEST: everything on land and water, its gun also on a submarine while
+    // no anti-submarine aircraft flies from it. Air refused.
     assert!(sim.can_attack_target(dest, land_tank));
     assert!(sim.can_attack_target(dest, land_bldg));
     assert!(sim.can_attack_target(dest, enemy_dest));
     assert!(sim.can_attack_target(dest, water_yard));
-    assert!(!sim.can_attack_target(dest, enemy_sub));
+    assert!(sim.can_attack_target(dest, enemy_sub));
+    assert!(!sim.attack_uses_secondary(3, enemy_sub));
     assert!(!sim.can_attack_target(dest, plane));
 
     // AEGIS: air only.
@@ -562,19 +591,19 @@ fn sub_bsub_aegis_dest_and_hyd_respect_naval_and_land_targeting() {
     assert!(!sim.can_attack_target(aegis, water_yard));
     assert!(sim.can_attack_target(aegis, plane));
 
-    // HYD: ground primary on land/surface ships, air secondary on aircraft, underwater refused.
+    // HYD: ground primary on land/surface ships, air secondary on aircraft.
     assert!(sim.can_attack_target(hyd, land_tank));
     assert!(!sim.attack_uses_secondary(5, land_tank));
     assert!(sim.can_attack_target(hyd, enemy_dest));
     assert!(!sim.attack_uses_secondary(5, enemy_dest));
     assert!(sim.can_attack_target(hyd, plane));
     assert!(sim.attack_uses_secondary(5, plane));
-    assert!(!sim.can_attack_target(hyd, enemy_sub));
+    assert!(sim.can_attack_target(hyd, enemy_sub));
 
-    // Land tank (NavalTargeting=0): surface ship OK, underwater sub refused.
-    assert!(sim.can_attack_target(mtnk, 3));
-    assert!(!sim.can_attack_target(mtnk, 1));
-    assert!(!sim.can_attack_target(mtnk, 2));
+    // Land tank (NavalTargeting=0): a submarine on the surface is a ship.
+    for ship in 1..=3 {
+        assert!(sim.can_attack_target(mtnk, ship));
+    }
 
     save_round_trip(&sim);
 }
@@ -845,14 +874,22 @@ fn defence_mind_control_and_neutral_units_obey_naval_rules() {
 
     let yuri = sim.units().iter().find(|u| u.id == 2).unwrap();
     let sub = sim.units().iter().find(|u| u.id == 3).unwrap();
-    // Yuri (NavalTargeting=0) cannot mind-control underwater SUB, CAN mind-control surface DEST.
-    assert!(!sim.can_attack_target(yuri, 3));
+    // Yuri (NavalTargeting=0) may take a ship and a submarine on the surface.
+    assert!(sim.can_attack_target(yuri, 3));
     assert!(sim.can_attack_target(yuri, 4));
     // SUB cannot attack neutral land building (5), CAN be ordered to attack neutral ship (6).
     assert!(!sim.can_attack_target(sub, 5));
     assert!(sim.can_attack_target(sub, 6));
 
-    // Order Yuri to take surface DEST (4). Pillbox shoots surface DEST, never underwater SUB (3).
+    // Without the rules the same pillbox (NavalTargeting=6) fires at the submarine.
+    let mut free = sim.clone();
+    free.naval = NavalRules::default();
+    for _ in 0..25 {
+        free.step(&[]);
+    }
+    assert!(free.units().iter().all(|u| u.id != 3 || u.hp < 600));
+
+    // Order Yuri to take the DEST (4).
     sim.step(&[Command::Attack { id: 2, target: 4 }]);
     for _ in 0..25 {
         sim.step(&[]);
@@ -860,14 +897,9 @@ fn defence_mind_control_and_neutral_units_obey_naval_rules() {
     }
     let sub_after = sim.units().iter().find(|u| u.id == 3).unwrap();
     let dest_after = sim.units().iter().find(|u| u.id == 4).unwrap();
-    assert_eq!(sub_after.hp, 600, "pillbox must not shoot underwater SUB");
-    assert_eq!(
-        sub_after.owner, OWNER_ENEMY,
-        "Yuri must not take underwater SUB"
-    );
-    assert_eq!(dest_after.owner, OWNER_PLAYER, "Yuri took surface DEST");
-    // Mind-controlled DEST still refuses underwater SUB under its new owner!
-    assert!(!sim.can_attack_target(dest_after, 3));
+    assert_eq!(sub_after.hp, 600, "this pillbox fires at nothing on water");
+    assert_eq!(sub_after.owner, OWNER_ENEMY, "Yuri holds one mind");
+    assert_eq!(dest_after.owner, OWNER_PLAYER, "Yuri took the DEST");
     // Neutral ship was never auto-acquired by SUB.
     let neutral_ship = sim.units().iter().find(|u| u.id == 6).unwrap();
     assert_eq!(neutral_ship.hp, 600);
@@ -942,9 +974,9 @@ fn save_rejects_hostile_naval_profiles() {
     let bad_profiles = [
         // Empty default entry
         NavalProfile::default(),
-        // NavalTargeting out of range (> 7)
+        // NavalTargeting out of range (> 6)
         NavalProfile {
-            naval_targeting: 8,
+            naval_targeting: 7,
             ..Default::default()
         },
         // LandTargeting out of range (> 2)
@@ -975,4 +1007,191 @@ fn save_rejects_hostile_naval_profiles() {
         sim.naval.0.insert(0, profile);
         assert!(sim.save_bytes().is_err(), "must reject {profile:?}");
     }
+}
+
+fn spawn(sim: &mut Sim, rules: &Rules, kind: u16, at: (i32, i32), owner: u8, gun: &str) -> u32 {
+    let loco = match kind {
+        0..=4 | 7 => Loco::Ship,
+        11 | 12 => Loco::Foot,
+        _ => Loco::Track,
+    };
+    let id = sim.next_id_peek();
+    sim.step(&[
+        Command::Spawn {
+            kind,
+            x: Fix::from_int(at.0) + Fix::from_raw(128),
+            y: Fix::from_int(at.1) + Fix::from_raw(128),
+            loco,
+            speed: Fix::ZERO,
+            hp: 600,
+            armor: 0,
+            weapon: WeaponSpec::trigger(rules, gun),
+        },
+        Command::AssignOwner { id, owner },
+    ]);
+    id
+}
+
+fn power_plant(x: u16, y: u16, owner: u8) -> Command {
+    Command::PlaceBuilding {
+        kind: 8,
+        x,
+        y,
+        w: 2,
+        h: 2,
+        hp: 750,
+        armor: 0,
+        power: 0,
+        owner,
+        role: Role::Combat,
+    }
+}
+
+/// Tanya, the SEALs and Boris have a charge or a flare for ships. Neither
+/// works yet, and they keep their guns until then.
+#[test]
+fn a_gunman_without_a_charge_fires_at_ships() {
+    let text = format!(
+        "{NAVAL_RULES}[E1]\nSecondary=Sapper\nNavalTargeting=4\n\
+         [Sapper]\nDamage=2500\nROF=100\nRange=1.5\nProjectile=InvisibleHigh\nWarhead=WH\n"
+    );
+    let rules = Rules::load(&IniFile::parse(&text), &IniFile::default());
+    let mut sim = setup_sim(&rules, true);
+    let tanya = spawn(&mut sim, &rules, 11, (9, 5), OWNER_PLAYER, "Rifle");
+    for (kind, y) in [(0, 4), (1, 5), (4, 6)] {
+        let ship = spawn(&mut sim, &rules, kind, (11, y), OWNER_ENEMY, "");
+        assert!(sim.can_attack_target(sim.ground_unit(tanya).unwrap(), ship));
+        assert!(!sim.attack_uses_secondary(tanya, ship));
+    }
+    save_round_trip(&sim);
+}
+
+/// ModEnc counts beach cells as water, and the cell of the target decides.
+#[test]
+fn a_target_on_the_beach_counts_as_one_on_water() {
+    let rules = Rules::load(&IniFile::parse(NAVAL_RULES), &IniFile::default());
+    let mut sim = setup_sim(&rules, true);
+    for y in 0..12 {
+        let beach = sim.terrain.as_mut().unwrap().cell_mut(9, y).unwrap();
+        beach.ground = Ground::Beach;
+    }
+    let sub = spawn(&mut sim, &rules, 1, (12, 5), OWNER_PLAYER, "SubTorpedo");
+    let on_beach = spawn(&mut sim, &rules, 5, (9, 5), OWNER_ENEMY, "");
+    let on_land = spawn(&mut sim, &rules, 5, (8, 5), OWNER_ENEMY, "");
+    let sub = sim.ground_unit(sub).unwrap();
+    assert!(sim.can_attack_target(sub, on_beach));
+    assert!(!sim.can_attack_target(sub, on_land));
+}
+
+/// `LandTargeting=2` fires at land when it is told to and not by itself.
+#[test]
+fn a_boomer_waits_for_an_order_before_it_shells_the_land() {
+    let rules = Rules::load(&IniFile::parse(NAVAL_RULES), &IniFile::default());
+    let mut sim = setup_sim(&rules, true);
+    let boomer = spawn(&mut sim, &rules, 2, (13, 5), OWNER_PLAYER, "BoomerTorpedo");
+    let plant = sim.next_id_peek();
+    sim.step(&[power_plant(2, 4, OWNER_ENEMY)]);
+    for _ in 0..120 {
+        sim.step(&[]);
+    }
+    assert_eq!(sim.buildings()[0].hp, 750);
+    let fired = |e: &Event| matches!(e, Event::Fired { shooter, .. } if *shooter == boomer);
+    assert!(!sim.drain_events().iter().any(fired));
+    sim.step(&[Command::Attack {
+        id: boomer,
+        target: plant,
+    }]);
+    for _ in 0..120 {
+        sim.step(&[]);
+    }
+    assert!(sim.buildings().is_empty() || sim.buildings()[0].hp < 750);
+}
+
+/// The second weapon of a burst was right for a swimmer. The save stays good
+/// when that target steps ashore between two shots.
+#[test]
+fn a_match_saves_when_the_target_of_a_burst_walks_ashore() {
+    let text = NAVAL_RULES.replace(
+        "Secondary=DepthCharge\nNaval=yes\nNavalTargeting=1",
+        "Secondary=DepthCharge\nNaval=yes\nNavalTargeting=3",
+    );
+    assert_ne!(text, NAVAL_RULES);
+    let rules = Rules::load(&IniFile::parse(&text), &IniFile::default());
+    let mut sim = setup_sim(&rules, true);
+    let ship = spawn(&mut sim, &rules, 7, (13, 5), OWNER_PLAYER, "155mm");
+    let swimmer = spawn(&mut sim, &rules, 11, (10, 5), OWNER_ENEMY, "");
+    sim.step(&[Command::Attack {
+        id: ship,
+        target: swimmer,
+    }]);
+    let mid_burst = |sim: &Sim| sim.ground_unit(ship).unwrap().burst.is_some();
+    for _ in 0..40 {
+        if mid_burst(&sim) {
+            break;
+        }
+        sim.step(&[]);
+    }
+    assert!(mid_burst(&sim));
+    let ashore = (sim.units.iter_mut()).find(|u| u.id == swimmer).unwrap();
+    ashore.x = Fix::from_int(9) + Fix::from_raw(128);
+    save_round_trip(&sim);
+}
+
+/// An army on land fires at ships within range and does not go after others.
+#[test]
+fn a_computers_tanks_do_not_follow_ships_out_to_sea() {
+    let rules = Rules::load(&IniFile::parse(NAVAL_RULES), &IniFile::default());
+    for (at, chased) in [((16, 1), false), ((12, 1), true)] {
+        let mut sim = setup_sim(&rules, true);
+        let tank = spawn(&mut sim, &rules, 5, (8, 1), OWNER_ENEMY, "105mm");
+        let ship = spawn(&mut sim, &rules, 0, at, OWNER_PLAYER, "");
+        sim.step(&[power_plant(1, 9, OWNER_PLAYER)]);
+        let plant = sim.buildings()[0].centre();
+        let ai = crate::ai::SkirmishAi::new(OWNER_ENEMY, OWNER_PLAYER, Vec::new());
+        sim.set_ai(Some(ai));
+        sim.tick = 30;
+        sim.step(&[]);
+        let tank = sim.ground_unit(tank).unwrap();
+        assert_eq!(tank.attack, chased.then_some(ship));
+        assert_eq!(tank.guard, (!chased).then_some(plant));
+    }
+}
+
+/// A match from before the rules put ships of the map down as vehicles and
+/// knew no shipyards, and its key must still fit.
+#[test]
+fn ships_and_shipyards_leave_the_setup_key_of_older_matches_alone() {
+    let rules = Rules::load(&IniFile::parse(NAVAL_RULES), &IniFile::default());
+    let scene = |loco, role| {
+        let mut sim = setup_sim(&rules, true);
+        sim.step(&[
+            Command::Spawn {
+                kind: 0,
+                x: Fix::from_int(14),
+                y: Fix::from_int(5),
+                loco,
+                speed: Fix::ONE,
+                hp: 600,
+                armor: 0,
+                weapon: None,
+            },
+            Command::PlaceBuilding {
+                kind: 9,
+                x: 17,
+                y: 4,
+                w: 2,
+                h: 2,
+                hp: 1500,
+                armor: 0,
+                power: 0,
+                owner: OWNER_NEUTRAL,
+                role,
+            },
+        ]);
+        sim.setup_fingerprint_bytes().unwrap()
+    };
+    assert_eq!(
+        scene(Loco::Ship, Role::Shipyard),
+        scene(Loco::Track, Role::WarFactory)
+    );
 }

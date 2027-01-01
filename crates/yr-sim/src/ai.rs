@@ -479,8 +479,12 @@ impl SkirmishAi {
                 .iter()
                 .filter(|(target, pos, class)| {
                     !full
-                        && reach
-                            .is_none_or(|check| check(*pos, *class).is_some_and(|r| !r.too_close))
+                        && reach.is_none_or(|check| {
+                            check(*pos, *class).is_some_and(|r| {
+                                let afloat = !r.in_range && sim.ground_unit(*target).is_some();
+                                !r.too_close && !(afloat && sim.out_of_depth(u, *pos, *class))
+                            })
+                        })
                         && sim.mind_accepts(u, *target, false)
                 })
                 .min_by_key(|(target, (x, y), _)| {

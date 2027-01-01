@@ -3012,13 +3012,13 @@ these rules:
   shipyard holds its completed ship instead of exiting onto land.
 - Industrial Plant `UnitsCostBonus` discounts `Factory::Naval` orders as well
   as `Factory::Vehicle` orders because ships belong to `VehicleTypes`.
-- Installed dry maps (`XMP29U2.MAP`, `XMP32S8.MAP`, `EB2.MMX`) disable
-  shipyards in their map INI with `TechLevel=-1` or `TechLevel=11`. When a
-  map keeps a shipyard's `TechLevel` open but has no flat water area large
-  enough for its footprint, OpenYR also hides and refuses that water-bound
-  slot in the sidebar so the player is not offered an unplaceable yard. This
-  extra guard is an OpenYR choice and keeps catalog slot indices stable across
-  maps.
+- The game does not look for water when it fills the sidebar. A map switches
+  the three shipyards off in its own rules, with a `TechLevel` of -1, 11 or
+  12 ([a modding forum](https://bbs.ra2diy.com/forum.php?mod=viewthread&tid=20433)
+  says so). Of the 91 installed maps in the skirmish list, 27 of the 29
+  without room for a shipyard do that, and so do 15 with a pond. OpenYR
+  follows the map. The other two maps, `XEB1.MAP` and `MonumentValley.MAP`,
+  offer a shipyard that has nowhere to go.
 
 ### Naval and land targeting (`NavalTargeting=`, `LandTargeting=`, `Underwater=`, `Organic=`, `Unnatural=`)
 
@@ -3033,22 +3033,23 @@ these rules:
   projectile `AA`/`AG` selection (`TargetRules`), so AA units such as `AEGIS`
   (`LandTargeting=1`, `NavalTargeting=6`) and `HYD` still fire at aircraft.
 - `Organic` defaults to `true` on `InfantryTypes` and `false` elsewhere.
-- `Underwater=yes` classifies a target as underwater for `NavalTargeting`
-  even while visible. Until diving and sensor cloaking are implemented in a
-  later slice, `SUB` and `BSUB` remain visible on the surface.
-- `LandTargeting` governs non-air land targets: `0` allows normal selection,
-  `1` forbids land targets (`SUB`, `AEGIS`), and `2` requires the secondary
-  weapon (`BSUB` firing `CruiseLauncher` beyond `MinimumRange=8`).
-- `NavalTargeting` governs non-air naval or water targets: `0` forbids
-  underwater targets (land units, `HYD`, base defences and garrisons refuse
-  `SUB`/`BSUB` while still engaging surface `DEST`), `1` requests secondary
-  against underwater (`DEST` refuses underwater targets while `ASWLauncher`
-  remains unresolved with `Range=-2` and `ASWVirt` `AG=no`), `2` allows only
-  underwater, `3` uses secondary on organic water targets, `4` keeps primary
-  on organic/amphibious and requests secondary on naval/underwater targets,
-  `5` allows primary on all naval targets (`SUB`), `6` forbids water targets
-  (`AEGIS`, `CAOS`), and `7` uses primary on naval and secondary on land
-  (`BSUB`).
+- The cell under the target decides which of the two keys counts.
+  `NavalTargeting` is for a target on water or beach and `LandTargeting` for
+  every other one, a ship on dry land included.
+- `LandTargeting=0` allows land targets and `1` forbids them (`SUB`,
+  `AEGIS`). `2` fires the second weapon at them, and only on an order
+  (`BSUB`, whose missiles need 8 cells of distance).
+- `NavalTargeting=0` forbids targets under water and `1` wants the second
+  weapon for them. Nothing dives yet, so a submarine is always on the
+  surface, where every weapon may hit it. `1` then falls back to the first
+  weapon when there is no second one that works, which is the case for `DEST`
+  until its aircraft fly. `2` allows nothing but submarines. `3` fires the
+  second weapon at `Organic=yes` and `Unnatural=yes` targets. `4` fires the
+  first weapon at organic targets and hovercraft and sets a charge on
+  everything else. Nobody sets charges yet, so the guns of Tanya, the SEALs
+  and Boris stand in. `5` fires the first weapon at all of them (`SUB`) and `6`
+  forbids all of them (`AEGIS`, dogs, Flak Cannon).
+- ModEnc lists no 7 and says that other values act like 5. `BSUB` has a 7.
 - Secondary weapons with `Inviso=yes` and no bullet, laser or electric bolt
   profile (such as `Sapper`, `Flare` and `VirtualScanner`) are not resolved as
   direct-fire naval secondaries in this slice. Missile secondaries stay in

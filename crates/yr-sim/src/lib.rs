@@ -1786,8 +1786,14 @@ impl Sim {
         let legacy = self.rng.is_legacy();
         let reach = self.targeting(me, mode, &w);
         let mut best: Option<(i64, u32)> = None;
-        let mut consider = |id: u32, owner: u8, x: Fix, y: Fix, class: naval::TargetClass| {
-            if owner == me.owner || owner == OWNER_NEUTRAL {
+        let hostile = |owner| owner != me.owner && owner != OWNER_NEUTRAL;
+        let naval = self.naval.limits(me.kind);
+        let mut consider = |id: u32, kind: u16, x: Fix, y: Fix, air: bool| {
+            let class = match naval.filter(|_| !air) {
+                Some(_) => self.target_class(kind, (x, y)),
+                None => naval::TargetClass::only(air),
+            };
+            if naval.is_some_and(|n| n.waits_for_order(class)) {
                 return;
             }
             let (dx, dy) = (x - me.x, y - me.y);
@@ -1804,19 +1810,15 @@ impl Sim {
             }
         };
         for o in &self.units {
-            if o.id != me.id {
-                consider(o.id, o.owner, o.x, o.y, self.target_class_unit(o));
+            if hostile(o.owner) {
+                consider(o.id, o.kind, o.x, o.y, o.loco == terrain::Loco::Fly);
             }
         }
         for b in &self.buildings {
-            let (bx, by) = b.centre();
-            consider(
-                b.id,
-                self.visible_controller(b, me.owner),
-                bx,
-                by,
-                self.target_class_building(b),
-            );
+            if hostile(self.visible_controller(b, me.owner)) {
+                let (bx, by) = b.centre();
+                consider(b.id, b.kind, bx, by, false);
+            }
         }
         best.map(|(_, id)| id)
     }

@@ -101,6 +101,11 @@ fn water_yard_placement_requires_all_water_within_adjacency() {
         .ramp = 1;
     assert!(!with_ramp.can_place(OWNER_PLAYER, &yard, 9, 4));
 
+    let mut with_step = sim.clone();
+    let cell = with_step.terrain.as_mut().unwrap().cell_mut(10, 5);
+    cell.unwrap().height += 1;
+    assert!(!with_step.can_place(OWNER_PLAYER, &yard, 9, 4));
+
     let mut with_ship = sim.clone();
     let ship_id = with_ship.next_id_peek();
     with_ship.step(&[
@@ -120,18 +125,6 @@ fn water_yard_placement_requires_all_water_within_adjacency() {
         },
     ]);
     assert!(!with_ship.can_place(OWNER_PLAYER, &yard, 9, 4));
-
-    // Landlocked grid and tiny pond fail has_water_foundation.
-    let dry = TerrainGrid::new(0, 0, 12, 12);
-    assert!(!dry.has_water_foundation(3, 3));
-    let mut puddle = TerrainGrid::new(0, 0, 12, 12);
-    for y in 2..4u16 {
-        for x in 2..4u16 {
-            puddle.cell_mut(x, y).unwrap().ground = Ground::Water;
-        }
-    }
-    assert!(puddle.has_water_foundation(2, 2));
-    assert!(!puddle.has_water_foundation(3, 3));
 
     assert_save_round_trip(&sim);
 }
@@ -404,6 +397,28 @@ fn losing_or_neutral_shipyard_handles_primary_and_rally_cleanly() {
         first
     );
     assert_save_round_trip(&sim);
+
+    // Selling the last one leaves its order without a host, and saves stay good.
+    sim.step(&[
+        Command::Produce {
+            factory: Factory::Naval,
+            kind: 2,
+            product: Product::Unit(ship_spec()),
+            cost: 100,
+            ticks: 50,
+        },
+        Command::Sell {
+            id: first,
+            cost: 1000,
+            percent: yr_rules::Decimal::HALF,
+        },
+    ]);
+    for _ in 0..60 {
+        sim.step(&[]);
+        assert_save_round_trip(&sim);
+    }
+    assert!(sim.production_host(OWNER_PLAYER, Role::Shipyard).is_none());
+    assert!(sim.units().iter().all(|u| u.loco != Loco::Ship));
 }
 
 #[test]
@@ -449,7 +464,7 @@ fn water_bound_building_spec_omits_false_and_hashes_true() {
 }
 
 #[test]
-fn sub_torpedo_refuses_land_tank_and_destroyer_gun_refuses_underwater_sub() {
+fn a_torpedo_stays_off_land_and_a_destroyer_fires_at_a_surfaced_submarine() {
     let rules = Rules::load(
         &IniFile::parse(
             "[VehicleTypes]\n0=SUB\n1=DEST\n2=MTNK\n\
@@ -523,7 +538,7 @@ fn sub_torpedo_refuses_land_tank_and_destroyer_gun_refuses_underwater_sub() {
         "SUB must not fire torpedoes at land tank"
     );
     assert!(
-        !sim.can_attack_target(&sim.units()[1], 1),
-        "DEST 155mm gun must not fire at underwater SUB"
+        sim.can_attack_target(&sim.units()[1], 1),
+        "nothing dives yet, so DEST fires its 155mm gun"
     );
 }

@@ -1292,12 +1292,12 @@ shipyard rally points validate water passability for `Loco::Ship`.
 
 New matches store an optional `naval` table (`NavalRules`, keyed by kind in
 `BTreeMap` order) after the setup fingerprint. Each entry stores `naval`,
-`underwater`, `organic`, `unnatural`, `naval_targeting` (0..=7),
+`underwater`, `organic`, `unnatural`, `hover`, `naval_targeting` (0..=6),
 `land_targeting` (0..=2) and an optional direct-fire `secondary` weapon.
 When the table is empty it is omitted from saves and hashes, preserving
 bytes, state hash, setup key and unrestricted targeting on older saves. When
 present, `naval` is hashed under tag `NAVALRU1` and cleared in
 `setup_fingerprint_bytes`. Loading rejects empty default profiles,
-`naval_targeting` above 7, `land_targeting` above 2, secondary weapons on
+`naval_targeting` above 6, `land_targeting` above 2, secondary weapons on
 profiles that cannot request a secondary, and invalid weapon fields. Restart
 keeps whether the loaded save configured naval targeting.

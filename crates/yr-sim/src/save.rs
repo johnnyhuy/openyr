@@ -101,6 +101,10 @@ impl Sim {
         setup.gattlings = Default::default();
         for building in &mut setup.buildings {
             building.experience = 0;
+            // Saves from before shipyards knew one kind of vehicle factory.
+            if building.role == crate::Role::Shipyard {
+                building.role = crate::Role::WarFactory;
+            }
         }
         setup.force_shield = Default::default();
         setup.powers = None;
@@ -108,6 +112,10 @@ impl Sim {
         setup.suicides = Default::default();
         setup.reachable_ore = false;
         for unit in &mut setup.units {
+            // The same goes for ships that the map itself puts down.
+            if unit.loco == crate::terrain::Loco::Ship {
+                unit.loco = crate::terrain::Loco::Track;
+            }
             unit.rack = None;
             unit.burst = None;
             unit.spin = None;

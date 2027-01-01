@@ -160,6 +160,7 @@ impl Sim {
         let profile = tables.target_rules.get(u.kind);
         let pair = self.gattling_pair(u, self.rank(u));
         let takes_minds = self.takes_minds(u);
+        let naval = self.naval.limits(u.kind);
         move |to, target| {
             let air = target.air;
             let (mode, weapon) = match pair {
@@ -177,16 +178,18 @@ impl Sim {
             )
             // The second weapon of a controller is its deployed wave.
             .filter(|(_, secondary)| !(takes_minds && *secondary))?;
-            let (weapon, secondary) = self.naval.select(
-                u.kind,
-                mode,
-                secondary,
-                u.stance.is_some(),
-                takes_minds,
-                weapon,
-                profile,
-                target,
-            )?;
+            let (weapon, secondary) = match naval.filter(|_| !air) {
+                Some(naval) => naval.select(
+                    mode,
+                    secondary,
+                    u.stance.is_some(),
+                    takes_minds,
+                    weapon,
+                    profile,
+                    target,
+                )?,
+                None => (weapon, secondary),
+            };
             let minimum = limits.map_or(0, |l| l.minimum(mode, secondary));
             let (dx, dy) = (to.0 - u.x, to.1 - u.y);
             // The boundary is inclusive, even at a fractional cell.

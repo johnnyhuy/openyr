@@ -264,7 +264,7 @@ pub struct TechnoType {
     pub naval: Option<bool>,
     /// `SpeedType=`: terrain movement class (`Foot`, `Track`, `Wheel`, `Float`, `Hover`).
     pub speed_type: Option<String>,
-    /// `NavalTargeting=`: naval and underwater target policy (0..=7).
+    /// `NavalTargeting=`: what it may shoot on water, and with which weapon.
     pub naval_targeting: Option<u8>,
     /// `LandTargeting=`: land target policy (0..=2).
     pub land_targeting: Option<u8>,
@@ -1517,7 +1517,8 @@ fn load_techno(
         water_bound: sec.and_then(|x| x.get_bool("WaterBound")),
         naval: sec.and_then(|x| x.get_bool("Naval")),
         speed_type: reference(sec, "SpeedType"),
-        naval_targeting: int(sec, "NavalTargeting").and_then(|v| u8::try_from(v).ok()),
+        // ModEnc: every value without a meaning of its own acts like 5.
+        naval_targeting: int(sec, "NavalTargeting").map(|v| u8::try_from(v).unwrap_or(5)),
         land_targeting: int(sec, "LandTargeting").and_then(|v| u8::try_from(v).ok()),
         underwater: sec.and_then(|x| x.get_bool("Underwater")),
         organic: sec.and_then(|x| x.get_bool("Organic")),

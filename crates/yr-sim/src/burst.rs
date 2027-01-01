@@ -73,52 +73,32 @@ impl Sim {
     /// weapon, count and interval of that rank.
     pub(crate) fn validate_burst(&self, u: &Unit) -> Result<(), SaveError> {
         let Some(next) = u.burst else { return Ok(()) };
-        let target_class = self.target_info(next.target).map(|t| t.class);
-        let air = target_class.is_some_and(|c| c.air);
+        let air = self
+            .ground_unit(next.target)
+            .is_some_and(|t| t.loco == crate::terrain::Loco::Fly);
         let fired = |rank| {
             let tables = self.tables_at(u.kind, rank);
             let Some((mode, w)) = self.armament_against(u, rank, air) else {
                 return false;
             };
-            let profile = tables.target_rules.get(u.kind);
-            let Some((w, secondary)) =
-                crate::targets::Profile::select(profile, mode, u.stance.is_some(), &w, air)
-            else {
-                return false;
-            };
-            let matches_slot = |w: &crate::WeaponSpec, secondary: bool| {
+            // A target that has moved ashore since leaves the burst as it is.
+            let naval = (self.naval.secondary_weapon(u.kind))
+                .filter(|_| mode.is_none() && u.stance.is_none())
+                .map(|w| (w, true));
+            let usual = crate::targets::Profile::select(
+                tables.target_rules.get(u.kind),
+                mode,
+                u.stance.is_some(),
+                &w,
+                air,
+            );
+            usual.into_iter().chain(naval).any(|(w, secondary)| {
                 let selected = slot(mode, secondary);
                 travelling(*w)
                     && self.veterancy.armed_at(u.kind, rank, *w).rof_ticks == u.cooldown
                     && next.slot == selected
                     && (1..tables.bursts.count(u.kind, selected)).contains(&next.fired)
-            };
-            if let Some(class) = target_class {
-                let Some((w, secondary)) = self.naval.select(
-                    u.kind,
-                    mode,
-                    secondary,
-                    u.stance.is_some(),
-                    self.takes_minds(u),
-                    w,
-                    profile,
-                    class,
-                ) else {
-                    return false;
-                };
-                return matches_slot(w, secondary);
-            }
-            if matches_slot(w, secondary) {
-                return true;
-            }
-            mode.is_none()
-                && u.stance.is_none()
-                && !self.takes_minds(u)
-                && profile.is_none_or(crate::targets::Profile::allows_secondary_ground)
-                && self
-                    .naval
-                    .secondary_weapon(u.kind)
-                    .is_some_and(|sec| matches_slot(sec, true))
+            })
         };
         require(
             self.held_ranks(u).any(fired)
