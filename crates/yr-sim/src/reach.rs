@@ -179,17 +179,17 @@ impl Sim {
     }
 
     pub(crate) fn ground_reach(&self, u: &Unit, pos: (Fix, Fix)) -> Option<(WeaponSpec, bool)> {
-        if (self.suicides.empty() && !self.ground_fire)
-            || u.hp <= 0
-            || self.takes_minds(u)
-            || self.is_repair_carrier(u.id)
+        if (self.suicides.empty() && !self.ground_fire) || u.hp <= 0 || self.is_repair_carrier(u.id)
         {
             return None;
         }
         let (mode, w) = self.armament(u).filter(|(_, w)| w.hurts())?;
         let reach = self.targeting(u, mode, &w)(pos, self.point_target_class(pos))?;
         let permitted = self.suicide_slot(u, reach.mode, reach.secondary).is_some()
-            || (self.ground_fire && pos != (u.x, u.y) && reach.weapon.hurts());
+            || (self.ground_fire
+                && !self.takes_minds(u)
+                && pos != (u.x, u.y)
+                && reach.weapon.hurts());
         (permitted && !reach.too_close && (u.stance.is_none() || reach.in_range))
             .then_some((*reach.weapon, reach.in_range))
     }
