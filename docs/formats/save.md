@@ -307,6 +307,13 @@ attack clocks; id allocation, tick, RNG and queued output events.
 The terrain hash cache is omitted and recomputed. Events are preserved
 but, as before, do not participate in the authoritative state hash.
 
+Owner credit balances accept 0 through 2,147,483,647. Harvester deliveries
+and the computer's substitute refinery income use the same upper bound as
+production refunds (#1832). A delivery clears the cargo, and its event
+records the cargo value and the capped balance. An award that stays within
+range retains its earlier result. The bound and fields in the save format
+stay the same.
+
 AI builds with a mobile `PROC` alternative store the unit kind tags by
 prerequisite group index (#739). The optional field participates in the
 state hash when present and is omitted from the setup fingerprint. Existing

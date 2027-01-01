@@ -5343,3 +5343,19 @@ scope = "Sheet-based structure turrets with TurretAnimIsVoxel=no"
 state = "missing"
 issue = 1818
 groups = ["rendering"]
+
+[[scenario]]
+scope = "Harvester deliveries cap owner credits at the save limit and survive reload"
+state = "implemented"
+issue = 1832
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "unloaded_credits_respect_save_limit"
+
+[[scenario]]
+scope = "Computer substitute refinery income caps owner credits and survives reload"
+state = "implemented"
+issue = 1832
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "fallback_income_credits_respect_save_limit"

@@ -168,6 +168,44 @@ fn loaded_harvester_picks_nearer_second_refinery_and_keeps_choice_while_driving(
 }
 
 #[test]
+fn unloaded_credits_respect_save_limit() {
+    for (starting, expected) in [(1_000, 1_500), (save::MAX_STAT - 100, save::MAX_STAT)] {
+        let (mut sim, _, _, harvester) = two_refinery_sim(true);
+        sim.set_credits(starting);
+
+        for _ in 0..400 {
+            sim.step(&[]);
+            if sim
+                .events
+                .iter()
+                .any(|event| matches!(event, Event::Unloaded { id, .. } if *id == harvester))
+            {
+                break;
+            }
+        }
+        let saved = sim.save_bytes();
+        println!(
+            "Harvester delivery at tick {}: {} credits, {}",
+            sim.tick(),
+            sim.credits(),
+            saved
+                .as_ref()
+                .map_or_else(ToString::to_string, |_| "saved".into()),
+        );
+        assert_eq!(sim.credits(), expected);
+        assert!(sim.events.iter().any(|event| {
+            matches!(event, Event::Unloaded { id, value: 500, total }
+                if *id == harvester && *total == expected)
+        }));
+        let mut restored = reload(&sim);
+        sim.step(&[]);
+        restored.step(&[]);
+        assert_eq!(sim.state_hash(), restored.state_hash());
+        assert_eq!(sim.save_bytes().unwrap(), restored.save_bytes().unwrap());
+    }
+}
+
+#[test]
 fn equal_distance_refineries_tie_break_to_lower_building_id() {
     for left_first in [true, false] {
         let mut sim = Sim::new(7);
