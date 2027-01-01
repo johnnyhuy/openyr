@@ -549,6 +549,7 @@ pub enum Event {
         kind: u16,
         value: i64,
         total: i64,
+        building: u32,
     },
     /// A soldier entered or left a bio reactor.
     Absorbed {
@@ -1438,8 +1439,12 @@ impl Sim {
                         self.production_of(OWNER_PLAYER),
                         0,
                     ) {
+                        let mut order = *cmd;
+                        if let Command::Produce { factory, cost, .. } = &mut order {
+                            *cost = self.support_cost(OWNER_PLAYER, *factory, *cost);
+                        }
                         let economy = self.economies.entry(OWNER_PLAYER).or_default();
-                        if let Some(event) = production::apply(&mut economy.production, *cmd) {
+                        if let Some(event) = production::apply(&mut economy.production, order) {
                             self.events.push(event);
                         }
                     }

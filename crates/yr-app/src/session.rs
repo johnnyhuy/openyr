@@ -3110,7 +3110,7 @@ impl Session {
             factory: b.factory,
             kind,
             product: b.product,
-            cost: self.sim.support_cost(PLAYER, b.factory, b.cost),
+            cost: b.cost,
             ticks: b.ticks,
         })
     }

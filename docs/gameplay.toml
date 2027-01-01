@@ -6489,7 +6489,7 @@ target = "yr-sim --lib"
 test = "plant_discounts_each_category_by_its_own_bonus"
 
 [[scenario]]
-scope = "Infantry trained at a barracks also leaves the owner's cloning building once, free, in new matches"
+scope = "Infantry trained at a barracks also leaves every cloning building of the owner once, free, in new matches"
 state = "implemented"
 issue = 1847
 groups = ["save-load", "determinism"]
@@ -6511,3 +6511,11 @@ issue = 1847
 groups = ["save-load", "determinism"]
 target = "yr-sim --lib"
 test = "each_soldier_inside_a_reactor_adds_its_extra_power"
+
+[[scenario]]
+scope = "A plant owner pays the discounted price once through the sidebar, and cancelling refunds what was drawn"
+state = "implemented"
+issue = 1847
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "plant_owner_pays_the_discount_once_and_cancels_for_what_was_drawn"
