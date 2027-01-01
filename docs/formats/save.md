@@ -64,8 +64,10 @@ version 4 or 5 even with every other setting at its version 3 value. A number
 above 2 is refused as a newer save, and an OpenYR from before #1814 refuses
 the field.
 
-`PrerequisiteOverride` is omitted from serialized sidebar definitions when
-empty, so older matches without an override keep their setup key unchanged.
+Only roster 2 and later lists carry `PrerequisiteOverride`, and a sidebar
+definition without one omits the field. Rosters 0 and 1 ignore the setting on
+every type, including one that an add-on or a map put on an older unit, so a
+match with either list keeps its prerequisites and its setup key.
 
 The tests build a match of each older kind with the current code and both
 earlier lists (0 and 1), then save and load it with unchanged setup keys and

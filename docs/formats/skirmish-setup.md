@@ -542,6 +542,7 @@ modding descriptions (and the comment in `rulesmd.ini`) state that owning
 any one building listed in `PrerequisiteOverride` satisfies the unit's
 prerequisites in place of `Prerequisite`. OpenYR honours this when checking
 prerequisites while still requiring a live barracks to train infantry.
+Matches with roster 0 or 1 go on ignoring the setting.
 
 Tanya and Boris carry `BuildLimit=1`, so a second one cannot be queued while
 one is queued or alive, and opens again once she or he dies. Both set

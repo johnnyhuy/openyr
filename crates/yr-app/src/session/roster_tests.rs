@@ -198,6 +198,29 @@ fn an_earlier_slot_for_an_added_infantry_keeps_its_place_and_appears_once() {
 }
 
 #[test]
+fn an_override_on_an_earlier_type_leaves_the_setup_key_of_older_lists_alone() {
+    let fs = AssetFs::from_files(Vec::new());
+    let key = |rules: &Rules, roster| {
+        let slots = catalog(&fs, rules, Country::Germany, roster, &["PACK"]);
+        let kinds: Vec<String> = slots.iter().map(|s| s.id.clone()).collect();
+        for id in ["MTNK", "PACK", "GAPOWR"] {
+            assert!(kinds.iter().any(|kind| kind == id), "{id} in {roster}");
+        }
+        assert_eq!(kinds.iter().any(|kind| kind == "TNKD"), roster >= 1);
+        setup_fingerprint(&Sim::new(1), &slots, &kinds, &[]).unwrap()
+    };
+    let plain = authored("");
+    let changed = authored(
+        "[MTNK]\nPrerequisiteOverride=CAWA2A\n[TNKD]\nPrerequisiteOverride=CAWA2A\n\
+         [PACK]\nPrerequisiteOverride=CAWA2A\n[GAPOWR]\nPrerequisiteOverride=CAWA2A\n",
+    );
+    for roster in [0, 1] {
+        assert_eq!(key(&plain, roster), key(&changed, roster), "{roster}");
+    }
+    assert_ne!(key(&plain, 2), key(&changed, 2));
+}
+
+#[test]
 fn prerequisite_override_opens_a_slot_with_any_listed_building() {
     let fs = AssetFs::from_files(Vec::new());
     let rules = authored("");

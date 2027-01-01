@@ -2619,7 +2619,12 @@ fn catalog_buildables(
             ticks: build_ticks(cost, speed),
             cameo,
             prerequisite: t.prerequisite.clone(),
-            prerequisite_override: t.prerequisite_override.clone(),
+            // An older list keeps the rule it was made with, and its setup key.
+            prerequisite_override: if roster >= 2 {
+                t.prerequisite_override.clone()
+            } else {
+                Vec::new()
+            },
             product,
         });
     }

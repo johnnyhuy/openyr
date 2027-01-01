@@ -2022,6 +2022,15 @@ target = "yr-app --lib"
 test = "prerequisite_override_opens_a_slot_with_any_listed_building"
 
 [[scenario]]
+scope = "A match with an older unit list ignores PrerequisiteOverride on every type and keeps its setup key"
+state = "implemented"
+issue = 1814
+evidence = "docs/formats/save.md"
+groups = ["replay"]
+target = "yr-app --lib"
+test = "an_override_on_an_earlier_type_leaves_the_setup_key_of_older_lists_alone"
+
+[[scenario]]
 scope = "The installed rules give each of the ten countries its added infantry with the cost, name, build limit, icon and prerequisites they name"
 state = "implemented"
 issue = 1814
