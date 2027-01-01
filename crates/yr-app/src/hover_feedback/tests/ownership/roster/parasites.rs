@@ -193,6 +193,12 @@ fn retail_terror_drone_takes_a_tank_apart_from_inside() {
     }
     assert_eq!(s.sim.parasite_in(tank), Some(drone));
     assert_eq!(unit(&s, tank).hp, 950);
+    let mut tilted = false;
+    for _ in 0..8 {
+        s.step(&[]);
+        tilted |= s.vehicle_tilt(tank) != [0; 2];
+    }
+    assert!(tilted, "the tank rocks when bitten");
     resume(root, Country::Russia, &mut s);
     s.sim.drain_events();
     let mut bites = Vec::new();
