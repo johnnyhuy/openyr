@@ -1059,17 +1059,32 @@ impl AudioScene {
                         self.event(tick, "EVA_UnitReady", Bus::Eva, 15);
                     }
                 }
-                Event::Absorbed { .. } => {
-                    self.effect(tick, "BioReactorEnter");
+                Event::Absorbed {
+                    building, entered, ..
+                } => {
+                    if self.entities.get(&building).is_some_and(|e| e.in_sight) {
+                        let key = if entered {
+                            "EnterBioReactorSound"
+                        } else {
+                            "LeaveBioReactorSound"
+                        };
+                        self.audio_visual_effect(tick, key);
+                    }
                 }
-                Event::Ground { .. } => {
-                    self.effect(tick, "GrinderGrinding");
+                Event::Ground { building, .. } => {
+                    if self.entities.get(&building).is_some_and(|e| e.in_sight) {
+                        self.audio_visual_effect(tick, "EnterGrinderSound");
+                    }
                 }
                 Event::Cloned { vats, .. } => {
+                    if !self.entities.get(&vats).is_some_and(|e| e.in_sight) {
+                        continue;
+                    }
                     let sound = self
                         .entities
                         .get(&vats)
                         .and_then(|e| self.bank.rules.value(&e.kind, "CreateUnitSound"))
+                        .filter(|name| !name.is_empty())
                         .map(str::to_owned);
                     if let Some(name) = sound {
                         self.effect(tick, &name);

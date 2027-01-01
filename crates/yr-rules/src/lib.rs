@@ -765,9 +765,9 @@ pub struct Globals {
     pub ai_trigger_track_record_coefficient: Option<Decimal>,
     pub base_defences: BaseDefences,
     /// `[General] PrismType=`: the one building type that lends its shot.
+    pub prism_type: Option<String>,
     /// `[General] PurifierBonus`: fraction an ore purifier adds to a delivery.
     pub purifier_bonus: Option<Decimal>,
-    pub prism_type: Option<String>,
     /// `[General] PrismSupportModifier=`: damage each helper adds, as a
     /// fraction of the firing tower's weapon damage.
     pub prism_support_modifier: Option<Decimal>,
