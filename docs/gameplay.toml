@@ -6713,6 +6713,48 @@ target = "yr-sim --lib"
 test = "nobody_takes_a_mind_under_the_iron_curtain"
 
 [[scenario]]
+scope = "An overload does not hurt a Master Mind under the Iron Curtain. Not compared with the original"
+state = "approximate"
+issue = 964
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "an_overload_does_no_harm_under_the_iron_curtain"
+
+[[scenario]]
+scope = "Nobody takes a building under a Force Shield. Not compared with the original"
+state = "approximate"
+issue = 964
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "nobody_takes_a_building_under_a_force_shield"
+
+[[scenario]]
+scope = "A held controller that goes into a Bio Reactor lets go of everybody, even when the reactor falls on that tick"
+state = "implemented"
+issue = 964
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_controller_that_falls_out_of_a_reactor_at_once_holds_nobody"
+
+[[scenario]]
+scope = "The hash of a match knows how long a psychic wave takes"
+state = "implemented"
+issue = 964
+groups = ["determinism"]
+target = "yr-sim --lib"
+test = "the_hash_knows_how_long_a_wave_takes"
+
+[[scenario]]
+scope = "Only an area weapon with a psychic warhead makes a soldier deploy for a wave"
+state = "implemented"
+issue = 964
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "only_an_area_weapon_with_a_psychic_warhead_makes_a_wave"
+
+[[scenario]]
 scope = "A restart keeps whether the saved match has mind control"
 state = "implemented"
 issue = 964

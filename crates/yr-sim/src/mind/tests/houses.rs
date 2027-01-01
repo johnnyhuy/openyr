@@ -198,22 +198,95 @@ fn a_save_refuses_a_home_that_cannot_be() {
 }
 
 #[test]
-fn nobody_takes_a_mind_under_the_iron_curtain() {
-    let mut w = World::with_rules(
-        true,
-        "[SuperWeaponTypes]\n0=Ward\n[Ward]\nType=IronCurtain\nRechargeTime=.003\nRange=1.4\n\
-         IsPowered=false\n[Vault]\nSuperWeapon=Ward\n[CombatDamage]\nIronCurtainDuration=30\n",
-    );
+fn a_controller_that_falls_out_of_a_reactor_at_once_holds_nobody() {
+    let mut w = world();
+    let well = w.building(WELL, P, 20, 10, 100);
+    let prime = w.unit(PRIME, E, 19, 12);
+    let tank = w.unit(TANK, P, 16, 12);
+    w.attack(prime, tank);
+    w.run(2);
+    assert_eq!(w.links(), [(prime, tank)]);
+    let yuri = w.unit(MIND, P, 19, 16);
+    w.attack(yuri, prime);
+    w.run(2);
+    let other = w.unit(TANK, E, 16, 13);
+    w.attack(prime, other);
+    w.run(35);
+    assert_eq!(w.links(), [(yuri, prime), (prime, other)]);
+    // The reactor takes the soldier and is gone before the tick is over.
+    w.sim.support.orders.insert(prime, well);
+    w.sim.admit_support();
+    assert_eq!(w.sim.support_occupants(well).len(), 1);
+    w.sim.evacuate_support(well);
+    w.sim.mind_release_phase();
+    assert_eq!((w.owner(prime), w.owner(other)), (E, E));
+    assert!(w.links().is_empty());
+    assert!(w.sim.save_bytes().is_ok());
+}
+
+const SHIELDS: &str = "\
+[General]\nForceShieldRadius=2\nForceShieldDuration=30\nForceShieldBlackoutDuration=40\n\
+[SuperWeaponTypes]\n0=Ward\n1=Screen\n\
+[Ward]\nType=IronCurtain\nRechargeTime=.003\nRange=1.4\nIsPowered=false\n\
+[Screen]\nType=ForceShield\nRechargeTime=.003\nIsPowered=false\n\
+[Vault]\nSuperWeapon=Ward\n[Plant]\nSuperWeapon=Screen\n\
+[CombatDamage]\nIronCurtainDuration=30\n";
+
+fn shielded() -> World {
+    let mut w = World::with_rules(true, SHIELDS);
+    w.sim.configure_force_shield(&kinds(), &w.rules);
     w.sim.configure_powers(&kinds(), &w.rules, true);
     w.keep_sides();
+    w
+}
+
+fn curtain(w: &mut World, owner: u8, x: u16, y: u16) {
+    let power = Power::Curtain;
+    w.step(&[Command::FirePower { owner, power, x, y }]);
+}
+
+#[test]
+fn nobody_takes_a_building_under_a_force_shield() {
+    let mut w = shielded();
+    w.building(PLANT, E, 30, 30, 0);
+    let hut = w.building(HUT, E, 20, 20, 0);
+    let prime = w.unit(PRIME, P, 20, 24);
+    w.run(4);
+    assert!(w.sim.can_control(prime, hut, true));
+    w.step(&[Command::FireForceShield {
+        owner: E,
+        x: 20,
+        y: 20,
+    }]);
+    assert!(!w.sim.can_control(prime, hut, true));
+    w.run(40);
+    assert!(w.sim.can_control(prime, hut, true));
+}
+
+#[test]
+fn an_overload_does_no_harm_under_the_iron_curtain() {
+    let mut w = shielded();
+    let brain = w.unit(BRAIN, P, 20, 20);
+    for n in 0..3 {
+        w.unit(DIGGER, E, 17 + 2 * n, 23);
+    }
+    w.run(20);
+    assert_eq!(w.links().len(), 3);
+    assert!(w.get(brain).hp < 200);
+    curtain(&mut w, P, 20, 20);
+    let hp = w.get(brain).hp;
+    w.run(28);
+    assert_eq!(w.get(brain).hp, hp);
+    w.run(20);
+    assert!(w.get(brain).hp < hp);
+}
+
+#[test]
+fn nobody_takes_a_mind_under_the_iron_curtain() {
+    let mut w = shielded();
     let tank = w.unit(TANK, E, 13, 10);
     w.run(3);
-    w.step(&[Command::FirePower {
-        owner: E,
-        power: Power::Curtain,
-        x: 13,
-        y: 10,
-    }]);
+    curtain(&mut w, E, 13, 10);
     let yuri = w.unit(MIND, P, 10, 10);
     assert!(!w.sim.can_control(yuri, tank, true));
     w.attack(yuri, tank);

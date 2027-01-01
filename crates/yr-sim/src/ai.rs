@@ -474,10 +474,12 @@ impl SkirmishAi {
             let reach = armament
                 .as_ref()
                 .map(|(mode, w)| sim.targeting(u, *mode, w));
+            let full = sim.mind_is_full(u);
             let nearest = targets
                 .iter()
                 .filter(|(target, pos, air)| {
-                    reach.is_none_or(|check| check(*pos, *air).is_some_and(|r| !r.too_close))
+                    !full
+                        && reach.is_none_or(|check| check(*pos, *air).is_some_and(|r| !r.too_close))
                         && sim.mind_accepts(u, *target, false)
                 })
                 .min_by_key(|(target, (x, y), _)| {

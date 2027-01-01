@@ -210,7 +210,7 @@ impl MindControl {
         h.write_u64(self.waves.len() as u64);
         for (&kind, w) in &self.waves {
             h.write_u64(kind.into());
-            w.stance.weapon().hash(h);
+            w.stance.hash_area(h);
             w.profile.hash_into(h);
             h.write_u64(w.spared.len() as u64);
             for &kind in &w.spared {
@@ -267,8 +267,17 @@ impl Sim {
     }
 
     /// At either end of a link, which keeps a unit out of every door.
-    pub(crate) fn mind_linked(&self, id: u32) -> bool {
-        self.mind.holds(id) || self.mind.held(id) > 0
+    pub(crate) fn mind_linked(&self, u: &Unit) -> bool {
+        self.mind.holds(u.id)
+            || (self.mind.controllers.contains_key(&u.kind) && self.mind.held(u.id) > 0)
+    }
+
+    /// Whether this unit can only take a mind in exchange for another, which
+    /// needs an order. It spares a look at every possible target.
+    pub(crate) fn mind_is_full(&self, u: &Unit) -> bool {
+        self.takes_minds(u)
+            && (self.mind.controllers.get(&u.kind))
+                .is_some_and(|r| !r.infinite && self.mind.held(u.id) >= r.capacity.into())
     }
 
     /// Whether the shots of this unit take a mind and do no damage.
@@ -299,13 +308,12 @@ impl Sim {
         let Some(reach) = self.mind.controllers.get(&kind) else {
             return false;
         };
-        let held = self.mind.held(controller);
         if side == OWNER_NEUTRAL
             || self.mind.holds(target)
             || self.powers.as_ref().is_some_and(|p| p.covers(target))
             || !(reach.infinite
-                || held < usize::from(reach.capacity)
-                || (ordered && reach.capacity == 1))
+                || (ordered && reach.capacity == 1)
+                || self.mind.held(controller) < reach.capacity.into())
         {
             return false;
         }
@@ -425,9 +433,11 @@ impl Sim {
         }
     }
 
-    /// A reactor takes the soldier out of the hands of its controller.
-    /// Returns the side it goes back to once it comes out.
+    /// A reactor takes the soldier out of the hands of its controller, and
+    /// the soldier lets go of everybody. Returns the side it goes back to
+    /// once it comes out.
     pub(crate) fn shelter_mind(&mut self, id: u32) -> Option<u8> {
+        self.release_minds(id);
         self.mind.links.remove(&id).map(|l| l.home)
     }
 
@@ -521,6 +531,9 @@ impl Sim {
             let Some(u) = self.ground_unit(id).filter(|u| u.hp > 0) else {
                 continue;
             };
+            if self.powers.as_ref().is_some_and(|p| p.covers(id)) {
+                continue;
+            }
             if !(self.mind.controllers.get(&u.kind)).is_some_and(|r| r.infinite) {
                 continue;
             }

@@ -2852,7 +2852,8 @@ behaviour.
 - A unit that walks out of a door, a slave, a refinery with slaves, an
   occupied building and one under a Force Shield cannot be taken. Neither
   can anything under the Iron Curtain.
-- The overload waits one interval before each hit.
+- The overload waits one interval before each hit. It does nothing to a
+  controller under the Iron Curtain.
 - A Terrorist or Demolition Truck under control goes off for the side that
   holds it, and its place is free again. An order at the ground is forgotten
   with every other order when the side changes.
@@ -2868,7 +2869,9 @@ without an order. Nothing can cut it short except death or a new owner.
 Distance weakens the wave through `CellSpread=` and `PercentAtMax=`.
 `AffectsAllies=no` spares the side of the soldier. `TypeImmune=yes` spares
 its own type on its own side. `ImmuneToPsionicWeapons=yes` spares a type, and
-without that key `ImmuneToPsionics=` decides. ModEnc describes
+without that key `ImmuneToPsionics=` decides. A psychic weapon without
+`UndeployDelay=` makes no wave, and `DeployFireWeapon=` is not read, because
+the installed rules never set it. ModEnc describes
 [UndeployDelay](https://modenc.renegadeprojects.com/UndeployDelay),
 [PsychicDamage](https://modenc.renegadeprojects.com/PsychicDamage),
 [ImmuneToPsionicWeapons](https://modenc.renegadeprojects.com/ImmuneToPsionicWeapons),

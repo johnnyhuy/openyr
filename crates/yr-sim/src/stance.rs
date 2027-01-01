@@ -62,6 +62,17 @@ impl FiringStance {
         self.weapon
     }
 
+    fn hash(&self, h: &mut Hasher) {
+        h.write_u64(self.deploy_ticks.into());
+        h.write_u64(self.pack_ticks.into());
+        self.weapon.hash(h);
+    }
+
+    pub(crate) fn hash_area(&self, h: &mut Hasher) {
+        self.hash(h);
+        h.write_u64(self.hold.into());
+    }
+
     fn valid(&self) -> bool {
         self.deploy_ticks > 0
             && self.pack_ticks > 0
@@ -116,9 +127,7 @@ impl Position {
 
     pub(super) fn hash(&self, h: &mut Hasher) {
         h.write_u64(u64::from_be_bytes(*b"STANCE01"));
-        h.write_u64(self.spec.deploy_ticks.into());
-        h.write_u64(self.spec.pack_ticks.into());
-        self.spec.weapon.hash(h);
+        self.spec.hash(h);
         h.write_u64(match self.phase {
             InfantryPhase::Deploying(t) => u64::from(t),
             InfantryPhase::Deployed => 256,

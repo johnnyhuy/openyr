@@ -1768,7 +1768,7 @@ impl Sim {
     /// Neutral and unarmed units never acquire.
     fn nearest_hostile_in_range(&self, i: usize) -> Option<u32> {
         let me = &self.units[i];
-        if me.owner == OWNER_NEUTRAL {
+        if me.owner == OWNER_NEUTRAL || self.mind_is_full(me) {
             return None;
         }
         let (mode, w) = self.armament(me).filter(|(_, w)| w.damage > 0)?;

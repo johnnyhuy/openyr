@@ -743,7 +743,7 @@ fn a_save_refuses_links_that_cannot_be() {
 }
 
 #[test]
-fn an_occupied_building_and_a_shielded_one_keep_their_side() {
+fn an_occupied_building_keeps_its_side() {
     let mut w = World::new();
     w.keep_sides();
     let hut = w.building(HUT, E, 20, 20, 0);
@@ -854,6 +854,28 @@ fn a_running_wave_cannot_be_cut_short_or_moved_by_a_save() {
         w.get(mage).infantry_phase(),
         Some(crate::InfantryPhase::Deployed)
     );
+    let hut = w.building(HUT, P, 22, 20, 0);
+    let (x, y) = (Fix::from_int(30), Fix::from_int(20));
+    for order in [
+        Command::Move { id: mage, x, y },
+        Command::AttackMove { id: mage, x, y },
+        Command::AttackGround { id: mage, x, y },
+        Command::Stop { id: mage },
+        Command::EnterBuilding {
+            id: mage,
+            building: hut,
+        },
+    ] {
+        let mut copy = w.sim.clone();
+        copy.step(std::slice::from_ref(&order));
+        let u = copy.ground_unit(mage).unwrap();
+        assert_eq!(
+            u.infantry_phase(),
+            Some(crate::InfantryPhase::Deployed),
+            "{order:?}"
+        );
+        assert!(copy.save_bytes().is_ok(), "{order:?}");
+    }
     // A match without the table does not know the order.
     let mut old = World::with(false);
     old.keep_sides();
@@ -960,4 +982,24 @@ fn a_bomber_drops_its_order_at_the_ground_when_it_changes_sides() {
     assert_eq!((w.owner(bomber), w.get(bomber).attack_ground), (E, None));
     w.run(200);
     assert_eq!(w.get(bomber).hp, 200);
+}
+
+#[test]
+fn only_an_area_weapon_with_a_psychic_warhead_makes_a_wave() {
+    for (changes, wave) in [
+        ("", true),
+        ("[Boom]\nAreaFire=no\n", false),
+        ("[Pulse]\nPsychicDamage=no\n", false),
+        ("[Mage]\nUndeployDelay=0\n", false),
+    ] {
+        let w = World::with_rules(true, changes);
+        assert_eq!(w.sim.area_stance(MAGE).is_some(), wave, "{changes}");
+    }
+}
+
+#[test]
+fn the_hash_knows_how_long_a_wave_takes() {
+    let hash = |changes| World::with_rules(true, changes).sim.state_hash();
+    assert_eq!(hash(""), hash("[Mage]\nUndeployDelay=6\n"));
+    assert_ne!(hash(""), hash("[Mage]\nUndeployDelay=7\n"));
 }

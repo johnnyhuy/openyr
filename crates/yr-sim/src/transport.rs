@@ -299,7 +299,7 @@ impl Sim {
     }
 
     pub fn passenger_size(&self, u: &Unit) -> Option<usize> {
-        if !available(u, Loco::Foot) || self.mind_linked(u.id) {
+        if !available(u, Loco::Foot) || self.mind_linked(u) {
             return None;
         }
         self.transport_rules()?
