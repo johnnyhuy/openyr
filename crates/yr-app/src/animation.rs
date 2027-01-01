@@ -8,6 +8,7 @@ use yr_sim::{Fix, Projectile, Sim};
 pub(crate) mod construction;
 pub(crate) mod history;
 pub(crate) mod power;
+pub(crate) mod wind_up;
 
 /// The occupied body can still use the neutral colour on the map and radar.
 pub fn garrison_owner(sim: &Sim, building: &yr_sim::Building) -> Option<u8> {
@@ -50,6 +51,7 @@ pub fn building_animation(
         garrison_owner: garrison_owner(sim, building),
         production,
         unloading: sim.refinery_unloading(building.id).map(u64::from),
+        wind_up: sim.defence_wind_up_elapsed(building.id).map(u64::from),
         red_health: sim.red_health(building),
         damaged: i128::from(building.hp) * 2 <= i128::from(building.max_hp),
         powered: produced >= drained,
@@ -129,6 +131,10 @@ impl<'a> BuildingAnimations<'a> {
                 host.and_then(|h| h.2)
             },
             unloading: self.unloading.get(&b.id).copied(),
+            wind_up: self.session.map_or_else(
+                || self.sim.defence_wind_up_elapsed(b.id).map(u64::from),
+                |s| s.wind_ups.age(b, self.sim),
+            ),
             red_health: self.sim.red_health(b),
             damaged: i128::from(b.hp) * 2 <= i128::from(b.max_hp),
             powered: owner.is_none_or(|o| o.power.0 >= o.power.1),

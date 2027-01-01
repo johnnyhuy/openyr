@@ -525,3 +525,302 @@ fn a_save_whose_guns_turn_at_another_rate_is_refused() {
     let older = crate::snapshot::encode(&gun_session_at(0, yr_sim::OWNER_PLAYER)).unwrap();
     crate::snapshot::restore(&mut gun_session_at(10, yr_sim::OWNER_PLAYER), &older).unwrap();
 }
+
+#[test]
+fn wind_up_clock_finishes_two_ticks_after_shot_aborts_on_loss_and_survives_save_load() {
+    use yr_formats::IniFile;
+    let shp_bytes = {
+        let count = 40u16;
+        let mut data = Vec::new();
+        for n in [0u16, 2, 2, count] {
+            data.extend(n.to_le_bytes());
+        }
+        for i in 0..count {
+            for n in [0u16, 0, 2, 2] {
+                data.extend(n.to_le_bytes());
+            }
+            for n in [1u32, 0, 0, 8 + u32::from(count) * 24 + u32::from(i) * 4] {
+                data.extend(n.to_le_bytes());
+            }
+        }
+        for _ in 0..count {
+            data.extend([1u8, 2, 3, 4]);
+        }
+        data
+    };
+    let rules_ini = IniFile::parse(
+        "[BuildingTypes]\n0=TOWER\n1=PLANT\n\
+         [General]\nPrismType=TOWER\nPrismSupportModifier=150%\nPrismSupportMax=8\nPrismSupportDelay=45\n\
+         [TOWER]\nPrimary=Shot\nSecondary=Support\nPowered=yes\n\
+         [PLANT]\n\
+         [Shot]\nDamage=100\nROF=45\nRange=8\nProjectile=BeamP\nWarhead=BeamWH\nIsLaser=yes\n\
+         [Support]\nDamage=0\nROF=45\nRange=12\nProjectile=BeamP\nWarhead=Dummy\nIsLaser=yes\n\
+         [BeamP]\nInviso=yes\n\
+         [BeamWH]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n\
+         [Dummy]\nVerses=0%,0%,0%,0%,0%,0%,0%,0%,0%,0%,0%\n",
+    );
+    let art_ini = IniFile::parse(
+        "[TOWER]\nFoundation=1x1\nIsAnimDelayedFire=yes\nDelayedFireDelay=28\n\
+         SpecialAnim=TWRA\nSpecialAnimDamaged=TWRAD\n\
+         [TWRA]\nImage=TWRA\nStart=0\nEnd=9\nRate=300\nShadow=yes\n\
+         [TWRAD]\nImage=TWRA\nStart=10\nEnd=19\nRate=300\nShadow=yes\n",
+    );
+    let rules = yr_rules::Rules::load(&rules_ini, &art_ini);
+    let mut fs = yr_assets::AssetFs::from_files(vec![("TWRA.SHP".into(), shp_bytes)]);
+    fs.set_theater(yr_assets::Theater::Temperate);
+    let make_session = || {
+        let mut s = crate::session::save_tests::fresh("TOWER", 200, None);
+        s.kinds = ["TOWER", "PLANT", "TARGET"].map(str::to_owned).to_vec();
+        let kinds = s.kinds.clone();
+        s.sim.set_terrain(yr_sim::TerrainGrid::new(0, 0, 32, 32));
+        s.sim.configure_target_rules(&kinds, &rules);
+        s.sim.configure_defences(&kinds, &rules);
+        s.sim.configure_prism_support(&kinds, &rules);
+        s.sim.configure_defence_wind_ups(&kinds, &rules);
+        s.wind_ups =
+            crate::animation::wind_up::WindUps::load(&fs, &rules, &art_ini, &kinds, &|| false)
+                .unwrap();
+        s
+    };
+
+    // 1. Full 30-tick clip runs through ages 0..29 (2 ticks past tick-28 shot) and ends at 30.
+    let mut s = make_session();
+    s.step(&[
+        Command::PlaceBuilding {
+            kind: 0,
+            x: 10,
+            y: 8,
+            w: 1,
+            h: 1,
+            hp: 500,
+            armor: 0,
+            power: -50,
+            owner: yr_sim::OWNER_PLAYER,
+            role: Role::Combat,
+        },
+        Command::PlaceBuilding {
+            kind: 1,
+            x: 2,
+            y: 2,
+            w: 1,
+            h: 1,
+            hp: 500,
+            armor: 0,
+            power: 200,
+            owner: yr_sim::OWNER_PLAYER,
+            role: Role::Combat,
+        },
+    ]);
+    assert_eq!(
+        BuildingAnimations::for_session(&s)
+            .get(&s.sim.buildings()[0])
+            .wind_up,
+        None
+    );
+    let target = s.sim.next_id_peek();
+    let spawn = [
+        Command::Spawn {
+            kind: 2,
+            x: Fix::from_int(15),
+            y: Fix::from_int(8),
+            loco: yr_sim::terrain::Loco::Track,
+            speed: Fix::ZERO,
+            hp: 100_000,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: target,
+            owner: yr_sim::OWNER_ENEMY,
+        },
+    ];
+    s.step(&spawn);
+    for expected in 0..30u64 {
+        let got = BuildingAnimations::for_session(&s)
+            .get(&s.sim.buildings()[0])
+            .wind_up;
+        assert_eq!(got, Some(expected), "tick age {expected}");
+        if expected == 12 {
+            // Save and load mid-wind-up preserves the exact elapsed tick.
+            let bytes = crate::snapshot::encode(&s).unwrap();
+            let mut copy = make_session();
+            crate::snapshot::restore(&mut copy, &bytes).unwrap();
+            assert_eq!(
+                BuildingAnimations::for_session(&copy)
+                    .get(&copy.sim.buildings()[0])
+                    .wind_up,
+                Some(12)
+            );
+        }
+        s.step(&[]);
+    }
+    assert_eq!(
+        BuildingAnimations::for_session(&s)
+            .get(&s.sim.buildings()[0])
+            .wind_up,
+        None,
+        "clip stops at tick 30"
+    );
+
+    // 2. Aborting mid-wind-up (target killed) clears the animation immediately.
+    let mut s = make_session();
+    s.step(&[
+        Command::PlaceBuilding {
+            kind: 0,
+            x: 10,
+            y: 8,
+            w: 1,
+            h: 1,
+            hp: 500,
+            armor: 0,
+            power: -50,
+            owner: yr_sim::OWNER_PLAYER,
+            role: Role::Combat,
+        },
+        Command::PlaceBuilding {
+            kind: 1,
+            x: 2,
+            y: 2,
+            w: 1,
+            h: 1,
+            hp: 500,
+            armor: 0,
+            power: 200,
+            owner: yr_sim::OWNER_PLAYER,
+            role: Role::Combat,
+        },
+    ]);
+    let target = s.sim.next_id_peek();
+    s.step(&[
+        Command::Spawn {
+            kind: 2,
+            x: Fix::from_int(15),
+            y: Fix::from_int(8),
+            loco: yr_sim::terrain::Loco::Track,
+            speed: Fix::ZERO,
+            hp: 100_000,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: target,
+            owner: yr_sim::OWNER_ENEMY,
+        },
+    ]);
+    s.step(&[]);
+    assert_eq!(
+        BuildingAnimations::for_session(&s)
+            .get(&s.sim.buildings()[0])
+            .wind_up,
+        Some(1)
+    );
+    s.step(&[Command::Destroy { id: target }]);
+    assert_eq!(
+        BuildingAnimations::for_session(&s)
+            .get(&s.sim.buildings()[0])
+            .wind_up,
+        None,
+        "cancelled wind-up clears animation"
+    );
+
+    // 3. A tower winding up for its own target stops its wind-up animation on
+    //    the tick it lends a helper shot to another Prism Tower.
+    let mut s = make_session();
+    s.step(&[
+        Command::PlaceBuilding {
+            kind: 0,
+            x: 20,
+            y: 8,
+            w: 1,
+            h: 1,
+            hp: 500,
+            armor: 0,
+            power: -50,
+            owner: yr_sim::OWNER_PLAYER,
+            role: Role::Combat,
+        },
+        Command::PlaceBuilding {
+            kind: 0,
+            x: 12,
+            y: 8,
+            w: 1,
+            h: 1,
+            hp: 500,
+            armor: 0,
+            power: -50,
+            owner: yr_sim::OWNER_PLAYER,
+            role: Role::Combat,
+        },
+        Command::PlaceBuilding {
+            kind: 1,
+            x: 2,
+            y: 2,
+            w: 1,
+            h: 1,
+            hp: 500,
+            armor: 0,
+            power: 200,
+            owner: yr_sim::OWNER_PLAYER,
+            role: Role::Combat,
+        },
+    ]);
+    // East target only reaches tower 1; west target spawns at tick 10 and only
+    // reaches tower 2.
+    let east = s.sim.next_id_peek();
+    s.step(&[
+        Command::Spawn {
+            kind: 2,
+            x: Fix::from_int(27),
+            y: Fix::from_int(8),
+            loco: yr_sim::terrain::Loco::Track,
+            speed: Fix::ZERO,
+            hp: 100_000,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: east,
+            owner: yr_sim::OWNER_ENEMY,
+        },
+    ]);
+    for tick in 1..28 {
+        if tick == 10 {
+            let west = s.sim.next_id_peek();
+            s.step(&[
+                Command::Spawn {
+                    kind: 2,
+                    x: Fix::from_int(6),
+                    y: Fix::from_int(8),
+                    loco: yr_sim::terrain::Loco::Track,
+                    speed: Fix::ZERO,
+                    hp: 100_000,
+                    armor: 0,
+                    weapon: None,
+                },
+                Command::AssignOwner {
+                    id: west,
+                    owner: yr_sim::OWNER_ENEMY,
+                },
+            ]);
+        } else {
+            s.step(&[]);
+        }
+    }
+    assert_eq!(
+        BuildingAnimations::for_session(&s)
+            .get(&s.sim.buildings()[1])
+            .wind_up,
+        Some(17),
+        "tower 2 is mid-wind-up on tick 27"
+    );
+    // Tick 28: tower 1 fires and borrows tower 2. Tower 1 finishes its clip;
+    // tower 2 drops its own wind-up immediately instead of playing it out.
+    s.step(&[]);
+    let sampled = BuildingAnimations::for_session(&s);
+    assert_eq!(sampled.get(&s.sim.buildings()[0]).wind_up, Some(28));
+    assert_eq!(
+        sampled.get(&s.sim.buildings()[1]).wind_up,
+        None,
+        "helping tower stops its own wind-up animation when it lends its shot"
+    );
+}

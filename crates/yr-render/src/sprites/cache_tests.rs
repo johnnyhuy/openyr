@@ -196,6 +196,67 @@ fn building_idle_layers_share_the_clock_but_yield_to_work() {
 }
 
 #[test]
+fn wind_up_replaces_active_and_idle_for_its_length_and_uses_damaged_art() {
+    let mut bank = bank();
+    bank.art_ini = IniFile::parse(
+        "[BASE]\nFoundation=1x1\n\
+         ActiveAnim=ACT\nIdleAnim=IDL\n\
+         SpecialAnim=CHG\nSpecialAnimDamaged=CHGD\n\
+         IsAnimDelayedFire=yes\nDelayedFireDelay=6\n\
+         [ACT]\nImage=WORK\nLoopStart=0\nLoopEnd=2\nRate=450\n\
+         [IDL]\nImage=WORK\nLoopStart=2\nLoopEnd=4\nRate=450\n\
+         [CHG]\nImage=WORK\nStart=4\nEnd=6\nRate=300\n\
+         [CHGD]\nImage=WORK\nStart=7\nEnd=9\nRate=300\n",
+    );
+    bank.rules = Rules::load(&bank.rules_ini, &bank.art_ini);
+    let remap = [80, 160, 240];
+    let mut draw = |state| {
+        let sprites = bank.get_building("BASE", remap, state).unwrap();
+        sprites.layers[1..]
+            .iter()
+            .map(|layer| layer.rgba.as_chunks::<4>().0[3])
+            .collect::<Vec<_>>()
+    };
+    let rest = BuildingAnimation {
+        powered: true,
+        ..Default::default()
+    };
+    let at_rest = draw(rest);
+    assert_eq!(at_rest.len(), 2, "active and idle layers at rest");
+    // Rate=300 -> 3 ticks/frame, 3 frames (0..=2) -> 9 ticks total (ages 0..=8).
+    let normal_start = draw(BuildingAnimation {
+        wind_up: Some(0),
+        ..rest
+    });
+    assert_eq!(normal_start.len(), 1, "active and idle replaced by special");
+    assert_ne!(normal_start[0], at_rest[0]);
+    let normal_end = draw(BuildingAnimation {
+        wind_up: Some(8),
+        ..rest
+    });
+    assert_eq!(normal_end.len(), 1);
+    assert_ne!(normal_end[0], normal_start[0]);
+    let damaged_start = draw(BuildingAnimation {
+        wind_up: Some(0),
+        damaged: true,
+        ..rest
+    });
+    assert_eq!(damaged_start.len(), 1);
+    assert_ne!(
+        damaged_start[0], normal_start[0],
+        "damaged uses SpecialAnimDamaged"
+    );
+    // At tick 9 the one-shot clip has finished, so active and idle return.
+    assert_eq!(
+        draw(BuildingAnimation {
+            wind_up: Some(9),
+            ..rest
+        }),
+        at_rest
+    );
+}
+
+#[test]
 fn garrison_body_tracks_occupancy_health_and_rubble_without_changing_the_bib() {
     let mut bank = bank();
     bank.rules_ini = IniFile::parse(
@@ -414,6 +475,7 @@ fn damaged_building_overlays_fall_back_only_when_the_selected_frame_cannot_decod
                     powered_elapsed: None,
                     production: Some(ticks),
                     unloading: Some(ticks),
+                    wind_up: None,
                     damaged,
                     red_health: damaged,
                     powered: true,

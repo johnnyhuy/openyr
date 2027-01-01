@@ -4,7 +4,9 @@
 //! blitter halves whatever terrain lies underneath, matching the static
 //! map renderer's shadow pass.
 
-pub use crate::buildings::{has_powered_loop, BuildingAnimation, ConstructionClip, PlacementClip};
+pub use crate::buildings::{
+    has_powered_loop, BuildingAnimation, ConstructionClip, PlacementClip, WindUpClip,
+};
 use crate::buildings::{BuildingArt, Layer, Overlay, TurretArt};
 use crate::check_render_cancel;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -1029,8 +1031,16 @@ impl SpriteBank {
                 })
             })
         };
-        keys.extend(art.active.iter().filter_map(looping));
-        if animation.production.is_none() && animation.unloading.is_none() {
+        let wind_up = animation.wind_up.and_then(|elapsed| {
+            overlay_keys(&art.special, &|layer| layer.clip.frame_once(elapsed))
+        });
+        let active = if wind_up.is_some() {
+            art.active.get(1..).unwrap_or(&[])
+        } else {
+            &art.active[..]
+        };
+        keys.extend(active.iter().filter_map(looping));
+        if animation.production.is_none() && animation.unloading.is_none() && wind_up.is_none() {
             keys.extend(art.idle.iter().filter_map(looping));
         }
         if let Some(progress) = animation.production {
@@ -1038,7 +1048,9 @@ impl SpriteBank {
                 Some(phase(layer, progress))
             }));
         }
-        if let Some(elapsed) = animation.unloading {
+        if let Some(special) = wind_up {
+            keys.push(special);
+        } else if let Some(elapsed) = animation.unloading {
             keys.extend(overlay_keys(&art.special, &|layer| {
                 layer.clip.frame_once(elapsed)
             }));

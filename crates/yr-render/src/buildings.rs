@@ -45,6 +45,8 @@ pub struct BuildingAnimation {
     pub production: Option<u64>,
     /// Elapsed ticks of the current harvester unloading operation.
     pub unloading: Option<u64>,
+    /// Elapsed ticks of the current `IsAnimDelayedFire=yes` wind-up clip.
+    pub wind_up: Option<u64>,
     /// Team colour comes from infantry already inside the building.
     pub garrison_owner: Option<u8>,
     /// Civilian garrison exteriors switch in the red health band.
@@ -83,6 +85,25 @@ impl Clip {
         };
         let start = number("LoopStart", number("Start", 0)?)?;
         let end = number("LoopEnd", frames)?;
+        let delay = crate::anim_clock::frame_delay(section.get("Rate"))?;
+        (start < end && end <= frames).then_some(Self { start, end, delay })
+    }
+
+    /// Delayed-fire `SpecialAnim` clips name an inclusive `End=` instead of
+    /// `LoopEnd=`. Other building clips keep `Clip::parse` unchanged.
+    fn parse_wind_up(section: &IniSection, frames: usize) -> Option<Self> {
+        let number = |key, default| match section.get(key) {
+            Some(value) => value.parse::<usize>().ok(),
+            None => Some(default),
+        };
+        let start = number("LoopStart", number("Start", 0)?)?;
+        let end = match section.get("LoopEnd") {
+            Some(value) => value.parse::<usize>().ok()?,
+            None => match section.get("End") {
+                Some(value) => value.parse::<usize>().ok()?.checked_add(1)?,
+                None => frames,
+            },
+        };
         let delay = crate::anim_clock::frame_delay(section.get("Rate"))?;
         (start < end && end <= frames).then_some(Self { start, end, delay })
     }
@@ -142,6 +163,7 @@ enum Playback {
     State,
     Construction,
     Animated,
+    WindUp,
 }
 
 const ACTIVE: [&str; 4] = [
@@ -220,6 +242,11 @@ impl BuildingArt {
         let turret = turret
             .filter(|t| t.is_voxel)
             .and_then(|t| load_turret(vfs, image, t));
+        let special_playback = if section.get_bool("IsAnimDelayedFire") == Some(true) {
+            Playback::WindUp
+        } else {
+            Playback::Animated
+        };
         Some(Self {
             base,
             construction: construction_layer(vfs, ini, section, theater, offset),
@@ -230,7 +257,7 @@ impl BuildingArt {
                 .collect(),
             idle: IDLE.map(|key| overlay(key, Playback::Animated)),
             production: overlay("ProductionAnim", Playback::Animated),
-            special: overlay("SpecialAnim", Playback::Animated),
+            special: overlay("SpecialAnim", special_playback),
             // The hull covers the interior but passes under the arch.
             shell: ["UnderDoorAnim", "UnderRoofDoorAnim", "RoofDeployingAnim"]
                 .map(|key| overlay(key, Playback::State)),
@@ -328,6 +355,40 @@ impl PlacementClip {
     }
 }
 
+/// One-shot `SpecialAnim` range and delay for a delayed-fire defence site.
+pub struct WindUpClip {
+    normal: Option<Clip>,
+    damaged: Option<Clip>,
+}
+
+impl WindUpClip {
+    pub fn load(vfs: &AssetFs, rules: &yr_rules::Rules, ini: &IniFile, id: &str) -> Option<Self> {
+        let building = rules.buildings.get(id)?;
+        let art = building.art.as_ref().filter(|a| a.anim_delayed_fire)?;
+        let section = ini.section(&art.section)?;
+        let overlay = load_overlay(
+            vfs,
+            ini,
+            section,
+            vfs.theater()?,
+            "SpecialAnim",
+            Playback::WindUp,
+        );
+        let normal = overlay.normal.map(|layer| layer.clip);
+        let damaged = overlay.damaged.map(|layer| layer.clip);
+        normal.or(damaged)?;
+        Some(Self { normal, damaged })
+    }
+
+    pub fn playing(&self, age: u64, damaged: bool) -> bool {
+        self.damaged
+            .filter(|_| damaged)
+            .or(self.normal)
+            .and_then(|clip| clip.frame_once(age))
+            .is_some()
+    }
+}
+
 fn construction_layer(
     vfs: &AssetFs,
     ini: &IniFile,
@@ -406,7 +467,7 @@ fn load_layer(
     // Some flag clips use every frame for colour. Other attachments keep
     // their shadow half even when the game does not draw it.
     let full_clip = !shadow
-        && matches!(playback, Playback::Animated)
+        && matches!(playback, Playback::Animated | Playback::WindUp)
         && section
             .and_then(|s| s.get("LoopEnd"))
             .and_then(|v| v.parse::<usize>().ok())
@@ -421,9 +482,10 @@ fn load_layer(
     }
     // Static body/shell sheets select health states from the actual SHP.
     // Their unused loop metadata can claim frames absent from retail art.
-    let clip = match section.filter(|_| matches!(playback, Playback::Animated)) {
-        Some(section) => Clip::parse(section, frames)?,
-        None => Clip {
+    let clip = match (section, playback) {
+        (Some(section), Playback::Animated) => Clip::parse(section, frames)?,
+        (Some(section), Playback::WindUp) => Clip::parse_wind_up(section, frames)?,
+        _ => Clip {
             start: 0,
             end: frames,
             delay: NonZeroU64::MIN,
@@ -493,5 +555,114 @@ mod tests {
             [Some(3), Some(3), Some(4), Some(5), Some(5), None]
         );
         assert_eq!(clip.frame_once(u64::MAX), None);
+    }
+
+    #[test]
+    fn clip_parse_ignores_end_and_wind_up_clip_reads_inclusive_end() {
+        // Ordinary building clips ignore End=. Installed service depots name an
+        // End= at or before their Start=.
+        let ordinary = IniFile::parse(
+            "[DEPOTD]\nStart=10\nEnd=10\nRate=200\n\
+             [NADEPT]\nStart=50\nEnd=22\nRate=400\n",
+        );
+        let depot = Clip::parse(ordinary.section("DEPOTD").unwrap(), 20).unwrap();
+        assert_eq!((depot.start, depot.end), (10, 20));
+        let nadept = Clip::parse(ordinary.section("NADEPT").unwrap(), 100).unwrap();
+        assert_eq!((nadept.start, nadept.end), (50, 100));
+
+        // Wind-up clips read End= as the inclusive last frame when LoopEnd is absent.
+        let ini = IniFile::parse(
+            "[NORMAL]\nStart=0\nEnd=9\nRate=300\n\
+             [DAMAGED]\nStart=10\nEnd=19\nRate=300\n\
+             [BOTH]\nStart=0\nEnd=9\nLoopEnd=4\nRate=300\n",
+        );
+        let normal = Clip::parse_wind_up(ini.section("NORMAL").unwrap(), 20).unwrap();
+        assert_eq!(normal.frame_once(0), Some(0));
+        assert_eq!(normal.frame_once(2), Some(0));
+        assert_eq!(normal.frame_once(3), Some(1));
+        assert_eq!(normal.frame_once(27), Some(9));
+        assert_eq!(normal.frame_once(29), Some(9));
+        assert_eq!(normal.frame_once(30), None);
+        let damaged = Clip::parse_wind_up(ini.section("DAMAGED").unwrap(), 20).unwrap();
+        assert_eq!(damaged.frame_once(0), Some(10));
+        assert_eq!(damaged.frame_once(29), Some(19));
+        assert_eq!(damaged.frame_once(30), None);
+        let both = Clip::parse_wind_up(ini.section("BOTH").unwrap(), 20).unwrap();
+        assert_eq!(both.frame_once(9), Some(3));
+        assert_eq!(both.frame_once(12), None);
+        for bad in [
+            "Start=0\nEnd=20",
+            "Start=10\nEnd=9",
+            "Start=0\nEnd=-1",
+            "Start=0\nEnd=oops",
+            &format!("Start=0\nEnd={}", usize::MAX),
+        ] {
+            let ini = IniFile::parse(&format!("[BAD]\n{bad}\n"));
+            assert!(
+                Clip::parse_wind_up(ini.section("BAD").unwrap(), 20).is_none(),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_the_wind_up_clips_of_the_installed_buildings_read_end() {
+        let Some(dir) = crate::retail_support::install_dir() else {
+            eprintln!("skip: retail install not present");
+            return;
+        };
+        let mut fs = AssetFs::open(&dir).expect("retail install opens");
+        let art = fs.read_ini("ARTMD.INI").expect("ARTMD.INI");
+        let rules = yr_rules::Rules::load(&fs.read_ini("RULESMD.INI").expect("RULESMD.INI"), &art);
+        let (mut plain, mut wind_ups) = (0, 0);
+        for theater in Theater::ALL {
+            fs.set_theater(theater);
+            for b in rules.buildings.iter() {
+                let Some(section) = b.art.as_ref().map(|a| a.section.as_str()) else {
+                    continue;
+                };
+                let Some(loaded) =
+                    BuildingArt::load(&fs, &art, &b.image, section, theater, b.turret.as_ref())
+                else {
+                    continue;
+                };
+                let winds_up = ["ATESLA", "TESLA"].contains(&b.id.as_str());
+                let slots = ACTIVE
+                    .iter()
+                    .zip(&loaded.active)
+                    .chain(IDLE.iter().zip(&loaded.idle))
+                    .chain([
+                        (&"ProductionAnim", &loaded.production),
+                        (&"SpecialAnim", &loaded.special),
+                    ]);
+                for (slot, overlay) in slots {
+                    for (variant, layer) in [
+                        ("", overlay.normal.as_ref()),
+                        ("Damaged", overlay.damaged.as_ref()),
+                        ("Garrisoned", overlay.garrisoned.as_deref()),
+                    ] {
+                        let Some(layer) = layer else { continue };
+                        let key = format!("{slot}{variant}");
+                        let name = art.value(section, &key).unwrap();
+                        let case = format!("{} {key} {theater:?}", b.id);
+                        let clip = (layer.clip.start, layer.clip.end, layer.clip.delay.get());
+                        if winds_up && *slot == "SpecialAnim" {
+                            let first = if variant.is_empty() { 0 } else { 10 };
+                            assert_eq!(clip, (first, first + 10, 3), "{case}");
+                            wind_ups += 1;
+                        } else if art.value(name, "End").is_some()
+                            && art.value(name, "LoopEnd").is_none()
+                        {
+                            // `End` is there, and the clip still runs to the end of the sheet.
+                            assert_eq!(layer.clip.end, layer.frames, "{case}");
+                            plain += 1;
+                        }
+                    }
+                }
+            }
+        }
+        println!("{plain} clips with End run to the end of the sheet");
+        assert_eq!(wind_ups, Theater::ALL.len() * 4);
+        assert!(plain > 0);
     }
 }

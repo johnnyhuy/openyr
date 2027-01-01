@@ -1192,11 +1192,61 @@ installed art has no `SecondaryFireFLH`, so the beam leaves the helper at its
 `PrimaryFireFLH`. That is a choice. The beam stays for the `LaserDuration` of
 the support weapon. `PrismSupportDuration` has the same installed value, 15.
 
-Both towers fire at once. The installed art sets `IsAnimDelayedFire=yes` and
-`DelayedFireDelay=28` for both, and
-[ModEnc](https://modenc.renegadeprojects.com/DelayedFireDelay) says that
-holds the shot back for that many frames while the wind-up plays. OpenYR does
-not do that yet (#1835).
+In a new match a building whose `ARTMD.INI` section sets
+`IsAnimDelayedFire=yes` holds its shot for `DelayedFireDelay` ticks
+before firing (#1835). Only `ATESLA` (`GAPRIS`) and `TESLA` (`NATSLA`)
+declare these flags in the installed art, both with `DelayedFireDelay=28`.
+[ModEnc on IsAnimDelayedFire](https://modenc.renegadeprojects.com/IsAnimDelayedFire)
+says the flag plays `SpecialAnim` before the building fires and takes
+`ActiveAnim` away until it has, once before each burst, and
+[ModEnc on DelayedFireDelay](https://modenc.renegadeprojects.com/DelayedFireDelay)
+gives the hold length in game frames.
+
+The installed `SpecialAnim` sections are `GAPRIS_A` (`GAPRIS_AD` damaged)
+for `ATESLA` and `NATSLA_B` (`NATSLA_BD` damaged) for `TESLA`. Each uses
+`Start=0`, `End=9` (or `Start=10`, `End=19` when damaged), `Rate=300` and
+`Normalized=no`, with `Report=PrismTowerPowerUp` and
+`Report=TeslaCoilPowerUp`. On their 20-body-frame sheets the damaged
+sections (`Start=10`) already spanned the last ten frames without reading
+`End`, while the intact sections (`Start=0`, `End=9`) need `End` read as
+an inclusive last frame so they stop at frame 10 instead of running into
+the damaged half. Only delayed-fire `SpecialAnim` clips read `End` as an
+inclusive last frame, leaving every other building animation clip on the
+`LoopEnd`/sheet-end rule unchanged. At three ticks per frame, ten frames
+last 30 ticks, so the shot leaves two ticks before the wind-up clip ends.
+`ActiveAnim` (the first active layer) and both `IdleAnim` layers stay
+hidden for the clip's length and return once it finishes, while
+`ActiveAnimTwo` through `ActiveAnimFour` keep running. The wind-up
+`Report` plays once spatially when the site is in sight.
+
+Several timing and edge-case details have not been measured against the
+original game and are explicit choices here:
+
+- Reload counts from the shot, as for every other weapon in the engine. A
+  Tesla Coil (reload 80) therefore fires every 108 ticks and a Prism Tower
+  (reload 45) every 73 ticks. The other choice, counting reload from the
+  start of the wind-up, would fire every 80 and 45 ticks respectively.
+- The building keeps its chosen target for the whole wind-up. If its only
+  target dies, leaves range, goes out of sight or stops being an enemy,
+  the wind-up ends immediately with nothing fired and no reload. If
+  another valid target remains in range when the locked target is lost,
+  the wind-up continues and switches to the best remaining target so
+  targets coming and going cannot keep the site silent indefinitely.
+- Power loss, sale, capture, destruction and a stop order end the wind-up.
+- A manual attack order on another target in range keeps the elapsed
+  wind-up time and changes the target.
+- Helping Prism Towers do not wind up. A tower winding up for a target of
+  its own may still help a firing tower, then waits `PrismSupportDelay`
+  and starts its wind-up again, keeping grouped towers in lockstep across
+  volleys.
+- A Tesla Coil selects its normal or charged weapon when the shot fires,
+  not when the wind-up begins.
+
+Whether the original game counts reload from the wind-up or the shot,
+what it does when a target disappears halfway through a wind-up, whether
+helping towers wind up and when their beams start, and how mid-wind-up
+trooper charging behaves all still need measurement against the original
+game.
 
 The Paris Tower (`CAPARS01`, `EiffelBolt`), the Mayan pyramids
 (`MAYAN` and `CAMEX01`, `MayanPrism`) and the Easter Island statues

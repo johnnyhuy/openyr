@@ -590,3 +590,232 @@ fn a_gattling_cannon_plays_the_report_of_the_stage_that_fired() {
         assert_eq!(heard, expected, "{cues}");
     }
 }
+
+#[test]
+fn wind_up_plays_special_anim_report_once_with_damaged_variant_sight_and_pan() {
+    use yr_sim::{terrain::Loco, Fix, Role, TerrainGrid};
+    const RULES: &str = "[BuildingTypes]\n0=Tower\n1=Plant\n\
+        [VehicleTypes]\n0=Target\n\
+        [Tower]\nPrimary=Beam\nPowered=yes\n\
+        [Plant]\n\
+        [Target]\nPrimary=Beam\n\
+        [Beam]\nDamage=100\nROF=45\nRange=8\nProjectile=BeamP\nWarhead=BeamWH\nIsLaser=yes\nReport=ShotCue\n\
+        [BeamP]\nInviso=yes\n\
+        [BeamWH]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n";
+    const ART: &str = "[Tower]\nIsAnimDelayedFire=yes\nDelayedFireDelay=5\n\
+        SpecialAnim=Charge\nSpecialAnimDamaged=ChargeD\n\
+        [Charge]\nReport=PowerUpNormal\n\
+        [ChargeD]\nReport=PowerUpDamaged\n";
+    let rules_ini = IniFile::parse(RULES);
+    let art_ini = IniFile::parse(ART);
+    let rules = yr_rules::Rules::load(&rules_ini, &art_ini);
+    for (damaged_case, expected_cue, screen_x) in [
+        (false, "PowerUpNormal", 0.0),
+        (true, "PowerUpDamaged", 1344.0),
+    ] {
+        let tower_owner = if damaged_case {
+            OWNER_ENEMY
+        } else {
+            yr_sim::OWNER_PLAYER
+        };
+        let target_owner = if damaged_case {
+            yr_sim::OWNER_PLAYER
+        } else {
+            OWNER_ENEMY
+        };
+        let mut session = drive_session("Tower");
+        session.kinds = ["Tower", "Plant", "Target"].map(str::to_owned).to_vec();
+        session.sim.set_terrain(TerrainGrid::new(0, 0, 32, 32));
+        let kinds = session.kinds.clone();
+        session.sim.configure_target_rules(&kinds, &rules);
+        session.sim.configure_defences(&kinds, &rules);
+        session.sim.configure_defence_wind_ups(&kinds, &rules);
+        session.particle_sources.register_wind_up_report(
+            0,
+            rules.techno("Tower").unwrap(),
+            &art_ini,
+        );
+        let fs = AssetFs::from_files(vec![
+            ("RULESMD.INI".into(), RULES.into()),
+            (
+                "SOUNDMD.INI".into(),
+                b"[PowerUpNormal]\nSounds=shot\n[PowerUpDamaged]\nSounds=shot\n[ShotCue]\nSounds=shot\n"
+                    .to_vec(),
+            ),
+            ("shot.wav".into(), constant(2000)),
+        ]);
+        let dir = CaptureDir::new();
+        let mut scene = AudioScene::for_match(
+            SoundBank::new(fs, "", Side::Allied),
+            &session,
+            Output::Capture(Recorder::new(&dir.0).unwrap()),
+        );
+        scene.set_volumes([0, 10, 0]);
+        let tower_id = session.sim.next_id_peek();
+        session.sim.step(&[
+            Command::PlaceBuilding {
+                kind: 0,
+                x: 8,
+                y: 8,
+                w: 2,
+                h: 2,
+                hp: 500,
+                armor: 0,
+                power: -50,
+                owner: tower_owner,
+                role: Role::Combat,
+            },
+            Command::PlaceBuilding {
+                kind: 1,
+                x: 2,
+                y: 2,
+                w: 2,
+                h: 2,
+                hp: 500,
+                armor: 0,
+                power: 200,
+                owner: tower_owner,
+                role: Role::Combat,
+            },
+        ]);
+        if damaged_case {
+            // Damage the enemy tower to half health with one player hit, then remove the attacker.
+            let attacker = session.sim.next_id_peek();
+            let hit = yr_sim::WeaponSpec {
+                source: None,
+                damage: 250,
+                rof_ticks: 100,
+                range: Fix::from_int(6),
+                projectile_speed: Fix::ZERO,
+                verses: [yr_rules::Decimal::ONE; yr_sim::combat::ARMOR_COUNT],
+            };
+            session.sim.step(&[
+                Command::Spawn {
+                    kind: 2,
+                    x: Fix::from_int(12),
+                    y: Fix::from_int(9),
+                    loco: Loco::Track,
+                    speed: Fix::ZERO,
+                    hp: 100,
+                    armor: 0,
+                    weapon: Some(hit),
+                },
+                Command::AssignOwner {
+                    id: attacker,
+                    owner: yr_sim::OWNER_PLAYER,
+                },
+                Command::Attack {
+                    id: attacker,
+                    target: tower_id,
+                },
+            ]);
+            session.sim.step(&[Command::Destroy { id: attacker }]);
+            assert_eq!(session.sim.buildings()[0].hp, 250);
+        }
+        session.sim.drain_events();
+        let pan = |_: u32, _: Option<u8>| field_balance(screen_x);
+        scene.update_with_pan(&session, &[], pan);
+        let target = session.sim.next_id_peek();
+        let spawn = [
+            Command::Spawn {
+                kind: 2,
+                x: Fix::from_int(14),
+                y: Fix::from_int(9),
+                loco: Loco::Track,
+                speed: Fix::ZERO,
+                hp: 1000,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id: target,
+                owner: target_owner,
+            },
+        ];
+        for tick in 0..=5 {
+            session.sim.step(if tick == 0 { &spawn } else { &[] });
+            let events = session.sim.drain_events();
+            scene.update_with_pan(&session, &events, pan);
+        }
+        let (levels, cues) = peaks(&dir, scene);
+        let heard: Vec<_> = cues
+            .lines()
+            .filter_map(|line| line.split("\tEffect\t").nth(1)?.split('\t').next())
+            .collect();
+        assert_eq!(heard, [expected_cue, "ShotCue"], "{cues}");
+        let expected_levels = if screen_x == 0.0 {
+            [1000, 220]
+        } else {
+            [220, 1000]
+        };
+        assert_levels(levels, expected_levels);
+    }
+
+    // A winding-up building hidden in shroud plays no wind-up report.
+    let mut session = drive_session("Tower");
+    session.kinds = ["Tower", "Plant", "Target"].map(str::to_owned).to_vec();
+    session.sim.set_terrain(TerrainGrid::new(0, 0, 32, 32));
+    session.sim.enable_exploration(vec![0, 0, 0]);
+    let kinds = session.kinds.clone();
+    session.sim.configure_target_rules(&kinds, &rules);
+    session.sim.configure_defences(&kinds, &rules);
+    session.sim.configure_defence_wind_ups(&kinds, &rules);
+    session
+        .particle_sources
+        .register_wind_up_report(0, rules.techno("Tower").unwrap(), &art_ini);
+    let fs = AssetFs::from_files(vec![
+        ("RULESMD.INI".into(), RULES.into()),
+        (
+            "SOUNDMD.INI".into(),
+            b"[PowerUpNormal]\nSounds=shot\n[ShotCue]\nSounds=shot\n".to_vec(),
+        ),
+        ("shot.wav".into(), constant(2000)),
+    ]);
+    let dir = CaptureDir::new();
+    let mut scene = AudioScene::for_match(
+        SoundBank::new(fs, "", Side::Allied),
+        &session,
+        Output::Capture(Recorder::new(&dir.0).unwrap()),
+    );
+    let hidden_tower = session.sim.next_id_peek();
+    session.sim.step(&[
+        Command::PlaceBuilding {
+            kind: 0,
+            x: 20,
+            y: 20,
+            w: 2,
+            h: 2,
+            hp: 500,
+            armor: 0,
+            power: -50,
+            owner: OWNER_ENEMY,
+            role: Role::Combat,
+        },
+        Command::PlaceBuilding {
+            kind: 1,
+            x: 25,
+            y: 20,
+            w: 2,
+            h: 2,
+            hp: 500,
+            armor: 0,
+            power: 200,
+            owner: OWNER_ENEMY,
+            role: Role::Combat,
+        },
+    ]);
+    session.sim.drain_events();
+    scene.update(&session, &[]);
+    scene.update(
+        &session,
+        &[Event::DefenceWindUp {
+            shooter: hidden_tower,
+            target: 1,
+        }],
+    );
+    let (_, cues) = peaks(&dir, scene);
+    assert!(
+        !cues.contains("PowerUpNormal"),
+        "hidden building stays silent: {cues}"
+    );
+}

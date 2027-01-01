@@ -99,8 +99,9 @@ fn check_site(name: &str, loco: Loco, report: &str, travelling: bool) {
     };
     // The target is 4.5 cells east and half a cell north, at 57 of 256. A
     // gun at 0 is within 4 of that after nine ticks at 6 (ROT 8) and after
-    // seven at 8 (ROT 10). The other three have no rate.
+    // seven at 8 (ROT 10). Delayed-fire sites wind up for 28 ticks first.
     let turning = match name {
+        "TESLA" | "ATESLA" => 29,
         "NASAM" | "NAFLAK" => 9,
         "NALASR" | "GAPILL" => 7,
         _ => 1,
@@ -165,6 +166,17 @@ fn check_site(name: &str, loco: Loco, report: &str, travelling: bool) {
     let log = std::fs::read_to_string(capture.0.join("audio-cues.tsv")).unwrap();
     println!("REPORT {name} {report}");
     assert_eq!(log.matches(&format!("\t{report}\t")).count(), 1, "{log}");
+    if let Some(wind_up_cue) = match name {
+        "TESLA" => Some("TeslaCoilPowerUp"),
+        "ATESLA" => Some("PrismTowerPowerUp"),
+        _ => None,
+    } {
+        assert_eq!(
+            log.matches(&format!("\t{wind_up_cue}\t")).count(),
+            1,
+            "{name} wind-up sound: {log}"
+        );
+    }
     assert_eq!(
         log.matches("\tExplosion13\t").count(),
         usize::from(travelling),

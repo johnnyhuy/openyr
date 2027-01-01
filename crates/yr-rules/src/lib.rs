@@ -71,6 +71,10 @@ pub struct ArtInfo {
     pub cameo: Option<String>,
     pub alt_cameo: Option<String>,
     pub remapable: Option<bool>,
+    /// `IsAnimDelayedFire=yes`: play `SpecialAnim` and hold fire for `DelayedFireDelay` ticks.
+    pub anim_delayed_fire: bool,
+    /// `DelayedFireDelay=`: ticks a delayed-fire building waits before shooting.
+    pub delayed_fire_delay: Option<i64>,
 }
 
 /// Structure turret art from `Turret=yes` and `TurretAnim=`.
@@ -1276,6 +1280,8 @@ fn load_techno(
         cameo: reference(Some(a), "Cameo"),
         alt_cameo: reference(Some(a), "AltCameo"),
         remapable: a.get_bool("Remapable"),
+        anim_delayed_fire: a.get_bool("IsAnimDelayedFire").unwrap_or(false),
+        delayed_fire_delay: a.get_i64("DelayedFireDelay"),
     });
     if sec.is_some() && art_info.is_none() {
         issues.push(issue(
@@ -2563,5 +2569,29 @@ BuildLimit=99999999999999999999999999
         ] {
             assert_eq!(rules.techno(rejected).unwrap().turret, None, "{rejected}");
         }
+    }
+
+    #[test]
+    fn art_reads_delayed_fire_flags_and_defaults() {
+        let rules = Rules::load(
+            &IniFile::parse(
+                "[BuildingTypes]\n0=Tower\n1=Coil\n2=Plain\n3=Off\n\
+                 [Tower]\nImage=GAPRIS\n[Coil]\nImage=NATSLA\n[Plain]\n[Off]\n",
+            ),
+            &IniFile::parse(
+                "[GAPRIS]\nIsAnimDelayedFire=yes\nDelayedFireDelay=28\n\
+                 [NATSLA]\nIsAnimDelayedFire=true\nDelayedFireDelay=60\n\
+                 [Plain]\nFoundation=1x1\n\
+                 [Off]\nIsAnimDelayedFire=no\nDelayedFireDelay=28\n",
+            ),
+        );
+        let check = |id: &str| {
+            let art = rules.techno(id).unwrap().art.as_ref().unwrap();
+            (art.anim_delayed_fire, art.delayed_fire_delay)
+        };
+        assert_eq!(check("Tower"), (true, Some(28)));
+        assert_eq!(check("Coil"), (true, Some(60)));
+        assert_eq!(check("Plain"), (false, None));
+        assert_eq!(check("Off"), (false, Some(28)));
     }
 }

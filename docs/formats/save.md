@@ -292,6 +292,20 @@ and stays outside the setup fingerprint. Older matches without either
 table keep towers firing alone and coils on grid power, with every byte
 and hash unchanged. Invalid weapons and support values fail validation.
 
+New matches for #1835 save an optional `wind_up` delay on each defence gun
+whose art sets `IsAnimDelayedFire=yes` and a positive `DelayedFireDelay`,
+and an optional running `wind_up` (`target` and `remaining`) on an active
+defence battery. Both fields are omitted when absent and hashed under their
+own tags (`WINDUP01` and `WINDUP02`) only when present. Validation requires
+a bounded gun delay, a remaining count in `1..=gun.wind_up`, a valid
+target id, no concurrent reload, pending burst or turning aim, and
+agreement with any explicit attack order. `setup_fingerprint_bytes` clears
+defences and `Event::DefenceWindUp`, so running wind-ups never change the
+setup key. Older saves omit both fields, keep identical bytes, hashes and
+events, and stay without wind-up after a restart. Loading a save mid-wind-up
+reconstructs the `SpecialAnim` playback clock from the saved elapsed wait
+without changing the match save envelope version.
+
 Version numbers stay 4, 5 and 6. Existing snapshots still load, including
 legacy versions with absent provenance. A snapshot written after the retail
 random tables replaced the single integer has a larger `rng` object, so its

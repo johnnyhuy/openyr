@@ -1265,6 +1265,15 @@ Johnny on 2026-10-31.
       dying troopers, an enemy trooper, the click order and saves on
       every tick. The computer does not charge its coils yet, and how
       long a charge lingers in the original game has not been measured.
+- [x] Wind up Prism Towers and Tesla Coils before firing (#1835). In new
+      matches buildings with `IsAnimDelayedFire=yes` hold their shot for
+      `DelayedFireDelay` ticks, emit `Event::DefenceWindUp`, play their
+      `SpecialAnim` (or damaged variant) in place of `ActiveAnim` and
+      `IdleAnim` for its 30-tick length, and play its `Report` once in
+      sight. Older saves and restarts from them keep their bytes, hashes
+      and immediate fire. Reload-from-shot timing, target loss re-targeting,
+      helper wind-up and mid-wind-up coil charge changes have not been
+      measured against the original game.
 - [x] Fire the Prism Tank's `Weapon1` and `EliteWeapon1` through
       `IsChargeTurret` (#1807, part 1). Check idle targets, orders,
       attack-move, a team, elite promotion, minimum range, area, saves on

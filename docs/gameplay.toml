@@ -5911,3 +5911,155 @@ issue = 1840
 groups = ["save-load"]
 target = "yr-sim --lib"
 test = "ordered_miner_save_after_refinery_is_lost_during_loading"
+
+[[scenario]]
+scope = "Delayed-fire buildings hold shots for DelayedFireDelay ticks (1, 28 and 60) while plain buildings fire at once"
+state = "implemented"
+issue = 1835
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "shot_leaves_after_exact_delay_for_1_28_and_60_and_plain_building_fires_at_once"
+
+[[scenario]]
+scope = "Reload counts from the shot so a delayed coil fires every 108 ticks. Whether the original counts from wind-up start or shot has not been measured"
+state = "implemented"
+issue = 1835
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "reload_counts_from_the_shot_so_a_coil_fires_every_108_ticks"
+
+[[scenario]]
+scope = "A winding-up building keeps its chosen target even when a closer enemy arrives"
+state = "implemented"
+issue = 1835
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "building_keeps_its_target_during_wind_up_even_if_a_closer_enemy_arrives"
+
+[[scenario]]
+scope = "Losing the only target by death, range, sight or allegiance ends the wind-up with no shot and no reload"
+state = "implemented"
+issue = 1835
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "losing_the_only_target_by_death_range_sight_or_allegiance_ends_wind_up_without_reload"
+
+[[scenario]]
+scope = "Targets coming and going cannot keep a winding-up building silent while another target stays in range"
+state = "implemented"
+issue = 1835
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "targets_coming_and_going_cannot_silence_a_tower_while_one_stays_in_range"
+
+[[scenario]]
+scope = "Power loss, sale, capture, destruction and stop all end a running wind-up cleanly and stay saveable"
+state = "implemented"
+issue = 1835
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "power_loss_sale_capture_destruction_and_stop_end_wind_up_cleanly"
+
+[[scenario]]
+scope = "A manual attack order during wind-up keeps the elapsed time and switches the target"
+state = "implemented"
+issue = 1835
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "manual_attack_order_during_wind_up_keeps_elapsed_time_and_switches_target"
+
+[[scenario]]
+scope = "Helping Prism Towers do not wind up, a winding-up tower may still help, and three towers keep five-volley lockstep"
+state = "implemented"
+issue = 1835
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "helping_towers_do_not_wind_up_winding_up_tower_may_help_and_three_towers_keep_lockstep"
+
+[[scenario]]
+scope = "A Tesla Coil chooses its charged or ordinary weapon when the shot fires rather than when wind-up starts"
+state = "implemented"
+issue = 1835
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "coil_takes_charged_weapon_when_it_fires_not_when_wind_up_starts"
+
+[[scenario]]
+scope = "With wind-up disabled, older saves keep identical hashes, bytes and events and setup_fingerprint_bytes ignores running wind-ups"
+state = "implemented"
+issue = 1835
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "rule_off_keeps_exact_hash_bytes_and_events_and_fingerprint_ignores_wind_up"
+
+[[scenario]]
+scope = "Wind-up scenes with power loss, capture, sale, troopers and helpers save and load on every tick"
+state = "implemented"
+issue = 1835
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "save_and_load_on_every_tick_through_power_loss_capture_sale_troopers_and_helpers"
+
+[[scenario]]
+scope = "Hostile saved wind-up states are rejected and active wind-up fields enter the state hash"
+state = "implemented"
+issue = 1835
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "hostile_wind_up_saves_are_rejected_and_wind_up_enters_state_hash"
+
+[[scenario]]
+scope = "Installed Prism Towers and Tesla Coils wind up for 28 ticks, repeat every 73 and 108 ticks, and three Prism Towers combine five volleys"
+state = "implemented"
+issue = 1835
+groups = ["combat"]
+target = "yr-sim --test retail"
+test = "retail_prism_tower_and_tesla_coil_wind_up_before_firing"
+
+[[scenario]]
+scope = "Building SpecialAnim wind-up replaces ActiveAnim and IdleAnim for its length, uses SpecialAnimDamaged when damaged, and restores idle afterwards"
+state = "implemented"
+issue = 1835
+groups = ["animation", "rendering"]
+target = "yr-render --lib"
+test = "wind_up_replaces_active_and_idle_for_its_length_and_uses_damaged_art"
+
+[[scenario]]
+scope = "Session wind-up clock finishes two ticks after the tick-28 shot, aborts immediately on target loss, and resumes across save and load"
+state = "implemented"
+issue = 1835
+groups = ["animation", "save-load"]
+target = "yr-app --lib"
+test = "wind_up_clock_finishes_two_ticks_after_shot_aborts_on_loss_and_survives_save_load"
+
+[[scenario]]
+scope = "Wind-up plays SpecialAnim Report once spatially in sight and uses the damaged variant when damaged"
+state = "implemented"
+issue = 1835
+groups = ["audio"]
+target = "yr-app --lib"
+test = "wind_up_plays_special_anim_report_once_with_damaged_variant_sight_and_pan"
+
+[[scenario]]
+scope = "Restarting a saved match preserves whether defence wind-up was enabled"
+state = "implemented"
+issue = 1835
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_the_saved_defence_wind_up"
+
+[[scenario]]
+scope = "A gattling defence with IsAnimDelayedFire=yes spins up during its wind-up"
+state = "implemented"
+issue = 1835
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "gattling_with_delayed_fire_spins_up_during_wind_up"
+
+[[scenario]]
+scope = "In all six theatres only the wind-up clips of the installed buildings stop at End. Other clips that name it still run to the end of their sheet"
+state = "implemented"
+issue = 1835
+groups = ["animation", "rendering"]
+target = "yr-render --lib"
+test = "only_the_wind_up_clips_of_the_installed_buildings_read_end"

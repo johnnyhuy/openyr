@@ -561,6 +561,7 @@ fn restore_with_cancel(
         0,
     );
     session.powered_loops = powered_loops;
+    session.wind_ups.sync_from_sim(&session.sim);
     session.radar.reset(&session.sim, &session.kinds);
     session.outcome = h.outcome;
     session.start_options = h.options;

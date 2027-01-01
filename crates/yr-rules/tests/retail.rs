@@ -979,3 +979,30 @@ fn base_defences_and_their_values_match_the_installed_rules() {
         assert_eq!(r.techno(id).unwrap().considered_aircraft, Some(true));
     }
 }
+
+#[test]
+fn only_prism_tower_and_tesla_coil_declare_anim_delayed_fire() {
+    let Some(r) = retail() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let delayed: Vec<_> = r
+        .buildings
+        .iter()
+        .filter_map(|b| {
+            let art = b.art.as_ref()?;
+            art.anim_delayed_fire.then_some((
+                b.id.as_str(),
+                art.section.as_str(),
+                art.delayed_fire_delay,
+            ))
+        })
+        .collect();
+    assert_eq!(
+        delayed,
+        [
+            ("TESLA", "NATSLA", Some(28)),
+            ("ATESLA", "GAPRIS", Some(28))
+        ]
+    );
+}

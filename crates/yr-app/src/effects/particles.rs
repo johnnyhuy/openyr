@@ -84,6 +84,8 @@ pub(crate) struct Sources {
     beams: BTreeMap<u64, yr_render::BeamStyle>,
     /// Where on a firing Prism Tower the beams of its helpers arrive.
     prism_support: Option<(f32, f32)>,
+    /// `(normal, damaged)` `Report=` cues for each building's `SpecialAnim`.
+    wind_up_reports: BTreeMap<u16, (Option<String>, Option<String>)>,
 }
 
 impl Sources {
@@ -110,6 +112,39 @@ impl Sources {
     /// The weapon's own `Report=`, which split shots play at their target.
     pub(crate) fn weapon_report(&self, origin: yr_sim::ShotOrigin) -> Option<&str> {
         self.fire_reports.get(&origin.weapon?).map(String::as_str)
+    }
+
+    pub(crate) fn register_wind_up_report(
+        &mut self,
+        kind: u16,
+        t: &yr_rules::TechnoType,
+        art: &IniFile,
+    ) {
+        if t.kind != TechnoKind::Building {
+            return;
+        }
+        let Some(section) = t.art.as_ref().and_then(|a| art.section(&a.section)) else {
+            return;
+        };
+        let report = |key: &str| {
+            let anim = section.get(key)?;
+            let name = art.value(anim, "Report")?.trim();
+            (!name.is_empty() && name.len() <= 128).then(|| name.to_owned())
+        };
+        let normal = report("SpecialAnim");
+        let damaged = report("SpecialAnimDamaged");
+        if normal.is_some() || damaged.is_some() {
+            self.wind_up_reports.insert(kind, (normal, damaged));
+        }
+    }
+
+    pub(crate) fn wind_up_report(&self, kind: u16, damaged: bool) -> Option<&str> {
+        let (normal, broken) = self.wind_up_reports.get(&kind)?;
+        if damaged {
+            broken.as_deref().or(normal.as_deref())
+        } else {
+            normal.as_deref()
+        }
     }
 
     pub(crate) fn trail(
@@ -167,6 +202,7 @@ impl Sources {
                 if let Some(blast) = rocking::destruction(t, ini, rules) {
                     out.destruction.insert(kind, blast);
                 }
+                out.register_wind_up_report(kind, t, art);
             }
             if rules
                 .techno(id)

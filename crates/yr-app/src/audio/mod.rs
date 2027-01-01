@@ -868,6 +868,29 @@ impl AudioScene {
                         self.effect(tick, &name);
                     }
                 }
+                Event::DefenceWindUp { shooter, .. } => {
+                    let Some(entity) = self.entities.get(&shooter).filter(|e| e.in_sight) else {
+                        continue;
+                    };
+                    let damaged = session
+                        .sim
+                        .buildings()
+                        .binary_search_by_key(&shooter, |b| b.id)
+                        .ok()
+                        .is_some_and(|i| {
+                            let b = &session.sim.buildings()[i];
+                            i128::from(b.hp) * 2 <= i128::from(b.max_hp)
+                        });
+                    if let Some(report) = session
+                        .particle_sources
+                        .wind_up_report(entity.kind_index, damaged)
+                    {
+                        let balance = pan(shooter, None);
+                        for name in report.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+                            self.spatial_effect(tick, name, balance);
+                        }
+                    }
+                }
                 Event::Fired { shooter, .. }
                 | Event::GarrisonFired {
                     building: shooter, ..
