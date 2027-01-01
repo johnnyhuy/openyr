@@ -400,10 +400,11 @@ impl Sim {
             sight.remember_entry(grid, &guest, None);
         }
         crate::garrison::stop_entry(&mut guest);
+        guest.attack = None;
+        guest.attack_ground = None;
         for other in &mut self.units {
             if other.attack == Some(id) {
-                other.attack = None;
-                crate::garrison::stop_entry(other);
+                other.abandon_target();
             }
         }
         guest

@@ -722,6 +722,7 @@ fn grinding_clears_attackers_that_pointed_at_the_victim() {
     assert!(sim.units().iter().all(|u| u.id != tank), "tank was ground");
     let hunter = sim.units().iter().find(|u| u.id == hunter).unwrap();
     assert_eq!(hunter.attack, None, "the hunter lost its target");
+    assert_eq!(hunter.attack_ground, None, "the hunter lost its ground target");
 }
 
 #[test]
