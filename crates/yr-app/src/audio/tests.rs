@@ -2214,3 +2214,94 @@ fn psychic_reveal_and_iron_curtain_play_the_authored_reports_once() {
         assert_eq!(cues.matches(name).count(), 1, "{cues}");
     }
 }
+
+#[test]
+fn satellite_activation_and_deactivation_sounds_follow_owner_uplink() {
+    use yr_formats::{
+        audio::{encode_wav, Pcm},
+        IniFile,
+    };
+    use yr_sim::Role;
+    let dir = CaptureDir::new();
+    let ini = "[BuildingTypes]\n0=Plant\n1=Uplink\n\
+         [Plant]\nSight=2\n\
+         [Uplink]\nSpySat=yes\nPowered=true\nSight=2\n\
+         [AudioVisual]\nSpySatActivationSound=SatOn\nSpySatDeactivationSound=SatOff";
+    let rules = yr_rules::Rules::load(&IniFile::parse(ini), &IniFile::default());
+    std::fs::write(dir.0.join("RULESMD.INI"), ini).unwrap();
+    std::fs::write(
+        dir.0.join("SOUNDMD.INI"),
+        "[SatOn]\nSounds=uplinkon\n[SatOff]\nSounds=uplinkoff",
+    )
+    .unwrap();
+    for stem in ["uplinkon", "uplinkoff"] {
+        let wav = encode_wav(&Pcm {
+            sample_rate: 22050,
+            channels: 1,
+            samples: vec![500; 16],
+        })
+        .unwrap();
+        std::fs::write(dir.0.join(format!("{stem}.WAV")), wav).unwrap();
+    }
+    let mut s = crate::session::save_tests::fresh("GI", 200, None);
+    s.kinds = vec!["Plant".into(), "Uplink".into()];
+    s.sim.set_terrain(yr_sim::TerrainGrid::new(0, 0, 16, 16));
+    s.sim.enable_exploration(vec![2, 2]);
+    s.sim.configure_vision(&s.kinds, &rules);
+    let out = dir.0.join("sat");
+    std::fs::create_dir(&out).unwrap();
+    let mut scene =
+        AudioScene::capture(dir.0.to_str().unwrap(), "", &s, out.to_str().unwrap()).unwrap();
+    let place = |kind, x, power, owner| Command::PlaceBuilding {
+        kind,
+        x,
+        y: 3,
+        w: 1,
+        h: 1,
+        hp: 100,
+        armor: 0,
+        power,
+        owner,
+        role: Role::Combat,
+    };
+    // Enemy satellite makes no sound for the player.
+    s.step(&[place(1, 12, 0, yr_sim::OWNER_ENEMY)]);
+    scene.update(&s, &[]);
+    s.step(&[Command::Destroy { id: 1 }]);
+    scene.update(&s, &[]);
+    // First player satellite plays activation cue; second and low power play nothing.
+    s.step(&[
+        place(0, 1, 10, OWNER_PLAYER),
+        place(1, 3, -10, OWNER_PLAYER),
+    ]);
+    scene.update(&s, &[]);
+    s.step(&[place(1, 5, -10, OWNER_PLAYER)]);
+    scene.update(&s, &[]);
+    s.step(&[Command::Destroy { id: 2 }]);
+    scene.update(&s, &[]);
+    // Reloading while satellite is already online does not replay activation cue.
+    let reload_out = dir.0.join("sat-reload");
+    std::fs::create_dir(&reload_out).unwrap();
+    let mut reloaded = AudioScene::capture(
+        dir.0.to_str().unwrap(),
+        "",
+        &s,
+        reload_out.to_str().unwrap(),
+    )
+    .unwrap();
+    s.step(&[]);
+    reloaded.update(&s, &[]);
+    reloaded.finish().unwrap();
+    let reload_cues = std::fs::read_to_string(reload_out.join("audio-cues.tsv")).unwrap();
+    assert!(!reload_cues.contains("SatOn"), "{reload_cues}");
+    assert!(!reload_cues.contains("SatOff"), "{reload_cues}");
+    // Losing one of two satellites stays silent; losing the last plays deactivation.
+    s.step(&[Command::Destroy { id: 3 }]);
+    scene.update(&s, &[]);
+    s.step(&[Command::Destroy { id: 4 }]);
+    scene.update(&s, &[]);
+    scene.finish().unwrap();
+    let cues = std::fs::read_to_string(out.join("audio-cues.tsv")).unwrap();
+    assert_eq!(cues.matches("\tSatOn\t").count(), 1, "{cues}");
+    assert_eq!(cues.matches("\tSatOff\t").count(), 1, "{cues}");
+}

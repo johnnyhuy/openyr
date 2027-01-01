@@ -164,6 +164,7 @@ pub struct AudioScene {
     next_miner_warning: u64,
     credits: i64,
     radar_enabled: bool,
+    satellite_online: bool,
     low_power: bool,
     force_shield: yr_rules::ForceShieldAudio,
     force_shield_ready: bool,
@@ -266,6 +267,7 @@ impl AudioScene {
         scene.bank.history.clone_from(&session.sound_history);
         scene.credits = session.displayed_credits();
         scene.radar_enabled = session.radar.enabled();
+        scene.satellite_online = session.sim.satellite_online(OWNER_PLAYER);
         scene.low_power = session.sim.low_power();
         scene.force_shield = yr_rules::force_shield_audio(&scene.bank.rules, &session.kinds);
         scene.force_shield_ready = session.sim.force_shield_ready(OWNER_PLAYER);
@@ -452,6 +454,7 @@ impl AudioScene {
             next_miner_warning: 0,
             credits: 0,
             radar_enabled: false,
+            satellite_online: false,
             low_power: false,
             force_shield: Default::default(),
             force_shield_ready: false,
@@ -1212,6 +1215,18 @@ impl AudioScene {
         if radar_enabled != self.radar_enabled {
             self.audio_visual_effect(tick, if radar_enabled { "RadarOn" } else { "RadarOff" });
             self.radar_enabled = radar_enabled;
+        }
+        let satellite_online = session.sim.satellite_online(OWNER_PLAYER);
+        if satellite_online != self.satellite_online {
+            self.audio_visual_effect(
+                tick,
+                if satellite_online {
+                    "SpySatActivationSound"
+                } else {
+                    "SpySatDeactivationSound"
+                },
+            );
+            self.satellite_online = satellite_online;
         }
         let low_power = session.sim.low_power();
         if low_power && !self.low_power {

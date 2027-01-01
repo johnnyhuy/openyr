@@ -918,6 +918,7 @@ pub struct SetupMode {
     suicide_rules: bool,
     support_buildings: bool,
     mind_control: bool,
+    vision: bool,
     force_shield: bool,
     powers: Option<bool>,
     walk_out: bool,
@@ -955,6 +956,7 @@ impl From<MatchRules> for SetupMode {
             suicide_rules: true,
             support_buildings: true,
             mind_control: true,
+            vision: true,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -1048,6 +1050,7 @@ pub(crate) fn load_with_setup(
         suicide_rules: mode.suicide_rules,
         support_buildings: mode.support_buildings,
         mind_control: mode.mind_control,
+        vision: mode.vision,
         force_shield: mode.force_shield,
         powers: mode.powers,
         walk_out: mode.walk_out,
@@ -1247,6 +1250,7 @@ pub fn setup(
             suicide_rules: true,
             support_buildings: true,
             mind_control: true,
+            vision: true,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -1365,6 +1369,7 @@ struct MatchSetup<'a> {
     suicide_rules: bool,
     support_buildings: bool,
     mind_control: bool,
+    vision: bool,
     force_shield: bool,
     powers: Option<bool>,
     walk_out: bool,
@@ -1414,6 +1419,7 @@ fn setup_profile(
         suicide_rules,
         support_buildings,
         mind_control,
+        vision,
         force_shield,
         powers,
         walk_out,
@@ -1967,6 +1973,10 @@ fn setup_profile(
                 .collect(),
             geometry,
         );
+        // Older matches left Spy Satellites, Gap Generators and Psychic Sensors passive.
+        if shared_forces && match_rules == MatchRules::Current && vision {
+            sim.configure_vision(&kinds, rules);
+        }
     }
     let fallback_rules;
     let merged_rules = match rules_ini {
@@ -3041,6 +3051,7 @@ impl Session {
                 suicide_rules: self.sim.has_suicide_rules(),
                 support_buildings: self.sim.has_support(),
                 mind_control: self.sim.controls_minds(),
+                vision: self.sim.has_vision(),
                 force_shield: self.sim.force_shield_enabled(),
                 powers: self.sim.power_profile(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
@@ -4972,6 +4983,36 @@ pub(crate) mod save_tests {
         // after a restore, because its config defaults the choice on and
         // omits it again.
         assert!(restored.match_config.superweapons);
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_vision_rules() {
+        assert!(SetupMode::from(MatchRules::Current).vision);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[BuildingTypes]\n0=GASPYSAT\n[GASPYSAT]\nSpySat=yes\nSight=5\n",
+            ),
+            &Default::default(),
+        );
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_terrain(TerrainGrid::new(0, 0, 8, 8));
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        session.sim.enable_exploration_with_geometry(
+            vec![5],
+            yr_sim::exploration::SightGeometry::BuildingOrigin,
+        );
+        for current in [false, true] {
+            if current {
+                session.sim.configure_vision(&["GASPYSAT".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.has_vision(), current);
+            assert_eq!(restored.restart_mode().vision, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
     }
 
     #[test]
