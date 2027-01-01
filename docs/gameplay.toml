@@ -4528,6 +4528,24 @@ target = "yr-app --lib"
 test = "restarting_keeps_the_saved_powers_profile"
 
 [[scenario]]
+scope = "Psychic Reveal reaches the circular edge and leaves exploration after one refresh. Original fog timing is unmeasured"
+state = "approximate"
+issue = 687
+groups = ["combat","save-load"]
+evidence = "docs/formats/rules.md"
+target = "yr-sim --lib"
+test = "psychic_reveal_surveys_a_clipped_circle_for_one_refresh"
+
+[[scenario]]
+scope = "The second Defences button aims a survey, cancels and blocks duplicate orders while leaving a full shield"
+state = "implemented"
+issue = 687
+groups = ["rendering"]
+evidence = "docs/formats/rules.md"
+target = "yr-app --bin openyr"
+test = "psychic_reveal_click_uses_the_second_cameo_and_keeps_the_shield"
+
+[[scenario]]
 scope = "A battle lab charges one Force Shield. A second lab does not add another charge"
 state = "implemented"
 issue = 687

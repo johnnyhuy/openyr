@@ -378,8 +378,8 @@ impl App {
         }
         let immediate = if self.service_mode != ServiceMode::None {
             Some(Click::Service(self.cursor, self.service_mode))
-        } else if self.aiming_power.is_some() {
-            Some(Click::Shield(self.cursor))
+        } else if let Some(power) = self.aiming_power {
+            Some(Click::Power(self.cursor, power))
         } else {
             self.placing.map(|slot| Click::Place(self.cursor, slot))
         };
@@ -416,7 +416,9 @@ impl App {
             Click::Release(point) => self.left_click(point),
             Click::Service(point, mode) if self.service_mode == mode => self.service_click(point),
             Click::Place(point, slot) if self.placing == Some(slot) => self.try_place(point),
-            Click::Shield(point) if self.aiming_power.is_some() => self.force_shield_click(point),
+            Click::Power(point, power) if self.aiming_power == Some(power) => {
+                self.power_click(point, power)
+            }
             _ => {}
         }
     }
@@ -535,11 +537,12 @@ impl App {
         if self.world_pointer_busy() {
             return Kind::Pointer;
         }
-        if self.aiming_power.is_some() {
-            return if self.force_shield_target_cell(self.cursor).is_some() {
-                Kind::ForceShield
-            } else {
-                Kind::NoForceShield
+        if let Some(power) = self.aiming_power {
+            return match (power, self.power_target_cell(self.cursor, power).is_some()) {
+                (yr_sim::Power::Shield, true) => Kind::ForceShield,
+                (yr_sim::Power::Shield, false) => Kind::NoForceShield,
+                (_, true) => Kind::Attack,
+                (_, false) => Kind::Blocked,
             };
         }
         if self.placing.is_some() {
@@ -722,17 +725,18 @@ impl App {
         self.view.dirty = true;
     }
 
-    /// Clicking the ready shield button starts targeting. A click does
+    /// Clicking the ready power button starts targeting. A click does
     /// nothing while it charges or while the last shot waits for its tick.
     fn power_press(&mut self, power: yr_sim::Power) {
         let ready = self
             .session
             .as_ref()
             .is_some_and(|session| session.sim.power_ready(yr_sim::OWNER_PLAYER, power));
-        let fired = self
-            .pending
-            .iter()
-            .any(|command| matches!(command, Command::FireForceShield { .. }));
+        let fired = self.pending.iter().any(|command| match *command {
+            Command::FireForceShield { .. } => power == yr_sim::Power::Shield,
+            Command::FirePower { power: p, .. } => power == p,
+            _ => false,
+        });
         if !ready || fired {
             return;
         }
@@ -743,23 +747,27 @@ impl App {
         self.view.dirty = true;
     }
 
-    /// The cell a Force Shield click at `point` would aim at. The cursor uses
+    /// The cell a power click at `point` would aim at. The cursor uses
     /// the same rule, so it never promises a click that is refused.
-    fn force_shield_target_cell(&self, point: (f64, f64)) -> Option<(u16, u16)> {
-        shield_site(self.session.as_ref()?, self.order_point(point)?.ground)
+    fn power_target_cell(&self, point: (f64, f64), power: yr_sim::Power) -> Option<(u16, u16)> {
+        power_site(
+            self.session.as_ref()?,
+            power,
+            self.order_point(point)?.ground,
+        )
     }
 
-    /// Fire at the clicked building. A click the simulation would refuse,
-    /// such as bare ground, keeps the player in targeting.
-    fn force_shield_click(&mut self, point: (f64, f64)) {
-        let Some((x, y)) = self.force_shield_target_cell(point) else {
+    /// A refused click keeps the selected power armed.
+    fn power_click(&mut self, point: (f64, f64), power: yr_sim::Power) {
+        let Some((x, y)) = self.power_target_cell(point, power) else {
             return;
         };
         // The simulation trusts this owner, so send only the player's own.
-        self.pending.push(Command::FireForceShield {
-            owner: yr_sim::OWNER_PLAYER,
-            x,
-            y,
+        let owner = yr_sim::OWNER_PLAYER;
+        self.pending.push(if power == yr_sim::Power::Shield {
+            Command::FireForceShield { owner, x, y }
+        } else {
+            Command::FirePower { owner, power, x, y }
         });
         self.aiming_power = None;
         self.view.dirty = true;
@@ -2138,15 +2146,15 @@ struct PreparedBoundary {
     level: u8,
 }
 
-/// The cell the player may aim the Force Shield at from this ground point.
-fn shield_site(session: &Session, ground: (f32, f32)) -> Option<(u16, u16)> {
+/// The cell the player may aim the power at from this ground point.
+fn power_site(session: &Session, power: yr_sim::Power, ground: (f32, f32)) -> Option<(u16, u16)> {
     let cell = (
         u16::try_from(ground.0.floor() as i32).ok()?,
         u16::try_from(ground.1.floor() as i32).ok()?,
     );
     session
         .sim
-        .force_shield_target(yr_sim::OWNER_PLAYER, cell)
+        .power_target(yr_sim::OWNER_PLAYER, power, cell)
         .then_some(cell)
 }
 

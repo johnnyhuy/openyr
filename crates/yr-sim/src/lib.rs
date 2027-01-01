@@ -71,7 +71,7 @@ pub use fix::Fix;
 pub use force_shield::ShieldShot;
 pub use garrison::{GarrisonFireRules, GarrisonType};
 pub use movement::INFANTRY_OFFSETS;
-pub use powers::Power;
+pub use powers::{Power, PowerShot};
 pub use production::{BuildOrder, BuildingSpec, Factory, Product, SlaveSpec, UnitSpec};
 pub use rng::Rng;
 pub use service::RepairSpec;
@@ -311,6 +311,12 @@ pub enum Command {
     /// cell is on the map. A refused order keeps the charge.
     FireForceShield {
         owner: u8,
+        x: u16,
+        y: u16,
+    },
+    FirePower {
+        owner: u8,
+        power: Power,
         x: u16,
         y: u16,
     },
@@ -1049,6 +1055,7 @@ impl Sim {
     pub fn step_with_player_sight(&mut self, commands: &[Command], sight: PlayerSight) {
         let legacy = self.rng.is_legacy();
         self.force_shield_begin();
+        self.powers_begin();
         for u in &mut self.units {
             u.advance_stance();
         }
@@ -1382,6 +1389,7 @@ impl Sim {
                     self.forget_refinery(id);
                     self.units.retain(|u| u.id != id);
                 }
+                Command::FirePower { owner, power, x, y } => self.fire_power(owner, power, (x, y)),
                 Command::FireForceShield { owner, x, y } => {
                     self.fire_force_shield(owner, (x, y));
                 }

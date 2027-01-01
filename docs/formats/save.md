@@ -1198,6 +1198,10 @@ standing provider. The hash includes these fields under `POWERS01`. The
 setup projection drops the table. A restart keeps the saved switch and
 leaves the table absent for older games. `FSHLD001` is unchanged.
 
+The survey radius is required with a reveal clock and bounded by the
+sight limit. The existing sight layers store the survey result. Firing
+cues last one step and are excluded from saves and hashes.
+
 ## Build limits (#1815)
 
 A new match stores a `build_limits` table after the setup fingerprint when

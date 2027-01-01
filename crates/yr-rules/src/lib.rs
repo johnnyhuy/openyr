@@ -766,6 +766,7 @@ pub struct Globals {
     pub bridge_strength: Option<i64>,
     pub atom_damage: Option<i64>,
     pub ion_cannon_damage: Option<i64>,
+    pub psychic_reveal_radius: Option<i64>,
     /// `[General] ForceShieldRadius` in cells.
     pub force_shield_radius: Option<i64>,
     /// `[General] ForceShieldDuration` in frames.
@@ -1726,6 +1727,7 @@ fn load_globals(rules: &IniFile) -> Globals {
         bridge_strength: int(c, "BridgeStrength"),
         atom_damage: int(c, "AtomDamage"),
         ion_cannon_damage: int(c, "IonCannonDamage"),
+        psychic_reveal_radius: int(c, "PsychicRevealRadius"),
         force_shield_radius: int(g, "ForceShieldRadius"),
         force_shield_duration: int(g, "ForceShieldDuration"),
         force_shield_blackout_duration: int(g, "ForceShieldBlackoutDuration"),

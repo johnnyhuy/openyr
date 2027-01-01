@@ -402,6 +402,18 @@ impl Sim {
         for player in exploration.players_mut() {
             player.visible.fill(0);
         }
+        if let Some(powers) = &self.powers {
+            for (shot, radius) in powers.surveys() {
+                let cell = (i32::from(shot.cell.0), i32::from(shot.cell.1));
+                exploration.reveal(
+                    grid,
+                    shot.owner,
+                    radius.into(),
+                    [cell; 2],
+                    SightGeometry::Circular,
+                );
+            }
+        }
         for unit in &self.units {
             if unit.hp > 0 {
                 let cell = (unit.x.to_int_floor(), unit.y.to_int_floor());

@@ -23,7 +23,7 @@ pub enum Power {
 }
 
 impl Power {
-    pub const CLICKABLE: &[Self] = &[Self::Shield];
+    pub const CLICKABLE: &[Self] = &[Self::Shield, Self::Reveal];
 
     pub fn from_rules(sw: &SuperWeaponType) -> Option<Self> {
         Some(match sw.kind.as_deref()? {
@@ -63,6 +63,10 @@ impl Clock {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Powers {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reveal_radius: Option<u8>,
+    #[serde(skip)]
+    fired: Vec<PowerShot>,
     enabled: bool,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     disabled: BTreeSet<u16>,
@@ -70,10 +74,25 @@ pub(crate) struct Powers {
     clocks: BTreeMap<Power, Clock>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PowerShot {
+    pub owner: u8,
+    pub power: Power,
+    pub cell: (u16, u16),
+}
+
 impl Powers {
+    pub(crate) fn surveys(&self) -> impl Iterator<Item = (PowerShot, u8)> + '_ {
+        self.fired
+            .iter()
+            .filter(|s| s.power == Power::Reveal)
+            .filter_map(|s| Some((*s, self.reveal_radius?)))
+    }
+
     pub(crate) fn hash(&self, h: &mut Hasher) {
         h.write_u64(u64::from_be_bytes(*b"POWERS01"));
         h.write_u64(self.enabled.into());
+        h.write_u64(self.reveal_radius.unwrap_or_default().into());
         h.write_u64(self.disabled.len() as u64);
         for &kind in &self.disabled {
             h.write_u64(kind.into());
@@ -132,6 +151,17 @@ impl Sim {
             else {
                 continue;
             };
+            if power == Power::Reveal {
+                let Some(radius) = rules
+                    .globals
+                    .psychic_reveal_radius
+                    .and_then(|r| u8::try_from(r).ok())
+                    .filter(|r| (1..=crate::exploration::MAX_SIGHT).contains(r))
+                else {
+                    continue;
+                };
+                p.reveal_radius = Some(radius);
+            }
             p.clocks
                 .entry(power)
                 .or_insert_with(|| Clock {
@@ -176,6 +206,45 @@ impl Sim {
             .is_some_and(|(elapsed, ticks)| elapsed == ticks)
     }
 
+    pub fn power_shots(&self) -> &[PowerShot] {
+        self.powers.as_ref().map_or(&[], |p| p.fired.as_slice())
+    }
+
+    pub fn power_target(&self, owner: u8, power: Power, cell: (u16, u16)) -> bool {
+        if power == Power::Shield {
+            return self.force_shield_target(owner, cell);
+        }
+        self.terrain
+            .as_ref()
+            .is_some_and(|g| g.cell(cell.0, cell.1).is_some())
+            && match power {
+                Power::Reveal => self.player_knowledge(owner).is_some(),
+                _ => false,
+            }
+    }
+
+    pub(crate) fn powers_begin(&mut self) {
+        if let Some(p) = &mut self.powers {
+            p.fired.clear();
+        }
+    }
+
+    pub(crate) fn fire_power(&mut self, owner: u8, power: Power, cell: (u16, u16)) {
+        if owner == OWNER_NEUTRAL
+            || power == Power::Shield
+            || !self.power_ready(owner, power)
+            || !self.power_target(owner, power, cell)
+        {
+            return;
+        }
+        let Some(p) = &mut self.powers else { return };
+        let Some(c) = p.clocks.get_mut(&power) else {
+            return;
+        };
+        c.elapsed.remove(&owner);
+        p.fired.push(PowerShot { owner, power, cell });
+    }
+
     pub(crate) fn powers_phase(&mut self) {
         let Some(mut p) = self.powers.take() else {
             return;
@@ -207,6 +276,12 @@ impl Sim {
         require(
             !self.uses_legacy_kernels() && (!p.enabled || p.disabled.is_empty()),
             "invalid power profile",
+        )?;
+        require(
+            p.reveal_radius.is_some() == p.clocks.contains_key(&Power::Reveal)
+                && p.reveal_radius
+                    .is_none_or(|r| (1..=crate::exploration::MAX_SIGHT).contains(&r)),
+            "invalid survey radius",
         )?;
         let mut kinds = p.disabled.clone();
         for (&power, c) in &p.clocks {

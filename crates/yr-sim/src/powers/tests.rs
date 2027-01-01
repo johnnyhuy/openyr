@@ -151,3 +151,59 @@ fn powers_reject_invalid_clocks_and_hash_charge() {
     }
     assert!(!setup(false).within_build_limit(A, 0));
 }
+
+fn fire(owner: u8, power: Power, x: u16, y: u16) -> Command {
+    Command::FirePower { owner, power, x, y }
+}
+
+#[test]
+fn psychic_reveal_surveys_a_clipped_circle_for_one_refresh() {
+    use crate::CellKnowledge::*;
+    let mut s = setup(false);
+    s.enable_exploration(vec![0; 4]);
+    s.step(&[grant(A, 2, 15, -1)]);
+    s.step(&[]);
+    assert!(s.power_ready(A, Power::Reveal));
+    let mut idle = reload(&s);
+    idle.step(&[]);
+    s.step(&[
+        fire(OWNER_NEUTRAL, Power::Reveal, 0, 0),
+        fire(B, Power::Reveal, 0, 0),
+        fire(A, Power::Reveal, 24, 0),
+    ]);
+    assert_eq!(s.save_bytes().unwrap(), idle.save_bytes().unwrap());
+    let shot = fire(A, Power::Reveal, 0, 0);
+    s.step(&[shot, shot]);
+    assert_eq!(s.cell_knowledge(A, 2, 0), Some(Visible), "tick 4, edge");
+    assert_eq!(s.cell_knowledge(A, 2, 1), Some(Unexplored));
+    assert_eq!(s.cell_knowledge(B, 0, 0), Some(Unexplored));
+    assert_eq!(s.power_shots().len(), 1);
+    assert_eq!(s.power_charge(A, Power::Reveal), Some((1, 2)));
+    let mut loaded = reload(&s);
+    assert!(loaded.power_shots().is_empty());
+    for sim in [&mut s, &mut loaded] {
+        assert_eq!(sim.cell_knowledge(A, 0, 0), Some(Visible));
+        sim.step(&[]);
+        assert_eq!(sim.cell_knowledge(A, 0, 0), Some(Explored));
+        assert!(sim.power_shots().is_empty());
+    }
+    assert_eq!(s.state_hash(), loaded.state_hash());
+}
+
+#[test]
+fn psychic_reveal_cannot_spend_without_a_viewpoint_or_after_provider_loss() {
+    let mut s = setup(true);
+    s.step(&[grant(A, 2, 1, 0)]);
+    s.step(&[]);
+    s.step(&[fire(A, Power::Reveal, 1, 1)]);
+    assert!(s.power_ready(A, Power::Reveal));
+    s.enable_exploration(vec![0; 4]);
+    s.step(&[
+        Command::Destroy {
+            id: s.buildings[0].id,
+        },
+        fire(A, Power::Reveal, 1, 1),
+    ]);
+    assert!(s.power_shots().is_empty());
+    assert_eq!(reload(&s).power_charge(A, Power::Reveal), None);
+}

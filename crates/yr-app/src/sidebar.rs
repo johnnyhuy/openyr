@@ -150,6 +150,8 @@ pub fn entries(session: &Session, category: Category) -> impl Iterator<Item = En
         .copied()
         .filter(move |&power| {
             category == Category::Defences
+                && (power != yr_sim::Power::Reveal
+                    || session.sim.player_knowledge(yr_sim::OWNER_PLAYER).is_some())
                 && session
                     .sim
                     .power_charge(yr_sim::OWNER_PLAYER, power)

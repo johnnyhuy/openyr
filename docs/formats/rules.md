@@ -2139,6 +2139,17 @@ original observation. Clearing Superweapons disables the dedicated
 The shield keeps its own charge and lab rules. Support powers can remain
 available. Only implemented orders get a button.
 
+### Psychic Reveal
+
+[The Yuri structures guide](https://cncnz.com/games/yuris-revenge/yuris-structures/)
+describes clearing shroud. Use `[CombatDamage] PsychicRevealRadius` for a
+circle clipped to present map cells. A valid click needs a viewpoint, even
+on unexplored ground. Only the issuer gets current sight for the firing
+refresh. Explored cells remain under the match's existing fog policy. The
+local activation cue comes from `[AudioVisual] PsychicRevealActivateSound`.
+The one-refresh duration, shape and first recharge tick on firing are
+choices pending a comparison.
+
 ## Force Shield (#687)
 
 A living finished building whose type names a `Type=ForceShield`

@@ -1163,6 +1163,11 @@ impl AudioScene {
         }
         self.low_power = low_power;
         if self.last_force_shield_tick.replace(tick) != Some(tick) {
+            for shot in session.sim.power_shots() {
+                if shot.power == yr_sim::Power::Reveal && shot.owner == OWNER_PLAYER {
+                    self.audio_visual_effect(tick, "PsychicRevealActivateSound");
+                }
+            }
             let mut shots = session.sim.force_shield_shots().iter();
             if let Some(shot) = shots.find(|shot| shot.owner == OWNER_PLAYER) {
                 let (x, y) = shot.cell;

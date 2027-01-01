@@ -1556,3 +1556,44 @@ fn force_shield_presentation_preserves_simulation_hashes_and_saves() {
         );
     }
 }
+
+#[test]
+fn psychic_reveal_click_uses_the_second_cameo_and_keeps_the_shield() {
+    use yr_sim::{Power, OWNER_PLAYER};
+    let (mut app, _, _) = shield_app();
+    let s = app.session.as_mut().unwrap();
+    let rules=yr_rules::Rules::load(&yr_formats::IniFile::parse(
+        "[BuildingTypes]\n0=GAREFN\n[GAREFN]\nSuperWeapon=Survey\n[Survey]\nType=PsychicReveal\nRechargeTime=.003\n[CombatDamage]\nPsychicRevealRadius=2"),&Default::default());
+    s.sim.configure_powers(&s.kinds, &rules, true);
+    s.sim.enable_exploration(vec![0; s.kinds.len()]);
+    s.power_cameos
+        .insert(Power::Reveal, (60, 48, [17, 83, 115, 255].repeat(60 * 48)));
+    app.sidebar_view.select(sidebar::Category::Defences);
+    charge(&mut app);
+    let (x, y) = sidebar::slot_origin(SIZE.0, 1);
+    let pos = (f64::from(x + 28), f64::from(y + 33));
+    let frame = sidebar_frame(&app);
+    let at = ((y + 33) as usize * SIZE.0 as usize + (x + 28) as usize) * 4;
+    assert_eq!(&frame[at..at + 4], &[17, 83, 115, 255]);
+    click_at(&mut app, pos);
+    assert_eq!(app.aiming_power, Some(Power::Reveal));
+    app.escape_command_or_pause();
+    assert_eq!(app.aiming_power, None);
+    click_at(&mut app, pos);
+    point_cell(&mut app, (16.5, 16.5), SIZE);
+    click(&mut app);
+    assert!(matches!(
+        app.pending.as_slice(),
+        [Command::FirePower {
+            power: Power::Reveal,
+            owner: OWNER_PLAYER,
+            ..
+        }]
+    ));
+    click_at(&mut app, pos);
+    assert_eq!(app.aiming_power, None);
+    app.tick_session();
+    let sim = &app.session.as_ref().unwrap().sim;
+    assert_eq!(sim.power_shots().len(), 1);
+    assert!(sim.force_shield_ready(OWNER_PLAYER));
+}

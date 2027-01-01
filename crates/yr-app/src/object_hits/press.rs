@@ -23,7 +23,7 @@ impl Press {
             Click::Release(_) => None,
             // With no report at all, keep the draw that was current
             // at button down. A newer redraw cannot redirect this order.
-            Click::Service(..) | Click::Place(..) | Click::Shield(..) => {
+            Click::Service(..) | Click::Place(..) | Click::Power(..) => {
                 self.candidates.len().checked_sub(1)
             }
         })
@@ -110,8 +110,9 @@ impl Frame {
                     .target(session, cell(building_at(point)?))
                     .map(GroundTarget::Building);
             }
-            Click::Shield(point) => {
-                return crate::shield_site(session, building_at(point)?).map(GroundTarget::Site);
+            Click::Power(point, power) => {
+                return crate::power_site(session, power, building_at(point)?)
+                    .map(GroundTarget::Site);
             }
             Click::Place(point, slot) => {
                 return session
