@@ -303,3 +303,22 @@ fn movement_and_building_cursors_use_the_observed_frames_and_centred_hotspots() 
         assert!(frame.iter().all(|&b| b == 0));
     }
 }
+
+/// Frames in the installed `MOUSE.SHA`; see docs/formats/cursors.md.
+#[test]
+fn charge_and_bomb_cursors_use_their_own_frames() {
+    assert_eq!(Kind::Demolish.frames(), (309, 10));
+    assert_eq!(Kind::IvanBomb.frames(), (204, 5));
+    assert_eq!(Kind::Disarm.frames(), (369, 15));
+    for kind in [Kind::Demolish, Kind::IvanBomb, Kind::Disarm] {
+        assert!(Kind::ALL.contains(&kind));
+        // Interval 4 in the original, so about 15 frames a second.
+        for speed in [GameSpeed::Slow, GameSpeed::Fast] {
+            assert_eq!(
+                kind.ticks_per_frame(speed),
+                Kind::ForceShield.ticks_per_frame(speed),
+                "{kind:?}"
+            );
+        }
+    }
+}

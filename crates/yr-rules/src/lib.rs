@@ -129,6 +129,18 @@ pub struct TechnoType {
     /// completions, zero forbids human construction. `None` means unlimited.
     pub build_limit: Option<i64>,
     pub engineer: Option<bool>,
+    /// `C4=`: plants a charge on buildings.
+    pub c4: bool,
+    /// `CanC4=`: a building a charge may be planted on. Default yes.
+    pub can_c4: bool,
+    /// `Ivan=`: its attack sticks a bomb on the target.
+    pub ivan: bool,
+    /// `Bombable=`: may carry a bomb. Default yes.
+    pub bombable: bool,
+    /// `BombSight=`: cells within which it sees other sides' bombs.
+    pub bomb_sight: Option<i64>,
+    /// `AttackCursorOnFriendlies=`: attacks its own side without forced fire.
+    pub attack_cursor_on_friendlies: bool,
     pub capturable: Option<bool>,
     pub produce_cash_startup: Option<i64>,
     pub produce_cash_amount: Option<i64>,
@@ -830,6 +842,22 @@ pub struct Globals {
     /// `[CombatDamage] MindControlAttackLineFrames=`: how long everybody
     /// sees the line to a new victim.
     pub mind_control_attack_line_frames: Option<i64>,
+    /// `[CombatDamage] C4Delay=` in minutes and `C4Warhead=`.
+    pub c4_delay: Option<Decimal>,
+    pub c4_warhead: Option<String>,
+    /// `[CombatDamage] IvanWarhead=`, `IvanDamage=` and `IvanTimedDelay=`:
+    /// the blast of a stuck bomb and its fuse in frames.
+    pub ivan_warhead: Option<String>,
+    pub ivan_damage: Option<i64>,
+    pub ivan_timed_delay: Option<i64>,
+    /// `[CombatDamage] CanDetonateTimeBomb=` and `CanDetonateDeathBomb=`.
+    pub can_detonate_time_bomb: bool,
+    pub can_detonate_death_bomb: bool,
+    /// `[CombatDamage] IvanIconFlickerRate=` in frames.
+    pub ivan_icon_flicker_rate: Option<i64>,
+    /// `[AudioVisual] BombTickingSound=` and `BombAttachSound=`.
+    pub bomb_ticking_sound: Option<String>,
+    pub bomb_attach_sound: Option<String>,
     pub ore_growth_rate: Option<Decimal>,
     pub tiberium_grows: Option<bool>,
     pub tiberium_spreads: Option<bool>,
@@ -1412,6 +1440,13 @@ fn load_techno(
         cost: int(sec, "Cost"),
         build_limit: int(sec, "BuildLimit"),
         engineer: sec.and_then(|x| x.get_bool("Engineer")),
+        c4: sec.and_then(|x| x.get_bool("C4")) == Some(true),
+        can_c4: sec.and_then(|x| x.get_bool("CanC4")) != Some(false),
+        ivan: sec.and_then(|x| x.get_bool("Ivan")) == Some(true),
+        bombable: sec.and_then(|x| x.get_bool("Bombable")) != Some(false),
+        bomb_sight: int(sec, "BombSight"),
+        attack_cursor_on_friendlies: sec.and_then(|x| x.get_bool("AttackCursorOnFriendlies"))
+            == Some(true),
         capturable: sec.and_then(|x| x.get_bool("Capturable")),
         produce_cash_startup: int(sec, "ProduceCashStartup"),
         produce_cash_amount: int(sec, "ProduceCashAmount"),
@@ -1853,6 +1888,16 @@ fn load_globals(rules: &IniFile) -> Globals {
         overload_frames: ints(c, "OverloadFrames"),
         controlled_animation_type: reference(c, "ControlledAnimationType"),
         mind_control_attack_line_frames: int(c, "MindControlAttackLineFrames"),
+        c4_delay: dec(c, "C4Delay"),
+        c4_warhead: reference(c, "C4Warhead"),
+        ivan_warhead: reference(c, "IvanWarhead"),
+        ivan_damage: int(c, "IvanDamage"),
+        ivan_timed_delay: int(c, "IvanTimedDelay"),
+        can_detonate_time_bomb: boolean(c, "CanDetonateTimeBomb") == Some(true),
+        can_detonate_death_bomb: boolean(c, "CanDetonateDeathBomb") == Some(true),
+        ivan_icon_flicker_rate: int(c, "IvanIconFlickerRate"),
+        bomb_ticking_sound: reference(rules.section("AudioVisual"), "BombTickingSound"),
+        bomb_attach_sound: reference(rules.section("AudioVisual"), "BombAttachSound"),
         ore_growth_rate: dec(g, "GrowthRate"),
         tiberium_grows: boolean(g, "TiberiumGrows"),
         tiberium_spreads: boolean(g, "TiberiumSpreads"),
@@ -2590,6 +2635,48 @@ VShift=10
         assert!(g.overload_frames.is_empty());
         assert_eq!(g.controlled_animation_type.as_deref(), Some("RING"));
         assert_eq!(g.mind_control_attack_line_frames, Some(20));
+    }
+
+    #[test]
+    fn charge_and_bomb_keys_parse_with_their_defaults() {
+        let rules = Rules::load(
+            &IniFile::parse(
+                "[InfantryTypes]\n0=Seal\n1=Bomber\n[BuildingTypes]\n0=Crate\n\
+                 [Seal]\nC4=yes\n[Bomber]\nIvan=yes\nAttackCursorOnFriendlies=yes\nBombSight=4\n\
+                 [Crate]\nCanC4=no\nBombable=no\n\
+                 [CombatDamage]\nC4Delay=.03\nC4Warhead=Blow\nIvanWarhead=Bang\nIvanDamage=450\n\
+                 IvanTimedDelay=450\nCanDetonateTimeBomb=yes\nCanDetonateDeathBomb=no\n\
+                 IvanIconFlickerRate=8\n\
+                 [AudioVisual]\nBombTickingSound=Tick\nBombAttachSound=Stick\n",
+            ),
+            &IniFile::default(),
+        );
+        let seal = rules.techno("Seal").unwrap();
+        assert_eq!(
+            (seal.c4, seal.can_c4, seal.ivan, seal.bombable),
+            (true, true, false, true)
+        );
+        assert_eq!(
+            (seal.bomb_sight, seal.attack_cursor_on_friendlies),
+            (None, false)
+        );
+        let bomber = rules.techno("Bomber").unwrap();
+        assert_eq!((bomber.ivan, bomber.bomb_sight), (true, Some(4)));
+        assert!(bomber.attack_cursor_on_friendlies);
+        let crate_ = rules.techno("Crate").unwrap();
+        assert!(!crate_.can_c4 && !crate_.bombable);
+        let g = &rules.globals;
+        assert_eq!(g.c4_delay, Decimal::parse(".03"));
+        assert_eq!(g.c4_warhead.as_deref(), Some("Blow"));
+        assert_eq!(g.ivan_warhead.as_deref(), Some("Bang"));
+        assert_eq!((g.ivan_damage, g.ivan_timed_delay), (Some(450), Some(450)));
+        assert_eq!(
+            (g.can_detonate_time_bomb, g.can_detonate_death_bomb),
+            (true, false)
+        );
+        assert_eq!(g.ivan_icon_flicker_rate, Some(8));
+        assert_eq!(g.bomb_ticking_sound.as_deref(), Some("Tick"));
+        assert_eq!(g.bomb_attach_sound.as_deref(), Some("Stick"));
     }
 
     #[test]

@@ -227,7 +227,7 @@ impl Sim {
         if self
             .target_info(id)
             .map_or(self.uses_field_timing(), |t| self.rejects_target(u, t))
-            || !self.mind_accepts(u, id, true)
+            || !self.weapon_accepts(u, id, true)
         {
             let u = &mut self.units[index];
             u.abandon_target();

@@ -1,6 +1,7 @@
 //! Build, drive and use each vehicle that a new match adds (#1814).
 use super::*;
 mod bombers;
+mod charges;
 mod infantry;
 mod minds;
 mod naval;

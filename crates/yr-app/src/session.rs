@@ -15,8 +15,8 @@ mod opening;
 mod roster_tests;
 
 use crate::match_config::{
-    Country, MatchConfig, Side, COLOR_NAMES, ROSTER_INFANTRY, ROSTER_MINDS, ROSTER_NAVAL,
-    ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES, SECOND_COMPUTER,
+    Country, MatchConfig, Side, COLOR_NAMES, ROSTER_BOMBERS, ROSTER_INFANTRY, ROSTER_MINDS,
+    ROSTER_NAVAL, ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES, SECOND_COMPUTER,
 };
 use std::collections::{HashMap, HashSet};
 use yr_assets::{AssetFs, Theater};
@@ -112,6 +112,7 @@ pub struct Session {
     pub blended_fog: bool,
     pub(crate) selection: Option<crate::selection::SelectionArt>,
     pub cursor_art: crate::cursor::Art,
+    pub bomb_art: Option<crate::bombs::Art>,
     pub(crate) services: crate::service::Services,
     /// Rules ids by sim `kind` tag (units and buildings); the first
     /// entries are the sidebar slots, so a `Produce` kind indexes here too.
@@ -929,6 +930,7 @@ pub struct SetupMode {
     support_buildings: bool,
     mind_control: bool,
     vision: bool,
+    demolitions: bool,
     force_shield: bool,
     powers: Option<bool>,
     walk_out: bool,
@@ -968,6 +970,7 @@ impl From<MatchRules> for SetupMode {
             support_buildings: true,
             mind_control: true,
             vision: true,
+            demolitions: true,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -1063,6 +1066,7 @@ pub(crate) fn load_with_setup(
         support_buildings: mode.support_buildings,
         mind_control: mode.mind_control,
         vision: mode.vision,
+        demolitions: mode.demolitions,
         force_shield: mode.force_shield,
         powers: mode.powers,
         walk_out: mode.walk_out,
@@ -1264,6 +1268,7 @@ pub fn setup(
             support_buildings: true,
             mind_control: true,
             vision: true,
+            demolitions: true,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -1384,6 +1389,7 @@ struct MatchSetup<'a> {
     support_buildings: bool,
     mind_control: bool,
     vision: bool,
+    demolitions: bool,
     force_shield: bool,
     powers: Option<bool>,
     walk_out: bool,
@@ -1435,6 +1441,7 @@ fn setup_profile(
         support_buildings,
         mind_control,
         vision,
+        demolitions,
         force_shield,
         powers,
         walk_out,
@@ -1941,6 +1948,10 @@ fn setup_profile(
         if mind_control {
             sim.configure_mind_control(&kinds, rules);
         }
+        // In older matches C4 infantry only shoot and bombs do plain damage.
+        if demolitions {
+            sim.configure_demolitions(&kinds, rules);
+        }
         // Once every gun is in the table. Guns of older matches jump.
         if defence_turns {
             sim.configure_defence_turns(&kinds, rules);
@@ -2149,6 +2160,7 @@ fn setup_profile(
         )?,
         selection: crate::selection::SelectionArt::load(fs),
         cursor_art: crate::cursor::Art::load_with_cancel(fs, cancelled)?,
+        bomb_art: crate::bombs::Art::load(fs),
         kind_classes: kinds
             .iter()
             .map(|id| rules.techno(id).map(|t| t.kind))
@@ -2738,6 +2750,11 @@ fn catalog_buildables(
             }
             _ => (t.id.as_str(), Factory::Vehicle, false),
         });
+    let added_bombers = ROSTER_BOMBERS
+        .iter()
+        .filter(|_| roster >= 6)
+        .filter_map(|id| rules.techno(id))
+        .map(|t| (t.id.as_str(), Factory::Infantry, open_infantry(t)));
     let specialists = rules
         .infantry
         .iter()
@@ -2760,6 +2777,7 @@ fn catalog_buildables(
         .chain(added_ordnance)
         .chain(added_minds)
         .chain(added_naval)
+        .chain(added_bombers)
         .enumerate()
     {
         check_batch(index)?;
@@ -3115,6 +3133,7 @@ impl Session {
                 support_buildings: self.sim.has_support(),
                 mind_control: self.sim.controls_minds(),
                 vision: self.sim.has_vision(),
+                demolitions: self.sim.has_demolitions(),
                 force_shield: self.sim.force_shield_enabled(),
                 powers: self.sim.power_profile(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
@@ -3884,6 +3903,7 @@ pub(crate) mod save_tests {
             blended_fog: true,
             selection: None,
             cursor_art: Default::default(),
+            bomb_art: None,
             services: Default::default(),
             kind_classes: vec![None; kinds.len()],
             kinds,
@@ -4696,6 +4716,65 @@ pub(crate) mod save_tests {
             assert_eq!(restored.restart_mode().naval, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_charges_and_bombs() {
+        assert!(SetupMode::from(MatchRules::Current).demolitions);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[InfantryTypes]\n0=Seal\n[Seal]\nC4=yes\n[Warheads]\n0=Blow\n[Blow]\n\
+                 [CombatDamage]\nC4Delay=.03\nC4Warhead=Blow\n",
+            ),
+            &yr_formats::IniFile::default(),
+        );
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session.sim.configure_demolitions(&["Seal".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.has_demolitions(), current);
+            assert_eq!(restored.restart_mode().demolitions, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn charges_and_bombs_leave_the_setup_key_alone() {
+        let directory = crate::retail_directory();
+        if !directory.is_dir() {
+            eprintln!("skip: retail install not present");
+            return;
+        }
+        let load = |demolitions| {
+            let mode = SetupMode {
+                demolitions,
+                ..MatchRules::Current.into()
+            };
+            let mut config = MatchConfig::default();
+            config.players[0].country = Country::Russia;
+            load_with_setup(
+                || AssetFs::open(&directory).map_err(|e| e.to_string()),
+                "EB1.MMX",
+                11,
+                StartOptions::default(),
+                config,
+                mode,
+                &|| false,
+            )
+            .unwrap()
+            .session
+        };
+        let [older, current] = [false, true].map(load);
+        assert!(current.sim.has_demolitions());
+        assert!(!older.sim.has_demolitions());
+        // Older saves are matched to their setup by this key.
+        assert_eq!(current.setup_hash, older.setup_hash);
     }
 
     const MINDS: &str = "[InfantryTypes]\n0=Yuri\n1=Man\n[Yuri]\nPrimary=Ray\n[Man]\n\

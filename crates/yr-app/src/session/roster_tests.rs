@@ -45,11 +45,11 @@ fn ids(slots: &[Buildable]) -> Vec<&str> {
 
 /// Two old vehicles, an engineer, a structure, all seven roster-1 vehicles,
 /// all four roster-2 infantry, all three roster-3 types, both roster-4
-/// types and the six roster-5 shipyards and ships.
+/// types, the six roster-5 shipyards and ships and the roster-6 one.
 fn authored(changes: &str) -> Rules {
     let mut ini = IniFile::parse(
         "[VehicleTypes]\n0=MTNK\n1=YTNK\n2=TNKD\n3=TTNK\n4=MGTK\n5=AMCV\n6=SMCV\n7=PCV\n8=SREF\n9=PACK\n10=V3\n11=DTRUCK\n12=MIND\n13=DEST\n14=SUB\n15=BSUB\n\
-         [InfantryTypes]\n0=ENGINEER\n1=TANY\n2=GHOST\n3=BORIS\n4=VIRUS\n5=TERROR\n6=YURI\n\
+         [InfantryTypes]\n0=ENGINEER\n1=TANY\n2=GHOST\n3=BORIS\n4=VIRUS\n5=TERROR\n6=YURI\n7=IVAN\n\
          [BuildingTypes]\n0=GAPOWR\n1=GAYARD\n2=NAYARD\n3=YAYARD\n\
          [ENGINEER]\nEngineer=yes\nOwner=Americans,Germans\nTechLevel=1\nCost=500\n\
          [GAPOWR]\nPrerequisite=GACNST\nTechLevel=1\nCost=800\n\
@@ -76,7 +76,8 @@ fn authored(changes: &str) -> Rules {
          [MIND]\nOwner=YuriCountry\nPrerequisite=YAWEAP,YATECH\nTechLevel=8\nCost=1750\n\
          [DEST]\nOwner=Americans,Germans\nPrerequisite=GAYARD\nNaval=yes\nSpeedType=Float\nTechLevel=4\nCost=1000\n\
          [SUB]\nOwner=Russians,Confederation,Africans,Arabs\nPrerequisite=NAYARD\nNaval=yes\nSpeedType=Float\nTechLevel=2\nCost=1000\n\
-         [BSUB]\nOwner=YuriCountry\nPrerequisite=YAYARD,RADAR\nNaval=yes\nSpeedType=Float\nTechLevel=2\nCost=2000\n",
+         [BSUB]\nOwner=YuriCountry\nPrerequisite=YAYARD,RADAR\nNaval=yes\nSpeedType=Float\nTechLevel=2\nCost=2000\n\
+         [IVAN]\nOwner=Russians,Confederation,Africans,Arabs\nPrerequisite=NAHAND,NARADR\nTechLevel=5\nCost=600\n",
     );
     ini.merge_from(&IniFile::parse(changes));
     Rules::load(
@@ -91,11 +92,12 @@ fn authored(changes: &str) -> Rules {
 fn the_rules_decide_which_country_gets_each_added_vehicle() {
     let fs = AssetFs::from_files(Vec::new());
     let rules = authored("");
-    for (country, vehicles, infantry, ordnance, minds) in [
+    for (country, vehicles, infantry, ordnance, minds, bombers) in [
         (
             Country::America,
             vec!["MGTK", "AMCV"],
             vec!["TANY", "GHOST"],
+            vec![],
             vec![],
             vec![],
         ),
@@ -105,6 +107,7 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
             vec!["TANY", "GHOST"],
             vec![],
             vec!["YURI"],
+            vec![],
         ),
         (
             Country::Russia,
@@ -112,6 +115,7 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
             vec!["BORIS"],
             vec!["V3"],
             vec![],
+            vec!["IVAN"],
         ),
         (
             Country::Cuba,
@@ -119,6 +123,7 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
             vec!["BORIS"],
             vec!["V3", "TERROR"],
             vec!["YURI"],
+            vec!["IVAN"],
         ),
         (
             Country::Libya,
@@ -126,6 +131,7 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
             vec!["BORIS"],
             vec!["V3", "DTRUCK"],
             vec![],
+            vec!["IVAN"],
         ),
         (
             Country::Iraq,
@@ -133,6 +139,7 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
             vec!["BORIS"],
             vec!["V3"],
             vec![],
+            vec!["IVAN"],
         ),
         (
             Country::Yuri,
@@ -140,6 +147,7 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
             vec!["VIRUS"],
             vec![],
             vec!["YURI", "MIND"],
+            vec![],
         ),
     ] {
         let r0 = catalog(&fs, &rules, country, 0, &["PACK"]);
@@ -158,7 +166,7 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
         assert!(ids(&r2)
             .iter()
             .all(|id| !ROSTER_ROCKETS_AND_BOMBERS.contains(id)));
-        // Every earlier slot, add-on vehicle and engineer stays in its place across all five lists.
+        // Every earlier slot, add-on vehicle and engineer stays in its place across all six lists.
         assert_eq!(ids(&r1)[..r0.len()], ids(&r0), "{country:?}");
         assert_eq!(ids(&r1)[r0.len()..], vehicles, "{country:?}");
         assert!(r1[r0.len()..].iter().all(
@@ -200,6 +208,13 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
             (r5[r4.len() + 1].factory, r5[r4.len() + 1].category),
             (Factory::Naval, BuildCategory::Vehicles)
         );
+        let r6 = catalog(&fs, &rules, country, 6, &["PACK"]);
+        assert_eq!(ids(&r6)[..r5.len()], ids(&r5), "{country:?}");
+        assert_eq!(ids(&r6)[r5.len()..], bombers, "{country:?}");
+        assert!(r6[r5.len()..]
+            .iter()
+            .all(|slot| slot.factory == Factory::Infantry
+                && slot.category == BuildCategory::Infantry));
     }
     // Every earlier list is the same list, not only the same names.
     let text = |country, roster, len| {
@@ -214,6 +229,7 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
     assert_eq!(text(Country::Cuba, 3, 5), text(Country::Cuba, 4, 5));
     assert_eq!(text(Country::Germany, 4, 11), text(Country::Germany, 5, 11));
     assert_eq!(text(Country::Yuri, 4, 5), text(Country::Yuri, 5, 5));
+    assert_eq!(text(Country::Cuba, 5, 7), text(Country::Cuba, 6, 7));
 }
 
 #[test]
@@ -451,6 +467,7 @@ fn prerequisite_override_opens_a_slot_with_any_listed_building() {
         blended_fog: true,
         selection: None,
         cursor_art: Default::default(),
+        bomb_art: None,
         services: Default::default(),
         kind_classes: vec![None; kinds.len()],
         kinds,
@@ -962,6 +979,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             support_buildings: false,
             mind_control: false,
             vision: false,
+            demolitions: false,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -1192,6 +1210,7 @@ fn a_new_match_keeps_the_longer_list_through_saves_and_restarts() {
         (Country::Yuri, CURRENT_ROSTER, true),
         (Country::Cuba, 3, true),
         (Country::Cuba, 4, true),
+        (Country::Cuba, 5, true),
         (Country::Cuba, 2, true),
         (Country::Cuba, CURRENT_ROSTER, true),
         (Country::Libya, CURRENT_ROSTER, false),
@@ -1216,9 +1235,11 @@ fn a_new_match_keeps_the_longer_list_through_saves_and_restarts() {
         } else if country == Country::Cuba {
             assert_eq!(ids(&start.buildables).contains(&"V3"), roster >= 3);
             assert_eq!(ids(&start.buildables).contains(&"TERROR"), roster >= 3);
+            assert_eq!(ids(&start.buildables).contains(&"IVAN"), roster >= 6);
         } else {
             assert_eq!(ids(&start.buildables).contains(&"V3"), roster >= 3);
             assert_eq!(ids(&start.buildables).contains(&"DTRUCK"), roster >= 3);
+            assert_eq!(ids(&start.buildables).contains(&"IVAN"), roster >= 6);
         }
         snapshot::save(&start, &path).unwrap();
         let loaded = snapshot::load(root, MAP, &path).unwrap();
@@ -1357,7 +1378,8 @@ fn the_computer_offers_the_same_builds_with_either_list() {
         assert_eq!(trace(2), r0, "{country:?} roster 2");
         assert_eq!(trace(3), r0, "{country:?} roster 3");
         assert_eq!(trace(4), r0, "{country:?} roster 4");
-        assert_eq!(trace(CURRENT_ROSTER), r0, "{country:?} roster 5");
+        assert_eq!(trace(5), r0, "{country:?} roster 5");
+        assert_eq!(trace(CURRENT_ROSTER), r0, "{country:?} roster 6");
     }
 }
 

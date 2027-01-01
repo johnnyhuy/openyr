@@ -1,7 +1,7 @@
 //! One action resolver for cursor feedback and actual world clicks.
 
 use crate::{cursor::Kind, session::Session, sidebar::ServiceMode};
-use yr_sim::{Command, Fix, Role, OWNER_PLAYER};
+use yr_sim::{ChargeOrder, Command, Fix, Role, OWNER_PLAYER};
 
 // A saved-match notice can contain a 20-digit tick and a 48-character name.
 const FEEDBACK_CHARS: usize = 96;
@@ -437,6 +437,106 @@ fn transport_action(
     Some(action)
 }
 
+/// Orders against one unit or building. The cursor shows charge or bomb
+/// work when any of these does it.
+fn attack_orders(sim: &yr_sim::Sim, units: &[&yr_sim::Unit], target: u32) -> (Kind, Vec<Command>) {
+    let mut cursor = Kind::Attack;
+    let mut commands = Vec::new();
+    for u in units {
+        let kind = match sim.charge_order(u.id, target) {
+            Some(ChargeOrder::Plant) => Kind::Demolish,
+            Some(ChargeOrder::Stick) => Kind::IvanBomb,
+            Some(ChargeOrder::Disarm) => Kind::Disarm,
+            None if sim.can_attack_target(u, target) => Kind::Attack,
+            Some(ChargeOrder::Refused) | None => continue,
+        };
+        if cursor == Kind::Attack {
+            cursor = kind;
+        }
+        commands.push(Command::Attack { id: u.id, target });
+    }
+    (cursor, commands)
+}
+
+/// An Engineer in the selection takes a bomb off before anything else.
+fn disarm_action(
+    sim: &yr_sim::Sim,
+    selected: &std::collections::BTreeSet<u32>,
+    target: u32,
+) -> Option<Action> {
+    let mut action = Action::new(Kind::Disarm);
+    action.commands = selected
+        .iter()
+        .filter(|&&id| sim.charge_order(id, target) == Some(ChargeOrder::Disarm))
+        .filter(|&&id| {
+            sim.units()
+                .iter()
+                .any(|u| u.id == id && u.owner == OWNER_PLAYER)
+        })
+        .map(|&id| Command::Attack { id, target })
+        .collect();
+    (!action.commands.is_empty()).then_some(action)
+}
+
+/// Crazy Ivans need no forced fire on their own side. A group with anybody
+/// else in it keeps the ordinary click.
+fn friendly_bomb_action(
+    sim: &yr_sim::Sim,
+    selected: &std::collections::BTreeSet<u32>,
+    target: u32,
+) -> Option<Action> {
+    if selected.contains(&target) || !selected.iter().all(|&id| sim.attacks_friends(id)) {
+        return None;
+    }
+    let units: Vec<_> = sim
+        .units()
+        .iter()
+        .filter(|u| u.owner == OWNER_PLAYER && u.hp > 0 && selected.contains(&u.id))
+        .collect();
+    let (cursor, commands) = attack_orders(sim, &units, target);
+    let mut action = Action::new(cursor);
+    action.commands = commands;
+    (cursor == Kind::IvanBomb).then_some(action)
+}
+
+/// The building the player sees standing on `cell`.
+fn building_at<'a>(
+    sight: crate::visibility::Sight<'a>,
+    cell: (u16, u16),
+) -> Option<&'a yr_sim::Building> {
+    sight.sim.buildings().iter().find(|b| {
+        b.hp > 0
+            && cell.0 >= b.cell.0
+            && cell.1 >= b.cell.1
+            && u32::from(cell.0) < u32::from(b.cell.0) + u32::from(b.size.0)
+            && u32::from(cell.1) < u32::from(b.cell.1) + u32::from(b.size.1)
+            && !sight.hidden_building(b)
+            && sight.cell(i32::from(cell.0), i32::from(cell.1))
+    })
+}
+
+/// What is under the pointer with a bomb the player may set off by hand.
+pub fn detonatable_at<'a>(
+    session: &Session,
+    frame: impl Into<UnitPositions<'a>>,
+    hit: impl Into<PointerHit>,
+) -> Option<u32> {
+    let (frame, hit) = (frame.into(), hit.into());
+    let sight = session.sight();
+    let cell = (hit.ground.0.floor() as i32, hit.ground.1.floor() as i32);
+    let cell = u16::try_from(cell.0).ok().zip(u16::try_from(cell.1).ok());
+    let painted = hit.unit.filter(|&id| sight.contact(id).is_some());
+    [
+        painted,
+        frame.nearest_in_cell(sight, hit.ground, false),
+        frame.nearest_in_cell(sight, hit.ground, true),
+        cell.and_then(|cell| building_at(sight, cell)).map(|b| b.id),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|&id| session.sim.can_detonate_bomb(id))
+}
+
 fn frame_orders(
     sight: crate::visibility::Sight<'_>,
     frame: UnitPositions<'_>,
@@ -485,40 +585,27 @@ fn frame_orders(
             return Action::new(Kind::Pointer);
         }
         let any_unit = nearest(false).or_else(|| nearest(true));
-        let any_building = sim.buildings().iter().find(|b| {
-            body.is_none()
-                && b.hp > 0
-                && cell.0 >= b.cell.0
-                && cell.1 >= b.cell.1
-                && u32::from(cell.0) < u32::from(b.cell.0) + u32::from(b.size.0)
-                && u32::from(cell.1) < u32::from(b.cell.1) + u32::from(b.size.1)
-                && !sight.hidden_building(b)
-                && sight.cell(i32::from(cell.0), i32::from(cell.1))
-        });
+        let any_building = building_at(sight, cell).filter(|_| body.is_none());
         let mut action = Action::new(Kind::Blocked);
+        let mut cursor = Kind::Attack;
         if let Some(target) = any_unit {
-            for u in units {
-                if u.id == target {
-                    if sim.can_attack_ground(u, (u.x, u.y)) {
-                        action.commands.push(Command::AttackGround {
-                            id: u.id,
-                            x: u.x,
-                            y: u.y,
-                        });
-                    }
-                } else if sim.can_attack_target(u, target) {
-                    action.commands.push(Command::Attack { id: u.id, target });
-                }
-            }
-        } else if let Some(b) = any_building {
-            for u in units {
-                if sim.can_attack_target(u, b.id) {
-                    action.commands.push(Command::Attack {
+            let (own, others): (Vec<_>, Vec<_>) = units.into_iter().partition(|u| u.id == target);
+            for u in own {
+                if sim.can_attack_ground(u, (u.x, u.y)) {
+                    action.commands.push(Command::AttackGround {
                         id: u.id,
-                        target: b.id,
+                        x: u.x,
+                        y: u.y,
                     });
                 }
             }
+            let (shown, commands) = attack_orders(sim, &others, target);
+            cursor = shown;
+            action.commands.extend(commands);
+        } else if let Some(b) = any_building {
+            let (shown, commands) = attack_orders(sim, &units, b.id);
+            cursor = shown;
+            action.commands = commands;
         } else {
             let (x, y) = (
                 Fix::from_int(i32::from(cell.0)) + Fix::from_raw(128),
@@ -533,16 +620,19 @@ fn frame_orders(
             }
         }
         if !action.commands.is_empty() {
-            action.cursor = Kind::Attack;
+            action.cursor = cursor;
         }
         return action;
     }
     if selection_only || !attack_move {
         if let Some(id) = nearest(true) {
             if !selection_only && !selected.is_empty() {
-                if let Some(action) = transport_action(sight, selected, id)
+                if let Some(mut action) = disarm_action(sim, selected, id)
+                    .or_else(|| transport_action(sight, selected, id))
                     .or_else(|| vehicle_repair_action(sim, selected, id))
+                    .or_else(|| friendly_bomb_action(sim, selected, id))
                 {
+                    action.unit_target = Some(id);
                     return action;
                 }
             }
@@ -600,6 +690,12 @@ fn frame_orders(
                 }
             }
             return action;
+        }
+        if !attack_move {
+            if let Some(mut action) = disarm_action(sim, selected, b.id) {
+                action.building_target = Some(b.id);
+                return action;
+            }
         }
         if !attack_move {
             if let Some(job) = sim.engineer_action(b, sight.policy) {
@@ -683,6 +779,12 @@ fn frame_orders(
                 return action;
             }
         }
+        if !attack_move && b.owner == yr_sim::OWNER_PLAYER && !selected.is_empty() {
+            if let Some(mut action) = friendly_bomb_action(sim, selected, b.id) {
+                action.building_target = Some(b.id);
+                return action;
+            }
+        }
         // A stationary guard cannot enter an empty office. Do not turn the
         // click into an attack on the neutral site when it is within range.
         if !selected.is_empty()
@@ -732,14 +834,10 @@ fn frame_orders(
     }
     let mut action = Action::new(Kind::Blocked);
     if let Some(target) = enemy {
-        action.commands.extend(
-            units
-                .iter()
-                .filter(|u| sim.can_attack_target(u, target))
-                .map(|u| Command::Attack { id: u.id, target }),
-        );
-        if !action.commands.is_empty() {
-            action.cursor = Kind::Attack;
+        let (cursor, commands) = attack_orders(sim, &units, target);
+        if !commands.is_empty() {
+            action.cursor = cursor;
+            action.commands = commands;
         }
     } else {
         let (x, y) = (
@@ -797,6 +895,7 @@ mod tests {
     };
 
     use std::collections::BTreeSet;
+    mod demolitions;
     mod selection_only;
 
     #[test]

@@ -41,6 +41,8 @@ mod blast;
 mod build_limit;
 mod burst;
 mod charge;
+mod demolition;
+pub use demolition::{Bomb, BombMark, Charge, ChargeOrder};
 mod explode;
 mod force_shield;
 mod mind;
@@ -290,6 +292,10 @@ pub enum Command {
         id: u32,
         spec: Option<RepairSpec>,
     },
+    /// Set off the player's own bomb on `id` before its fuse runs out.
+    DetonateBomb {
+        id: u32,
+    },
     /// Sell an owned structure. The session supplies its rules value.
     Sell {
         id: u32,
@@ -335,6 +341,8 @@ struct Shots {
     instant: Vec<InstantHit>,
     /// Controller and victim of each shot that takes a mind.
     minds: Vec<(u32, u32)>,
+    /// Bomber or Engineer and target of each shot that handles a bomb.
+    bombs: Vec<(u32, u32)>,
 }
 
 struct InstantHit {
@@ -508,6 +516,26 @@ pub enum Event {
     },
     Died {
         id: u32,
+    },
+    /// A C4 charge was laid on a building and its fuse lit.
+    ChargePlanted {
+        planter: u32,
+        building: u32,
+    },
+    /// A bomb was stuck on a unit or building.
+    BombAttached {
+        planter: u32,
+        carrier: u32,
+    },
+    /// A bomb went off, or a Crazy Ivan blew up, at `x`, `y`.
+    BombExploded {
+        x: Fix,
+        y: Fix,
+    },
+    /// An Engineer removed a bomb.
+    BombDisarmed {
+        engineer: u32,
+        carrier: u32,
     },
     /// A vehicle drove over this unit. No weapon was involved.
     /// Its ordinary `Died` follows on the same tick.
@@ -941,6 +969,9 @@ pub struct Sim {
     garrisons: garrison::Garrisons,
     #[serde(default, skip_serializing_if = "engineer::Engineers::empty")]
     engineers: engineer::Engineers,
+    /// Saves without this table keep guns where charges would be.
+    #[serde(default, skip_serializing_if = "demolition::Demolitions::empty")]
+    demolitions: demolition::Demolitions,
     #[serde(default, skip_serializing_if = "transport::Transports::empty")]
     transports: transport::Transports,
 }
@@ -1045,6 +1076,7 @@ impl Sim {
             reachable_ore: false,
             garrisons: Default::default(),
             engineers: Default::default(),
+            demolitions: Default::default(),
             transports: Default::default(),
         }
     }
@@ -1343,12 +1375,15 @@ impl Sim {
                     }
                 }
                 Command::Attack { id, target } => {
+                    if self.order_charge(id, target) {
+                        continue;
+                    }
                     if self.is_repair_carrier(id)
                         || self.ground_unit(id).is_some_and(|u| {
                             if u.stance.is_some() {
                                 !self.can_attack_target(u, target)
                             } else {
-                                !self.mind_accepts(u, target, true)
+                                !self.weapon_accepts(u, target, true)
                                     || self
                                         .target_info(target)
                                         .is_some_and(|t| self.rejects_target(u, t))
@@ -1463,6 +1498,7 @@ impl Sim {
                     self.units.retain(|u| u.id != id);
                 }
                 Command::FirePower { owner, power, x, y } => self.fire_power(owner, power, (x, y)),
+                Command::DetonateBomb { id } => self.detonate_bomb(id),
                 Command::FireForceShield { owner, x, y } => {
                     self.fire_force_shield(owner, (x, y));
                 }
@@ -1674,6 +1710,7 @@ impl Sim {
         self.admit_support();
         self.admit_passengers();
         self.resolve_engineers(sight);
+        self.resolve_planters();
         self.aim_vehicles(&turrets);
         let mut split_budget = Self::split_budget();
         self.fire_phase(&mut split_budget);
@@ -1684,6 +1721,7 @@ impl Sim {
         self.mind_release_phase();
         self.force_shield_phase();
         self.powers_phase();
+        self.demolition_phase();
         self.refresh_exploration();
         self.forget_dropped_targets();
         self.tick += 1;
@@ -1805,7 +1843,7 @@ impl Sim {
             } else {
                 i64::from(native::lepton_distance(dx.raw(), dy.raw()))
             };
-            if best.is_none_or(|(bd, _)| d < bd) && self.mind_accepts(me, id, false) {
+            if best.is_none_or(|(bd, _)| d < bd) && self.weapon_accepts(me, id, false) {
                 best = Some((d, id));
             }
         };
@@ -2618,6 +2656,9 @@ impl Sim {
                 shots.minds.push((u.id, enemy_id));
                 // One shot is the whole order.
                 self.units[i].attack = None;
+            } else if self.handles_bombs(u) {
+                shots.bombs.push((u.id, enemy_id));
+                self.units[i].attack = None;
             } else if let Some(slot) = suicide_slot {
                 let damage = w.damage_against(earmor);
                 let origin = ShotOrigin {
@@ -2717,6 +2758,7 @@ impl Sim {
         self.area_stance_phase();
         self.reap_dead_with(&suicides, None);
         self.take_minds(shots.minds);
+        self.handle_bombs(shots.bombs);
     }
 
     /// The homing step toward the current target position, also available after load.
@@ -3019,6 +3061,7 @@ impl Sim {
             for b in &dead_buildings {
                 let (x, y) = b.centre();
                 self.queue_death_explosion(b.id, b.kind, x, y);
+                self.demolition_death(b.id, b.kind, x, y);
                 self.release_structure(b);
                 self.events.push(Event::Died { id: b.id });
             }
@@ -3048,11 +3091,14 @@ impl Sim {
             if !suicide {
                 self.queue_death_explosion(id, kind, x, y);
             }
+            self.demolition_death(id, kind, x, y);
             self.garrisons.orders.remove(&id);
             self.engineers.orders.remove(&id);
             self.transports.orders.remove(&id);
             if suicide {
-                self.lose_transport(id);
+                for guest in self.take_passengers(id) {
+                    self.die_inside(guest.id, x, y);
+                }
             } else {
                 self.escape_transport(id, origin, facing, movement_terrain);
             }
@@ -3388,6 +3434,7 @@ impl Sim {
         let vehicle = self.units.remove(index);
         let vehicle_id = vehicle.id;
         let id = self.place_structure(building_kind, x, y, &building, owner);
+        self.move_bomb(vehicle_id, id);
         let placed = self.buildings.last_mut().unwrap();
         placed.hp = (hp as i64).max(1);
         placed.experience = vehicle.experience;

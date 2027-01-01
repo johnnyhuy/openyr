@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Command, TerrainGrid, OWNER_ENEMY};
+use crate::{Command, Event, TerrainGrid, OWNER_ENEMY};
 
 fn house(n: u8, owner: u8) -> Sim {
     let mut sim = Sim::new(42);
