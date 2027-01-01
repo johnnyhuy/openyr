@@ -180,6 +180,14 @@ pub struct TechnoType {
     pub points: Option<i64>,
     pub tech_level: Option<i64>,
     pub sight: Option<i64>,
+    /// Building `SpySat=`: reveals the whole map for its owner.
+    pub spy_sat: Option<bool>,
+    /// Building `GapGenerator=`: shrouds ground within `GapRadiusInCells` for rivals.
+    pub gap_generator: Option<bool>,
+    /// Building `GapRadiusInCells=`: radius in cells of the gap shroud.
+    pub gap_radius_in_cells: Option<i64>,
+    /// Building `PsychicDetectionRadius=`: radius in cells for enemy order detection.
+    pub psychic_detection_radius: Option<i64>,
     pub speed: Option<i64>,
     pub rot: Option<i64>,
     pub owner: Vec<String>,
@@ -1438,6 +1446,10 @@ fn load_techno(
         points: int(sec, "Points"),
         tech_level: int(sec, "TechLevel"),
         sight: int(sec, "Sight"),
+        spy_sat: sec.and_then(|x| x.get_bool("SpySat")),
+        gap_generator: sec.and_then(|x| x.get_bool("GapGenerator")),
+        gap_radius_in_cells: int(sec, "GapRadiusInCells"),
+        psychic_detection_radius: int(sec, "PsychicDetectionRadius"),
         speed: int(sec, "Speed"),
         rot: int(sec, "ROT"),
         owner: list(sec, "Owner"),
@@ -2869,5 +2881,37 @@ BuildLimit=99999999999999999999999999
             Some(false)
         );
         assert_eq!(rules.warheads.get("PlainWH").unwrap().affects_allies, None);
+    }
+
+    #[test]
+    fn reads_vision_building_keys_and_defaults() {
+        let rules = Rules::load(
+            &IniFile::parse(
+                "[BuildingTypes]\n0=SAT\n1=GAP\n2=PSI\n3=PLAIN\n\
+                 [SAT]\nSpySat=yes\nPowered=true\n\
+                 [GAP]\nGapGenerator=yes\nGapRadiusInCells=10\nPowered=true\n\
+                 [PSI]\nPsychicDetectionRadius=15\nPowered=true\n\
+                 [PLAIN]\nSight=4\n",
+            ),
+            &IniFile::default(),
+        );
+        let sat = rules.techno("SAT").unwrap();
+        assert_eq!(sat.spy_sat, Some(true));
+        assert_eq!(sat.gap_generator, None);
+        assert_eq!(sat.gap_radius_in_cells, None);
+        assert_eq!(sat.psychic_detection_radius, None);
+        assert_eq!(sat.powered, Some(true));
+        let gap = rules.techno("GAP").unwrap();
+        assert_eq!(gap.gap_generator, Some(true));
+        assert_eq!(gap.gap_radius_in_cells, Some(10));
+        assert_eq!(gap.spy_sat, None);
+        let psi = rules.techno("PSI").unwrap();
+        assert_eq!(psi.psychic_detection_radius, Some(15));
+        assert_eq!(psi.gap_generator, None);
+        let plain = rules.techno("PLAIN").unwrap();
+        assert_eq!(plain.spy_sat, None);
+        assert_eq!(plain.gap_generator, None);
+        assert_eq!(plain.gap_radius_in_cells, None);
+        assert_eq!(plain.psychic_detection_radius, None);
     }
 }
