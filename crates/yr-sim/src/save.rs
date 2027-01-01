@@ -484,13 +484,14 @@ impl Sim {
                 require(u.bails <= u.capacity, "too many carried bails")?;
             }
             if let Some((x, y)) = u.resume_ore {
+                let active = match u.harvest {
+                    crate::Harvest::ToOre(..) | crate::Harvest::Loading(_) => true,
+                    crate::Harvest::ToRefinery(..) | crate::Harvest::Unloading(_) => u.bails > 0,
+                    crate::Harvest::Idle => false,
+                };
                 require(
                     u.role == crate::Role::Harvester
-                        && u.bails > 0
-                        && matches!(
-                            u.harvest,
-                            crate::Harvest::ToRefinery(..) | crate::Harvest::Unloading(_)
-                        )
+                        && active
                         && self
                             .terrain
                             .as_ref()

@@ -7,11 +7,15 @@ mod refinery_tests;
 mod tests;
 
 impl Unit {
+    pub(super) fn finish_harvest(&mut self) {
+        self.harvest = Harvest::Idle;
+        self.resume_ore = None;
+        self.refinery = None;
+    }
+
     pub(super) fn cancel_harvest(&mut self) {
         if self.harvest != Harvest::Idle || self.refinery.is_some() {
-            self.harvest = Harvest::Idle;
-            self.resume_ore = None;
-            self.refinery = None;
+            self.finish_harvest();
             garrison::stop_entry(self);
         }
     }

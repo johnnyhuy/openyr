@@ -306,6 +306,111 @@ fn walled_nearest_ore_sends_the_miner_to_open_ore_further_away() {
     assert!(sim.credits_of(E) > 1000);
 }
 
+fn miner_sent_past_walled_ore() -> (Sim, u32) {
+    let mut sim = walled_world(true);
+    let id = idle_miner(&mut sim, (16, 5), E);
+    sim.set_ai(Some(flagged()));
+    sim.tick = 150;
+    sim.step(&[]);
+    assert_eq!(harvest_of(&sim, id), Harvest::ToOre(10, 5));
+    assert_eq!(sim.units[0].resume_ore, Some((10, 5)));
+    (sim, id)
+}
+
+fn save_ordered_miner(sim: &Sim, id: u32) -> Vec<u8> {
+    sim.save_bytes().unwrap_or_else(|error| {
+        panic!("tick {}, {:?}: {error}", sim.tick(), harvest_of(sim, id));
+    })
+}
+
+#[test]
+fn ordered_miner_save_round_trips_every_tick_through_delivery() {
+    let (mut sim, id) = miner_sent_past_walled_ore();
+    let initial = save_ordered_miner(&sim, id);
+    let mut restored = Sim::from_save_bytes(&initial).unwrap();
+    let (mut loading, mut returning, mut unloading) = (false, false, false);
+
+    for _ in 0..1_000 {
+        assert_eq!(
+            save_ordered_miner(&sim, id),
+            save_ordered_miner(&restored, id)
+        );
+        assert_eq!(sim.state_hash(), restored.state_hash());
+        let phase = harvest_of(&sim, id);
+        loading |= matches!(phase, Harvest::Loading(_));
+        returning |= matches!(phase, Harvest::ToRefinery(..));
+        unloading |= matches!(phase, Harvest::Unloading(_));
+        if sim.credits_of(E) == 1_500 {
+            assert!(loading && returning && unloading);
+            assert_eq!(phase, Harvest::ToOre(10, 5));
+            assert_eq!(sim.units[0].resume_ore, None);
+            println!(
+                "Saved each tick from 151 through delivery and return to ore on tick {}.",
+                sim.tick()
+            );
+            return;
+        }
+        sim.step(&[]);
+        restored.step(&[]);
+    }
+    panic!("the harvester did not deliver within 1,000 ticks");
+}
+
+#[test]
+fn ordered_miner_save_after_all_ore_is_gone() {
+    let (mut sim, id) = miner_sent_past_walled_ore();
+    let mut grid = sim.terrain().unwrap().clone();
+    grid.set_resource(10, 5, Overlay::None, 0);
+    grid.set_resource(20, 5, Overlay::None, 0);
+    sim.set_terrain(grid);
+    sim.step(&[]);
+    assert_eq!(harvest_of(&sim, id), Harvest::Idle);
+
+    let bytes = save_ordered_miner(&sim, id);
+    assert_eq!(sim.units[0].resume_ore, None);
+    let mut invalid = Sim::from_save_bytes(&bytes).unwrap();
+    invalid.units[0].resume_ore = Some((10, 5));
+    assert_eq!(
+        invalid.save_bytes().unwrap_err().to_string(),
+        "invalid save: invalid deposit after delivery",
+    );
+    println!(
+        "Saved on tick {} after exhaustion. An idle miner with a note still fails.",
+        sim.tick()
+    );
+}
+
+#[test]
+fn ordered_miner_save_after_refinery_is_lost_during_loading() {
+    let (mut sim, id) = miner_sent_past_walled_ore();
+    for _ in 0..100 {
+        if matches!(harvest_of(&sim, id), Harvest::Loading(_)) {
+            break;
+        }
+        sim.step(&[]);
+    }
+    assert!(matches!(harvest_of(&sim, id), Harvest::Loading(_)));
+    let dock = sim.buildings()[0].id;
+    sim.step(&[Command::Destroy { id: dock }]);
+    for _ in 0..1_000 {
+        if harvest_of(&sim, id) == Harvest::Idle {
+            let bytes = save_ordered_miner(&sim, id);
+            let restored = Sim::from_save_bytes(&bytes).unwrap();
+            assert_eq!(restored.save_bytes().unwrap(), bytes);
+            assert_eq!(restored.state_hash(), sim.state_hash());
+            assert_eq!(sim.units[0].resume_ore, None);
+            assert_eq!(sim.units[0].cargo, 500);
+            println!(
+                "Saved on tick {} after refinery loss with 500 credits in cargo.",
+                sim.tick()
+            );
+            return;
+        }
+        sim.step(&[]);
+    }
+    panic!("the harvester did not go idle after losing its refinery");
+}
+
 #[test]
 fn a_part_load_goes_to_open_ore_or_home_when_none_can_be_reached() {
     // Open ore further away: the miner tops up there first.

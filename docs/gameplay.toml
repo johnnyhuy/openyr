@@ -5727,3 +5727,27 @@ issue = 1806
 groups = ["rendering", "save-load"]
 target = "yr-app --bin openyr"
 test = "a_charged_coil_shows_and_saves_its_second_weapon"
+
+[[scenario]]
+scope = "A computer's ordered ore trip saves on every tick through delivery"
+state = "implemented"
+issue = 1840
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "ordered_miner_save_round_trips_every_tick_through_delivery"
+
+[[scenario]]
+scope = "A computer's miner saves after its ore runs out and rejects a stale idle choice"
+state = "implemented"
+issue = 1840
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "ordered_miner_save_after_all_ore_is_gone"
+
+[[scenario]]
+scope = "A computer's miner can save with cargo after refinery loss"
+state = "implemented"
+issue = 1840
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "ordered_miner_save_after_refinery_is_lost_during_loading"

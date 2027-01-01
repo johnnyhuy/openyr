@@ -3711,6 +3711,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       computer substitute income cap each owner's balance at 2,147,483,647.
       Authored tests verify the full delivery, reload and continuation
       (`docs/formats/save.md`).
+- [x] Save the computer's chosen ore deposit during an active trip (#1840).
+      Authored checks save through travel, loading and unloading. Exhaustion
+      and refinery loss clear the choice when the miner goes idle
+      (`docs/formats/save.md`).
 - [x] Send a computer's idle miners to harvest in new matches (#1826).
       The look runs every 150 ticks and goes through the player's harvest
       order. Older saves keep their bytes and hashes and send none.
