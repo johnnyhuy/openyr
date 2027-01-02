@@ -256,6 +256,7 @@ impl Sim {
         let unit = self.units.last_mut().expect("undeployed vehicle");
         unit.hp = hp.max(1);
         unit.experience = building.experience.min(self.veterancy.limit(vehicle_kind));
+        unit.boosts = building.boosts;
         if let Some((x, y)) = exit.destination {
             let centre = |v: u16| Fix::from_int(i32::from(v)) + Fix::from_raw(128);
             unit.target = Some((centre(x), centre(y)));

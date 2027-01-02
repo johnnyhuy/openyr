@@ -3,6 +3,7 @@
 mod motion;
 mod salvo;
 
+use crate::veterancy::scaled;
 use crate::{
     combat::{types, Types},
     hash::Hasher,
@@ -184,7 +185,11 @@ impl Sim {
             let o = p.origin?;
             let fired = self.ranks_with(kind, state.elite).any(|rank| {
                 let w = self.veterancy.armed_at(kind, rank, spec.weapon);
-                (o.weapon, o.damage) == (w.source, w.damage)
+                let damage = match p.boost.parts().1 {
+                    true => scaled(w.damage, self.crates.firepower(), Decimal::ONE),
+                    false => w.damage,
+                };
+                (o.weapon, o.damage) == (w.source, damage)
                     && p.blast == tables.blast(kind, None, spec.secondary, w)
             });
             Some(

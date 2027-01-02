@@ -373,6 +373,8 @@ struct LayerKey {
     remap: [u8; 3],
     offset: (i32, i32),
     tint: Option<[u8; 3]>,
+    /// Painted with the colours of the ground.
+    ground: bool,
 }
 
 /// How a voxel model stands. See [`UnitAppearance`] for the tilts.
@@ -437,6 +439,7 @@ pub struct SpriteBank {
     art_ini: IniFile,
     theater: Theater,
     unit_pal: Palette,
+    ground_pal: Palette,
     houses: crate::colours::HouseRamps,
     lights: crate::lighting::ObjectLights,
     infantry: HashMap<String, InfantrySequences>,
@@ -501,7 +504,7 @@ impl SpriteBank {
         let unit_pal = vfs
             .read(theater.unit_palette())
             .and_then(Palette::parse)
-            .unwrap_or(pal);
+            .unwrap_or_else(|| pal.clone());
         let rules_ini = vfs
             .read_ini_with_cancel("RULESMD.INI", cancelled)?
             .ok_or("rulesmd.ini not found")?
@@ -544,6 +547,7 @@ impl SpriteBank {
             art_ini,
             theater,
             unit_pal,
+            ground_pal: pal,
             infantry,
             cache: DecodedCache::for_headings(),
             voxels: Default::default(),
@@ -913,6 +917,11 @@ impl SpriteBank {
             key.offset,
             self.lights.building(key.light_level),
             key.tint,
+            if key.ground {
+                &self.ground_pal
+            } else {
+                &self.unit_pal
+            },
         );
         // Cache pressure can omit a valid frame without triggering fallback.
         let decoded = sprite.is_some();
@@ -943,6 +952,7 @@ impl SpriteBank {
             remap,
             offset: base.offset,
             tint: None,
+            ground: false,
         };
         self.cache_layer(&key, &[]);
         self.layers.get(&key)?.as_ref()
@@ -951,6 +961,22 @@ impl SpriteBank {
     /// Live wall overlay frame (body + shadow, unit palette, local lighting,
     /// no house-colour remap) for `id` at `cell`.
     pub fn wall_sprite(&mut self, id: &str, frame: usize, cell: (u16, u16)) -> Option<&Sprite> {
+        self.overlay_sprite(id, frame, cell, false)
+    }
+
+    /// A drop crate at `cell`. ModEnc's `Crate` page says that it is centred
+    /// like a building. Its art uses the palette of the ground.
+    pub fn crate_sprite(&mut self, id: &str, cell: (u16, u16)) -> Option<&Sprite> {
+        self.overlay_sprite(id, 0, cell, true)
+    }
+
+    fn overlay_sprite(
+        &mut self,
+        id: &str,
+        frame: usize,
+        cell: (u16, u16),
+        ground: bool,
+    ) -> Option<&Sprite> {
         let key_id = id.to_ascii_uppercase();
         let file = self
             .wall_files
@@ -974,6 +1000,7 @@ impl SpriteBank {
             remap: [128, 128, 128],
             offset: crate::buildings::CANVAS_OFFSET,
             tint: None,
+            ground,
         };
         self.cache_layer(&key, &[]);
         self.layers.get(&key)?.as_ref()
@@ -1030,6 +1057,7 @@ impl SpriteBank {
             remap,
             offset: layer.offset,
             tint,
+            ground: false,
         };
         let bib_key = |layer: &Layer, frame| LayerKey {
             tint: None,
@@ -1635,6 +1663,7 @@ impl SpriteBank {
             offset,
             self.lights.at_level(t.kind, level),
             None,
+            &self.unit_pal,
         )
     }
 
@@ -1648,6 +1677,7 @@ impl SpriteBank {
         offset: (i32, i32),
         light: Option<&crate::MapLighting>,
         tint: Option<[u8; 3]>,
+        palette: &Palette,
     ) -> Option<Sprite> {
         let shp = ShpFile::parse(self.vfs.read(file)?).ok()?;
         let body_frames = if shadow {
@@ -1673,7 +1703,7 @@ impl SpriteBank {
             }
         }
         let shades = remap.map(|remap| self.houses.shades(remap));
-        let colours = crate::colours::IndexedColours::new(&self.unit_pal, light, shades);
+        let colours = crate::colours::IndexedColours::new(palette, light, shades);
         // Without house colours only the shadow is wanted.
         let body = canvas.iter().enumerate().filter(|_| remap.is_some());
         for (p, &i) in body {

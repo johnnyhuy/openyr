@@ -22,6 +22,16 @@ fn check_load_cancelled(cancelled: &dyn Fn() -> bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Where the radar draws the centre of a map cell, relative to `LocalSize`.
+pub(crate) fn project_cell(map: &MapFile, x: i32, y: i32) -> (i32, i32) {
+    let (lx, ly, _, _) = map.local_size;
+    let width = map.size.2;
+    (
+        x - y + width - 1 - 2 * lx,
+        (x + y - width - 1).div_euclid(2) - ly,
+    )
+}
+
 #[derive(Default)]
 struct Clock {
     frame: u8,
@@ -121,9 +131,7 @@ impl Terrain {
             let Some((_, tile_art)) = art.at(*tile) else {
                 continue;
             };
-            let sx = i32::from(tile.x) - i32::from(tile.y) + out.map_width - 1 - out.offset.0;
-            let sy = (i32::from(tile.x) + i32::from(tile.y) - out.map_width - 1).div_euclid(2)
-                - out.offset.1;
+            let (sx, sy) = project_cell(map, i32::from(tile.x), i32::from(tile.y));
             let Some(p) = out.index(sx, sy) else {
                 continue;
             };

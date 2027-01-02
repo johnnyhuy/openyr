@@ -311,6 +311,9 @@ pub struct MatchConfig {
     /// Missing in saves made with prebuilt bases and in demonstration matches.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mobile_start: bool,
+    /// Missing in matches without drop crates, as every older one is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub crates: bool,
     /// Missing in saves made before the Skirmish choice existed.
     #[serde(default = "superweapons_enabled", skip_serializing_if = "is_enabled")]
     pub superweapons: bool,
@@ -360,6 +363,7 @@ impl Default for MatchConfig {
             short_game: false,
             mcv_repacks: true,
             mobile_start: false,
+            crates: false,
             superweapons: true,
             roster: CURRENT_ROSTER,
             speed: GameSpeed::default(),
@@ -494,6 +498,21 @@ mod tests {
         let loaded: MatchConfig = serde_json::from_str(&saved).unwrap();
         assert!(!loaded.superweapons);
         assert_eq!(serde_json::to_string(&loaded).unwrap(), saved);
+    }
+
+    #[test]
+    fn saves_name_drop_crates_only_when_a_match_has_them() {
+        let old = serde_json::to_string(&MatchConfig::default()).unwrap();
+        assert!(!old.contains("crates"), "{old}");
+        let loaded: MatchConfig = serde_json::from_str(&old).unwrap();
+        assert!(!loaded.crates && !MatchConfig::implicit().crates);
+        let on = MatchConfig {
+            crates: true,
+            ..Default::default()
+        };
+        let saved = serde_json::to_string(&on).unwrap();
+        assert!(saved.contains("\"crates\":true"), "{saved}");
+        assert_eq!(serde_json::from_str::<MatchConfig>(&saved).unwrap(), on);
     }
 
     #[test]

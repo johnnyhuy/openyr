@@ -69,6 +69,9 @@ pub struct Building {
     /// Carried from the vehicle that deployed here, and back when it packs up.
     #[serde(default, skip_serializing_if = "crate::veterancy::none")]
     pub(crate) experience: i64,
+    /// What crates gave that vehicle. The structure itself gains nothing.
+    #[serde(default, skip_serializing_if = "crate::crates::none")]
+    pub(crate) boosts: u8,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -132,6 +135,7 @@ mod tests {
             slaves: None,
             packing: None,
             experience: 0,
+            boosts: 0,
         }
     }
 

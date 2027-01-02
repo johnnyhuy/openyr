@@ -446,6 +446,7 @@ impl Sim {
                 let w = self.veterancy.armed(u, w);
                 let tables = self.tables_for(u);
                 let (elite, blast) = (tables.elite, tables.occupant_blast(u.kind, w));
+                let (w, crated) = self.crates.armed(u, w);
                 self.events.push(Event::GarrisonFired {
                     elite,
                     building: host,
@@ -456,7 +457,7 @@ impl Sim {
                 });
                 let target_air = self.ground_unit(target).is_some_and(|t| t.is_airborne());
                 let stops_at_walls = !target_air && self.weapon_subject_to_walls(w.source);
-                shots.fire(
+                shots.fire_with(
                     (u.id, u.owner),
                     b.centre(),
                     w,
@@ -467,6 +468,8 @@ impl Sim {
                     None,
                     blast,
                     stops_at_walls,
+                    crate::ShotBoost::None.crated(crated),
+                    false,
                 );
                 fired.push((host, slot));
                 v.next = ((slot + 1) % group.len()) as u8;

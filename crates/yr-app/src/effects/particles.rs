@@ -171,6 +171,7 @@ pub(crate) struct Sources {
     pub(crate) bomb: Option<PowerEffect>,
     /// `[CombatDamage] IvanIconFlickerRate`.
     pub(crate) bomb_flicker: u64,
+    pub(crate) crates: yr_rules::CrateRules,
 }
 
 pub(crate) struct PowerEffect {
@@ -342,6 +343,7 @@ impl Sources {
             bomb_flicker: (rules.globals.ivan_icon_flicker_rate)
                 .and_then(|frames| u64::try_from(frames).ok())
                 .unwrap_or(0),
+            crates: rules.crates.clone(),
             ..Self::default()
         };
         for (i, id) in kinds.iter().enumerate() {

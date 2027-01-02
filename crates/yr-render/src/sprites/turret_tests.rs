@@ -101,6 +101,7 @@ fn turret_bank(rules_extra: &str, art_extra: &str, files: Vec<(String, Vec<u8>)>
         lights: Default::default(),
         houses: Default::default(),
         unit_pal: Palette::parse(&palette).unwrap(),
+        ground_pal: Palette::parse(&palette).unwrap(),
         infantry: Default::default(),
         passenger_art: Default::default(),
         charge_art: Default::default(),

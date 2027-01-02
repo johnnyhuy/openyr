@@ -22,6 +22,7 @@ pub enum Field {
     Team(usize),
     ShortGame,
     McvRepacks,
+    Crates,
     Superweapons,
     Speed,
     FreeForAll,
@@ -39,6 +40,7 @@ impl Field {
             Self::Team(row) => (546, 59 + row as i32 * 26, 39, 25),
             Self::ShortGame => (71, 286, 200, 18),
             Self::McvRepacks => (71, 314, 200, 18),
+            Self::Crates => (71, 341, 200, 18),
             Self::Superweapons => (71, 371, 200, 18),
             Self::Speed => (404, 284, 131, 24),
             Self::FreeForAll => (71, 397, 200, 18),
@@ -65,6 +67,7 @@ pub struct Profile {
     pub max_units: u16,
     pub units: u16,
     pub mobile_start: bool,
+    pub crates: bool,
 }
 impl Default for Profile {
     fn default() -> Self {
@@ -77,6 +80,7 @@ impl Default for Profile {
             max_units: 10,
             units: 10,
             mobile_start: false,
+            crates: true,
         }
     }
 }
@@ -100,6 +104,10 @@ impl Profile {
                     .section("MultiplayerDialogSettings")
                     .and_then(|s| s.get_bool("Bases"))
                     != Some(false),
+            crates: ini
+                .section("MultiplayerDialogSettings")
+                .and_then(|s| s.get_bool("Crates"))
+                .unwrap_or(default.crates),
             min_credits,
             max_credits,
             credits: get("Money", default.credits).clamp(min_credits, max_credits),
@@ -120,6 +128,8 @@ pub struct Setup {
     pub drag: Option<Drag>,
     pub touched: [bool; 2],
     pub config: MatchConfig,
+    /// The player's own choice, over what the rules have checked.
+    pub crates: Option<bool>,
     pub battle_teams: Option<[u8; 2]>,
     pub inactive_computer: Option<Participant>,
     pub popup: Option<Popup>,
@@ -218,6 +228,7 @@ impl Setup {
             Field::Team(row) => self.participant(row).map_or(0, |p| i64::from(p.team)),
             Field::ShortGame => i64::from(self.config.short_game),
             Field::McvRepacks => i64::from(self.config.mcv_repacks),
+            Field::Crates => i64::from(self.config.crates),
             Field::Superweapons => i64::from(self.config.superweapons),
             Field::FreeForAll => i64::from(self.config.second_computer.is_some()),
             Field::Speed => GameSpeed::ALL
@@ -242,9 +253,11 @@ impl Setup {
             Field::Color(_) => (0, 7, 1),
             Field::Start(_) => (0, 8, 1),
             Field::Team(_) => (0, 4, 1),
-            Field::ShortGame | Field::McvRepacks | Field::Superweapons | Field::FreeForAll => {
-                (0, 1, 1)
-            }
+            Field::ShortGame
+            | Field::McvRepacks
+            | Field::Crates
+            | Field::Superweapons
+            | Field::FreeForAll => (0, 1, 1),
             Field::Speed => (0, GameSpeed::ALL.len() as i64 - 1, 1),
             Field::Name(_) => (0, 0, 1),
         }
@@ -268,6 +281,10 @@ impl Setup {
                 Field::Team(row) => self.participant_mut(row).unwrap().team = value as u8,
                 Field::ShortGame => self.config.short_game = value != 0,
                 Field::McvRepacks => self.config.mcv_repacks = value != 0,
+                Field::Crates => {
+                    self.config.crates = value != 0;
+                    self.crates = Some(value != 0);
+                }
                 Field::Superweapons => self.config.superweapons = value != 0,
                 Field::FreeForAll => self.set_free_for_all(value != 0),
                 Field::Speed => self.config.speed = GameSpeed::ALL[value as usize],
@@ -297,6 +314,7 @@ impl Setup {
     pub fn update_profile(&mut self, profile: Profile) {
         self.profile = profile;
         self.config.mobile_start = profile.mobile_start;
+        self.config.crates = self.crates.unwrap_or(profile.crates);
         self.options.shared_forces |=
             self.options.credits.is_some() || self.options.units.is_some();
     }
@@ -362,7 +380,11 @@ impl Setup {
                     self.name_selected = true;
                     self.popup = None;
                 }
-                Field::ShortGame | Field::McvRepacks | Field::Superweapons | Field::FreeForAll => {
+                Field::ShortGame
+                | Field::McvRepacks
+                | Field::Crates
+                | Field::Superweapons
+                | Field::FreeForAll => {
                     self.set(field, 1 - self.value(field));
                     self.popup = None;
                 }
@@ -440,6 +462,7 @@ impl Setup {
         fields.extend([
             Field::ShortGame,
             Field::McvRepacks,
+            Field::Crates,
             Field::Superweapons,
             Field::Speed,
         ]);
@@ -531,7 +554,7 @@ impl Setup {
                     && index <= 4
                     && (index == 0 || usize::from(self.config.players[1 - row].team) != index)
             }
-            Field::ShortGame | Field::McvRepacks | Field::Superweapons => index < 2,
+            Field::ShortGame | Field::McvRepacks | Field::Crates | Field::Superweapons => index < 2,
             Field::FreeForAll => index < 2 && self.can_free_for_all(),
             Field::Speed => index < GameSpeed::ALL.len(),
             _ => false,
@@ -772,6 +795,36 @@ mod tests {
         assert_eq!(setup.value(Field::Units), 3);
         assert_eq!(setup.hit((404, 314)), Some(Field::Credits));
         assert_eq!(setup.hit((484, 314)), None);
+    }
+    #[test]
+    fn crates_appear_defaults_on_when_the_rules_omit_it() {
+        // ModEnc Crates page: Default yes for MultiplayerDialogSettings.
+        let read = |text: &str| Profile::from_ini(&IniFile::parse(text));
+        assert!(read("").crates);
+    }
+    #[test]
+    fn the_crates_checkbox_starts_as_the_rules_say_and_keeps_the_players_choice() {
+        let read = |text: &str| Profile::from_ini(&IniFile::parse(text));
+        let offered = read("[MultiplayerDialogSettings]\nCrates=yes\n");
+        let off = read("[MultiplayerDialogSettings]\nCrates=no\n");
+        let mut setup = Setup::default();
+        assert_eq!(setup.value(Field::Crates), 0);
+        assert!(read("").crates && !off.crates);
+        setup.update_profile(offered);
+        assert!(setup.config.crates);
+        // A map that says otherwise changes the default and not a choice.
+        setup.update_profile(off);
+        assert!(!setup.config.crates);
+        setup.update_profile(offered);
+        assert_eq!(setup.hit((80, 350)), Some(Field::Crates));
+        setup.press(Field::Crates, 80);
+        assert!(!setup.config.crates);
+        setup.update_profile(offered);
+        assert!(!setup.config.crates);
+        setup.press(Field::Crates, 80);
+        setup.update_profile(off);
+        assert!(setup.config.crates);
+        assert!(setup.active_fields().contains(&Field::Crates));
     }
     #[test]
     fn superweapons_checkbox_toggles_the_match_choice() {

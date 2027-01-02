@@ -479,6 +479,9 @@ fn restore_with_cancel(
     if !sim.air_kinds_fit(session.kinds.len()) {
         return Err("save aircraft rules do not match this setup".into());
     }
+    if !sim.crate_kinds_fit(session.kinds.len()) || sim.drops_crates() && !h.config.crates {
+        return Err("save drop crates do not match this setup".into());
+    }
     if !sim.wall_kinds_fit(session.kinds.len()) {
         return Err("save walls do not match this setup".into());
     }

@@ -1701,3 +1701,32 @@ The table is hashed under the tag `SCORES01`. Loading refuses a price outside
 the range of a stat, a building kind without a price, an entry for the neutral
 side, a negative or oversized total, and a `gone` shooter that still exists or
 that nothing refers to. A match with the legacy kernels cannot have the table.
+
+## Drop crates (#1860)
+
+The match settings write `crates` only when it is on. A save without it is from
+a match without crates, and its restart has none either.
+
+Such a match adds these to the simulation. Everything is left out when
+unused, and the setup fingerprint clears it.
+
+- `crates.table` has the number of crates, `CrateRadius` in leptons, the
+  fewest and most ticks that one stays, the share, value and water flag of
+  each entry, the vehicles of `UnitCrateType`, `CrateGoodie`, `BaseUnit`
+  and `HarvesterUnit`, the refineries, whether `Bases=` allows the
+  construction-vehicle bailout, the home vehicles and yard of each owner,
+  how to build each vehicle, and the part of the map in play.
+- `crates.live` has the cell and the remaining ticks of every crate, oldest
+  first. Zero ticks means that the crate stays until it is found. The table
+  and the crates are hashed under `CRATES01`.
+- A unit or a building has `boosts` when it holds a bonus. Bit 1 is armour,
+  bit 2 firepower and bit 4 speed. It is hashed under `CRATEBST`.
+
+The vehicles of crates and what they deploy into follow every other type in
+the list of the match. They join it after the setup fingerprint.
+
+A save does not load when it has crates or a bonus without the table, more
+crates than the table allows, two on one cell, one outside the map, or a time
+beyond the limits. Neither does one with a vehicle that cannot be built, a yard
+that is not one, a factor out of range, entries out of order, a type past the
+end of the list, or a table in a match whose settings have no crates.

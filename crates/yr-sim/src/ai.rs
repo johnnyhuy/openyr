@@ -393,6 +393,9 @@ impl SkirmishAi {
         {
             return;
         }
+        if !base_alive {
+            sim.settle(self.owner);
+        }
         // Economy-lite is a fallback for a refinery without a real harvester.
         // A live owned harvester supplies the resource loop instead.
         if sim.tick.is_multiple_of(150)

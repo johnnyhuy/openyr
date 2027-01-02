@@ -20,7 +20,7 @@ const ABILITIES: [(&str, u8); 5] = [
 ];
 const ALL: u8 = 31;
 const HEALED: i64 = 1;
-const MAX_SPEED: i64 = 1 << 24;
+pub(crate) const MAX_SPEED: i64 = 1 << 24;
 
 /// Resolved with the match. A save with ranks but without this table keeps
 /// its markers and changes no numbers.
@@ -39,7 +39,7 @@ pub(crate) struct Bonuses {
 
 /// All bonuses round here. The fraction is dropped, but a shot, a hit, a
 /// delay or a step that was not zero never becomes zero.
-fn scaled(value: i64, by: Decimal, over: Decimal) -> i64 {
+pub(crate) fn scaled(value: i64, by: Decimal, over: Decimal) -> i64 {
     let n = i128::from(value) * i128::from(by.units()) / i128::from(over.units());
     let n = n.clamp(-i128::from(MAX_STAT), i128::from(MAX_STAT)) as i64;
     if n == 0 {

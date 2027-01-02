@@ -45,6 +45,7 @@ fn bank() -> SpriteBank {
         lights: Default::default(),
         houses: Default::default(),
         unit_pal: Palette::parse(&palette).unwrap(),
+        ground_pal: Palette::parse(&palette).unwrap(),
         infantry: Default::default(),
         passenger_art: Default::default(),
         charge_art: Default::default(),
@@ -359,6 +360,7 @@ fn rubble_requires_a_configured_map_site_and_decodable_fourth_body() {
             crate::buildings::CANVAS_OFFSET,
             None,
             None,
+            &bank.unit_pal,
         )
         .unwrap();
     assert!(bank.map_rubble("CIV", (2, 4)).is_none());
@@ -371,6 +373,30 @@ fn rubble_requires_a_configured_map_site_and_decodable_fourth_body() {
             assert!(bank.map_rubble(id, (2, 3)).is_none(), "{id}");
         }
     }
+}
+
+#[test]
+fn a_crate_takes_the_ground_palette_and_a_wall_the_one_of_units() {
+    let mut bank = bank();
+    bank.art_ini = IniFile::parse("[BOX]\nTheater=yes\n");
+    bank.vfs = AssetFs::from_files(vec![("BOX.TEM".into(), sheet(1))]);
+    let ground: Vec<_> = (0..768).map(|n| (n % 61) as u8).collect();
+    bank.ground_pal = Palette::parse(&ground).unwrap();
+    let pixel = |s: &Sprite| s.rgba[12..16].to_vec();
+    let centre = |s: &Sprite| (s.ax, s.ay);
+    let wall = bank.wall_sprite("BOX", 0, (2, 3)).unwrap();
+    let (wall, middle) = (pixel(wall), centre(wall));
+    let (ground, unit) = (bank.ground_pal.rgba(33), bank.unit_pal.rgba(33));
+    assert_ne!(ground, unit);
+    assert_eq!(wall, unit);
+    for _ in 0..2 {
+        let found = bank.crate_sprite("box", (2, 3)).unwrap();
+        assert_eq!(pixel(found), ground);
+        assert_eq!(centre(found), middle);
+        // The pixel without a body keeps the shadow.
+        assert_eq!(found.rgba[3], SHADOW_ALPHA);
+    }
+    assert!(bank.crate_sprite("MISSING", (2, 3)).is_none());
 }
 
 #[test]

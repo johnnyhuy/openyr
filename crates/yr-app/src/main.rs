@@ -1460,7 +1460,7 @@ impl App {
             charge: Option<yr_render::sprites::ChargeReload>,
             animation: yr_render::sprites::InfantryAnimation,
             building: Option<yr_render::sprites::BuildingAnimation>,
-            wall_frame: Option<usize>,
+            overlay: Option<Overlay>,
             death: Option<(u8, u64)>,
             /// How far a lost ship has gone down, in leptons.
             sunk: Option<u16>,
@@ -1690,7 +1690,7 @@ impl App {
                     charge: None,
                     animation: Default::default(),
                     building: Some(animation),
-                    wall_frame: None,
+                    overlay: None,
                     death: None,
                     sunk: None,
                     map_remap: structure
@@ -1698,7 +1698,11 @@ impl App {
                         .map(|s| s.color),
                 });
             }
-            for (cell, id, frame) in session.drawn_walls() {
+            let walls = (session.drawn_walls().into_iter())
+                .map(|(cell, id, frame)| (cell, id, Overlay::Wall(frame)));
+            let crates =
+                (session.drawn_crates().into_iter()).map(|(cell, id)| (cell, id, Overlay::Crate));
+            for (cell, id, overlay) in walls.chain(crates) {
                 if !sight.cell(i32::from(cell.0), i32::from(cell.1)) {
                     continue;
                 }
@@ -1733,7 +1737,7 @@ impl App {
                     charge: None,
                     animation: Default::default(),
                     building: None,
-                    wall_frame: Some(frame),
+                    overlay: Some(overlay),
                     death: None,
                     sunk: None,
                     map_remap: None,
@@ -1841,7 +1845,7 @@ impl App {
                             reload,
                         }),
                     building: None,
-                    wall_frame: None,
+                    overlay: None,
                     death: None,
                     sunk: None,
                     map_remap: (u.owner == yr_sim::OWNER_NEUTRAL && map_unit)
@@ -1887,7 +1891,7 @@ impl App {
                     charge: None,
                     animation: Default::default(),
                     building: None,
-                    wall_frame: None,
+                    overlay: None,
                     map_remap: None,
                     death: Some((death.sequence, tick.saturating_sub(death.born))),
                     sunk: None,
@@ -1927,7 +1931,7 @@ impl App {
                     charge: None,
                     animation: Default::default(),
                     building: None,
-                    wall_frame: None,
+                    overlay: None,
                     map_remap: None,
                     death: None,
                     sunk: Some(sunk),
@@ -2165,9 +2169,9 @@ impl App {
             }
             if let (Some((id, facing, owner)), Some(bank)) = (&m.art, bank.as_mut()) {
                 let remap = marker_remap(bank, m, *owner);
-                if let Some(frame_idx) = m.wall_frame {
+                if let Some(overlay) = m.overlay {
                     let cell = (m.footprint.x as u16, m.footprint.y as u16);
-                    if let Some(sprite) = bank.wall_sprite(id, frame_idx, cell) {
+                    if let Some(sprite) = overlay.sprite(bank, id, cell) {
                         blit_sprite(
                             frame,
                             fw,
@@ -2350,9 +2354,9 @@ impl App {
             let drawn = match (&m.art, bank.as_mut()) {
                 (Some((id, facing, owner)), Some(bank)) => {
                     let remap = marker_remap(bank, m, *owner);
-                    if let Some(frame_idx) = m.wall_frame {
+                    if let Some(overlay) = m.overlay {
                         let cell = (m.footprint.x as u16, m.footprint.y as u16);
-                        if let Some(sprite) = bank.wall_sprite(id, frame_idx, cell) {
+                        if let Some(sprite) = overlay.sprite(bank, id, cell) {
                             blit_sprite(
                                 frame,
                                 fw,
@@ -2599,6 +2603,27 @@ impl App {
                 tick,
                 [rgb[0], rgb[1], rgb[2], 255],
             );
+        }
+    }
+}
+
+/// What lies on a cell beside the ground.
+#[derive(Clone, Copy)]
+enum Overlay {
+    Wall(usize),
+    Crate,
+}
+
+impl Overlay {
+    fn sprite<'a>(
+        self,
+        bank: &'a mut yr_render::sprites::SpriteBank,
+        id: &str,
+        cell: (u16, u16),
+    ) -> Option<&'a yr_render::sprites::Sprite> {
+        match self {
+            Overlay::Wall(frame) => bank.wall_sprite(id, frame, cell),
+            Overlay::Crate => bank.crate_sprite(id, cell),
         }
     }
 }

@@ -2217,6 +2217,88 @@ fn psychic_reveal_and_iron_curtain_play_the_authored_reports_once() {
 }
 
 #[test]
+fn each_crate_plays_the_sound_of_its_prize_where_the_player_sees_it() {
+    use yr_formats::{
+        audio::{encode_wav, Pcm},
+        IniFile,
+    };
+    use yr_rules::Powerup;
+    let dir = CaptureDir::new();
+    let prizes = [
+        (Powerup::Armor, "AudioVisual", "CrateArmourSound"),
+        (Powerup::Firepower, "AudioVisual", "CrateFireSound"),
+        (Powerup::HealBase, "CrateRules", "HealCrateSound"),
+        (Powerup::Money, "AudioVisual", "CrateMoneySound"),
+        (Powerup::Reveal, "AudioVisual", "CrateRevealSound"),
+        (Powerup::Speed, "AudioVisual", "CrateSpeedSound"),
+        (Powerup::Veteran, "AudioVisual", "CratePromoteSound"),
+        (Powerup::Unit, "AudioVisual", "CrateUnitSound"),
+    ];
+    let mut ini = String::from("[VehicleTypes]\n0=Tank\n[Powerups]\nCloak=1,V,yes\n");
+    let mut sounds = String::new();
+    for (powerup, section, key) in prizes {
+        let name = powerup.name();
+        ini += &format!("{name}=1,<none>,yes\n");
+        sounds += &format!("[Get{name}]\nSounds={name}\n");
+        let wav = encode_wav(&Pcm {
+            sample_rate: 22050,
+            channels: 1,
+            samples: vec![500; 16],
+        });
+        std::fs::write(dir.0.join(format!("{name}.WAV")), wav.unwrap()).unwrap();
+        ini += &format!("[{section}]\n{key}=Get{name}\n[Powerups]\n");
+    }
+    let rules = yr_rules::Rules::load(&IniFile::parse(&ini), &IniFile::default());
+    std::fs::write(dir.0.join("RULESMD.INI"), &ini).unwrap();
+    std::fs::write(dir.0.join("SOUNDMD.INI"), sounds).unwrap();
+    let mut s = crate::session::save_tests::fresh("GI", 200, None);
+    s.sim.set_terrain(yr_sim::TerrainGrid::new(0, 0, 30, 30));
+    s.sim.enable_exploration(vec![3]);
+    s.particle_sources.crates = rules.crates;
+    let id = s.sim.next_id_peek();
+    let at = |v| yr_sim::Fix::from_int(v);
+    s.step(&[
+        Command::Spawn {
+            kind: 0,
+            x: at(5),
+            y: at(5),
+            loco: yr_sim::terrain::Loco::Track,
+            speed: yr_sim::Fix::ONE,
+            hp: 100,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id,
+            owner: OWNER_PLAYER,
+        },
+    ]);
+    let opened = |powerup, x| Event::CrateOpened {
+        powerup,
+        owner: yr_sim::OWNER_ENEMY,
+        x: at(x),
+        y: at(5),
+    };
+    let out = dir.0.join("crates");
+    std::fs::create_dir(&out).unwrap();
+    let mut scene =
+        AudioScene::capture(dir.0.to_str().unwrap(), "", &s, out.to_str().unwrap()).unwrap();
+    for (powerup, ..) in prizes {
+        s.step(&[]);
+        // Far off nobody of the player hears it.
+        scene.update(&s, &[opened(powerup, 6), opened(powerup, 25)]);
+    }
+    s.step(&[]);
+    scene.update(&s, &[opened(Powerup::Cloak, 6)]);
+    scene.finish().unwrap();
+    let cues = std::fs::read_to_string(out.join("audio-cues.tsv")).unwrap();
+    for (powerup, ..) in prizes {
+        let cue = format!("\tGet{}\t", powerup.name());
+        assert_eq!(cues.matches(&cue).count(), 1, "{cue} in {cues}");
+    }
+}
+
+#[test]
 fn satellite_activation_and_deactivation_sounds_follow_owner_uplink() {
     use yr_formats::{
         audio::{encode_wav, Pcm},

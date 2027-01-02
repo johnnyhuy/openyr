@@ -1321,7 +1321,11 @@ Johnny on 2026-10-31.
       dynamic walls mid-flight, dog and Terror Drone leaps, force-fire and air
       units while leaving older saves unchanged. `SubjectToCliffs`,
       `SubjectToElevation`, `Level` and original-game comparisons remain open.
-- [ ] Drop crates (#1860).
+- [x] Drop crates in new skirmish matches (#1860). Place them on free land and
+      water, and give money, healing, the map, armour, firepower, speed, a rank
+      or a vehicle as `[CrateRules]` and `[Powerups]` say. Crates Appear in the
+      setup screen turns them off. Computers do not look for crates, and
+      comparisons with the original game remain open.
 - [ ] Offer Easy, Medium and Brutal computer opponents (#1861).
 - [ ] Plan several orders and start them together (#1862).
 - [x] Play the configured veteran and elite cues on local promotions,

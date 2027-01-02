@@ -7,6 +7,7 @@ use yr_formats::{IniFile, MapFile};
 mod boarding;
 mod building_turret;
 mod construction;
+mod crates;
 mod cursor_timing;
 mod engineer;
 mod garrison;
