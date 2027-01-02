@@ -131,6 +131,7 @@ impl Sim {
         setup.reachable_ore = false;
         setup.attack_move_ranges = None;
         setup.stationary_guards = None;
+        setup.passing_fire = None;
         for unit in &mut setup.units {
             // The same goes for ships that the map itself puts down.
             if unit.loco == crate::terrain::Loco::Ship {
@@ -146,6 +147,7 @@ impl Sim {
             unit.drive_leg = None;
             unit.turret_aim = None;
             unit.stationary_attack = false;
+            unit.passing = None;
             unit.kept = None;
             unit.attack_ground = None;
             unit.refinery = None;
@@ -505,6 +507,15 @@ impl Sim {
             for p in [u.target, u.guard].into_iter().flatten() {
                 point(p)?;
             }
+            if let Some(target) = u.passing {
+                // It may have died or changed sides since it was chosen.
+                require(
+                    self.fires_in_passing(u)
+                        && target != u.id
+                        && (1..self.next_id).contains(&target),
+                    "invalid target in passing",
+                )?;
+            }
             if u.stationary_attack {
                 require(
                     self.guard_holds_position(u) && u.attack.is_some(),
@@ -701,6 +712,7 @@ impl Sim {
             !self.uses_stationary_guards() || !self.uses_legacy_kernels(),
             "legacy match has stationary guards",
         )?;
+        self.validate_passing_fire()?;
         self.bursts.validate()?;
         self.blasts.validate(&self.veterancy)?;
         self.target_rules.validate()?;

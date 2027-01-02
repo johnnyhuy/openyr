@@ -141,7 +141,7 @@ impl Sim {
 
     /// How far away the target of this vehicle is, and the weapon in range
     /// of it, if there is one.
-    fn vehicle_target(&self, u: &Unit) -> Option<(Offset, Option<WeaponSpec>)> {
+    pub(crate) fn vehicle_target(&self, u: &Unit) -> Option<(Offset, Option<WeaponSpec>)> {
         if u.walking_out() {
             return None;
         }
@@ -150,7 +150,7 @@ impl Sim {
             let clear = in_range && !self.wall_blocks_aim(u, pos, false, w);
             return Some(((pos.0 - u.x, pos.1 - u.y), clear.then_some(w)));
         }
-        let target_id = u.attack?;
+        let target_id = u.attack.or(u.passing)?;
         let target = self.target_info(target_id)?;
         let (mode, w) = self.armament(u)?;
         if let Some((ax, ay, in_range)) = self.suicide_building_reach(u, mode, &w, target_id) {

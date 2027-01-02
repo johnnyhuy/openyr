@@ -1208,6 +1208,9 @@ Johnny on 2026-10-31.
 - [ ] Let anti-air weapons shoot down V3 rockets and ship missiles (#1868).
 - [ ] Turn a unit that is hit on its attacker, unless its type sets
       `CanRetaliate=no` (#1866).
+- [x] Let tanks with a turret fire at what they drive past, as
+      `OpportunityFire=yes` says (#1897). War Miners defend themselves at work.
+      When the original picks another target has not been compared.
 - [x] Fire ordinary weapons at bare ground with `Ctrl` (#1867).
       Keep the fixed point through approach, flight and reload. The same
       range limits and area hits apply. The original game's order duration

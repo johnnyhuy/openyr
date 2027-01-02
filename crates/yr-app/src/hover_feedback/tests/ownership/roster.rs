@@ -8,6 +8,7 @@ mod infantry;
 mod minds;
 mod naval;
 mod parasites;
+mod passing;
 mod support;
 mod vision;
 mod walls;

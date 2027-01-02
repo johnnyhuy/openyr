@@ -856,6 +856,9 @@ pub struct Globals {
     pub refund_percent: Option<Decimal>,
     pub repair_percent: Option<Decimal>,
     pub repair_rate: Option<Decimal>,
+    /// `[General] NormalTargetingDelay`: frames between two looks around for
+    /// a target.
+    pub normal_targeting_delay: Option<i64>,
     /// Delay in game minutes between passenger exits, from `[Unload] Rate`.
     pub unload_rate: Option<Decimal>,
     /// `[General] FlightLevel`: default cruising altitude for aircraft in leptons.
@@ -1989,6 +1992,7 @@ fn load_globals(rules: &IniFile) -> Globals {
         refund_percent: dec(g, "RefundPercent"),
         repair_percent: dec(g, "RepairPercent"),
         repair_rate: dec(g, "RepairRate"),
+        normal_targeting_delay: int(g, "NormalTargetingDelay"),
         unload_rate: dec(rules.section("Unload"), "Rate"),
         flight_level: int(g, "FlightLevel"),
         reload_rate: dec(g, "ReloadRate"),
