@@ -3,6 +3,7 @@ use super::*;
 mod air;
 mod bombers;
 mod charges;
+mod fleet;
 mod infantry;
 mod minds;
 mod naval;

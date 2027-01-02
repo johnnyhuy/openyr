@@ -8001,3 +8001,84 @@ evidence = "docs/formats/rules.md"
 groups = ["combat"]
 target = "yr-sim --lib"
 test = "a_plane_hurts_the_wall_it_falls_on_wherever_in_the_cell"
+
+[[scenario]]
+scope = "A ship with OpportunityFire and an OmniFire gun shoots while it sails and keeps its course. Original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement"]
+target = "yr-sim --lib"
+test = "a_ship_with_opportunity_fire_and_a_free_gun_shoots_while_it_sails"
+
+[[scenario]]
+scope = "A volley fired under way saves and loads on every tick"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_burst_fired_under_way_saves_and_loads_on_every_tick"
+
+[[scenario]]
+scope = "A ship launcher's missile flies to the cell its unit target stood in and a land launcher's still follows. Original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat", "determinism"]
+target = "yr-sim --lib"
+test = "a_spawned_missile_flies_to_where_its_target_stood"
+
+[[scenario]]
+scope = "Aegis, Sea Scorpion and Dreadnought stand-ins take and refuse infantry, tanks, buildings, ships, submarines and planes in the air and parked. Original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "each_ship_takes_its_own_targets_and_refuses_the_others"
+
+[[scenario]]
+scope = "A heavy ship that goes down on water plays SinkingSound. Original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["audio"]
+target = "yr-app --lib"
+test = "only_a_heavy_ship_that_sinks_on_water_uses_the_sinking_sound"
+
+[[scenario]]
+scope = "A save made before an add-on vehicle was installed loads after it"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/skirmish-setup.md"
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "a_save_still_loads_after_an_addon_vehicle_is_installed"
+
+[[scenario]]
+scope = "The second missile of a volley leaves 20 ticks after the first, and the next tick in an older match. The interval is from ModEnc and the original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "the_second_missile_of_a_volley_leaves_twenty_ticks_later"
+
+[[scenario]]
+scope = "A missile sent at a structure that is lost on the way bursts where it stood"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_missile_bursts_where_a_structure_stood_when_it_was_lost"
+
+[[scenario]]
+scope = "A computer fires its Dreadnought from as far as it reaches"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_computer_fires_its_launcher_from_as_far_as_it_reaches"

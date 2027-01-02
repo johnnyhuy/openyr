@@ -292,6 +292,8 @@ pub struct TechnoType {
     pub organic: Option<bool>,
     /// `Unnatural=`: immune to natural animal attacks and Giant Squid grabs.
     pub unnatural: Option<bool>,
+    /// `OpportunityFire=`: fires while doing something else, such as moving.
+    pub opportunity_fire: Option<bool>,
     /// `Natural=yes`: cannot attack anything `Unnatural`.
     pub natural: Option<bool>,
     /// `Parasiteable=no` refuses every parasite. Unset allows them.
@@ -1626,6 +1628,7 @@ fn load_techno(
         underwater: sec.and_then(|x| x.get_bool("Underwater")),
         organic: sec.and_then(|x| x.get_bool("Organic")),
         unnatural: sec.and_then(|x| x.get_bool("Unnatural")),
+        opportunity_fire: sec.and_then(|x| x.get_bool("OpportunityFire")),
         natural: sec.and_then(|x| x.get_bool("Natural")),
         parasiteable: sec.and_then(|x| x.get_bool("Parasiteable")),
         suppression_threshold: int(sec, "SuppressionThreshold"),

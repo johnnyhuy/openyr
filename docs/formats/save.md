@@ -1333,6 +1333,19 @@ present, `naval` is hashed under tag `NAVALRU1` and cleared in
 profiles that cannot request a secondary, and invalid weapon fields. Restart
 keeps whether the loaded save configured naval targeting.
 
+New matches at roster 9 also store an optional `fleet` table after the setup
+fingerprint: `under_way`, the kinds of ship that fire while they sail,
+`at_cell`, the kinds of ship whose first weapon launches missiles, which then
+go to the cell of their target, and `spaced`, which puts 20 ticks between two
+missiles of a volley. The table is omitted when all are empty, so older saves
+keep their bytes, state hash, setup key and behaviour. It is hashed under tag
+`FLEET001` and cleared in `setup_fingerprint_bytes`. A kind in `at_cell` needs
+a launcher and cannot be in `under_way`. A burst of a sailing ship has no
+order that names its target, so loading accepts one only for the kinds in
+`under_way` and only while the ship is going somewhere. Restart keeps whether
+the loaded save had
+the table.
+
 ## Attack dogs and Terror Drones (#1852)
 
 New matches store a `parasites` table after the setup fingerprint. It holds

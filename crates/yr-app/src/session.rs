@@ -15,9 +15,9 @@ mod opening;
 mod roster_tests;
 
 use crate::match_config::{
-    Country, MatchConfig, Side, COLOR_NAMES, ROSTER_AIRCRAFT, ROSTER_BOMBERS, ROSTER_INFANTRY,
-    ROSTER_MINDS, ROSTER_NAVAL, ROSTER_PARASITES, ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES,
-    SECOND_COMPUTER,
+    Country, MatchConfig, Side, COLOR_NAMES, ROSTER_AIRCRAFT, ROSTER_BOMBERS, ROSTER_FLEET,
+    ROSTER_INFANTRY, ROSTER_MINDS, ROSTER_NAVAL, ROSTER_PARASITES, ROSTER_ROCKETS_AND_BOMBERS,
+    ROSTER_VEHICLES, SECOND_COMPUTER,
 };
 use std::collections::{HashMap, HashSet};
 use yr_assets::{AssetFs, Theater};
@@ -931,6 +931,7 @@ pub struct SetupMode {
     reachable_ore: bool,
     defence_wind_up: bool,
     naval: bool,
+    fleet: bool,
     parasites: bool,
     air: bool,
     attack_move_ranges: bool,
@@ -976,6 +977,7 @@ impl From<MatchRules> for SetupMode {
             reachable_ore: true,
             defence_wind_up: true,
             naval: true,
+            fleet: true,
             parasites: true,
             air: true,
             attack_move_ranges: true,
@@ -1053,6 +1055,7 @@ pub(crate) fn load_with_setup(
     let addon_vehicles = fs
         .addon_ini_patch("RULESMD.INI")
         .map_or_else(HashSet::new, |patch| addon_vehicle_ids(patch, &map.ini));
+    let empty = HashSet::new();
     let profile = MatchSetup {
         seed,
         match_rules: mode.rules,
@@ -1080,6 +1083,7 @@ pub(crate) fn load_with_setup(
         reachable_ore: mode.reachable_ore,
         defence_wind_up: mode.defence_wind_up,
         naval: mode.naval,
+        fleet: mode.fleet,
         parasites: mode.parasites,
         air: mode.air,
         attack_move_ranges: mode.attack_move_ranges,
@@ -1131,27 +1135,48 @@ pub(crate) fn load_with_setup(
             && saved_setup
                 .is_some_and(|hash| !candidate.as_ref().is_ok_and(|s| s.setup_hash == hash))
     };
+    let mut layouts = vec![(profile.layout, false)];
     if options.shared_forces && config.mobile_start {
-        for layout in [
-            opening::Layout::Varied { scatter: false },
-            opening::Layout::Field,
-            opening::Layout::Grouped,
-            opening::Layout::Separate,
-        ] {
-            if !mismatch(&session) {
-                break;
-            }
-            session = build(MatchSetup { layout, ..profile });
+        layouts.extend(
+            [
+                opening::Layout::Varied { scatter: false },
+                opening::Layout::Field,
+                opening::Layout::Grouped,
+                opening::Layout::Separate,
+            ]
+            .map(|layout| (layout, false)),
+        );
+    }
+    if options.shared_forces {
+        layouts.push((opening::Layout::Separate, true));
+    }
+    // A save made before an add-on vehicle was installed lists none of it.
+    let packs = [
+        Some(&addon_vehicles),
+        (!addon_vehicles.is_empty()).then_some(&empty),
+    ];
+    let retries = packs.into_iter().flatten().flat_map(|addon_vehicles| {
+        layouts
+            .iter()
+            .map(move |&(layout, legacy_terrain)| MatchSetup {
+                layout,
+                legacy_terrain,
+                addon_vehicles,
+                ..profile
+            })
+    });
+    // The first of them is built already.
+    for retry in retries.skip(1) {
+        if !mismatch(&session) {
+            break;
         }
+        session = build(retry);
     }
     let profile = MatchSetup {
         layout: opening::Layout::Separate,
         legacy_terrain: true,
         ..profile
     };
-    if options.shared_forces && mismatch(&session) {
-        session = build(profile);
-    }
     if let Some(hash) = saved_setup.filter(|_| mismatch(&session)) {
         let aliased_automatic_starts = config.second_computer.is_none()
             && config.players.iter().all(|player| player.start.is_none())
@@ -1159,7 +1184,6 @@ pub(crate) fn load_with_setup(
         // Earlier matches can omit the reserved dock, use SplitMix or predate
         // installed sidebar additions. Only aliased Auto starts need the old
         // start assignment. Accept a candidate only on an exact setup key.
-        let empty = HashSet::new();
         // The infantry catalogue sets the numeric kind tags for the entire
         // match. Retry the old list only when its exact setup hash is requested.
         let candidates = [
@@ -1287,6 +1311,7 @@ pub fn setup(
             reachable_ore: true,
             defence_wind_up: true,
             naval: true,
+            fleet: true,
             parasites: true,
             air: true,
             attack_move_ranges: true,
@@ -1413,6 +1438,7 @@ struct MatchSetup<'a> {
     reachable_ore: bool,
     defence_wind_up: bool,
     naval: bool,
+    fleet: bool,
     parasites: bool,
     air: bool,
     attack_move_ranges: bool,
@@ -1470,6 +1496,7 @@ fn setup_profile(
         reachable_ore,
         defence_wind_up,
         naval,
+        fleet,
         parasites,
         air,
         attack_move_ranges,
@@ -2048,6 +2075,11 @@ fn setup_profile(
         // Older matches had no naval/land targeting table.
         if naval {
             sim.configure_naval(&kinds, rules);
+        }
+        // Older matches held fire under way and sent missiles after
+        // their target.
+        if fleet {
+            sim.configure_fleet(&kinds, rules);
         }
         // Older matches had dogs and drones firing ordinary shots.
         if parasites {
@@ -2927,6 +2959,14 @@ fn catalog_buildables(
                     .is_some_and(|cost| (0..=i64::from(i32::MAX)).contains(&cost));
             (t.id.as_str(), Factory::Aircraft, eligible)
         });
+    let added_fleet = ROSTER_FLEET
+        .iter()
+        .filter(|_| roster >= 9)
+        .filter_map(|id| rules.techno(id))
+        .map(|t| {
+            let eligible = t.naval == Some(true) && !in_pack(t) && open_vehicle(t) && yard_open(t);
+            (t.id.as_str(), Factory::Naval, eligible)
+        });
     let specialists = rules
         .infantry
         .iter()
@@ -2952,6 +2992,7 @@ fn catalog_buildables(
         .chain(added_bombers)
         .chain(added_parasites)
         .chain(added_aircraft)
+        .chain(added_fleet)
         .enumerate()
     {
         check_batch(index)?;
@@ -3312,6 +3353,7 @@ impl Session {
                 reachable_ore: self.sim.uses_reachable_ore(),
                 defence_wind_up: self.sim.winds_up_defences(),
                 naval: self.sim.uses_naval_rules(),
+                fleet: self.sim.uses_fleet_rules(),
                 parasites: self.sim.has_parasites(),
                 air: self.sim.uses_air_rules(),
                 attack_move_ranges: self.sim.uses_attack_move_ranges(),
@@ -5137,6 +5179,32 @@ pub(crate) mod save_tests {
             crate::snapshot::restore(&mut restored, &saved).unwrap();
             assert_eq!(restored.sim.uses_naval_rules(), current);
             assert_eq!(restored.restart_mode().naval, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_fleet_rules() {
+        assert!(SetupMode::from(MatchRules::Current).fleet);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[VehicleTypes]\n0=Boat\n[Boat]\nNaval=yes\nOpportunityFire=yes\nPrimary=Gun\n\
+                 [Gun]\nDamage=1\nOmniFire=yes\nRange=4\nROF=5\n",
+            ),
+            &Default::default(),
+        );
+        let mut session = fresh("Boat", 600, None);
+        session.sim.set_field_timing(vec![2]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session.sim.configure_fleet(&["Boat".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("Boat", 600, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.uses_fleet_rules(), current);
+            assert_eq!(restored.restart_mode().fleet, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }

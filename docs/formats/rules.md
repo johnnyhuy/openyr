@@ -3095,6 +3095,116 @@ hover transports, Carrier and Destroyer aircraft spawners, bridges, shipyard
 repair and naval AI remain later slices and have not been compared with the
 original game.
 
+## Aegis Cruiser, Sea Scorpion and Dreadnought (#1850)
+
+Roster 9 adds `AEGIS` for the Allied countries and `HYD` and `DRED` for the
+Soviet ones. `AEGIS` needs `GAYARD` and a radar, which is any building listed
+in `[General] PrerequisiteRadar`. `HYD` needs `NAYARD` and `NARADR`, and
+`DRED` needs `NAYARD` and `NATECH`. A map that withdraws the yard withdraws
+the ship. Earlier rosters keep their lists, setup keys, save bytes and
+behaviour. The computer does not build the three. One that has a Dreadnought
+sends it to attack from afar, because it would otherwise sail on until its
+target is too close.
+
+Each ship takes these targets, from its weapons and `NavalTargeting` and
+`LandTargeting`:
+
+| Ship | Infantry | Tank | Building | Ship | Submarine | Plane flying | Plane parked |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Aegis Cruiser | no | no | no | no | no | yes | no |
+| Sea Scorpion | yes | yes | yes | yes | yes | yes, flak cannon | yes |
+| Dreadnought | yes | yes | yes | yes | yes | no | yes |
+
+A parked plane counts as standing on the ground. The Dreadnought refuses
+anything inside its `MinimumRange`. The original moves the ship away to fire
+([MinimumRange](https://modenc.renegadeprojects.com/MinimumRange)), which
+OpenYR does for no launcher yet.
+
+### Firing on the way (`OpportunityFire`, `DistributedFire`, `OmniFire`)
+
+[OpportunityFire](https://modenc.renegadeprojects.com/OpportunityFire) lets a
+unit fire while it does something else, such as moving, if it can aim without
+turning its body. [OmniFire](https://modenc.renegadeprojects.com/OmniFire)
+removes the need to face the target. In a new match a ship with `Naval=yes`,
+`OpportunityFire=yes` and a first weapon that is `OmniFire` and launches no
+missile fires at the nearest target in range while it sails, and keeps its
+course and heading. Of the installed ships that is the Aegis alone. The
+Destroyer has `OpportunityFire=yes` too, and the comment beside it says that
+this only serves its helicopter, which OpenYR does not have yet. An attack
+move still stops the ship to engage. A ship with `CanPassiveAquire=no` picks
+nothing. The second round of a burst goes to the target of the first, unless
+that one has changed sides.
+Tanks with `OpportunityFire` and no `OmniFire`, such as the turreted ones,
+still fire only at a standstill.
+
+[DistributedFire](https://modenc.renegadeprojects.com/DistributedFire) makes
+the Aegis fire one round, pick another nearby target, turn its aim and fire
+again, so a group of planes or rockets is spread over at a lower rate of fire.
+A target chosen by the player is fired at normally
+([wiki](https://cnc.fandom.com/wiki/Aegis_cruiser)). OpenYR does not do this
+yet.
+
+The original Aegis also shoots down V3 rockets and ship missiles. Those are
+effects here rather than units. Doing it needs missiles that anti-air weapons
+can select, with the `Strength` and `Armor` of their `[AircraftTypes]`
+section, their own place in saves and the hash, and a burst where one is shot
+down, while launchers reload as before and older matches keep missiles that
+cannot be touched (#1868).
+
+### Spawned missiles
+
+The missiles of the Dreadnought fly with the `DMisl` keys in `[General]`.
+OpenYR reads `Damage`, `EliteDamage`, `PauseFrames`, `TiltFrames`,
+`PitchInitial`, `PitchFinal`, `Acceleration` and `Altitude`, and the warheads
+in `[CombatDamage]`. It does not model `TurnRate`, `RaiseRate`, `BodyLength`
+or `LazyCurve`. `SpawnsNumber=2` and `SpawnRegenRate=80` give two missiles and
+the time until each is back. `NoSpawnAlt=yes` draws the model whose name ends
+in `WO` while the rack is empty.
+
+In the original a spawned missile goes to the cell under its target and not
+to the target
+([spawned aircraft](https://modenc.renegadeprojects.com/MissileSpawn_Control),
+[forum](https://ppmforums.com/topic-48016/)). New matches do the same for a
+ship whose first weapon launches missiles, which among the installed ships is
+the Dreadnought: a unit that drives off is missed, and a target that dies or
+is sold leaves the missile to burst there. For a structure that is the cell in
+the middle, which is a choice, because the page does not say which one counts.
+Missiles in flight go on when their ship sinks or loses sight of the target.
+One not yet launched is lost. The V3 and the cruise missiles of the Boomer
+still follow their target, unlike the original.
+
+[Spawns](https://modenc.renegadeprojects.com/Spawns),
+[SpawnRegenRate](https://modenc.renegadeprojects.com/SpawnRegenRate) and
+[SpawnReloadRate](https://modenc.renegadeprojects.com/SpawnReloadRate) are the
+other keys read. The last one is about what comes back to its ship and says
+nothing about missiles. The
+[spawn interval](https://modenc.renegadeprojects.com/MissileSpawn_Control) is
+fixed in the original: 10 frames where the launcher itself has
+`MissileSpawn=yes`, else 20. None of the installed launchers has that key, so
+in a new match the second missile of any pair, also that of a Boomer, leaves
+20 ticks after the first. Earlier matches keep the one tick they had.
+
+### Sinking and sound
+
+A unit with `Naval=yes` that is neither `Underwater` nor `Organic`, moves like
+a ship or a tank and is heavy enough sinks in the original
+([SinkingSound](https://modenc.renegadeprojects.com/SinkingSound),
+[ShipSinkingWeight](https://modenc.renegadeprojects.com/ShipSinkingWeight)).
+On water it then plays its `SinkingSound`, or that of `[AudioVisual]`, in
+place of `DieSound`. ModEnc says that `Weight` has to exceed `[General]
+ShipSinkingWeight`. The comment in the installed rules says "of this or
+greater weight", and the Destroyer, which weighs exactly that, has a
+`SinkingSound` and an empty `DieSound`. OpenYR follows the installed rules, so
+the Destroyer sinks like the Aegis and the Dreadnought. The Sea
+Scorpion (`Weight=2`) dies to its `DieSound`. The slow sinking picture and the
+[wake](https://modenc.renegadeprojects.com/Wake) of a moving ship are not
+drawn for any ship, so a sunk ship still explodes.
+
+There is no guard order yet. The Dreadnought's `CanPassiveAquire=no` means it
+fires only when told what to fire at, also on an attack move. Fire timing,
+the spread of a volley, sinking and the choice of sounds have not been
+compared with the original game.
+
 ## C4 and Crazy Ivan (#1849)
 
 `C4=yes` infantry mine buildings, a Crazy Ivan sticks bombs on whatever he

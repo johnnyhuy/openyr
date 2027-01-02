@@ -377,6 +377,12 @@ mod tests {
         let width = 1280;
         let height = 800;
         let x0 = width - sidebar::WIDTH;
+        // The first strip below the icons, two of which share a row. The power
+        // gauge fills its left columns further down, so they are read higher up.
+        let rows = sidebar::slots(&session, Category::Vehicles)
+            .count()
+            .div_ceil(2);
+        let bare_strip = 227 + 50 * rows as u32;
         let mut frame = vec![0; width as usize * height as usize * 4];
         sidebar::draw(
             &mut frame,
@@ -386,16 +392,17 @@ mod tests {
             Category::Vehicles,
             None,
         );
-        for (name, frame_index, x, y) in [
-            ("CREDITS.SHP", 0, x0, 0),
-            ("TOP.SHP", 0, x0, 16),
-            ("RADAR.SHP", 0, x0, 48),
-            ("TAB00.SHP", 0, x0 + 26, 197),
-            ("TAB01.SHP", 0, x0 + 55, 197),
-            ("TAB02.SHP", 0, x0 + 84, 197),
-            ("TAB03.SHP", 1, x0 + 113, 197),
-            ("SIDE2.SHP", 0, x0, 427),
-            ("SIDE3.SHP", 0, x0, 774),
+        for (name, frame_index, x, y, columns) in [
+            ("CREDITS.SHP", 0, x0, 0, 0..168),
+            ("TOP.SHP", 0, x0, 16, 0..168),
+            ("RADAR.SHP", 0, x0, 48, 0..168),
+            ("TAB00.SHP", 0, x0 + 26, 197, 0..168),
+            ("TAB01.SHP", 0, x0 + 55, 197, 0..168),
+            ("TAB02.SHP", 0, x0 + 84, 197, 0..168),
+            ("TAB03.SHP", 1, x0 + 113, 197, 0..168),
+            ("SIDE2.SHP", 0, x0, 427, 0..22),
+            ("SIDE2.SHP", 0, x0, bare_strip, 22..168),
+            ("SIDE3.SHP", 0, x0, 774, 0..168),
         ] {
             let shp = source(name);
             let indices = shp.decode_frame_canvas(frame_index).unwrap();
@@ -406,7 +413,10 @@ mod tests {
                     p as u32 / u32::from(shp.width),
                 );
                 // Credit glyphs overlay the source strip.
-                if index == 0 || (name == "CREDITS.SHP" && (4..15).contains(&dy)) {
+                if index == 0
+                    || !columns.contains(&dx)
+                    || (name == "CREDITS.SHP" && (4..15).contains(&dy))
+                {
                     continue;
                 }
                 let at = (((y + dy) * width + x + dx) * 4) as usize;

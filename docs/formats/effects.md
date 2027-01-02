@@ -982,8 +982,10 @@ normal weapon timer restarts after each release. Only the second shot
 on the same target can bypass it. Each slot starts its own regeneration
 timer on release. With the target nine cells away, the naval launches
 now occur at ticks 1, 2, 81 and 82, and the single launches at 1 and 401.
-These are engine measurements. The exact gap and start of regeneration
-still need independent calibration.
+These are engine measurements. Since #1850 a new match puts 20 ticks between
+the two, as [the spawn interval](rules.md#spawned-missiles) says, so they occur
+at ticks 1, 21, 81 and 101. The start of regeneration still needs independent
+calibration.
 
 If evacuation ends an attack, the launcher drops the reserved second
 release even when another order names the same building (#1597). In
