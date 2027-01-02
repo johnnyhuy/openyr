@@ -7259,6 +7259,15 @@ target = "yr-app --lib"
 test = "satellite_activation_and_deactivation_sounds_follow_owner_uplink"
 
 [[scenario]]
+scope = "Owned base hits draw shrinking radar alerts, including lethal hits. Nearby and opposing hits do not replace the history. Space visits the recent locations without changing commands, selection or save bytes. Original alert presentation not compared"
+state = "approximate"
+issue = 1922
+evidence = "docs/formats/radar.md"
+groups = ["rendering", "save-load"]
+target = "yr-app --bin openyr"
+test = "base_attack_flashes_radar_and_space_revisits_distinct_local_hits"
+
+[[scenario]]
 scope = "A powered Gap Generator hides explored and SpySat ground from rivals, obeys the 127-cell ceiling and drops on low power or Force Shield blackout. Original game not compared"
 state = "approximate"
 issue = 1848

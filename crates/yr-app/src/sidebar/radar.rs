@@ -6,7 +6,9 @@ use std::collections::BTreeSet;
 use yr_assets::{AssetFs, Theater};
 use yr_formats::{IniFile, MapFile, TileSetError, TileSetIndex};
 use yr_rules::Rules;
-use yr_sim::{CellKnowledge, Sim, OWNER_PLAYER};
+use yr_sim::{CellKnowledge, Event, Sim, OWNER_PLAYER};
+
+mod alerts;
 
 const LAST_FRAME: u8 = 32;
 const FRAME_TICKS: u64 = 2;
@@ -187,6 +189,7 @@ pub struct Radar {
     providers: BTreeSet<String>,
     hidden: BTreeSet<String>,
     clock: Clock,
+    alerts: alerts::Alerts,
     colors: [[u8; 3]; 4],
 }
 
@@ -222,6 +225,7 @@ impl Radar {
                 .collect(),
             colors,
             clock: Clock::default(),
+            alerts: alerts::Alerts::new(&rules.globals.base_radar_event),
         })
     }
 
@@ -241,12 +245,19 @@ impl Radar {
             })
     }
 
-    pub(crate) fn update(&mut self, sim: &Sim, kinds: &[String]) {
+    pub(crate) fn update(&mut self, sim: &Sim, kinds: &[String], events: &[Event]) {
         self.clock.observe(sim.tick(), self.available(sim, kinds));
+        self.alerts.observe(sim, events);
     }
 
     pub(crate) fn reset(&mut self, sim: &Sim, kinds: &[String]) {
         self.clock.reset(sim.tick(), self.available(sim, kinds));
+        self.alerts.clear();
+    }
+
+    /// Cycle through recent owned base attacks for the world camera.
+    pub fn next_base_attack(&mut self) -> Option<(f32, f32)> {
+        self.alerts.next()
     }
 
     pub(crate) fn enabled(&self) -> bool {
@@ -413,6 +424,9 @@ impl Radar {
                 self.object_color(u.owner),
             );
         }
+        self.alerts.draw(canvas, rect, session.sim.tick(), |cell| {
+            self.point(rect, cell)
+        });
     }
 
     /// World camera corners in cell space. Paints only the visible part of

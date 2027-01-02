@@ -926,11 +926,26 @@ impl LandRules {
     }
 }
 
+/// The base-attacked entries in the six-element radar event lists.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BaseRadarEventRules {
+    pub suppression_distance: Option<i64>,
+    pub visibility: Option<i64>,
+    pub duration: Option<i64>,
+    pub min_radius: Option<i64>,
+    pub speed: Option<Decimal>,
+    pub rotation_speed: Option<Decimal>,
+    pub color_speed: Option<Decimal>,
+    pub combat_flash_time: Option<i64>,
+    pub flash_frame_time: Option<i64>,
+}
+
 /// Game-wide tuning from the general, combat and audiovisual sections.
 /// `None` means the retail file does not specify it (engine default,
 /// deliberately not guessed here).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Globals {
+    pub base_radar_event: BaseRadarEventRules,
     pub land: LandRules,
     pub condition_red: Option<Decimal>,
     pub occupy_damage_multiplier: Option<Decimal>,
@@ -2162,7 +2177,25 @@ fn load_globals(rules: &IniFile) -> Globals {
     let int = |s: Option<&IniSection>, k: &str| s.and_then(|x| x.get_i64(k));
     let boolean = |s: Option<&IniSection>, k: &str| s.and_then(|x| x.get_bool(k));
     let ints = |s, k: &str| list(s, k).iter().map_while(|v| v.parse().ok()).collect();
+    let base_event_entry = |key| {
+        // ModEnc lists Base Attacked fourth. Reject short or extra lists.
+        let mut values = g?.get(key)?.split(',');
+        let base = values.nth(3)?.trim().parse().ok();
+        values.nth(1)?;
+        (values.next().is_none()).then_some(base).flatten()
+    };
     Globals {
+        base_radar_event: BaseRadarEventRules {
+            suppression_distance: base_event_entry("RadarEventSuppressionDistances"),
+            visibility: base_event_entry("RadarEventVisibilityDurations"),
+            duration: base_event_entry("RadarEventDurations"),
+            min_radius: int(g, "RadarEventMinRadius"),
+            speed: dec(g, "RadarEventSpeed"),
+            rotation_speed: dec(g, "RadarEventRotationSpeed"),
+            color_speed: dec(g, "RadarEventColorSpeed"),
+            combat_flash_time: int(g, "RadarCombatFlashTime"),
+            flash_frame_time: int(g, "FlashFrameTime"),
+        },
         land: LandRules::load(rules),
         occupy_damage_multiplier: dec(c, "OccupyDamageMultiplier"),
         occupy_rof_multiplier: dec(c, "OccupyROFMultiplier"),

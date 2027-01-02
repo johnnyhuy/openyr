@@ -261,6 +261,9 @@ impl App {
             KeyCode::Escape if !repeat => {
                 self.escape_command_or_pause();
             }
+            KeyCode::Space if !repeat && !self.shift && !self.control => {
+                self.jump_to_base_attack();
+            }
             KeyCode::Equal => self.zoom_camera_at(now, self.view.zoom * 1.2),
             KeyCode::Minus => self.zoom_camera_at(now, self.view.zoom / 1.2),
             key if !repeat
