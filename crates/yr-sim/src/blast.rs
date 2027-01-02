@@ -273,7 +273,8 @@ impl Sim {
                 && !covered(b.id)
             {
                 let damage = profile.damage_at(centre, nearest_cell(b, centre), b.armor);
-                Self::hit_building(&mut self.events, b, damage, origin);
+                self.radiation
+                    .hit_building(&mut self.events, b, damage, origin);
             }
         }
         if let Some(origin) = origin {

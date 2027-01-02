@@ -125,6 +125,13 @@ pub struct TechnoType {
     /// `ImmuneToPsionicWeapons=`: takes no damage from a warhead with
     /// `PsychicDamage=yes`. Without it `ImmuneToPsionics=` decides.
     pub immune_to_psionic_weapons: bool,
+    /// `ImmuneToRadiation=`: takes no damage from `Radiation=yes` warheads or
+    /// radiation sites.
+    pub immune_to_radiation: bool,
+    /// `Fearless=`: infantry ignores fear/prone animation transitions.
+    pub fearless: bool,
+    /// `SelfHealing=`: heals 1 HP every `RepairRate` minutes regardless of rank.
+    pub self_healing: bool,
     /// `TypeImmune=`: takes no damage from its own type on its own side.
     pub type_immune: bool,
     /// `UndeployDelay=`: frames before it packs up on its own.
@@ -452,8 +459,10 @@ pub struct WeaponType {
     pub suicide: Option<bool>,
     /// `FireInTransport=`: whether a passenger may fire this from an open-topped transport.
     pub fire_in_transport: Option<bool>,
-    /// `RadLevel=`: radiation left by this weapon. Parsed, not yet simulated.
+    /// `RadLevel=`: radiation left by this weapon.
     pub rad_level: Option<i64>,
+    /// `FireOnce=`: weapon fires once per command/deployment instead of repeating.
+    pub fire_once: Option<bool>,
     /// `InfiniteMindControl=`: takes victims past its number and pays for it.
     pub infinite_mind_control: bool,
     /// `AreaFire=`: goes off where the shooter stands.
@@ -518,6 +527,8 @@ pub struct WarheadType {
     /// Multiplier per armor type, `Verses=` order. `None` = not specified.
     pub verses: Option<[Decimal; 11]>,
     pub cell_spread: Option<Decimal>,
+    /// `CellInset=`: cells inside `CellSpread` for AI auto-deploy (unused in stock YR).
+    pub cell_inset: Option<i64>,
     pub percent_at_max: Option<Decimal>,
     pub affects_allies: Option<bool>,
     pub bullets: Option<bool>,
@@ -525,6 +536,8 @@ pub struct WarheadType {
     pub temporal: Option<bool>,
     /// `PsychicDamage=`.
     pub psychic_damage: bool,
+    /// `Radiation=`: warhead damage is ignored by `ImmuneToRadiation=yes` types.
+    pub radiation: bool,
     pub wall: Option<bool>,
     /// `Wood=`: warhead can hurt terrain objects and wooden walls.
     pub wood: Option<bool>,
@@ -961,8 +974,18 @@ pub struct Globals {
     /// `[ColorAdd]` RGB565 entries in first-seen key order. Invalid entries
     /// stay `None` so later indices keep their slot.
     pub color_add: Vec<Option<[u8; 3]>>,
+    /// `[Radiation]` site lifetime, application, decay, tint and warhead settings.
+    pub rad_duration_multiple: Option<i64>,
+    pub rad_application_delay: Option<i64>,
+    pub rad_level_max: Option<i64>,
+    pub rad_level_delay: Option<i64>,
+    pub rad_light_delay: Option<i64>,
+    pub rad_level_factor: Option<Decimal>,
+    pub rad_light_factor: Option<Decimal>,
+    pub rad_tint_factor: Option<Decimal>,
     /// `[Radiation] RadColor` as RGB.
     pub rad_color: Option<[u8; 3]>,
+    pub rad_site_warhead: Option<String>,
     /// `[AudioVisual] ChronoBeamColor` as RGB.
     pub chrono_beam_color: Option<[u8; 3]>,
     /// Generic `Prerequisite=` tokens and the buildings that satisfy them,
@@ -1089,8 +1112,11 @@ impl Rules {
 
         out.resolve_missiles(rules, &refs[..firing], cancelled)?;
 
-        // Warheads: the [Warheads] list, then any referenced by weapons.
+        // Warheads: the [Warheads] list, then any referenced by weapons or [Radiation].
         let mut warhead_ids = type_list(rules, "Warheads", &mut out.issues);
+        if let Some(rad_wh) = reference(rules.section("Radiation"), "RadSiteWarhead") {
+            warhead_ids.push(rad_wh);
+        }
         warhead_ids.extend(out.weapons.iter().filter_map(|w| w.warhead.clone()));
         warhead_ids.extend(
             out.weapons
@@ -1233,6 +1259,25 @@ impl Rules {
 
     pub fn unique_source(&self, source: u64) -> bool {
         self.weapon_for_source(source).is_some()
+    }
+
+    /// Presentation source ID for `[Radiation] RadSiteWarhead`, distinct from
+    /// every weapon source ID.
+    pub fn rad_site_source_id(&self) -> Option<u64> {
+        let id = self.globals.rad_site_warhead.as_deref()?;
+        if !self.warheads.get(id).is_some_and(|w| w.defined) {
+            return None;
+        }
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        for byte in b"RADSITE\0" {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        for byte in id.bytes() {
+            hash ^= u64::from(byte.to_ascii_uppercase());
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        (!self.unique_source(hash)).then_some(hash)
     }
 
     /// Look a techno up in any of the four registries.
@@ -1511,6 +1556,9 @@ fn load_techno(
         immune_to_psionic_weapons: (sec.and_then(|s| s.get_bool("ImmuneToPsionicWeapons")))
             .or_else(|| sec?.get_bool("ImmuneToPsionics"))
             .unwrap_or(kind == TechnoKind::Building),
+        immune_to_radiation: sec.and_then(|s| s.get_bool("ImmuneToRadiation")) == Some(true),
+        fearless: sec.and_then(|s| s.get_bool("Fearless")) == Some(true),
+        self_healing: sec.and_then(|s| s.get_bool("SelfHealing")) == Some(true),
         type_immune: sec.and_then(|s| s.get_bool("TypeImmune")) == Some(true),
         undeploy_delay: int(sec, "UndeployDelay"),
         armor: armor.flatten(),
@@ -1767,6 +1815,7 @@ fn load_weapon(rules: &IniFile, id: &str) -> WeaponType {
         suicide: sec.and_then(|s| s.get_bool("Suicide")),
         fire_in_transport: sec.and_then(|s| s.get_bool("FireInTransport")),
         rad_level: int(sec, "RadLevel"),
+        fire_once: sec.and_then(|s| s.get_bool("FireOnce")),
         area_fire: sec.and_then(|s| s.get_bool("AreaFire")) == Some(true),
         limbo_launch: sec.and_then(|s| s.get_bool("LimboLaunch")) == Some(true),
         never_use: sec.and_then(|s| s.get_bool("NeverUse")) == Some(true),
@@ -1819,12 +1868,14 @@ fn load_warhead(rules: &IniFile, id: &str, issues: &mut Vec<Issue>) -> WarheadTy
         defined: sec.is_some(),
         verses,
         cell_spread: dec(sec, "CellSpread"),
+        cell_inset: int(sec, "CellInset"),
         percent_at_max: dec(sec, "PercentAtMax"),
         affects_allies: sec.and_then(|s| s.get_bool("AffectsAllies")),
         bullets: sec.and_then(|s| s.get_bool("Bullets")),
         mind_control: sec.and_then(|s| s.get_bool("MindControl")),
         temporal: sec.and_then(|s| s.get_bool("Temporal")),
         psychic_damage: sec.and_then(|s| s.get_bool("PsychicDamage")) == Some(true),
+        radiation: sec.and_then(|s| s.get_bool("Radiation")) == Some(true),
         wall: sec.and_then(|s| s.get_bool("Wall")),
         wood: sec.and_then(|s| s.get_bool("Wood")),
         wall_absolute_destroyer: sec.and_then(|s| s.get_bool("WallAbsoluteDestroyer")),
@@ -2051,7 +2102,16 @@ fn load_globals(rules: &IniFile) -> Globals {
         force_shield_play_fade_sound_time: int(g, "ForceShieldPlayFadeSoundTime"),
         force_shield_color: int(rules.section("AudioVisual"), "ForceShieldColor"),
         color_add: load_color_add(rules),
+        rad_duration_multiple: int(rules.section("Radiation"), "RadDurationMultiple"),
+        rad_application_delay: int(rules.section("Radiation"), "RadApplicationDelay"),
+        rad_level_max: int(rules.section("Radiation"), "RadLevelMax"),
+        rad_level_delay: int(rules.section("Radiation"), "RadLevelDelay"),
+        rad_light_delay: int(rules.section("Radiation"), "RadLightDelay"),
+        rad_level_factor: dec(rules.section("Radiation"), "RadLevelFactor"),
+        rad_light_factor: dec(rules.section("Radiation"), "RadLightFactor"),
+        rad_tint_factor: dec(rules.section("Radiation"), "RadTintFactor"),
         rad_color: rgb(rules.section("Radiation"), "RadColor"),
+        rad_site_warhead: reference(rules.section("Radiation"), "RadSiteWarhead"),
         chrono_beam_color: rgb(rules.section("AudioVisual"), "ChronoBeamColor"),
         prerequisite_proc_alternates: list(g, "PrerequisiteProcAlternate"),
         prerequisite_groups: PREREQUISITE_GROUPS
@@ -3359,5 +3419,74 @@ BuildLimit=99999999999999999999999999
             Some(false)
         );
         assert_eq!(rules.projectiles.get("P3").unwrap().subject_to_walls, None);
+    }
+
+    #[test]
+    fn radiation_section_and_desolator_flags_parse_as_written() {
+        let rules = Rules::load(
+            &IniFile::parse(
+                "[Radiation]\n\
+                 RadDurationMultiple=2\n\
+                 RadApplicationDelay=12\n\
+                 RadLevelMax=400\n\
+                 RadLevelDelay=60\n\
+                 RadLightDelay=80\n\
+                 RadLevelFactor=0.25\n\
+                 RadLightFactor=0.15\n\
+                 RadTintFactor=0.9\n\
+                 RadColor=10,200,30\n\
+                 RadSiteWarhead=FalloutWH\n\
+                 [Warheads]\n0=FalloutWH\n1=BeamWH\n\
+                 [InfantryTypes]\n0=HAZMAT\n1=GRUNT\n\
+                 [HAZMAT]\n\
+                 Primary=Ray\nSecondary=Pulse\n\
+                 Deployer=yes\nDeployFire=yes\n\
+                 ImmuneToRadiation=yes\nFearless=yes\nSelfHealing=yes\n\
+                 [GRUNT]\nPrimary=Ray\n\
+                 [Ray]\nDamage=50\nROF=20\nRange=5\nWarhead=BeamWH\nIsRadBeam=yes\n\
+                 [Pulse]\nDamage=1\nROF=40\nRange=3\nAreaFire=yes\nFireOnce=no\nRadLevel=300\nWarhead=FalloutWH\n\
+                 [FalloutWH]\nRadiation=yes\nCellSpread=6\nCellInset=2\n\
+                 Verses=100%,100%,100%,50%,10%,10%,0%,0%,0%,100%,100%\n\
+                 [BeamWH]\nRadiation=yes\n",
+            ),
+            &IniFile::parse(
+                "[HAZMAT]\nSequence=HazSeq\n\
+                 [HazSeq]\nDeploy=10,4,0\nDeployed=14,1,0\nDeployedFire=15,3,0\nUndeploy=0,1,1\n",
+            ),
+        );
+        let g = &rules.globals;
+        assert_eq!(g.rad_duration_multiple, Some(2));
+        assert_eq!(g.rad_application_delay, Some(12));
+        assert_eq!(g.rad_level_max, Some(400));
+        assert_eq!(g.rad_level_delay, Some(60));
+        assert_eq!(g.rad_light_delay, Some(80));
+        assert_eq!(g.rad_level_factor, Decimal::parse("0.25"));
+        assert_eq!(g.rad_light_factor, Decimal::parse("0.15"));
+        assert_eq!(g.rad_tint_factor, Decimal::parse("0.9"));
+        assert_eq!(g.rad_color, Some([10, 200, 30]));
+        assert_eq!(g.rad_site_warhead.as_deref(), Some("FalloutWH"));
+        assert!(rules.rad_site_source_id().is_some());
+
+        let haz = rules.techno("HAZMAT").unwrap();
+        assert!(haz.immune_to_radiation);
+        assert!(haz.fearless);
+        assert!(haz.self_healing);
+        assert_eq!(haz.firing_stance, None);
+        assert_eq!(haz.area_stance, Some((4, 1)));
+
+        let grunt = rules.techno("GRUNT").unwrap();
+        assert!(!grunt.immune_to_radiation);
+        assert!(!grunt.fearless);
+        assert!(!grunt.self_healing);
+
+        let pulse = rules.weapons.get("Pulse").unwrap();
+        assert_eq!(pulse.rad_level, Some(300));
+        assert!(pulse.area_fire);
+        assert_eq!(pulse.fire_once, Some(false));
+        assert_eq!(rules.weapons.get("Ray").unwrap().fire_once, None);
+
+        let wh = rules.warheads.get("FalloutWH").unwrap();
+        assert!(wh.radiation);
+        assert_eq!(wh.cell_inset, Some(2));
     }
 }

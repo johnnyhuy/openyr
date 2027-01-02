@@ -508,6 +508,7 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     sim.parasites.hash(&mut h);
     sim.walls.hash(&mut h);
     sim.fleet.hash(&mut h);
+    sim.radiation.hash(&mut h);
     h.finish()
 }
 

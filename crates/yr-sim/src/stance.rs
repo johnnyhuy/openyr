@@ -16,6 +16,10 @@ pub struct FiringStance {
     /// the soldier packs up on its own after this many ticks.
     #[serde(default, skip_serializing_if = "crate::force_shield::is_zero_u16")]
     hold: u16,
+    /// Repeating `AreaFire=yes` with `FireOnce=no` (e.g. Desolator): pulses
+    /// on its weapon ROF while deployed until ordered to undeploy.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    area_repeat: bool,
 }
 
 impl FiringStance {
@@ -29,11 +33,12 @@ impl FiringStance {
             pack_ticks,
             weapon,
             hold: 0,
+            area_repeat: false,
         };
         spec.valid().then_some(spec)
     }
 
-    /// The stance of a weapon that goes off around the soldier.
+    /// The stance of a weapon that goes off once around the soldier.
     pub(crate) fn area(
         rules: &yr_rules::Rules,
         t: &yr_rules::TechnoType,
@@ -46,6 +51,25 @@ impl FiringStance {
             pack_ticks,
             weapon: WeaponSpec::from_rules(rules, t.secondary.as_deref()?)?,
             hold: u16::try_from(t.undeploy_delay?).ok().filter(|&n| n > 0)?,
+            area_repeat: false,
+        };
+        spec.valid().then_some(spec)
+    }
+
+    /// The stance of a weapon that pulses repeatedly around the deployed soldier.
+    pub(crate) fn area_repeat(
+        rules: &yr_rules::Rules,
+        t: &yr_rules::TechnoType,
+        kind: u16,
+    ) -> Option<Self> {
+        let (deploy_ticks, pack_ticks) = t.area_stance?;
+        let spec = Self {
+            kind,
+            deploy_ticks,
+            pack_ticks,
+            weapon: WeaponSpec::from_rules(rules, t.secondary.as_deref()?)?,
+            hold: 0,
+            area_repeat: true,
         };
         spec.valid().then_some(spec)
     }
@@ -54,8 +78,16 @@ impl FiringStance {
         self.hold > 0
     }
 
+    pub(crate) fn is_area_repeat(&self) -> bool {
+        self.area_repeat
+    }
+
     pub(crate) fn valid_area(&self, kind: u16) -> bool {
-        self.kind == kind && self.goes_off() && self.valid()
+        self.kind == kind && self.goes_off() && !self.area_repeat && self.valid()
+    }
+
+    pub(crate) fn valid_area_repeat(&self, kind: u16) -> bool {
+        self.kind == kind && self.area_repeat && self.hold == 0 && self.valid()
     }
 
     pub(crate) fn weapon(&self) -> WeaponSpec {
@@ -71,11 +103,15 @@ impl FiringStance {
     pub(crate) fn hash_area(&self, h: &mut Hasher) {
         self.hash(h);
         h.write_u64(self.hold.into());
+        if self.area_repeat {
+            h.write_u64(u64::from_be_bytes(*b"AREARAD1"));
+        }
     }
 
     fn valid(&self) -> bool {
         self.deploy_ticks > 0
             && self.pack_ticks > 0
+            && !(self.area_repeat && self.hold > 0)
             && self.weapon.range > Fix::ZERO
             && self.weapon.damage > 0
             && self.weapon.rof_ticks > 0
@@ -103,7 +139,8 @@ pub(super) struct Position {
 
 impl Position {
     pub(super) fn weapon(&self) -> Option<WeaponSpec> {
-        (self.phase == InfantryPhase::Deployed && !self.spec.goes_off()).then_some(self.spec.weapon)
+        (self.phase == InfantryPhase::Deployed && !self.spec.goes_off() && !self.spec.area_repeat)
+            .then_some(self.spec.weapon)
     }
 
     pub(super) fn valid(&self, u: &Unit) -> bool {
@@ -116,7 +153,7 @@ impl Position {
             && match self.phase {
                 InfantryPhase::Deploying(t) => t < self.spec.deploy_ticks && u.attack.is_none(),
                 InfantryPhase::Packing(t) => t < self.spec.pack_ticks && u.attack.is_none(),
-                InfantryPhase::Deployed => true,
+                InfantryPhase::Deployed => !self.spec.area_repeat || u.attack.is_none(),
             }
             && if self.spec.goes_off() && self.phase == InfantryPhase::Deployed {
                 self.held < self.spec.hold && u.attack.is_none()
@@ -137,6 +174,9 @@ impl Position {
             h.write_u64(u64::from_be_bytes(*b"AREAWAVE"));
             h.write_u64(self.spec.hold.into());
             h.write_u64(self.held.into());
+        }
+        if self.spec.area_repeat {
+            h.write_u64(u64::from_be_bytes(*b"AREARAD1"));
         }
     }
 }
@@ -184,6 +224,12 @@ impl Unit {
     pub(crate) fn goes_off_now(&self) -> bool {
         (self.stance.as_ref())
             .is_some_and(|p| p.spec.goes_off() && p.phase == InfantryPhase::Deployed && p.held == 0)
+    }
+
+    /// The deployed repeating area weapon, while the soldier stands deployed.
+    pub(crate) fn deployed_area_repeat(&self) -> Option<WeaponSpec> {
+        let p = self.stance.as_ref()?;
+        (p.spec.area_repeat && p.phase == InfantryPhase::Deployed).then_some(p.spec.weapon)
     }
 
     /// True when the soldier starts to pack up without an order.
@@ -248,7 +294,8 @@ impl Sim {
             return;
         };
         if u.stance_order(spec) != Some(Command::SetStance { id, stance })
-            || (spec.goes_off() && self.area_stance(spec.kind) != Some(spec))
+            || ((spec.goes_off() || spec.is_area_repeat())
+                && self.area_stance(spec.kind) != Some(spec))
         {
             return;
         }

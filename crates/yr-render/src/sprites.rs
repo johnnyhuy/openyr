@@ -677,9 +677,7 @@ impl SpriteBank {
     }
 
     fn fired_warhead(&self, source: u64) -> Option<&yr_formats::IniSection> {
-        let (weapon, elite) = self.rules.weapon_for_source(source)?;
-        let warhead = weapon.impact_warhead_for(elite)?;
-        self.rules_ini.section(warhead)
+        fired_warhead_section(&self.rules, &self.rules_ini, source)
     }
 
     /// Resolve supported death selectors from the actual lethal weapon.
@@ -1570,6 +1568,22 @@ impl SpriteBank {
     }
 }
 
+fn fired_warhead_section<'a>(
+    rules: &yr_rules::Rules,
+    rules_ini: &'a IniFile,
+    source: u64,
+) -> Option<&'a yr_formats::IniSection> {
+    if let Some((weapon, elite)) = rules.weapon_for_source(source) {
+        let warhead = weapon.impact_warhead_for(elite)?;
+        return rules_ini.section(warhead);
+    }
+    if rules.rad_site_source_id() == Some(source) {
+        let warhead = rules.globals.rad_site_warhead.as_deref()?;
+        return rules_ini.section(warhead);
+    }
+    None
+}
+
 /// Screen octant (0 = up, clockwise) of a sim facing. Sim facing 0 is
 /// cell -y, which projects to screen up-right; the cell direction is
 /// projected through the iso transform before quantising.
@@ -2044,6 +2058,17 @@ mod tests {
                 assert!(bank.get_infantry_death(kind, 7, 0, [0; 3], 0).is_none());
             }
         }
+        let rad_source = bank.rules.rad_site_source_id().unwrap();
+        for kind in ["E1", "GGI", "SHK"] {
+            assert_eq!(bank.infantry_death_sequence(kind, rad_source), Some(7));
+        }
+        for kind in ["DOG", "COW", "MTNK", "SHAD", "GAPOWR", "MISSING"] {
+            assert_eq!(
+                bank.infantry_death_sequence(kind, rad_source),
+                None,
+                "{kind}"
+            );
+        }
         let first = bank
             .get_infantry_death("E1", 7, 0, [255, 0, 0], 0)
             .unwrap()
@@ -2064,6 +2089,20 @@ mod tests {
             assert!(bank.get_infantry_death("E1", 7, 0, [0; 3], 0).is_none());
             assert!(bank.get_infantry_death("E1", 1, 0, [0; 3], 0).is_some());
         }
+    }
+
+    #[test]
+    fn rad_site_warhead_source_resolves_melt_death_for_humans_only() {
+        let rules_ini = IniFile::parse(
+            "[Radiation]\nRadSiteWarhead=FalloutWH\n\
+             [Warheads]\n0=FalloutWH\n\
+             [FalloutWH]\nInfDeath=7\nRadiation=yes\n",
+        );
+        let rules = yr_rules::Rules::load(&rules_ini, &IniFile::parse(""));
+        let source = rules.rad_site_source_id().unwrap();
+        let section = fired_warhead_section(&rules, &rules_ini, source).unwrap();
+        assert_eq!(section.get("InfDeath"), Some("7"));
+        assert!(fired_warhead_section(&rules, &rules_ini, source ^ 1).is_none());
     }
 
     #[test]

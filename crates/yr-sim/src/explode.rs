@@ -139,6 +139,7 @@ impl Sim {
             if let Some(&(hit, damage)) = self.walls.deaths.get(&q.kind) {
                 self.blast_walls(profile, (q.x, q.y), hit, damage);
             }
+            self.radiate_from_death(q.kind, (q.x, q.y));
         }
         self.reap_dead();
     }

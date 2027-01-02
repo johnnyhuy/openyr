@@ -202,13 +202,26 @@ impl Sim {
     /// timer in the save.
     pub(crate) fn rank_heal_phase(&mut self) {
         let table = &self.veterancy;
-        let period = table.bonuses.as_ref().map_or(0, |b| b.heal_ticks);
-        if period == 0 || !(self.tick + 1).is_multiple_of(period.into()) {
+        let rank_period = table.bonuses.as_ref().map_or(0, |b| b.heal_ticks);
+        let innate_period = self.radiation.heal_ticks();
+        let rank_due = rank_period > 0 && (self.tick + 1).is_multiple_of(rank_period.into());
+        let innate_due = innate_period > 0 && (self.tick + 1).is_multiple_of(innate_period.into());
+        if !rank_due && !innate_due {
             return;
         }
         for u in &mut self.units {
-            if (1..u.max_hp).contains(&u.hp) && table.with(u, SELF_HEAL).is_some() {
+            if !(1..u.max_hp).contains(&u.hp) {
+                continue;
+            }
+            let by_rank = rank_due && table.with(u, SELF_HEAL).is_some();
+            let by_type = innate_due && self.radiation.self_heals(u.kind);
+            if by_rank || by_type {
                 u.hp = (u.hp + HEALED).min(u.max_hp);
+            }
+        }
+        for b in &mut self.buildings {
+            if innate_due && (1..b.max_hp).contains(&b.hp) && self.radiation.self_heals(b.kind) {
+                b.hp = (b.hp + HEALED).min(b.max_hp);
             }
         }
     }

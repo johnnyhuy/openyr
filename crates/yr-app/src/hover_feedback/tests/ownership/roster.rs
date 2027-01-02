@@ -9,6 +9,7 @@ mod minds;
 mod naval;
 mod parasites;
 mod passing;
+mod radiation;
 mod support;
 mod vision;
 mod walls;
