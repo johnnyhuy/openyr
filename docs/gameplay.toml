@@ -9975,6 +9975,24 @@ target = "yr-sim --lib"
 test = "a_captured_building_is_lost_to_its_owner_and_scored_by_the_taker"
 
 [[scenario]]
+scope = "Planes on a captured airfield and vehicles on a captured depot count with the building"
+state = "implemented"
+issue = 1923
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "capturing_an_airfield_counts_the_docked_plane_as_captured"
+
+[[scenario]]
+scope = "A drone that dies inside a hull counts for the player whose Iron Curtain or sonic wave killed it"
+state = "implemented"
+issue = 1923
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "an_iron_curtain_kill_of_a_parasite_inside_a_covered_hull_is_counted"
+
+[[scenario]]
 scope = "A plane that is shot down counts once when it hits the ground, also when its killer is gone"
 state = "implemented"
 issue = 1923
@@ -10018,6 +10036,15 @@ evidence = "docs/formats/save.md"
 groups = ["save-load"]
 target = "yr-sim --lib"
 test = "a_save_with_an_impossible_table_is_refused"
+
+[[scenario]]
+scope = "A save whose score table names a side that does not exist is refused"
+state = "implemented"
+issue = 1923
+evidence = "docs/formats/save.md"
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_save_with_an_unknown_side_id_is_refused"
 
 [[scenario]]
 scope = "A restart or reload keeps the counts of a match, or their absence"

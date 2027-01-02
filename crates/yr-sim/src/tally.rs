@@ -12,6 +12,12 @@ use yr_rules::{Rules, TechnoKind};
 const BAIL_POINTS: i64 = 5;
 /// The largest total a save may hold.
 const MOST: i64 = 1 << 53;
+/// The player, two computers and the neutral side between them.
+const SIDES: u8 = 4;
+
+fn plays(side: u8) -> bool {
+    side < SIDES && side != OWNER_NEUTRAL
+}
 
 /// Units and buildings, counted apart.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -184,7 +190,7 @@ impl Sim {
         }
     }
 
-    fn count_kill_by(&mut self, side: u8, victim: u16) {
+    pub(crate) fn count_kill_by(&mut self, side: u8, victim: u16) {
         if let Some((t, worth, structure)) = self.entry(side, victim) {
             t.killed.add(structure);
             grow(&mut t.points, worth);
@@ -196,6 +202,26 @@ impl Sim {
         self.count_kill_by(to, kind);
         if let Some((t, _, structure)) = self.entry(from, kind) {
             t.lost.add(structure);
+        }
+    }
+
+    /// The units of `side`, for [`Self::count_taken`].
+    pub(crate) fn held_by(&self, side: u8) -> Vec<(u32, u16)> {
+        if self.scores.is_none() || side == OWNER_NEUTRAL {
+            return Vec::new();
+        }
+        (self.units.iter())
+            .filter(|u| u.owner == side)
+            .map(|u| (u.id, u.kind))
+            .collect()
+    }
+
+    /// A captured building takes what stands on it along.
+    pub(crate) fn count_taken(&mut self, before: &[(u32, u16)], from: u8, to: u8) {
+        for &(id, kind) in before {
+            if self.side_of(id) == Some(to) {
+                self.count_capture(from, to, kind);
+            }
         }
     }
 
@@ -288,7 +314,7 @@ impl Sim {
             "invalid score rules",
         )?;
         require(
-            !s.sides.contains_key(&OWNER_NEUTRAL)
+            s.sides.keys().all(|&side| plays(side))
                 && (s.sides.values())
                     .flat_map(|t| [t.earned, t.spent, t.points])
                     .all(|n| (0..=MOST).contains(&n)),
@@ -300,7 +326,7 @@ impl Sim {
         let shooters = self.shooters();
         require(
             s.gone.iter().all(|(&id, &side)| {
-                side != OWNER_NEUTRAL
+                plays(side)
                     && shooters.contains(&id)
                     && self.side_of(id).is_none()
                     && self.contained_units().all(|u| u.id != id)

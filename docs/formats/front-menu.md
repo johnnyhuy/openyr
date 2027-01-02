@@ -758,7 +758,8 @@ bars fit one row higher. OpenYR draws all three at y=116.
 The words come from the installed string table. `GUI:SkirmishScore` is the
 title. `GUI:Player`, `GUI:Kills`, `GUI:Losses`, `GUI:Built` and `GUI:Score`
 name the columns, which are also the only ones with a description
-(`STT:MPScoreLabel...`). `TXT_TIME_FORMAT_HOURS` and
+(`STT:MPScoreLabel...`). The table also has `GUI:Economy`, a column of the
+Tiberian Sun screen, but no description for it, so OpenYR leaves it out. `TXT_TIME_FORMAT_HOURS` and
 `TXT_TIME_FORMAT_NO_HOURS` format the length. `GUI:Continue` and
 `STT:MPScoreButtonContinue` belong to the button.
 
@@ -788,7 +789,8 @@ recorded outcome opens the score again.
 - The first bar shows the result. The string table has a label for a game
   number there, which a local match does not have.
 - Bars without a player are not drawn.
-- Restart and Quit are additions. The string table describes only Continue.
+- Restart and Quit are additions. Continue is the only button that the string
+  table describes for this screen.
 - The status line splits the counts of one row into units and buildings and
   adds money. It follows the pointer. Left, Right or a click choose the row,
   and a line in the player's colour marks it.

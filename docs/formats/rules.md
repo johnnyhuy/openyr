@@ -4863,9 +4863,10 @@ card.
 | The crew of a carrier that changes sides is lost | a loss for the crew's side |
 | Sold, ground up, deployed, packed or used up by an engineer's job | nothing |
 | A building is captured | a loss for the owner, a kill for the taker |
+| The planes and the vehicle parked on it change sides with it | the same for each |
 | A lethal hit, a crushed soldier or a parasite's victim | a kill for the side of whoever did it |
 | A plane is shot down | one kill and one loss when it hits the ground |
-| Soldiers under an Iron Curtain | kills for the side that fired it |
+| Soldiers under an Iron Curtain, and a drone inside a vehicle there or under a sonic wave | kills for the side that fired it |
 
 A kind with `Insignificant=yes` or `DontScore=yes` is never built, lost or
 killed. Neutral objects count for whoever destroys them, and the neutral side

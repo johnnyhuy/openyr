@@ -741,3 +741,48 @@ fn a_save_with_an_impossible_table_is_refused() {
         assert!(Sim::from_save_bytes(&changed).is_err(), "{to}");
     }
 }
+
+#[test]
+fn an_iron_curtain_kill_of_a_parasite_inside_a_covered_hull_is_counted() {
+    let mut w = World::new();
+    w.building(TOWER, E, 30, 30);
+    let vault = w.unit(VAULT, E, 15, 15);
+    let bug = w.unit(BUG, P, 16, 15);
+    w.attack(bug, vault);
+    w.until("infestation", |s| s.parasite_in(vault) == Some(bug));
+    w.until("recharge", |s| s.power_ready(E, Power::Curtain));
+    w.step(&[Command::FirePower {
+        owner: E,
+        power: Power::Curtain,
+        x: 15,
+        y: 15,
+    }]);
+    assert!(
+        !there(&w.sim, bug),
+        "the curtain destroys the hidden parasite"
+    );
+    assert_eq!(w.of(P).lost, n(1, 0), "its owner loses it");
+    assert_eq!(w.of(E).killed, n(1, 0), "the curtain side gets the kill");
+    assert_eq!(w.of(E).points, 12);
+}
+
+#[test]
+fn a_save_with_an_unknown_side_id_is_refused() {
+    let sim = busy();
+    let mut copy = sim.clone();
+    (copy.scores.as_mut().unwrap().sides).insert(200, Tally::default());
+    assert!(
+        copy.save_bytes().is_err(),
+        "a side id that no player can hold must not load"
+    );
+    let mut copy = sim.clone();
+    let scores = copy.scores.as_mut().unwrap();
+    assert!(!scores.gone.is_empty());
+    for side in scores.gone.values_mut() {
+        *side = 200;
+    }
+    assert!(
+        copy.save_bytes().is_err(),
+        "a gone shooter's side must be one a player can hold"
+    );
+}

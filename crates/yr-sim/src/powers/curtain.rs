@@ -81,7 +81,7 @@ impl Sim {
             .unwrap_or_default()
     }
 
-    pub(super) fn invoke_curtain(&mut self, cell: (u16, u16)) {
+    pub(super) fn invoke_curtain(&mut self, owner: u8, cell: (u16, u16)) {
         let Some(p) = &mut self.powers else { return };
         let Some(rule) = p.curtain else { return };
         let r = i32::from(rule.radius);
@@ -107,7 +107,9 @@ impl Sim {
         }
         // Whatever hides in a covered vehicle is destroyed.
         for id in covered {
-            self.cure(id);
+            if let Some(hidden) = self.cure(id) {
+                self.count_kill_by(owner, hidden);
+            }
         }
         self.reap_dead();
     }
