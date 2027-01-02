@@ -388,6 +388,7 @@ impl Sim {
                         self.engineers.income.insert(building, site.delay);
                     }
                     self.evacuate_support(building);
+                    self.on_bunker_owner_changed(building, OWNER_PLAYER);
                     self.events
                         .push(Event::BuildingCaptured { id: building, kind });
                 }

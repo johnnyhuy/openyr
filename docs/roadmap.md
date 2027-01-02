@@ -1239,8 +1239,20 @@ Johnny on 2026-10-31.
         [radiation and the Desolator](formats/rules.md#radiation-and-the-desolator-1853).
   - [ ] The Chrono Legionnaire (#1854), spies (#1855) and the Robot Tank
         (#1857).
-  - [ ] Passengers that fire from the Battle Fortress (#1856) and vehicles
-        parked in the Tank Bunker (#1859).
+  - [x] Passengers that fire from the Battle Fortress (#1856) and vehicles
+        parked in the Tank Bunker (#1859). Roster 11 adds `BFRT` for Allied
+        countries with `OpenTopped=yes`, independent passenger reloads,
+        `OpenToppedRangeBonus=2`, `OpenToppedDamageMultiplier=1.2`,
+        `OpenTransportWeapon`, `FireInTransport=no`, `OpenToppedAnim`,
+        `AlternateFLH0..4` and passenger veterancy/mind control. `NATBNK`
+        accepts eligible turreted ground vehicles with `BunkerWallsUpSound`/
+        `BunkerWallsDownSound`, front/back wall layering (`NATBNK_A`/`NATBNK_B`),
+        `BunkerDamageMultiplier=1.3`, `BunkerROFMultiplier=1.3`,
+        `BunkerWeaponRangeBonus=2` and `PenetratesBunker=yes` routing.
+        Original-game timing for `BunkerROFMultiplier`, Battle Fortress death
+        passenger survival and Chrono Legionnaire `OpenToppedWarpDistance`
+        remain open. See [open-topped transports](formats/rules.md#open-topped-transports-and-the-battle-fortress-1856)
+        and [Tank Bunkers](formats/rules.md#tank-bunkers-1859).
   - [ ] Shipyards and ships (#1850), aircraft and jumpjets (#1851). Roster 5
         adds water shipyards (`GAYARD`, `NAYARD`, `YAYARD`), the first ship
         per side (`DEST`, `SUB`, `BSUB`) with water placement, naval factory

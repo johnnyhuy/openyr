@@ -990,6 +990,8 @@ fn forged_elite_blast_is_refused_when_the_elite_warhead_has_no_area() {
         damage: 220,
         speed: Fix::ONE,
         stops_at_walls: false,
+        boost: crate::ShotBoost::None,
+        penetrates_bunker: false,
     });
     assert!(sim.save_bytes().is_err());
 }

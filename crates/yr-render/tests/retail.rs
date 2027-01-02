@@ -583,6 +583,7 @@ fn building_layers_match_retail_canvases() {
                         production,
                         unloading: None,
                         wind_up: None,
+                        bunker_walls: None,
                         damaged,
                         red_health: damaged,
                         powered: true,

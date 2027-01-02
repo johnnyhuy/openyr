@@ -218,6 +218,8 @@ impl Sim {
         if table.unpaid.contains(&victim) {
             return;
         }
+        let shooter = self.open_topped_trainee(shooter);
+        let table = &self.veterancy;
         let (kind, owner, experience) =
             if let Ok(i) = self.units.binary_search_by_key(&shooter, |u| u.id) {
                 let u = &mut self.units[i];

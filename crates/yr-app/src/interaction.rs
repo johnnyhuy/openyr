@@ -399,6 +399,9 @@ fn transport_action(
 ) -> Option<Action> {
     let sim = sight.sim;
     let host = sim.units().iter().find(|u| u.id == id)?;
+    if host.owner != OWNER_PLAYER {
+        return None;
+    }
     sim.transport_capacity(host)?;
     let mut action = Action::new(Kind::NoEnter);
     action.unit_target = Some(id);
@@ -681,7 +684,8 @@ fn frame_orders(
         if !attack_move && (selected.is_empty() || selected_building.is_some()) {
             let mut action = select();
             if selected_building == Some(b.id) {
-                if sim.can_evacuate(b) || sim.can_evacuate_support(b) {
+                if sim.can_evacuate(b) || sim.can_evacuate_support(b) || sim.can_evacuate_bunker(b)
+                {
                     action.select = None;
                     action.cursor = Kind::Evacuate;
                     action.commands.push(Command::Evacuate { building: b.id });
@@ -778,6 +782,30 @@ fn frame_orders(
                 action.building_target = Some(b.id);
                 action.commands = entrants;
                 return action;
+            }
+            if sim.is_tank_bunker(b.kind) {
+                let vehicles: Vec<&yr_sim::Unit> = sim
+                    .units()
+                    .iter()
+                    .filter(|u| {
+                        selected.contains(&u.id)
+                            && u.owner == OWNER_PLAYER
+                            && u.loco == yr_sim::terrain::Loco::Track
+                    })
+                    .collect();
+                if !vehicles.is_empty() {
+                    let mut action = Action::new(Kind::NoEnter);
+                    action.building_target = Some(b.id);
+                    if let Some(entrant) = vehicles.into_iter().find(|u| sim.can_enter_bunker(u, b))
+                    {
+                        action.cursor = Kind::Enter;
+                        action.commands.push(Command::EnterBuilding {
+                            id: entrant.id,
+                            building: b.id,
+                        });
+                    }
+                    return action;
+                }
             }
         }
         if !attack_move {

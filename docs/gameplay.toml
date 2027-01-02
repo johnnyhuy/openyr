@@ -8677,3 +8677,297 @@ evidence = "docs/formats/rules.md"
 groups = ["combat", "rendering", "audio", "save-load"]
 target = "yr-app --bin openyr"
 test = "retail_desolator_is_trained_by_iraq_fires_beam_deploys_radiates_heals_and_boards_ifv"
+
+[[scenario]]
+scope = "Open-topped transport passenger boards, reloads inside, fires with range and damage bonuses, earns rank in a carrier that cannot, and keeps its reload on exit across every-tick save/load. Original game not compared"
+state = "approximate"
+issue = 1856
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "passenger_boards_reloads_fires_promotes_and_exits_with_same_reload"
+
+[[scenario]]
+scope = "Battle Fortress keeps its own gun while passengers fire during movement, turns, explicit orders and Iron Curtain. Original game not compared"
+state = "approximate"
+issue = 1856
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement", "save-load"]
+target = "yr-sim --lib"
+test = "fortress_keeps_own_gun_and_passengers_fire_while_turning_driving_and_curtained"
+
+[[scenario]]
+scope = "Battle Fortress under Iron Curtain, mind control, grinder sale, destruction with five passengers and area blast shelter obeys transport and save invariants. Original game not compared"
+state = "approximate"
+issue = 1856
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "fortress_iron_curtain_mind_control_grinder_destruction_and_area_protection"
+
+[[scenario]]
+scope = "Every soldier archetype inside an open-topped transport uses its OpenTransportWeapon or normal weapon and FireInTransport=no weapons stay silent. Original game not compared"
+state = "approximate"
+issue = 1856
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "every_soldier_uses_its_own_weapon_and_fire_in_transport_no_stays_quiet"
+
+[[scenario]]
+scope = "Yuri mind-controls at extended open-topped range inside a Battle Fortress and survival or death on Fortress destruction handles his victim. Original game not compared"
+state = "approximate"
+issue = 1856
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "yuri_controls_at_extended_range_inside_fortress_and_death_handles_victim"
+
+[[scenario]]
+scope = "Walls block open-topped passenger shots and older matches without the open-topped table keep passengers silent. Original game not compared"
+state = "approximate"
+issue = 1856
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "walls_block_passenger_shots_and_older_matches_keep_open_topped_disabled"
+
+[[scenario]]
+scope = "Tank Bunker eligibility admits turreted combat ground vehicles and refuses Bunkerable=no, non-turreted, hover, weaponless, harvester, enemy and parasited vehicles. Original game not compared"
+state = "approximate"
+issue = 1859
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement"]
+target = "yr-sim --lib"
+test = "eligible_and_ineligible_vehicle_types_are_enforced"
+
+[[scenario]]
+scope = "Bunkered vehicle raises walls and fires with BunkerDamageMultiplier, BunkerROFMultiplier and BunkerWeaponRangeBonus across every-tick save/load. Original game not compared"
+state = "approximate"
+issue = 1859
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "bunkered_tank_raises_walls_and_fires_with_damage_rof_and_range_bonuses"
+
+[[scenario]]
+scope = "Non-penetrating hits on a bunkered tank hurt the Tank Bunker while PenetratesBunker=yes hits hurt the vehicle inside and hurt an empty bunker normally. Original game not compared"
+state = "approximate"
+issue = 1859
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "non_penetrating_hits_hurt_bunker_and_penetrating_hits_hurt_tank_inside"
+
+[[scenario]]
+scope = "Tank Bunker destruction, sale, capture and owner loss handle a reloading or aiming tank inside cleanly across every-tick save/load. Original game not compared"
+state = "approximate"
+issue = 1859
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "bunker_death_sale_capture_and_owner_loss_handle_reloading_and_aiming_tank"
+
+[[scenario]]
+scope = "Orders to a bunkered tank (stop, out-of-range attack, deploy refusal, guard, walls, move out) plus loaded transports, Ivan bombs and reverted mind-controlled tanks obey Tank Bunker rules. Original game not compared"
+state = "approximate"
+issue = 1859
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement", "save-load"]
+target = "yr-sim --lib"
+test = "orders_to_bunkered_tank_and_transport_bomb_mind_control_and_walls"
+
+[[scenario]]
+scope = "Older matches without the Tank Bunker table keep Tank Bunkers inert and omit the table from saves"
+state = "implemented"
+issue = 1859
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "older_matches_keep_tank_bunkers_inert_and_omit_table_from_save"
+
+[[scenario]]
+scope = "Tank Bunker wall clips rise to hold on LoopStart and lower in reverse across normal and damaged ranges"
+state = "implemented"
+issue = 1859
+groups = ["animation", "rendering"]
+target = "yr-render --lib"
+test = "bunker_wall_clips_rise_to_hold_and_lower_in_reverse"
+
+[[scenario]]
+scope = "Restarting a saved match preserves whether open-topped transports and Tank Bunkers are enabled"
+state = "implemented"
+issue = 1856
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_open_topped_and_tank_bunkers"
+
+[[scenario]]
+scope = "Installed Battle Fortress builds from Allied War Factory, renders BFRT.VXL, plays transport audio, carries and fires installed infantry and saves cleanly. Original game not compared"
+state = "approximate"
+issue = 1856
+evidence = "docs/formats/rules.md"
+groups = ["combat", "audio", "rendering", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_battle_fortress_builds_carries_and_fires_every_installed_soldier"
+
+[[scenario]]
+scope = "Installed Tank Bunker checks every installed vehicle, layers front and back wall art, plays wall up/down cues and saves cleanly. Original game not compared"
+state = "approximate"
+issue = 1859
+evidence = "docs/formats/rules.md"
+groups = ["combat", "audio", "rendering", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_tank_bunker_checks_every_vehicle_and_fights_from_inside"
+
+[[scenario]]
+scope = "Ground radiation around an occupied Tank Bunker hurts the tank beside it and neither the bunker nor the tank inside, which is hurt once it drives out. Original game not compared"
+state = "approximate"
+issue = 1859
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_tank_in_its_bunker_takes_no_radiation"
+
+[[scenario]]
+scope = "A vehicle that has driven into a Tank Bunker faces the bottom left of the screen. Original game not compared"
+state = "approximate"
+issue = 1859
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_vehicle_in_its_bunker_faces_the_bottom_left"
+
+[[scenario]]
+scope = "PenetratesBunker=yes shots and blasts reach the tank only if their warhead does something to the armour of the bunker, aimed at either of them. Original game not compared"
+state = "approximate"
+issue = 1859
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_penetrating_shot_has_to_hurt_the_bunker_to_reach_inside"
+
+[[scenario]]
+scope = "A blast with PenetratesBunker=yes beside a Tank Bunker reaches the vehicle inside only if its warhead does something to the armour of the bunker. Original game not compared"
+state = "approximate"
+issue = 1859
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_blast_beside_the_bunker_follows_the_same_rule"
+
+[[scenario]]
+scope = "A defence that aims at a tank in its bunker hurts the bunker, by the armour of the bunker. Original game not compared"
+state = "approximate"
+issue = 1859
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_defence_hurts_the_bunker_by_the_armour_of_the_bunker"
+
+[[scenario]]
+scope = "Weapons of less than a cell and a half can be aimed at a Tank Bunker and not at the vehicle inside. Original game not compared"
+state = "approximate"
+issue = 1859
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_fist_finds_nobody_in_a_bunker"
+
+[[scenario]]
+scope = "Whoever can control buildings takes the vehicle in a loaded Tank Bunker, which stays until it is sent away, and the bunker only when it is empty. Original game not compared"
+state = "approximate"
+issue = 1859
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "mind_control_takes_the_vehicle_out_of_a_loaded_bunker"
+
+[[scenario]]
+scope = "ImmuneToPsionics of the vehicle decides whether a loaded Tank Bunker can be controlled, and that of the bunker does not count. Original game not compared"
+state = "approximate"
+issue = 1859
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "whether_a_loaded_bunker_can_be_controlled_depends_on_the_vehicle"
+
+[[scenario]]
+scope = "A Tank Bunker needs a side of more than one cell to let a vehicle in. Original game not compared"
+state = "approximate"
+issue = 1859
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_bunker_of_one_cell_lets_nobody_in"
+
+[[scenario]]
+scope = "Split shots hit a Tank Bunker and the vehicles beside it, and not the one inside. Original game not compared"
+state = "approximate"
+issue = 1859
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "fragments_spare_a_tank_in_its_bunker"
+
+[[scenario]]
+scope = "A missing BunkerWeaponRangeBonus counts as 2 and the sign of BunkerDamageMultiplier does not count"
+state = "approximate"
+issue = 1859
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "missing_and_negative_bunker_bonuses_follow_the_page"
+
+[[scenario]]
+scope = "An attacker far away comes up to a loaded Tank Bunker, whether the order names the bunker or the tank. Original game not compared"
+state = "approximate"
+issue = 1859
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "attackers_come_up_to_a_loaded_bunker"
+
+[[scenario]]
+scope = "A passenger of a Battle Fortress fires every round of a burst before it reloads, and drops the rest when the target is gone or it leaves. Original game not compared"
+state = "approximate"
+issue = 1856
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_passenger_fires_its_whole_burst_and_then_reloads"
+
+[[scenario]]
+scope = "A passenger fires its burst at the ground that the Battle Fortress is told to shoot. Original game not compared"
+state = "approximate"
+issue = 1856
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_passenger_fires_its_whole_burst_at_the_ground"
+
+[[scenario]]
+scope = "A passenger thrown out of a destroyed transport between two rounds drops the second and keeps the reload. Original game not compared"
+state = "approximate"
+issue = 1856
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_passenger_thrown_out_between_two_rounds_forgets_the_burst"
+
+[[scenario]]
+scope = "A save is refused when a passenger waits for a round with a target, slot, count, reload or number of shots that it cannot have. Original game not compared"
+state = "approximate"
+issue = 1856
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_save_with_a_burst_no_passenger_could_fire_is_refused"
+
+[[scenario]]
+scope = "The experience for a kill from inside goes to the transport, and to the passenger when the transport has Trainable=no or the passenger has left. Original game not compared"
+state = "approximate"
+issue = 1856
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_kill_from_inside_counts_for_the_transport"

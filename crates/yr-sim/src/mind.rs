@@ -289,6 +289,7 @@ impl Sim {
     /// mind controllers, bombers, Engineers and hunters are particular.
     pub(crate) fn weapon_accepts(&self, u: &Unit, target: u32, ordered: bool) -> bool {
         self.parasite_accepts(u, target)
+            && self.bunker_accepts(u, target)
             && (!self.takes_minds(u) || self.can_control(u.id, target, ordered))
             && self.bomb_accepts(u, target)
     }
@@ -305,6 +306,11 @@ impl Sim {
         let Some((kind, side)) = (self.ground_unit(controller).filter(|u| u.hp > 0))
             .map(|u| (u.kind, u.owner))
             .or_else(|| building(controller).map(|b| (b.kind, b.owner)))
+            .or_else(|| {
+                let (carrier, u) = self.open_topped_passenger(controller)?;
+                let host = self.ground_unit(carrier).filter(|h| h.hp > 0)?;
+                (u.hp > 0 && host.owner == u.owner).then_some((u.kind, u.owner))
+            })
         else {
             return false;
         };
@@ -320,14 +326,20 @@ impl Sim {
         {
             return false;
         }
+        let armed_for = |armor: u8| reach.armors >> armor & 1 == 1;
         let open = |kind, owner, armor: u8| {
-            owner != side && !self.mind.immune.contains(&kind) && reach.armors >> armor & 1 == 1
+            owner != side && !self.mind.immune.contains(&kind) && armed_for(armor)
         };
         if let Some(u) = self.ground_unit(target) {
             return u.hp > 0
                 && !u.walking_out()
                 && u.master().is_none()
-                && open(u.kind, u.owner, u.armor);
+                && open(u.kind, u.owner, u.armor)
+                && self.bunker_armor(target).is_none_or(armed_for);
+        }
+        // Whoever aims at a loaded Tank Bunker takes the vehicle inside.
+        if let Some(inside) = self.bunker_occupant(target) {
+            return ordered && self.can_control(controller, inside, true);
         }
         ordered
             && building(target).is_some_and(|b| {
@@ -389,6 +401,7 @@ impl Sim {
             if !self.can_control(controller, victim, true) {
                 continue;
             }
+            let victim = self.bunker_occupant(victim).unwrap_or(victim);
             let Some(side) = self.side_of(controller) else {
                 continue;
             };
@@ -400,6 +413,7 @@ impl Sim {
                     let b = self.buildings.iter().find(|b| b.id == controller)?;
                     Some(b.kind)
                 })
+                .or_else(|| self.open_topped_passenger(controller).map(|(_, u)| u.kind))
                 .unwrap();
             if !self.mind.controllers[&kind].infinite && self.mind.controllers[&kind].capacity == 1
             {
@@ -421,10 +435,12 @@ impl Sim {
     }
 
     pub(crate) fn side_of(&self, id: u32) -> Option<u8> {
-        (self.ground_unit(id).map(|u| u.owner)).or_else(|| {
-            let i = self.buildings.binary_search_by_key(&id, |b| b.id).ok()?;
-            Some(self.buildings[i].owner)
-        })
+        (self.ground_unit(id).map(|u| u.owner))
+            .or_else(|| {
+                let i = self.buildings.binary_search_by_key(&id, |b| b.id).ok()?;
+                Some(self.buildings[i].owner)
+            })
+            .or_else(|| self.open_topped_passenger(id).map(|(_, u)| u.owner))
     }
 
     /// Let go of everybody this unit or building controls.
@@ -487,6 +503,10 @@ impl Sim {
             u.stance = None;
             u.owner = side;
             self.cancel_boarders(id);
+            let riders: Vec<u32> = self.passengers(id).iter().map(|p| p.id).collect();
+            for rider in riders {
+                self.release_minds(rider);
+            }
             self.forget_refinery(id);
             self.on_air_owner_changed(id);
             if let Some(ai) = &mut self.ai {
@@ -525,6 +545,7 @@ impl Sim {
         self.forget_factory(old, role, id);
         self.forget_refinery(id);
         self.transfer_airfield(id, old, side);
+        self.on_bunker_owner_changed(id, side);
     }
 
     /// Hurt the controllers that hold too many. It comes before the deaths
@@ -584,7 +605,10 @@ impl Sim {
         }
         let controllers: BTreeSet<u32> = self.mind.links.values().map(|l| l.controller).collect();
         for id in controllers {
-            if self.ground_unit(id).is_none() && !self.controlling_defence_works(id) {
+            if self.ground_unit(id).is_none()
+                && self.open_topped_passenger(id).is_none()
+                && !self.controlling_defence_works(id)
+            {
                 self.release_minds(id);
             }
         }
@@ -621,10 +645,12 @@ impl Sim {
             require(load.valid(before), "invalid overload step")?;
         }
         let reach = |id: u32| {
-            let kind = (self.ground_unit(id).map(|u| u.kind)).or_else(|| {
-                let b = self.buildings.iter().find(|b| b.id == id)?;
-                Some(b.kind)
-            })?;
+            let kind = (self.ground_unit(id).map(|u| u.kind))
+                .or_else(|| {
+                    let b = self.buildings.iter().find(|b| b.id == id)?;
+                    Some(b.kind)
+                })
+                .or_else(|| self.open_topped_passenger(id).map(|(_, u)| u.kind))?;
             m.controllers.get(&kind)
         };
         let mut held = BTreeMap::<u32, usize>::new();

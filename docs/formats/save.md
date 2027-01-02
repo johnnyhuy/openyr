@@ -1510,3 +1510,45 @@ above `application_delay` or non-zero with no active sites, more than 256
 active sites, unsorted or duplicate `(cell, spread_leptons)` sites, sites
 with zero or excessive `level`/`remaining` or placed outside the map, and
 radiation weapon or deployer entries without `[Radiation]` parameters.
+
+## Open-topped transports and Tank Bunkers (#1856, #1859)
+
+Roster 11 (`ROSTER_FORTRESS = ["BFRT"]`) appends the Allied Battle Fortress
+after roster 10 so every earlier slot keeps its number.
+
+New matches store two optional simulation tables after the setup fingerprint,
+both omitted from JSON and from the state hash when unused, cleared in
+`setup_fingerprint_bytes`, and preserved on restart via
+`SetupMode::open_topped` and `SetupMode::tank_bunkers` in `restart_mode()`:
+
+- `open_topped` (`OpenTopped`, hashed under tag `OPENTOP1`): carries the
+  carrier set, global `range_bonus` and `damage_multiplier`, and per-infantry
+  open-topped weapon tables (`SlotChoice`, primary/secondary/elite weapon
+  slots, without those that `FireInTransport=no` silences). A passenger
+  between two rounds keeps `burst` like any other unit.
+  `validate_open_topped` rejects the table on legacy kernels, out-of-range
+  bonuses or missing transport rules.
+- `bunkers` (`TankBunkers`, hashed under tag `TNKBNK01`): carries the host
+  building set, eligible vehicle set, global `damage_multiplier`,
+  `rof_multiplier` and `range_bonus`, penetrating weapon slots, pending entry
+  orders (`orders: BTreeMap<u32, u32>`) and active occupants
+  (`inside: BTreeMap<u32, u32>`). `validate_bunkers` rejects the table on
+  legacy kernels, out-of-range bonuses, invalid penetrating slots, conflicting
+  or stale entry orders, duplicate occupants, or occupants that are not
+  stationary at their bunker centre.
+
+Travelling projectiles add two optional fields, omitted when default:
+
+- `boost` (`ShotBoost::OpenTopped` or `ShotBoost::Bunker`, hashed under tag
+  `SHOTBST1` only when non-default) scales area blast damage on impact and is
+  rejected when the corresponding table is absent.
+- `penetrates_bunker` (`bool`, hashed under tag `PENBNK01` only when true)
+  routes direct and splash impacts past an occupied Tank Bunker to the vehicle
+  inside and is rejected when `bunkers` is empty.
+
+`Event::OpenToppedFired` and `Event::BunkerWalls` are filtered in
+`setup_fingerprint_bytes` and drive spatial audio, muzzle flashes, beams and
+bunker wall animations in `yr-app`. Tank Bunker wall animation state is
+presentation-only and is reconstructed on load (occupied bunkers start with
+walls raised). Older saves without `open_topped` or `bunkers` keep identical
+bytes, hashes and inert Tank Bunkers.

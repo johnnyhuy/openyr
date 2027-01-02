@@ -477,6 +477,7 @@ fn damaged_building_overlays_fall_back_only_when_the_selected_frame_cannot_decod
                     production: Some(ticks),
                     unloading: Some(ticks),
                     wind_up: None,
+                    bunker_walls: None,
                     damaged,
                     red_health: damaged,
                     powered: true,

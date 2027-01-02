@@ -115,6 +115,18 @@ impl MinimumRanges {
     pub fn occupant(&self, kind: u16) -> i64 {
         self.0.get(&kind).map_or(0, |entry| entry.occupant.into())
     }
+
+    pub fn for_slot(&self, kind: u16, slot: u8) -> i64 {
+        let Some(entry) = self.0.get(&kind) else {
+            return 0;
+        };
+        match slot {
+            crate::combat::PRIMARY => entry.primary.into(),
+            crate::combat::SECONDARY => entry.secondary.into(),
+            crate::combat::OCCUPANT => entry.occupant.into(),
+            numbered => entry.numbered.get(&numbered).copied().unwrap_or(0).into(),
+        }
+    }
 }
 
 pub(crate) struct Reach<'a> {
@@ -208,9 +220,13 @@ impl Sim {
                 // A plane flies over the point it fires at.
                 && (u.is_airborne() || pos != (u.x, u.y))
                 && reach.weapon.hurts());
-        let clear = u.stance.is_none() || !self.wall_blocks_aim(u, pos, false, *reach.weapon);
-        (permitted && !reach.too_close && (u.stance.is_none() || (reach.in_range && clear)))
-            .then_some((*reach.weapon, reach.min_range, reach.in_range))
+        let pinned = u.stance.is_some() || self.is_bunkered(u.id);
+        let clear = !pinned || !self.wall_blocks_aim(u, pos, false, *reach.weapon);
+        (permitted && !reach.too_close && (!pinned || (reach.in_range && clear))).then_some((
+            *reach.weapon,
+            reach.min_range,
+            reach.in_range,
+        ))
     }
 
     pub fn configure_stationary_guards(&mut self, kinds: &[String], rules: &Rules) {
@@ -309,6 +325,7 @@ impl Sim {
         let pair = self.gattling_pair(u, self.rank(u));
         let takes_minds = self.takes_minds(u);
         let naval = self.naval.limits(u.kind);
+        let bunker_bonus = self.bunker_range_bonus(u.id);
         move |to, target| {
             let air = target.air;
             let (mode, weapon) = match pair {
@@ -345,6 +362,17 @@ impl Sim {
                 && dx.raw().unsigned_abs() < minimum as u32
                 && dy.raw().unsigned_abs() < minimum as u32
                 && crate::dist2(dx, dy) < i64::from(minimum).pow(2);
+            let range = if bunker_bonus > 0 {
+                Fix::from_raw(
+                    weapon
+                        .range
+                        .raw()
+                        .saturating_add(bunker_bonus)
+                        .min(MAX_WEAPON_RANGE),
+                )
+            } else {
+                weapon.range
+            };
             Some(Reach {
                 launcher: launcher.filter(|l| l.secondary == secondary),
                 mode,
@@ -352,7 +380,7 @@ impl Sim {
                 secondary,
                 min_range: minimum,
                 too_close,
-                in_range: !too_close && weapon_reaches(dx, dy, weapon.range, self.rng.is_legacy()),
+                in_range: !too_close && weapon_reaches(dx, dy, range, self.rng.is_legacy()),
             })
         }
     }

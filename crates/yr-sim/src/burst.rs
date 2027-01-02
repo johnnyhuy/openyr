@@ -38,6 +38,10 @@ impl Pending {
         self.slot
     }
 
+    pub(crate) fn fired(self) -> u8 {
+        self.fired
+    }
+
     fn matches(self, target: u32, slot: u8) -> bool {
         self.target == target && self.slot == slot
     }
@@ -73,6 +77,12 @@ impl Sim {
     /// weapon, count and interval of that rank.
     pub(crate) fn validate_burst(&self, u: &Unit) -> Result<(), SaveError> {
         let Some(next) = u.burst else { return Ok(()) };
+        if self.ground_unit(u.id).is_none() {
+            return require(
+                self.open_topped_burst_is_valid(u, next),
+                "invalid pending burst inside",
+            );
+        }
         let air = self.ground_unit(next.target).is_some_and(Unit::is_airborne);
         let fired = |rank| {
             let tables = self.tables_at(u.kind, rank);
@@ -92,8 +102,13 @@ impl Sim {
             );
             usual.into_iter().chain(naval).any(|(w, secondary)| {
                 let selected = slot(mode, secondary);
+                let rof = self.veterancy.armed_at(u.kind, rank, *w).rof_ticks;
+                let rof_ok = rof == u.cooldown
+                    || (!self.bunkers.empty()
+                        && crate::bunker::reload_ticks(rof, self.bunkers.rof_factor())
+                            == u.cooldown);
                 travelling(*w)
-                    && self.veterancy.armed_at(u.kind, rank, *w).rof_ticks == u.cooldown
+                    && rof_ok
                     && next.slot == selected
                     && (1..tables.bursts.count(u.kind, selected)).contains(&next.fired)
             })

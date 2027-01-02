@@ -30,6 +30,15 @@ pub fn building_turret_mount(vfs: &AssetFs, techno: &yr_rules::TechnoType) -> Op
     ))
 }
 
+/// Wall state for a Tank Bunker (`SpecialAnim` through `SpecialAnimFour`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BunkerWalls {
+    /// Walls rising around an entering vehicle, holding on the final frame.
+    Up(u64),
+    /// Walls lowering after the vehicle left or died inside, playing once.
+    Down(u64),
+}
+
 /// State sampled from the simulation when a building is drawn.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct BuildingAnimation {
@@ -47,6 +56,8 @@ pub struct BuildingAnimation {
     pub unloading: Option<u64>,
     /// Elapsed ticks of the current `IsAnimDelayedFire=yes` wind-up clip.
     pub wind_up: Option<u64>,
+    /// Tank Bunker wall raise/lower clock.
+    pub bunker_walls: Option<BunkerWalls>,
     /// Team colour comes from infantry already inside the building.
     pub garrison_owner: Option<u8>,
     /// Civilian garrison exteriors switch in the red health band.
@@ -68,6 +79,7 @@ pub(crate) struct Layer {
     pub frames: usize,
     pub clip: Clip,
     pub powered: bool,
+    pub reverse: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -108,6 +120,26 @@ impl Clip {
         (start < end && end <= frames).then_some(Self { start, end, delay })
     }
 
+    /// Tank Bunker wall clips start at `Start=` (even when `LoopStart=` marks
+    /// the final held frame) and end at `LoopEnd=` (exclusive) or `End=`
+    /// (inclusive).
+    fn parse_bunker_wall(section: &IniSection, frames: usize) -> Option<Self> {
+        let number = |key, default| match section.get(key) {
+            Some(value) => value.parse::<usize>().ok(),
+            None => Some(default),
+        };
+        let start = number("Start", 0)?;
+        let end = match section.get("LoopEnd") {
+            Some(value) => value.parse::<usize>().ok()?,
+            None => match section.get("End") {
+                Some(value) => value.parse::<usize>().ok()?.checked_add(1)?,
+                None => frames,
+            },
+        };
+        let delay = crate::anim_clock::frame_delay(section.get("Rate"))?;
+        (start < end && end <= frames).then_some(Self { start, end, delay })
+    }
+
     pub fn frame(self, ticks: u64) -> usize {
         let phase = (ticks / self.delay) % (self.end - self.start) as u64;
         self.start + phase as usize
@@ -116,6 +148,20 @@ impl Clip {
     pub fn frame_once(self, ticks: u64) -> Option<usize> {
         let phase = ticks / self.delay;
         (phase < (self.end - self.start) as u64).then(|| self.start + phase as usize)
+    }
+
+    /// Play once from `start` to `end - 1` and hold on the final frame.
+    pub fn frame_hold(self, ticks: u64) -> usize {
+        let last = (self.end - self.start - 1) as u64;
+        let phase = (ticks / self.delay).min(last);
+        self.start + phase as usize
+    }
+
+    /// Play once in reverse from `end - 1` down to `start`, then disappear.
+    pub fn frame_reverse_once(self, ticks: u64) -> Option<usize> {
+        let count = (self.end - self.start) as u64;
+        let phase = ticks / self.delay;
+        (phase < count).then(|| self.end - 1 - phase as usize)
     }
 }
 
@@ -145,6 +191,13 @@ pub(crate) struct TurretArt {
     pub reach: (u32, u32),
 }
 
+pub(crate) struct BunkerWallArt {
+    pub front_up: Overlay,
+    pub back_up: Overlay,
+    pub front_down: Overlay,
+    pub back_down: Overlay,
+}
+
 pub(crate) struct BuildingArt {
     pub base: Layer,
     pub construction: Option<Layer>,
@@ -153,6 +206,7 @@ pub(crate) struct BuildingArt {
     pub idle: [Overlay; 2],
     pub production: Overlay,
     pub special: Overlay,
+    pub bunker_walls: Option<BunkerWallArt>,
     pub shell: [Overlay; 3],
     pub roof: Overlay,
     pub turret: Option<TurretArt>,
@@ -164,6 +218,7 @@ enum Playback {
     Construction,
     Animated,
     WindUp,
+    BunkerWall,
 }
 
 const ACTIVE: [&str; 4] = [
@@ -247,6 +302,12 @@ impl BuildingArt {
         } else {
             Playback::Animated
         };
+        let bunker_walls = section.get("SpecialAnimTwo").map(|_| BunkerWallArt {
+            front_up: overlay("SpecialAnim", Playback::BunkerWall),
+            back_up: overlay("SpecialAnimTwo", Playback::BunkerWall),
+            front_down: overlay("SpecialAnimThree", Playback::BunkerWall),
+            back_down: overlay("SpecialAnimFour", Playback::BunkerWall),
+        });
         Some(Self {
             base,
             construction: construction_layer(vfs, ini, section, theater, offset),
@@ -258,6 +319,7 @@ impl BuildingArt {
             idle: IDLE.map(|key| overlay(key, Playback::Animated)),
             production: overlay("ProductionAnim", Playback::Animated),
             special: overlay("SpecialAnim", special_playback),
+            bunker_walls,
             // The hull covers the interior but passes under the arch.
             shell: ["UnderDoorAnim", "UnderRoofDoorAnim", "RoofDeployingAnim"]
                 .map(|key| overlay(key, Playback::State)),
@@ -467,7 +529,10 @@ fn load_layer(
     // Some flag clips use every frame for colour. Other attachments keep
     // their shadow half even when the game does not draw it.
     let full_clip = !shadow
-        && matches!(playback, Playback::Animated | Playback::WindUp)
+        && matches!(
+            playback,
+            Playback::Animated | Playback::WindUp | Playback::BunkerWall
+        )
         && section
             .and_then(|s| s.get("LoopEnd"))
             .and_then(|v| v.parse::<usize>().ok())
@@ -485,12 +550,14 @@ fn load_layer(
     let clip = match (section, playback) {
         (Some(section), Playback::Animated) => Clip::parse(section, frames)?,
         (Some(section), Playback::WindUp) => Clip::parse_wind_up(section, frames)?,
+        (Some(section), Playback::BunkerWall) => Clip::parse_bunker_wall(section, frames)?,
         _ => Clip {
             start: 0,
             end: frames,
             delay: NonZeroU64::MIN,
         },
     };
+    let reverse = section.and_then(|s| s.get_bool("Reverse")) == Some(true);
     Some(Layer {
         file,
         size: (shp.width, shp.height),
@@ -499,6 +566,7 @@ fn load_layer(
         frames,
         clip,
         powered: false,
+        reverse,
     })
 }
 
@@ -600,6 +668,45 @@ mod tests {
             let ini = IniFile::parse(&format!("[BAD]\n{bad}\n"));
             assert!(
                 Clip::parse_wind_up(ini.section("BAD").unwrap(), 20).is_none(),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn bunker_wall_clips_rise_to_hold_and_lower_in_reverse() {
+        let ini = IniFile::parse(
+            "[UP]\nStart=0\nLoopStart=9\nLoopEnd=10\nRate=220\n\
+             [UPD]\nStart=10\nLoopStart=19\nLoopEnd=20\nRate=220\n\
+             [DOWN]\nStart=0\nEnd=9\nReverse=yes\nRate=440\n\
+             [DOWND]\nStart=10\nEnd=19\nReverse=yes\nRate=440\n",
+        );
+        let up = Clip::parse_bunker_wall(ini.section("UP").unwrap(), 20).unwrap();
+        assert_eq!((up.start, up.end), (0, 10));
+        assert_eq!(up.frame_hold(0), 0);
+        assert_eq!(up.frame_hold(u64::MAX), 9);
+
+        let upd = Clip::parse_bunker_wall(ini.section("UPD").unwrap(), 20).unwrap();
+        assert_eq!((upd.start, upd.end), (10, 20));
+        assert_eq!(upd.frame_hold(0), 10);
+        assert_eq!(upd.frame_hold(u64::MAX), 19);
+
+        let down = Clip::parse_bunker_wall(ini.section("DOWN").unwrap(), 20).unwrap();
+        assert_eq!((down.start, down.end), (0, 10));
+        assert_eq!(down.frame_reverse_once(0), Some(9));
+        let delay = down.delay.get();
+        assert_eq!(down.frame_reverse_once(9 * delay), Some(0));
+        assert_eq!(down.frame_reverse_once(10 * delay), None);
+
+        let downd = Clip::parse_bunker_wall(ini.section("DOWND").unwrap(), 20).unwrap();
+        assert_eq!(downd.frame_reverse_once(0), Some(19));
+        assert_eq!(downd.frame_reverse_once(9 * downd.delay.get()), Some(10));
+        assert_eq!(downd.frame_reverse_once(10 * downd.delay.get()), None);
+
+        for bad in ["Start=0\nEnd=20", "Start=10\nEnd=9", "Start=0\nLoopEnd=21"] {
+            let bad_ini = IniFile::parse(&format!("[BAD]\n{bad}\n"));
+            assert!(
+                Clip::parse_bunker_wall(bad_ini.section("BAD").unwrap(), 20).is_none(),
                 "{bad}"
             );
         }

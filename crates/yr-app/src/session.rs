@@ -16,8 +16,8 @@ mod roster_tests;
 
 use crate::match_config::{
     Country, MatchConfig, Side, COLOR_NAMES, ROSTER_AIRCRAFT, ROSTER_BOMBERS, ROSTER_FLEET,
-    ROSTER_INFANTRY, ROSTER_MINDS, ROSTER_NAVAL, ROSTER_PARASITES, ROSTER_RADIATION,
-    ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES, SECOND_COMPUTER,
+    ROSTER_FORTRESS, ROSTER_INFANTRY, ROSTER_MINDS, ROSTER_NAVAL, ROSTER_PARASITES,
+    ROSTER_RADIATION, ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES, SECOND_COMPUTER,
 };
 use std::collections::{HashMap, HashSet};
 use yr_assets::{AssetFs, Theater};
@@ -93,6 +93,8 @@ pub struct Session {
     pub(crate) effect_history: crate::effects::history::History,
     pub(crate) construction: crate::animation::construction::Construction,
     pub(crate) wind_ups: crate::animation::wind_up::WindUps,
+    /// Tank Bunker wall transitions (`building_id -> (up, start_tick)`).
+    pub(crate) bunker_walls: std::collections::BTreeMap<u32, (bool, u64)>,
     /// IDs below this boundary existed before the first player order.
     pub(crate) initial_id_limit: u32,
     pub outcome: Outcome,
@@ -938,6 +940,8 @@ pub struct SetupMode {
     attack_move_ranges: bool,
     stationary_guards: bool,
     passing_fire: bool,
+    open_topped: bool,
+    tank_bunkers: bool,
     suicide_rules: bool,
     ground_fire: bool,
     support_buildings: bool,
@@ -989,6 +993,8 @@ impl From<MatchRules> for SetupMode {
             attack_move_ranges: true,
             stationary_guards: true,
             passing_fire: true,
+            open_topped: true,
+            tank_bunkers: true,
             suicide_rules: true,
             ground_fire: true,
             support_buildings: true,
@@ -1105,6 +1111,8 @@ pub(crate) fn load_with_setup(
         attack_move_ranges: mode.attack_move_ranges,
         stationary_guards: mode.stationary_guards,
         passing_fire: mode.passing_fire,
+        open_topped: mode.open_topped,
+        tank_bunkers: mode.tank_bunkers,
         suicide_rules: mode.suicide_rules,
         ground_fire: mode.ground_fire,
         support_buildings: mode.support_buildings,
@@ -1338,6 +1346,8 @@ pub fn setup(
             attack_move_ranges: true,
             stationary_guards: true,
             passing_fire: true,
+            open_topped: true,
+            tank_bunkers: true,
             suicide_rules: true,
             ground_fire: true,
             support_buildings: true,
@@ -1470,6 +1480,8 @@ struct MatchSetup<'a> {
     attack_move_ranges: bool,
     stationary_guards: bool,
     passing_fire: bool,
+    open_topped: bool,
+    tank_bunkers: bool,
     suicide_rules: bool,
     ground_fire: bool,
     support_buildings: bool,
@@ -1533,6 +1545,8 @@ fn setup_profile(
         attack_move_ranges,
         stationary_guards,
         passing_fire,
+        open_topped,
+        tank_bunkers,
         suicide_rules,
         ground_fire,
         support_buildings,
@@ -2140,6 +2154,12 @@ fn setup_profile(
         if passing_fire {
             sim.configure_passing_fire(&kinds, rules);
         }
+        if open_topped {
+            sim.configure_open_topped(&kinds, rules);
+        }
+        if tank_bunkers {
+            sim.configure_tank_bunkers(&kinds, rules);
+        }
         // Older matches left support buildings standing idle.
         if support_buildings {
             sim.configure_support(&kinds, rules);
@@ -2269,6 +2289,7 @@ fn setup_profile(
             fs, rules, art_ini, &kinds, cancelled,
         )?,
         wind_ups: crate::animation::wind_up::WindUps::load(fs, rules, art_ini, &kinds, cancelled)?,
+        bunker_walls: std::collections::BTreeMap::new(),
         initial_id_limit: sim.next_id_peek(),
         building_ui: crate::selection::BuildingUi::load(fs, rules, &map.ini, &kinds, &names),
         transport_rules: sim.transport_rules().cloned(),
@@ -3025,6 +3046,14 @@ fn catalog_buildables(
         .filter(|_| roster >= 10)
         .filter_map(|id| rules.techno(id))
         .map(|t| (t.id.as_str(), Factory::Infantry, open_infantry(t)));
+    let added_fortress = ROSTER_FORTRESS
+        .iter()
+        .filter(|_| roster >= 11)
+        .filter_map(|id| rules.techno(id))
+        .map(|t| {
+            let eligible = !in_pack(t) && open_vehicle(t);
+            (t.id.as_str(), Factory::Vehicle, eligible)
+        });
     let specialists = rules
         .infantry
         .iter()
@@ -3052,6 +3081,7 @@ fn catalog_buildables(
         .chain(added_aircraft)
         .chain(added_fleet)
         .chain(added_radiation)
+        .chain(added_fortress)
         .enumerate()
     {
         check_batch(index)?;
@@ -3419,6 +3449,8 @@ impl Session {
                 attack_move_ranges: self.sim.uses_attack_move_ranges(),
                 stationary_guards: self.sim.uses_stationary_guards(),
                 passing_fire: self.sim.uses_passing_fire(),
+                open_topped: self.sim.uses_open_topped(),
+                tank_bunkers: self.sim.uses_tank_bunkers(),
                 suicide_rules: self.sim.has_suicide_rules(),
                 ground_fire: self.sim.uses_ground_fire(),
                 support_buildings: self.sim.has_support(),
@@ -3756,6 +3788,7 @@ impl Session {
             .advance(self.sim.force_shield_ready(PLAYER));
         self.construction.update(&self.sim, first_event);
         self.wind_ups.update(&self.sim, first_event);
+        self.update_bunker_walls(first_event);
         self.powered_loops.update(&self.sim);
         let sight = crate::visibility::Sight::new(&self.sim, self.explored_terrain_fog);
         self.effect_history.update(
@@ -3810,6 +3843,51 @@ impl Session {
             self.outcome = Outcome::Lost;
         } else if self.had_enemy && !enemy_alive {
             self.outcome = Outcome::Won;
+        }
+    }
+
+    pub(crate) fn update_bunker_walls(&mut self, first_event: usize) {
+        let tick = self.sim.tick();
+        for event in &self.sim.events()[first_event..] {
+            if let yr_sim::Event::BunkerWalls { building, up, .. } = *event {
+                self.bunker_walls.insert(building, (up, tick));
+            }
+        }
+        let buildings = self.sim.buildings();
+        self.bunker_walls
+            .retain(|&id, _| buildings.binary_search_by_key(&id, |b| b.id).is_ok());
+    }
+
+    pub(crate) fn sync_bunker_walls(&mut self) {
+        self.bunker_walls.clear();
+        for b in self.sim.buildings() {
+            if self.sim.bunker_occupant(b.id).is_some() {
+                self.bunker_walls.insert(b.id, (true, u64::MAX));
+            }
+        }
+    }
+
+    pub(crate) fn bunker_walls_state(
+        &self,
+        b: &yr_sim::Building,
+    ) -> Option<yr_render::sprites::BunkerWalls> {
+        let tick = self.sim.tick();
+        match self.bunker_walls.get(&b.id).copied() {
+            Some((true, start)) => {
+                let age = if start == u64::MAX {
+                    u64::MAX
+                } else {
+                    tick.saturating_sub(start)
+                };
+                Some(yr_render::sprites::BunkerWalls::Up(age))
+            }
+            Some((false, start)) => Some(yr_render::sprites::BunkerWalls::Down(
+                tick.saturating_sub(start),
+            )),
+            None => self
+                .sim
+                .bunker_occupant(b.id)
+                .map(|_| yr_render::sprites::BunkerWalls::Up(u64::MAX)),
         }
     }
 }
@@ -4218,6 +4296,7 @@ pub(crate) mod save_tests {
             powered_loops: Default::default(),
             construction: Default::default(),
             wind_ups: Default::default(),
+            bunker_walls: Default::default(),
             initial_id_limit: sim.next_id_peek(),
             civilian_sites: Vec::new(),
             building_ui: Default::default(),
@@ -5264,6 +5343,53 @@ pub(crate) mod save_tests {
         let older = fresh("DESO", 150, None);
         assert!(!older.sim.uses_radiation());
         assert!(older.restart_mode().rules != MatchRules::Current);
+    }
+
+    #[test]
+    fn restarting_keeps_open_topped_and_tank_bunkers() {
+        assert!(SetupMode::from(MatchRules::Current).open_topped);
+        assert!(SetupMode::from(MatchRules::Current).tank_bunkers);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[CombatDamage]\nOpenToppedRangeBonus=2\nOpenToppedDamageMultiplier=1.2\n\
+                 BunkerDamageMultiplier=1.3\nBunkerROFMultiplier=1.3\nBunkerWeaponRangeBonus=2\n\
+                 [VehicleTypes]\n0=BFRT\n1=MTNK\n\
+                 [BuildingTypes]\n0=NATBNK\n\
+                 [InfantryTypes]\n0=GI\n\
+                 [BFRT]\nOpenTopped=yes\nPassengers=5\nSizeLimit=2\n\
+                 [MTNK]\nTurret=yes\nPrimary=Gun\n\
+                 [NATBNK]\nBunker=yes\n\
+                 [GI]\nSize=1\nPrimary=Gun\n\
+                 [Gun]\nDamage=15\nROF=10\nRange=5\nProjectile=P\nWarhead=W\n\
+                 [P]\nInviso=yes\n\
+                 [W]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%",
+            ),
+            &Default::default(),
+        );
+        let kinds = vec!["BFRT".into(), "MTNK".into(), "NATBNK".into(), "GI".into()];
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        session.sim.configure_transports(&kinds, &rules);
+        let transport_rules = session.sim.transport_rules().cloned();
+        session.transport_rules = transport_rules.clone();
+        for current in [false, true] {
+            if current {
+                session.sim.configure_open_topped(&kinds, &rules);
+                session.sim.configure_tank_bunkers(&kinds, &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            restored.sim.set_field_timing(vec![5]);
+            restored.sim.enable_yard_turns([]);
+            restored.transport_rules = transport_rules.clone();
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.uses_open_topped(), current);
+            assert_eq!(restored.sim.uses_tank_bunkers(), current);
+            assert_eq!(restored.restart_mode().open_topped, current);
+            assert_eq!(restored.restart_mode().tank_bunkers, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
     }
 
     #[test]

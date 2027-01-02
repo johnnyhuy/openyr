@@ -480,6 +480,12 @@ impl App {
                     } else {
                         blocked_evacuation = true;
                     }
+                } else if session.sim.bunker_occupant(b.id).is_some() {
+                    if session.sim.can_evacuate_bunker(b) {
+                        commands.push(Command::Evacuate { building: b.id });
+                    } else {
+                        blocked_evacuation = true;
+                    }
                 } else if b.owner == yr_sim::OWNER_PLAYER {
                     commands.extend(session.undeploy(b.id));
                 }

@@ -4102,3 +4102,162 @@ original-game measurement:
   later slice, though `yr-sim` already creates radiation on projectile impact
   for any weapon carrying `RadLevel`.
 - Computer opponents do not train or deploy the Desolator (#1889).
+
+## Open-topped transports and the Battle Fortress (#1856)
+
+`BFRT` (the Allied Battle Fortress) carries `OpenTopped=yes`, `Passengers=5`,
+`SizeLimit=2`, `Size=6`, `Primary=20mmRapid`, `Strength=600`, `Armor=heavy`,
+`TechLevel=10`, `Cost=2000`, `Prerequisite=GAWEAP,GATECH`, `OmniCrusher=yes`
+and `IsSelectableCombatant=yes`, owned by the five Allied countries. Its
+`EnterTransportSound` and `LeaveTransportSound` live in `[BFRT]`.
+
+- `[CombatDamage]` provides `OpenToppedRangeBonus=2`,
+  `OpenToppedDamageMultiplier=1.2` and `OpenToppedWarpDistance=7`. The warp
+  override applies to the Chrono Legionnaire, who does not exist yet; it is
+  parsed and stored without runtime behaviour.
+- `OpenTransportWeapon` on infantry defaults to `-1` (choose normally from
+  ground and air weapons). `0` locks the primary weapon (`GHOST`, `TANY`,
+  `CCOMAND`, `BORIS`) and `1` locks the secondary weapon (`E1`, `GGI`,
+  `YURIPR`).
+- Weapons with `FireInTransport=no` stay silent inside an open-topped carrier
+  (`TerrorBomb`, `DroneJump`, `BadTeeth`, `GoodTeeth`, `Punch`, `Smash`,
+  `Mummypunch`, `DefuseKit`, `IvanBomber`, `MakeupKit`, `PunchE`, `SmashE`,
+  `IvanBomberE`). Non-combat, suicide, bomb-planting, bomb-disarming,
+  healing and parasite weapons cannot fire from inside either.
+- Each passenger fires with its own weapon, rank, elite weapon overrides,
+  `Burst`, `MinimumRange`, target rules (`AA`/`AG`), wall line-of-sight
+  (#1888) and independent cooldown. Passenger cooldowns tick while riding and
+  persist on exit. The rest of a burst is lost when its target is gone or the
+  passenger leaves.
+- A kill from inside counts for the carrier. The
+  [Ares documentation](https://ares-developers.github.io/Ares-docs/new/customizableveterancy.html)
+  says so of the unmodified game, and that the passenger learns instead when
+  the carrier has `Trainable=no`. What an elite carrier can no longer use is
+  lost.
+
+Several open-topped behaviours are OpenYR choices not yet compared with the
+original game.
+
+- Shots from passengers originate at the carrier's world coordinates in
+  simulation, with presentation flashes and beams projected from
+  `AlternateFLH0` through `AlternateFLH4` in `artmd.ini` and weapon
+  `OpenToppedAnim` (`GUNFIRE` on `PsychicJab`, `Virusgun`, `PsychicJabE`,
+  `VirusgunE`) for weapons without an `Anim` of their own.
+- Yuri Prime stays quiet inside. `OpenTransportWeapon=1` gives him
+  `SuperPsiWave`, which has `AreaFire=yes`, and no source says what the wave
+  does there. He can only get in after capturing an Allied war factory.
+- The Battle Fortress keeps firing its own `20mmRapid` at its own range
+  rather than letting short-range passengers override carrier range (a
+  known Red Alert 2 quirk noted on ModEnc).
+- An explicit `Attack` or `AttackGround` order on the Fortress is shared
+  with passengers that can reach that target; `Stop` on the Fortress clears
+  the carrier's target so passengers revert to auto-acquiring only within
+  range. A moving, turning or Iron-Curtained Fortress still lets passengers
+  fire.
+- Under mind control, passengers keep their own side and shoot for whoever
+  holds the carrier, as the C&C Wiki says. Mind-controlling passengers stop,
+  and release any victims held before the carrier changed sides.
+- When a Fortress is destroyed, passengers reuse the existing transport
+  escape rule (`escape_transport` onto clear perimeter cells, or
+  `die_inside` when sealed). The C&C Wiki notes that Battle Fortress
+  passengers may die with the hull in retail Yuri's Revenge; this needs an
+  original-game check.
+- EMP does not exist in OpenYR yet. Passengers inside a Fortress are
+  sheltered from area/splash blasts, ground radiation, Psychic Waves, Iron
+  Curtain and direct hull beams.
+
+The rules above follow archived ModEnc pages for `OpenTopped`,
+`OpenToppedRangeBonus`, `OpenToppedDamageMultiplier`,
+`OpenToppedWarpDistance`, `OpenTransportWeapon`, `FireInTransport` and
+`OpenToppedAnim`, alongside the C&C Wiki Battle Fortress article and the
+installed `RULESMD.INI` and `ARTMD.INI`.
+
+## Tank Bunkers (#1859)
+
+`NATBNK` (Yuri's Tank Bunker) carries `Bunker=yes`, `NumberOfDocks=1`,
+`NumberImpassableRows=0`, `Capturable=false`, `Crewed=no`,
+`HasStupidGuardMode=false`, `ImmuneToPsionics=no` and `AIBuildThis=no`.
+`[CombatDamage]` sets `BunkerDamageMultiplier=1.3`,
+`BunkerROFMultiplier=1.3` and `BunkerWeaponRangeBonus=2`. `[AudioVisual]`
+sets `BunkerWallsUpSound=TankBunkerUp` and
+`BunkerWallsDownSound=TankBunkerDown`.
+
+- `Bunkerable` defaults to `yes` for vehicles and `no` for other types. A
+  vehicle may enter only when it is a non-naval, non-aircraft `VehicleType`,
+  `Bunkerable != no`, `Turret=yes`, `SpeedType` is neither `Hover` nor
+  `Float`, not a harvester or deployable MCV, carries a combat weapon
+  (primary, charge turret or gattling), is neither already bunkered nor
+  unloading passengers, and has no Terror Drone parasite inside. ModEnc
+  names the turret, `Hover` and the parasite. Leaving out `Float`,
+  harvesters and construction vehicles is a choice. In the installed rules this admits `MTNK`, `HTNK`, `LTNK`, `APOC`, `TTNK`,
+  `SREF`, `YTNK`, `FV` and `HTK`, and refuses `AMCV`, `SMCV`, `PCV`,
+  `CMIN`, `HARV`, `SMIN`, `DRON`, `V3`, `BFRT`, `MGTK`, `TNKD`, `DTRUCK`,
+  `MIND`, `SAPC`, `LCRF`, `YHVR`, `ROBO`, `TELE`, `CAOS`, `SHAD`, `SCHP`,
+  `SCHD`, `ZEP` and all ships.
+- Entering a Tank Bunker centres the vehicle on the bunker footprint,
+  retains it as a selectable unit with its turret, reload, veterancy,
+  passengers and any attached Crazy Ivan bomb, raises the protective walls
+  (`Event::BunkerWalls { up: true }`, `BunkerWallsUpSound`), and applies
+  `BunkerWeaponRangeBonus`, `BunkerDamageMultiplier` and
+  `BunkerROFMultiplier`.
+- `BunkerROFMultiplier=1.3` divides the reload, as ModEnc says on the pages
+  for the key and for `Bunker`, and as `OccupyROFMultiplier=1.2` was measured
+  to do (#1205). OpenYR rounds up, `ceil(rof / rate)`. That rounding still
+  needs an original-game timing.
+- `BunkerWeaponRangeBonus` is 2 when the rules leave it out, and the sign of
+  `BunkerDamageMultiplier` does not count.
+- A bunker with a foundation of one cell lets nobody in. The hull comes to
+  rest facing the bottom left of the screen. `NumberImpassableRows` is read
+  and not used, because a vehicle is put into the middle as soon as it stands
+  beside the bunker. An armed bunker, which the installed rules do not have,
+  keeps firing with a vehicle inside, and ModEnc says it would stop.
+- Non-penetrating weapons aimed at a bunkered vehicle hurt the bunker
+  instead (evaluated against the bunker's armor), and splash blasts from
+  non-penetrating weapons spare the bunkered vehicle. Warheads with
+  `PenetratesBunker=yes` (`ORCAAP`, `DiskWH`, `Crush`, `Super` in
+  `RULESMD.INI`) aimed at an occupied Tank Bunker redirect onto the vehicle
+  inside (evaluated against the vehicle's armor) and spare the bunker while
+  occupied; against an empty bunker they hurt the bunker normally. A
+  warhead that does nothing to the armour of the bunker does not reach
+  inside. Weapons of less than a cell and a half cannot be aimed at the
+  vehicle, and split shots (`ShrapnelWeapon`) hit the bunker. In
+  `RULESMD.INI`, `PenetratesBunker=yes` also appears on `[DroneJump]` as a
+  weapon key rather than on `[Parasite]`; OpenYR treats parasite bites
+  already inside a host as penetrating and refuses parasited vehicles at
+  the bunker door. `RadSiteWarhead` has no such key, so ground radiation
+  (#1853) does not reach a tank in its bunker.
+- A bunkered tank holds position on out-of-range `Attack` orders, refuses
+  `Deploy`, stays inside on `Stop` or `AttackMove` onto the bunker
+  footprint, obeys walls (#1888) and ground-fire limits, and exits onto a
+  free perimeter cell on `Move` outside the footprint, `AttackMove`
+  outside the footprint, or `Evacuate` (`D` or re-clicking the selected
+  bunker).
+- Loaded `FV` and `HTK` transports may enter and keep their passengers
+  safely inside, while boarding and unloading are blocked until the
+  vehicle exits.
+- A mind controller that can take buildings takes the vehicle out of a
+  loaded bunker, and the bunker only when it is empty. That is what the C&C
+  Wiki says of Yuri Prime. The vehicle stays inside until it gets another
+  order.
+- When a Tank Bunker is destroyed or sold, the footprint clears and the
+  occupant survives on clear ground with its reload and orders intact. No
+  source describes this, so it is an OpenYR choice.
+  When a bunker is captured (under authored `Capturable=true` or mind
+  control) or loses its owner, the walls lower and the vehicle exits onto
+  a free perimeter cell if one is available. A vehicle that changes sides
+  inside can drive out, and cannot shoot the bunker around it.
+- `NATBNK` uses `SpecialAnim` (`NATBNK_A`) and `SpecialAnimTwo`
+  (`NATBNK_B`) rising from `Start` to `LoopStart` and holding, plus
+  `SpecialAnimThree` (`NATBNK_A2`) and `SpecialAnimFour` (`NATBNK_B2`)
+  lowering in reverse (`Reverse=yes`), with `Damaged` variants at frames
+  `10..=19`. OpenYR splits the back wall (`NATBNK_B`) behind the bunkered
+  vehicle and the front wall (`NATBNK_A`) over the vehicle via `roof_start`,
+  with house colour remap following the bunker's owner. Original-game frame
+  pacing and wall-colour details remain to be verified against a running
+  copy.
+
+The Tank Bunker rules follow archived ModEnc pages for `Bunker`,
+`Bunkerable`, `BunkerDamageMultiplier`, `BunkerROFMultiplier`,
+`BunkerWeaponRangeBonus`, `PenetratesBunker`, `NumberImpassableRows`,
+`BunkerWallsUpSound` and `BunkerWallsDownSound`, alongside the C&C Wiki
+Tank Bunker article and the installed `RULESMD.INI` and `ARTMD.INI`.

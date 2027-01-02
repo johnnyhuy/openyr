@@ -423,6 +423,7 @@ impl Sim {
         self.engineers.orders.remove(&id);
         self.transports.orders.remove(&id);
         self.demolitions.orders.remove(&id);
+        self.bunkers.orders.remove(&id);
         self.garrisons.orders.insert(id, building);
     }
 
@@ -444,6 +445,7 @@ impl Sim {
             || self.engineers.orders.remove(&id).is_some()
             || self.demolitions.orders.remove(&id).is_some()
             || self.transports.orders.remove(&id).is_some()
+            || self.bunkers.orders.remove(&id).is_some()
         {
             if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
                 stop_entry(u);

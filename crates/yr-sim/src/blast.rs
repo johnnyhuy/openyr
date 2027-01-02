@@ -106,6 +106,17 @@ impl Profile {
         }
     }
 
+    pub(crate) fn scaled(mut self, multiplier: Decimal) -> Self {
+        if multiplier != Decimal::ONE {
+            for d in &mut self.damage {
+                *d = multiplier
+                    .mul_int(*d)
+                    .clamp(-MAX_PROJECTILE_DAMAGE, MAX_PROJECTILE_DAMAGE);
+            }
+        }
+        self
+    }
+
     pub(crate) fn valid(&self) -> bool {
         (1..=MAX_RADIUS).contains(&self.radius)
             && (0..=SCALE).contains(&self.edge)
@@ -200,12 +211,29 @@ impl Sim {
     }
 
     pub(crate) fn validate_blast(&self, p: &crate::Projectile) -> Result<(), SaveError> {
+        let boost_ok = match p.boost {
+            crate::ShotBoost::None => true,
+            crate::ShotBoost::OpenTopped => !self.open_topped.empty(),
+            crate::ShotBoost::Bunker => !self.bunkers.empty(),
+        };
+        require(boost_ok, "invalid projectile boost")?;
+        require(
+            !p.penetrates_bunker || !self.bunkers.empty(),
+            "invalid bunker penetration",
+        )?;
         require(
             p.blast.is_none_or(|key| {
                 p.speed > Fix::ZERO
                     && self.blast_profile(key).is_some_and(|profile| {
                         !profile.airburst
-                            && (p.ground.is_some() || profile.damage.contains(&p.damage))
+                            && (p.ground.is_some()
+                                || if p.boost == crate::ShotBoost::None {
+                                    profile.damage.contains(&p.damage)
+                                } else {
+                                    profile.damage.iter().any(|&d| {
+                                        (d > 0 && p.damage > 0) || (d == 0 && p.damage == 0)
+                                    })
+                                })
                     })
                     && (!key.elite() || self.fired_by_elite(p.owner))
             }),
@@ -213,17 +241,31 @@ impl Sim {
         )
     }
 
-    pub(crate) fn apply_blast(
+    pub(crate) fn apply_blast_boosted(
         &mut self,
         key: Key,
         target: u32,
         centre: (Fix, Fix),
         origin: Option<ShotOrigin>,
+        boost: crate::ShotBoost,
+        penetrates_bunker: bool,
     ) {
         let Some(&profile) = self.blast_profile(key) else {
             return;
         };
-        self.apply_profile(profile, target, centre, origin);
+        let profile = match boost {
+            crate::ShotBoost::None => profile,
+            crate::ShotBoost::OpenTopped => profile.scaled(self.open_topped.damage_factor()),
+            crate::ShotBoost::Bunker => profile.scaled(self.bunkers.damage_factor()),
+        };
+        self.apply_profile_bunker(
+            profile,
+            target,
+            centre,
+            origin,
+            penetrates_bunker,
+            |_, _| false,
+        );
     }
 
     pub(crate) fn apply_profile(
@@ -233,7 +275,7 @@ impl Sim {
         centre: (Fix, Fix),
         origin: Option<ShotOrigin>,
     ) {
-        self.apply_profile_filtered(profile, target, centre, origin, |_, _| false);
+        self.apply_profile_bunker(profile, target, centre, origin, false, |_, _| false);
     }
 
     pub(crate) fn apply_profile_filtered(
@@ -244,10 +286,24 @@ impl Sim {
         origin: Option<ShotOrigin>,
         spares: impl Fn(u16, u8) -> bool,
     ) {
+        self.apply_profile_bunker(profile, target, centre, origin, false, spares);
+    }
+
+    fn apply_profile_bunker(
+        &mut self,
+        profile: Profile,
+        target: u32,
+        centre: (Fix, Fix),
+        origin: Option<ShotOrigin>,
+        penetrates_bunker: bool,
+        spares: impl Fn(u16, u8) -> bool,
+    ) {
         let air = self.ground_unit(target).is_some_and(Unit::is_airborne);
         if air != profile.airburst {
             return;
         }
+        let has_bunkers = !self.bunkers.inside.is_empty();
+        let hurts = |armor: u8| profile.damage_at(centre, centre, armor) > 0;
         for i in 0..self.units.len() {
             let u = &self.units[i];
             if u.id != target
@@ -255,6 +311,10 @@ impl Sim {
                 && u.is_airborne() == air
                 && !spares(u.kind, u.owner)
                 && !self.powers.as_ref().is_some_and(|p| p.covers(u.id))
+                && (!has_bunkers
+                    || self
+                        .bunker_armor(u.id)
+                        .is_none_or(|armor| penetrates_bunker && hurts(armor)))
             {
                 let damage = profile.damage_at(centre, (u.x, u.y), u.armor);
                 self.hit_nth(i, profile.blow(damage, origin));
@@ -265,12 +325,14 @@ impl Sim {
         }
         let covered = |id| self.powers.as_ref().is_some_and(|p| p.covers(id));
         let shield = &self.force_shield;
+        let bunkers = &self.bunkers.inside;
         for b in &mut self.buildings {
             if b.id != target
                 && b.hp > 0
                 && !shield.blocks(b.id)
                 && !spares(b.kind, b.owner)
                 && !covered(b.id)
+                && !(has_bunkers && penetrates_bunker && bunkers.contains_key(&b.id))
             {
                 let damage = profile.damage_at(centre, nearest_cell(b, centre), b.armor);
                 self.radiation

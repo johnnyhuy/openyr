@@ -396,6 +396,7 @@ impl Sim {
         self.transports.orders.remove(&id);
         self.garrisons.orders.remove(&id);
         self.demolitions.orders.remove(&id);
+        self.bunkers.orders.remove(&id);
         self.support.orders.insert(id, building);
         true
     }

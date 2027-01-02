@@ -881,7 +881,8 @@ fn eb1_sidebar_slots_produce_units() {
         .collect();
     // Sandbox unit picks (the British-only sniper is not American), then
     // Allied structures in rules order, the faction engineer, the vehicles,
-    // infantry, shipyard, ship, dog, plane and later ship that a new match adds.
+    // infantry, shipyard, ship, dog, plane, later ship and Battle Fortress
+    // that a new match adds.
     assert_eq!(
         slots,
         vec![
@@ -919,6 +920,7 @@ fn eb1_sidebar_slots_produce_units() {
             ("ADOG", 200),
             ("ORCA", 1200),
             ("AEGIS", 1200),
+            ("BFRT", 2000),
         ]
     );
     for b in &session.buildables {

@@ -243,6 +243,8 @@ fn next_hit(sim: &mut Sim, damage: i64) {
         ground: None,
         speed: Fix::ONE,
         stops_at_walls: false,
+        boost: crate::ShotBoost::None,
+        penetrates_bunker: false,
     });
 }
 

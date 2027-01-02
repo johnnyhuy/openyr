@@ -147,6 +147,12 @@ impl TargetRules {
             .map_or(!air, |t| t.allows(air))
     }
 
+    pub(crate) fn allows_slot(&self, kind: u16, slot: u8, air: bool) -> bool {
+        self.get(kind)
+            .and_then(|p| p.slots.get(&slot))
+            .map_or(!air, |t| t.allows(air))
+    }
+
     pub(crate) fn empty(&self) -> bool {
         self.0.is_empty()
     }

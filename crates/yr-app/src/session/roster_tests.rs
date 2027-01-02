@@ -1,8 +1,8 @@
 //! The longer vehicle list of a new match, and the lists older saves keep (#1814).
 use super::*;
 use crate::match_config::{
-    CURRENT_ROSTER, ROSTER_AIRCRAFT, ROSTER_FLEET, ROSTER_INFANTRY, ROSTER_NAVAL, ROSTER_RADIATION,
-    ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES,
+    CURRENT_ROSTER, ROSTER_AIRCRAFT, ROSTER_FLEET, ROSTER_FORTRESS, ROSTER_INFANTRY, ROSTER_NAVAL,
+    ROSTER_RADIATION, ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES,
 };
 use crate::snapshot;
 use yr_formats::IniFile;
@@ -51,7 +51,7 @@ fn ids(slots: &[Buildable]) -> Vec<&str> {
 /// roster-7 types, both roster-8 aircraft and the three roster-9 ships.
 fn authored(changes: &str) -> Rules {
     let mut ini = IniFile::parse(
-        "[VehicleTypes]\n0=MTNK\n1=YTNK\n2=TNKD\n3=TTNK\n4=MGTK\n5=AMCV\n6=SMCV\n7=PCV\n8=SREF\n9=PACK\n10=V3\n11=DTRUCK\n12=MIND\n13=DEST\n14=SUB\n15=BSUB\n16=DRON\n17=AEGIS\n18=HYD\n19=DRED\n\
+        "[VehicleTypes]\n0=MTNK\n1=YTNK\n2=TNKD\n3=TTNK\n4=MGTK\n5=AMCV\n6=SMCV\n7=PCV\n8=SREF\n9=PACK\n10=V3\n11=DTRUCK\n12=MIND\n13=DEST\n14=SUB\n15=BSUB\n16=DRON\n17=AEGIS\n18=HYD\n19=DRED\n20=BFRT\n\
          [InfantryTypes]\n0=ENGINEER\n1=TANY\n2=GHOST\n3=BORIS\n4=VIRUS\n5=TERROR\n6=YURI\n7=IVAN\n8=ADOG\n9=DOG\n10=YADOG\n11=YDOG\n12=DESO\n\
          [AircraftTypes]\n0=ORCA\n1=BEAG\n\
          [BuildingTypes]\n0=GAPOWR\n1=GAYARD\n2=NAYARD\n3=YAYARD\n\
@@ -92,7 +92,8 @@ fn authored(changes: &str) -> Rules {
          [DRON]\nOwner=Russians,Confederation,Africans,Arabs\nPrerequisite=NAWEAP\nTechLevel=4\nCost=500\n\
          [ORCA]\nOwner=Americans,Germans,British,French\nForbiddenHouses=Alliance\nPrerequisite=RADAR\nTechLevel=3\nCost=1200\n\
          [BEAG]\nOwner=Americans,Germans,British,French,Alliance\nRequiredHouses=Alliance\nPrerequisite=RADAR\nTechLevel=3\nCost=1200\n\
-         [DESO]\nOwner=Russians,Confederation,Africans,Arabs\nRequiredHouses=Arabs\nPrerequisite=NAHAND,RADAR\nTechLevel=8\nCost=600\n",
+         [DESO]\nOwner=Russians,Confederation,Africans,Arabs\nRequiredHouses=Arabs\nPrerequisite=NAHAND,RADAR\nTechLevel=8\nCost=600\n\
+         [BFRT]\nOwner=Americans,Germans,British,French,Alliance\nPrerequisite=GAWEAP,GATECH\nTechLevel=10\nCost=2000\n",
     );
     ini.merge_from(&IniFile::parse(changes));
     Rules::load(
@@ -286,6 +287,20 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
             assert_eq!(
                 (slot.factory, slot.category),
                 (Factory::Infantry, BuildCategory::Infantry)
+            );
+        }
+        assert!(ids(&r10).iter().all(|id| !ROSTER_FORTRESS.contains(id)));
+        let r11 = catalog(&fs, &rules, country, 11, &["PACK"]);
+        let fortress: &[&str] = match country.side() {
+            Side::Allied => &["BFRT"],
+            Side::Soviet | Side::Yuri => &[],
+        };
+        assert_eq!(ids(&r11)[..r10.len()], ids(&r10), "{country:?}");
+        assert_eq!(ids(&r11)[r10.len()..], *fortress, "{country:?}");
+        for slot in &r11[r10.len()..] {
+            assert_eq!(
+                (slot.factory, slot.category),
+                (Factory::Vehicle, BuildCategory::Vehicles)
             );
         }
     }
@@ -525,6 +540,7 @@ fn prerequisite_override_opens_a_slot_with_any_listed_building() {
         powered_loops: Default::default(),
         construction: Default::default(),
         wind_ups: Default::default(),
+        bunker_walls: Default::default(),
         initial_id_limit: sim.next_id_peek(),
         civilian_sites: Vec::new(),
         building_ui: Default::default(),
@@ -872,8 +888,8 @@ fn installed_infantry_firing_points_follow_primary_fire_flh() {
     }
 }
 
-/// The Battle Fortress is not on the build list yet, so this drives one over
-/// an open field with the installed rules instead of starting a match.
+/// Drives an installed Battle Fortress over an open field with the installed
+/// rules, then checks omni-crusher setup on roster 10 and roster 9.
 #[test]
 fn an_installed_battle_fortress_drives_over_all_but_the_resistant_types() {
     use yr_sim::{Event, OWNER_ENEMY, OWNER_PLAYER};
@@ -933,12 +949,19 @@ fn an_installed_battle_fortress_drives_over_all_but_the_resistant_types() {
     assert_eq!(drive(true), (vec![0, 4], vec!["HTNK", "SHK", "E2"]));
     // Without the rule it steers around the tank and misses everyone.
     assert_eq!(drive(false), (vec![0, 1, 2, 3, 4], vec![]));
-    // A new match reads the rule for a tank that is on the build list.
+    // Roster 10 puts BFRT (OmniCrusher=yes) on America's build list.
+    // Roster 9 has no omni-crusher until a rule patches one in.
     let mut inputs = inputs;
+    let current = build(&mut inputs, &MatchConfig::default(), older_setups(false)[0]);
+    assert!(current.sim.crushes_with_omni_crushers());
+    let roster_9 = MatchConfig {
+        roster: 9,
+        ..MatchConfig::default()
+    };
     for (patch, omni) in [("", false), ("[MTNK]\nOmniCrusher=yes\n", true)] {
         inputs.rules_ini.merge_from(&IniFile::parse(patch));
         inputs.rules = Rules::load(&inputs.rules_ini, &inputs.art_ini);
-        let session = build(&mut inputs, &MatchConfig::default(), older_setups(false)[0]);
+        let session = build(&mut inputs, &roster_9, older_setups(false)[0]);
         assert_eq!(session.sim.crushes_with_omni_crushers(), omni);
     }
 }
@@ -1071,6 +1094,8 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             attack_move_ranges: false,
             stationary_guards: false,
             passing_fire: false,
+            open_topped: false,
+            tank_bunkers: false,
             suicide_rules: false,
             ground_fire: false,
             support_buildings: false,
@@ -1338,8 +1363,8 @@ fn a_new_match_has_the_addon_vehicle_and_the_longer_list() {
     assert_eq!(ids.iter().filter(|id| **id == "OYRPC").count(), 1);
     // This map switches the shipyards off, so it offers no ship either.
     assert_eq!(
-        ids[ids.len() - 8..],
-        ["TNKD", "MGTK", "AMCV", "TANY", "GHOST", "YURI", "ADOG", "ORCA"]
+        ids[ids.len() - 9..],
+        ["TNKD", "MGTK", "AMCV", "TANY", "GHOST", "YURI", "ADOG", "ORCA", "BFRT"]
     );
 }
 
@@ -1443,6 +1468,7 @@ fn each_missing_building_closes_the_slot_and_each_present_one_opens_it() {
         (Country::Germany, "TNKD", "AMRADR"),
         (Country::Germany, "TNKD", "GAAIRC"),
         (Country::Germany, "MGTK", "GATECH"),
+        (Country::Germany, "BFRT", "GATECH"),
         (Country::Germany, "AMCV", "GADEPT"),
         (Country::Germany, "TANY", "GATECH"),
         (Country::Germany, "GHOST", "AMRADR"),
@@ -1544,7 +1570,11 @@ fn the_computer_offers_the_same_builds_with_either_list() {
         assert_eq!(trace(3), r0, "{country:?} roster 3");
         assert_eq!(trace(4), r0, "{country:?} roster 4");
         assert_eq!(trace(5), r0, "{country:?} roster 5");
-        assert_eq!(trace(CURRENT_ROSTER), r0, "{country:?} roster 8");
+        assert_eq!(
+            trace(CURRENT_ROSTER),
+            r0,
+            "{country:?} roster {CURRENT_ROSTER}"
+        );
     }
 }
 

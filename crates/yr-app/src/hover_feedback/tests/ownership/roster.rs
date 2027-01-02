@@ -5,6 +5,7 @@ mod bombers;
 mod charges;
 mod fleet;
 mod infantry;
+mod inside;
 mod minds;
 mod naval;
 mod parasites;
@@ -561,9 +562,13 @@ fn retail_vehicle_tab_draws_every_slot_and_its_prerequisites() {
             _ if country.side() == Side::Allied => &["ORCA"],
             _ => &[],
         };
+        let fortress: &[&str] = match country.side() {
+            Side::Allied => &["BFRT"],
+            _ => &[],
+        };
         assert_eq!(
             listed[4..],
-            [&added, minds, &ships, drone, plane].concat(),
+            [&added, minds, &ships, drone, plane, fortress].concat(),
             "{country:?}"
         );
     }
