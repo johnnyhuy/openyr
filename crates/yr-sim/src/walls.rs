@@ -814,15 +814,16 @@ impl Sim {
 
     pub(crate) fn validate_walls(&self) -> Result<(), SaveError> {
         let w = &self.walls;
+        // Nobody drives over anything then, so a fence is like any wall.
+        if w.empty() {
+            return Ok(());
+        }
         let crushable = |kind| w.types.get(&kind).is_some_and(|wt: &WallType| wt.crushable);
         let fences = w.cells.values().filter(|c| crushable(c.kind)).count();
         require(
             (self.terrain.as_ref()).map_or(0, |g| g.count_overlay(Overlay::Fence)) == fences,
             "fence on the ground without its wall",
         )?;
-        if w.empty() {
-            return Ok(());
-        }
         require(!self.uses_legacy_kernels(), "walls on legacy kernels")?;
         require(!w.types.is_empty(), "wall state without wall types")?;
         for wt in w.types.values() {
