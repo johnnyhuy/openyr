@@ -307,6 +307,15 @@ pub struct TechnoType {
     pub land_targeting: Option<u8>,
     /// `Underwater=`: classifies this type as underwater for `NavalTargeting`.
     pub underwater: Option<bool>,
+    /// `Cloakable=`: can be out of sight, under water for a ship.
+    pub cloakable: Option<bool>,
+    /// `CloakingSpeed=`: frames of each cloaking stage.
+    pub cloaking_speed: Option<i64>,
+    /// `Sensors=`: brings up what is cloaked next to it. Infantry have it
+    /// unless they say otherwise.
+    pub sensors: Option<bool>,
+    /// `SensorsSight=`: cells within which its owner sees what is cloaked.
+    pub sensors_sight: Option<i64>,
     /// `Organic=`: living target (defaults true for InfantryTypes, false elsewhere).
     pub organic: Option<bool>,
     /// `Unnatural=`: immune to natural animal attacks and Giant Squid grabs.
@@ -494,6 +503,12 @@ pub struct WeaponType {
     pub is_electric_bolt: Option<bool>,
     pub is_alternate_color: Option<bool>,
     pub is_rad_beam: Option<bool>,
+    /// `IsSonic=`: sends a sonic wave that hurts what it passes.
+    pub is_sonic: Option<bool>,
+    /// `AmbientDamage=`: damage to what a wave passes.
+    pub ambient_damage: Option<i64>,
+    /// `DecloakToFire=`: a cloaked shooter comes out before it fires.
+    pub decloak_to_fire: Option<bool>,
     pub projectile: Option<String>,
     pub warhead: Option<String>,
     pub report: Vec<String>,
@@ -568,6 +583,8 @@ pub struct WarheadType {
     pub is_locomotor: Option<bool>,
     pub airstrike: Option<bool>,
     pub makes_disguise: Option<bool>,
+    /// `Sonic=`: also takes parasites off what it hits.
+    pub sonic: Option<bool>,
     pub nuke_maker: Option<bool>,
 }
 
@@ -894,6 +911,11 @@ pub struct Globals {
     /// `[General] NormalTargetingDelay`: frames between two looks around for
     /// a target.
     pub normal_targeting_delay: Option<i64>,
+    /// `[General] CloakDelay`: game minutes a cloaked thing stays out once
+    /// it has come out.
+    pub cloak_delay: Option<Decimal>,
+    /// `[General] CloakingStages`: steps from seen to cloaked.
+    pub cloaking_stages: Option<i64>,
     /// Delay in game minutes between passenger exits, from `[Unload] Rate`.
     pub unload_rate: Option<Decimal>,
     /// `[General] FlightLevel`: default cruising altitude for aircraft in leptons.
@@ -1712,6 +1734,10 @@ fn load_techno(
         naval_targeting: int(sec, "NavalTargeting").map(|v| u8::try_from(v).unwrap_or(5)),
         land_targeting: int(sec, "LandTargeting").and_then(|v| u8::try_from(v).ok()),
         underwater: sec.and_then(|x| x.get_bool("Underwater")),
+        cloakable: sec.and_then(|x| x.get_bool("Cloakable")),
+        cloaking_speed: int(sec, "CloakingSpeed"),
+        sensors: sec.and_then(|x| x.get_bool("Sensors")),
+        sensors_sight: int(sec, "SensorsSight"),
         organic: sec.and_then(|x| x.get_bool("Organic")),
         unnatural: sec.and_then(|x| x.get_bool("Unnatural")),
         opportunity_fire: sec.and_then(|x| x.get_bool("OpportunityFire")),
@@ -1849,6 +1875,9 @@ fn load_weapon(rules: &IniFile, id: &str) -> WeaponType {
         open_topped_anim: reference(sec, "OpenToppedAnim"),
         rad_level: int(sec, "RadLevel"),
         fire_once: sec.and_then(|s| s.get_bool("FireOnce")),
+        is_sonic: sec.and_then(|s| s.get_bool("IsSonic")),
+        ambient_damage: int(sec, "AmbientDamage"),
+        decloak_to_fire: sec.and_then(|s| s.get_bool("DecloakToFire")),
         area_fire: sec.and_then(|s| s.get_bool("AreaFire")) == Some(true),
         limbo_launch: sec.and_then(|s| s.get_bool("LimboLaunch")) == Some(true),
         never_use: sec.and_then(|s| s.get_bool("NeverUse")) == Some(true),
@@ -1921,6 +1950,7 @@ fn load_warhead(rules: &IniFile, id: &str, issues: &mut Vec<Issue>) -> WarheadTy
         is_locomotor: sec.and_then(|s| s.get_bool("IsLocomotor")),
         airstrike: sec.and_then(|s| s.get_bool("Airstrike")),
         makes_disguise: sec.and_then(|s| s.get_bool("MakesDisguise")),
+        sonic: sec.and_then(|s| s.get_bool("Sonic")),
         nuke_maker: sec.and_then(|s| s.get_bool("NukeMaker")),
     }
 }
@@ -2084,6 +2114,8 @@ fn load_globals(rules: &IniFile) -> Globals {
         repair_percent: dec(g, "RepairPercent"),
         repair_rate: dec(g, "RepairRate"),
         normal_targeting_delay: int(g, "NormalTargetingDelay"),
+        cloak_delay: dec(g, "CloakDelay"),
+        cloaking_stages: int(g, "CloakingStages"),
         unload_rate: dec(rules.section("Unload"), "Rate"),
         flight_level: int(g, "FlightLevel"),
         reload_rate: dec(g, "ReloadRate"),

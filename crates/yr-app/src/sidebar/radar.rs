@@ -404,9 +404,9 @@ impl Radar {
                 }
             }
         }
-        for u in session.sim.units().iter().filter(|u| {
-            self.shows_kind(session, u.kind) && sight.cell(u.x.to_int_floor(), u.y.to_int_floor())
-        }) {
+        for u in (session.sim.units().iter())
+            .filter(|u| self.shows_kind(session, u.kind) && sight.unit(u))
+        {
             plot(
                 canvas,
                 (u.x.raw() as f32 / 256.0, u.y.raw() as f32 / 256.0),

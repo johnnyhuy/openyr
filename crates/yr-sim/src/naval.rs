@@ -150,8 +150,8 @@ impl NavalProfile {
 
 /// Apply `LandTargeting` and `NavalTargeting` to a target, as ModEnc lists
 /// their values. The second one only counts for a target that stands on
-/// water or beach, and the first one only for the others. Nothing dives yet,
-/// so every submarine is on the surface, where any weapon may hit it.
+/// water or beach, and the first one only for the others. What is under
+/// water is refused before this, in `diving.rs`.
 pub(crate) fn select_choice(
     land_targeting: u8,
     naval_targeting: u8,
@@ -239,6 +239,11 @@ impl NavalRules {
 
     pub(crate) fn empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    /// `NavalTargeting=0` cannot touch what is under water.
+    pub(crate) fn reaches_under_water(&self, kind: u16) -> bool {
+        self.empty() || self.profile(kind).naval_targeting != 0
     }
 
     fn profile(&self, kind: u16) -> &NavalProfile {

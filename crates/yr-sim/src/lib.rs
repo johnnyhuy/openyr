@@ -35,6 +35,7 @@ mod launcher;
 pub use launcher::Launch;
 mod movement;
 mod stance;
+pub use sonic::{SonicWave, WAVE_TICKS};
 pub use stance::{FiringStance, InfantryPhase};
 mod transport;
 mod veterancy;
@@ -46,6 +47,7 @@ mod burst;
 mod charge;
 mod demolition;
 mod depot;
+mod diving;
 pub use demolition::{Bomb, BombMark, Charge, ChargeOrder};
 mod explode;
 mod fleet;
@@ -67,6 +69,7 @@ pub use radiation::{RadDisplay, RadSiteView};
 mod reach;
 mod rng;
 mod routes;
+mod sonic;
 mod split;
 mod suicide;
 mod support;
@@ -485,6 +488,18 @@ fn is_zero_i32(v: &i32) -> bool {
 /// to. Deterministic, drained by the caller after each step.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
+    /// A submarine has begun to go down.
+    Submerging {
+        id: u32,
+        x: Fix,
+        y: Fix,
+    },
+    /// A submarine has begun to come up.
+    Surfacing {
+        id: u32,
+        x: Fix,
+        y: Fix,
+    },
     Passenger {
         carrier: u32,
         kind: u16,
@@ -949,6 +964,9 @@ pub struct Unit {
     /// Omitted from saves when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) flight: Option<Box<air::Flight>>,
+    /// When a submarine is out of sight and when it is fully up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) dive: Option<diving::Dive>,
 }
 
 impl Unit {
@@ -1181,6 +1199,11 @@ pub struct Sim {
     /// taking off a Terror Drone and nothing more.
     #[serde(default, skip_serializing_if = "depot::Docks::empty")]
     docks: depot::Docks,
+    /// Submarines that dive. Saves without this table keep them in sight.
+    #[serde(default, skip_serializing_if = "diving::Diving::empty")]
+    diving: diving::Diving,
+    #[serde(default, skip_serializing_if = "sonic::Sonic::empty")]
+    sonic: sonic::Sonic,
     events: Vec<Event>,
     economies: std::collections::BTreeMap<u8, Economy>,
     ai: Option<ai::ComputerPlayers>,
@@ -1323,6 +1346,8 @@ impl Sim {
             support: Default::default(),
             parasites: Default::default(),
             docks: Default::default(),
+            diving: Default::default(),
+            sonic: Default::default(),
             events: Vec::new(),
             economies: std::collections::BTreeMap::new(),
             ai: None,
@@ -1523,6 +1548,7 @@ impl Sim {
                         exit_from: None,
                         rollout: None,
                         flight: None,
+                        dive: None,
                     });
                 }
                 Command::PlaceBuilding {
@@ -2117,6 +2143,7 @@ impl Sim {
         self.fire_phase(&mut split_budget);
         self.parasite_bites();
         self.projectile_phase(&mut split_budget);
+        self.wave_phase();
         self.evacuate_damaged_garrisons();
         self.mind_overload_phase();
         self.resolve_death_explosions();
@@ -2131,6 +2158,7 @@ impl Sim {
         self.refresh_exploration();
         self.forget_dropped_targets();
         self.tick += 1;
+        self.dive_phase();
         self.build_limits.invalidate();
     }
 
@@ -3134,6 +3162,10 @@ impl Sim {
                 gun.drive_turn = None;
                 gun.facing = native::facing(dx.raw(), dy.raw());
             }
+            if !self.surface_to_fire(i, base_weapon.source) {
+                self.units[i].burst = pending;
+                continue;
+            }
             let u = &self.units[i];
             self.events.push(Event::Fired {
                 follow_up: alternate,
@@ -3192,6 +3224,9 @@ impl Sim {
                         penetrates,
                     );
                 }
+            } else if self.sonic.sings(w.source) {
+                let target = if ground.is_some() { 0 } else { enemy_id };
+                self.send_wave(i, base_weapon, target, (ex, ey));
             } else {
                 let aimed =
                     ground.or_else(|| launcher.and_then(|_| self.launch_point(u.kind, enemy_id)));
@@ -3550,6 +3585,9 @@ impl Sim {
     fn damage_unit(events: &mut Vec<Event>, u: &mut Unit, damage: i64, origin: Option<ShotOrigin>) {
         let target = u.id;
         u.hp -= damage;
+        if let Some(dive) = &mut u.dive {
+            dive.strike();
+        }
         events.push(Event::Hit {
             target,
             damage,
@@ -4035,6 +4073,7 @@ impl Sim {
             exit_from: None,
             rollout: None,
             flight: None,
+            dive: None,
         });
         id
     }

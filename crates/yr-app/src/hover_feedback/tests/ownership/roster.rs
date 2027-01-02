@@ -4,6 +4,7 @@ mod air;
 mod bombers;
 mod charges;
 mod depots;
+mod divers;
 mod fleet;
 mod infantry;
 mod inside;

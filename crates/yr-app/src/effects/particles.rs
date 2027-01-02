@@ -442,6 +442,7 @@ impl Particles {
             };
             if !profile.emits(unit.hp, unit.max_hp, tick)
                 || !visible(sight, (unit.x, unit.y))
+                || sight.concealed(unit.id)
                 || self.smoke.iter().filter(|p| p.emitter == unit.id).count() >= profile.spec.cap
             {
                 continue;

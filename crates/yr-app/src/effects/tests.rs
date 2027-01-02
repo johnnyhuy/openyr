@@ -475,6 +475,81 @@ fn retail_impacts_use_the_fired_weapon_after_shooter_death_and_restore() {
 }
 
 #[test]
+fn retail_muzzle_art_does_not_show_where_a_hidden_boat_lies() {
+    let dir = retail_directory();
+    if !dir.is_dir() {
+        eprintln!("skip: retail install not present");
+        return;
+    }
+    let dir = dir.to_str().unwrap();
+    let mut session = crate::session::load(dir, "EB1.MMX", 42).unwrap();
+    session.sim.set_ai(None);
+    let mut bank = SpriteBank::open(dir, "EB1.MMX").unwrap();
+    let own = session
+        .sim
+        .units()
+        .iter()
+        .find(|u| {
+            u.owner == OWNER_PLAYER
+                && bank
+                    .muzzle_effect(&session.kinds[usize::from(u.kind)], u.facing)
+                    .is_some()
+        })
+        .unwrap()
+        .clone();
+    // Rules of this test's own send that tank's kind under.
+    let kind = &session.kinds[usize::from(own.kind)];
+    let rules = yr_rules::Rules::load(
+        &yr_formats::IniFile::parse(&format!(
+            "[General]\nCloakDelay=.001\nCloakingStages=1\n[VehicleTypes]\n0={kind}\n\
+             [{kind}]\nUnderwater=yes\nCloakable=yes\n"
+        )),
+        &Default::default(),
+    );
+    session.sim.configure_diving(&session.kinds, &rules);
+    // And put it in water.
+    let mut grid = session.sim.terrain().unwrap().clone();
+    let (x, y) = (own.x.to_int_floor() as u16, own.y.to_int_floor() as u16);
+    grid.cell_mut(x, y).unwrap().ground = yr_sim::terrain::Ground::Water;
+    session.sim.set_terrain(grid);
+    let enemy = session.sim.next_id_peek();
+    session.step(&[
+        Command::Spawn {
+            kind: own.kind,
+            x: own.x,
+            y: own.y,
+            loco: yr_sim::terrain::Loco::Track,
+            speed: Fix::ZERO,
+            hp: 100,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: enemy,
+            owner: yr_sim::OWNER_ENEMY,
+        },
+    ]);
+    for _ in 0..5 {
+        session.step(&[]);
+    }
+    for (shooter, flashes) in [(own.id, 1), (enemy, 0)] {
+        assert!(session.sim.submerged(shooter));
+        let mut scene = EffectScene::default();
+        scene.remember(&session);
+        let fired = Event::Fired {
+            follow_up: false,
+            elite: false,
+            secondary: false,
+            mode: None,
+            shooter,
+            target: 0,
+        };
+        scene.update(&session, &[fired], &mut bank);
+        assert_eq!(scene.active.len(), flashes);
+    }
+}
+
+#[test]
 fn retail_effects_follow_shots_deaths_and_leave_sim_and_saves_unchanged() {
     let dir = retail_directory();
     if !dir.is_dir() {

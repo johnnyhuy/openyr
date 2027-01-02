@@ -311,7 +311,7 @@ impl Sim {
                 self.units.len()
             })
             .filter_map(move |u| {
-                if u.hp <= 0 || u.owner == owner {
+                if u.hp <= 0 || u.owner == owner || self.conceals(owner, u) {
                     return None;
                 }
                 let target = u

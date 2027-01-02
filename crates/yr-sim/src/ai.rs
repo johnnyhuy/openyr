@@ -375,7 +375,7 @@ impl SkirmishAi {
             .chain(
                 sim.units
                     .iter()
-                    .filter(|u| is_rival(u.owner))
+                    .filter(|u| is_rival(u.owner) && !sim.conceals(self.owner, u))
                     .map(|u| (u.id, (u.x, u.y), sim.target_class_unit(u))),
             )
             .collect();
@@ -1519,7 +1519,9 @@ pub(crate) fn attack_quarry(
         // A gun that is turning gets to fire before it hears of another one,
         // if this step could have chosen its target.
         if let Some(kept) = sim.kept_target(shooter) {
-            if quarry(sim, argument, defense_kinds, &is_rival).any(|q| q.id == kept) {
+            if !sim.hidden_from(shooter.owner, shooter.kind, kept)
+                && quarry(sim, argument, defense_kinds, &is_rival).any(|q| q.id == kept)
+            {
                 engaged = true;
                 continue;
             }

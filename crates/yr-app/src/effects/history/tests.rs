@@ -671,3 +671,57 @@ fn a_cannon_burst_round_keeps_its_launch_mode_across_a_save() {
     )));
     assert_eq!(snapshot::encode(&copy).unwrap(), saved);
 }
+
+#[test]
+fn a_hidden_submarine_leaves_no_muzzle_cue() {
+    let mut s = fresh("Scout", 100, None);
+    let rules = yr_rules::Rules::load(
+        &yr_formats::IniFile::parse(
+            "[General]\nCloakDelay=.001\nCloakingStages=1\n[VehicleTypes]\n0=E1\n\
+             [E1]\nUnderwater=yes\nCloakable=yes\n",
+        ),
+        &Default::default(),
+    );
+    s.sim.configure_diving(&s.kinds, &rules);
+    let owners = [yr_sim::OWNER_PLAYER, yr_sim::OWNER_ENEMY];
+    let boats = owners.map(|owner| {
+        let id = s.sim.next_id_peek();
+        s.step(&[
+            yr_sim::Command::Spawn {
+                kind: 0,
+                x: Fix::from_int(8 + i32::from(owner)),
+                y: Fix::from_int(9),
+                hp: 100,
+                loco: yr_sim::terrain::Loco::Ship,
+                speed: Fix::ZERO,
+                armor: 0,
+                weapon: None,
+            },
+            yr_sim::Command::AssignOwner { id, owner },
+        ]);
+        id
+    });
+    for _ in 0..5 {
+        s.step(&[]);
+    }
+    let cued = boats.map(|shooter| {
+        assert!(s.sim.submerged(shooter));
+        let event = Event::Fired {
+            follow_up: false,
+            elite: false,
+            secondary: false,
+            mode: None,
+            shooter,
+            target: 0,
+        };
+        Cue::observe(
+            s.sight(),
+            (&s.animations, &s.particles),
+            &[],
+            &Default::default(),
+            &event,
+        )
+        .is_some()
+    });
+    assert_eq!(cued, [true, false]);
+}

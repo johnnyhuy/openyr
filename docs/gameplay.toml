@@ -9190,3 +9190,201 @@ issue = 1850
 groups = ["save-load"]
 target = "yr-app --bin openyr"
 test = "retail_allied_shipyard_repairs_a_destroyer"
+
+[[scenario]]
+scope = "A cloakable boat goes down after CloakDelay and one dive, and only its owner and a side with a sensor in range see it; buildings detect nothing. Original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_boat_goes_down_after_the_delay_and_only_its_owner_and_a_detector_see_it"
+
+[[scenario]]
+scope = "Nobody orders or automatically shoots at a boat they do not see, while the boat's own torpedoes keep firing and leave it down. Original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "nobody_orders_or_shoots_at_what_they_do_not_see"
+
+[[scenario]]
+scope = "A weapon without DecloakToFire=no brings its boat fully up before it fires, and the enemy may aim at it from the next tick until it is down again. Original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_weapon_that_needs_the_surface_brings_its_boat_up_before_it_fires"
+
+[[scenario]]
+scope = "Force-fire on the water above a hidden boat hurts it and brings it up for the delay. Original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_blast_on_the_water_above_hurts_it_and_brings_it_up"
+
+[[scenario]]
+scope = "A Dolphin's wave takes AmbientDamage from what it passes, spares its own kind and leaves the Dolphin down. Original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_sonic_wave_hurts_everything_it_passes_and_leaves_its_boat_hidden"
+
+[[scenario]]
+scope = "A damaged boat repairs at its yard and goes out of sight while it waits there. Original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_boat_is_repaired_at_the_yard_and_is_out_of_sight_there"
+
+[[scenario]]
+scope = "A hidden enemy boat is off the radar and gives no cursor or health bar until a sensor finds it"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "a_hidden_submarine_is_off_the_radar_and_out_of_reach_of_the_cursor"
+
+[[scenario]]
+scope = "A detector shows an enemy boat on fogged ground beyond what its side sees, and not on black ground"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "a_detector_shows_a_boat_farther_off_than_its_side_sees"
+
+[[scenario]]
+scope = "A wave spares the kin of the side that holds its Dolphin now"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_wave_spares_the_kin_of_whoever_holds_its_singer_now"
+
+[[scenario]]
+scope = "A boat that is not on water stays up. ModEnc calls the effect untested"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "a_boat_on_land_stays_up"
+
+[[scenario]]
+scope = "Fragments of a split shot pass over a boat under water. Original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "fragments_do_not_go_after_what_is_under_water"
+
+[[scenario]]
+scope = "Passengers fire at a boat under water only when their side has found it and their weapon reaches it"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "passengers_fire_only_at_a_boat_their_carrier_s_side_has_found"
+
+[[scenario]]
+scope = "A save with a wave or dive that no match could reach is refused"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_save_with_an_impossible_wave_or_boat_is_refused"
+
+[[scenario]]
+scope = "A hidden boat's weapon report is not heard and CloakSound plays only where the player looks"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "a_hidden_submarine_is_not_heard_firing_and_diving_is_heard_in_sight"
+
+[[scenario]]
+scope = "Restarting a saved match preserves whether its boats dive"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_whether_submarines_dive"
+
+[[scenario]]
+scope = "The installed Dolphin is built at an Allied yard with a Battle Lab, goes down and hurts a ship with its wave without surfacing"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_dolphin_is_built_goes_down_and_sends_its_wave"
+
+[[scenario]]
+scope = "Two sides with detectors of different reach: one's find does not let the other order or automatically shoot at the boat. Original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "two_sides_with_different_detectors_each_learn_only_what_their_own_finds"
+
+[[scenario]]
+scope = "Rules without any wait before diving do not raise a watched boat over and over. OpenYR guard for mods"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_mod_without_a_wait_does_not_raise_a_watched_boat_on_every_tick"
+
+[[scenario]]
+scope = "A hidden boat leaves no remembered muzzle cue, and its owner's boat still does. OpenYR choice; original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-app --lib"
+test = "a_hidden_submarine_leaves_no_muzzle_cue"
+
+[[scenario]]
+scope = "A hidden boat shows no muzzle flash on screen even when its kind has flash art, and its owner's still does. OpenYR choice; original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-app --lib"
+test = "retail_muzzle_art_does_not_show_where_a_hidden_boat_lies"
+
+[[scenario]]
+scope = "A chase ends where the hunter's side loses the boat, not only when the boat dives. OpenYR choice; original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_chase_ends_where_the_hunters_side_loses_the_boat"
+
+[[scenario]]
+scope = "A dog or drone drops its order when the boat dives, and a leap already in the air still lands. OpenYR choice; original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_leaper_does_not_follow_a_boat_down_but_a_leap_in_the_air_lands"

@@ -450,6 +450,24 @@ fn a_step_costs_at_least_one_credit() {
 }
 
 #[test]
+fn a_step_drops_the_fraction_twice() {
+    // 556 / 40 is 13.9. 15% of 13 is under two credits, 15% of 13.9 is not.
+    let text = RULES
+        .replace("RepairPercent=20%", "RepairPercent=15%")
+        .replace("[Tank]\nCost=900", "[Tank]\nCost=556");
+    let rules = Rules::load(&IniFile::parse(&text), &IniFile::parse(ART));
+    let mut w = World::new();
+    w.sim.configure_depots(&kinds(), &rules);
+    let depot = w.building(DEPOT, P, 20, 20);
+    let tank = w.damaged(TANK, P, 14, 21, 380);
+    let docked = w.dock(tank, depot);
+    assert_eq!(
+        steps(&mut w, tank, docked, 400),
+        [(9, 390, 999), (18, 400, 998)]
+    );
+}
+
+#[test]
 fn two_sent_at_once_take_turns() {
     let mut w = World::new();
     let depot = w.building(DEPOT, P, 20, 20);
@@ -619,6 +637,23 @@ fn a_captured_transport_takes_its_passengers_along() {
     w.step(&[Command::Destroy { id: depot }]);
     w.step(&[Command::Destroy { id: carrier }]);
     assert_eq!(w.owner(man), P);
+}
+
+#[test]
+fn a_transport_that_goes_neutral_with_its_depot_keeps_its_passengers() {
+    let mut w = World::new();
+    let depot = w.building(DEPOT, crate::OWNER_NEUTRAL, 20, 20);
+    let carrier = w.damaged(CHEAP, P, 14, 21, 100);
+    let man = w.unit(MAN, P, 14, 22);
+    w.step(&[Command::Board { id: man, carrier }]);
+    w.run(100);
+    let prime = w.take(PRIME, P, 26, 21, depot);
+    w.dock(carrier, depot);
+    w.step(&[Command::Destroy { id: prime }]);
+    w.run(20);
+    assert_eq!(w.owner(depot), crate::OWNER_NEUTRAL);
+    assert_eq!(w.owner(carrier), crate::OWNER_NEUTRAL);
+    assert_eq!(w.sim.passengers(carrier)[0].owner, P);
 }
 
 #[test]

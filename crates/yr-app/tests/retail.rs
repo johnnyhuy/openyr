@@ -921,6 +921,7 @@ fn eb1_sidebar_slots_produce_units() {
             ("ORCA", 1200),
             ("AEGIS", 1200),
             ("BFRT", 2000),
+            ("DLPH", 500),
         ]
     );
     for b in &session.buildables {
