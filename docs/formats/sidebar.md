@@ -111,6 +111,14 @@ text colours were (160, 208, 248) for Allied and (248, 252, 0) for Yuri.
 The Soviet panel uses the same gold as Yuri. Unit queues retain their
 count above the label.
 
+### Full unit queues (#1924)
+
+A filled unit queue still shows its entries and the current production
+clock. An extra click shows "Production queue full". Earlier clicks in
+the same tick count towards the limit, and a pending cancellation frees
+space. Holding or resuming the active order uses its existing slot.
+The limit comes from [MaximumQueuedObjects](rules.md#unit-production-queue-capacity-1924).
+
 ### Independent yard queues (#1016)
 
 In a private skirmish on The Alamo, one yard accepted a Bio Reactor on

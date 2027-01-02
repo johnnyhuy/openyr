@@ -517,6 +517,10 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
         p.hash(&mut h);
     }
     sim.build_limits.hash(&mut h);
+    if let Some(capacity) = sim.player_queue_capacity {
+        h.write_u64(u64::from_be_bytes(*b"QUEUECAP"));
+        h.write_u64(capacity.get().into());
+    }
     sim.splits.hash(&mut h);
     sim.suicides.hash(&mut h);
     if sim.uses_ground_fire() {

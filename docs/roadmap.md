@@ -863,6 +863,11 @@ Johnny on 2026-10-31.
       their bytes, hash, setup key and unlimited restart behaviour. Original
       game comparison remains unverified (`docs/formats/rules.md`,
       `docs/formats/save.md`).
+- [x] Enforce `MaximumQueuedObjects` on the player's unit queues in new
+      matches (#1924), with one active order plus the configured waiting
+      slots. A rejected sidebar click explains the full queue, and existing
+      orders can still be held, resumed or cancelled. Factory build-speed
+      bonuses remain open under #1924.
 - [x] Scroll overflowing sidebar categories (#201, #86): per-category row
       positions, wheel/trackpad accumulation and bounded bottom controls share
       cameo geometry with drawing, hover and production clicks. Compact retail

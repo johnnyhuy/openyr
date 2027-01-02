@@ -1207,6 +1207,9 @@ pub struct Sim {
     /// Saves without this table keep unlimited construction.
     #[serde(default, skip_serializing_if = "build_limit::BuildLimits::empty")]
     build_limits: build_limit::BuildLimits,
+    /// A loaded match keeps its own player queue capacity, including the head.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    player_queue_capacity: Option<std::num::NonZeroU32>,
     /// Saves without this table never split a shot on impact.
     #[serde(default, skip_serializing_if = "split::Splits::empty")]
     splits: split::Splits,
@@ -1384,6 +1387,7 @@ impl Sim {
             force_shield: Default::default(),
             powers: None,
             build_limits: Default::default(),
+            player_queue_capacity: None,
             splits: Default::default(),
             suicides: Default::default(),
             ground_fire: false,
@@ -1933,6 +1937,7 @@ impl Sim {
                         || !self.uses_air_rules()
                         || self.free_aircraft_docks(OWNER_PLAYER, kind) > 0;
                     if air_room
+                        && !self.unit_queue_full(factory)
                         && self.can_queue_build_limit(
                             OWNER_PLAYER,
                             kind,

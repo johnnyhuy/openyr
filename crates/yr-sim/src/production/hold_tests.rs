@@ -305,3 +305,79 @@ fn a_refund_stays_within_what_a_save_can_hold() {
     assert_eq!(sim.credits(), crate::save::MAX_STAT);
     sim.save_bytes().unwrap();
 }
+
+#[test]
+fn unit_queue_capacity_is_shared_by_pending_and_applied_orders() {
+    let mut sim = Sim::new(21);
+    sim.configure_production_queue_limit(Some(1));
+    let order = |factory, kind| Command::Produce {
+        factory,
+        kind,
+        product: product(),
+        cost: 100,
+        ticks: 20,
+    };
+    let first = order(Factory::Vehicle, 1);
+    let second = order(Factory::Vehicle, 2);
+    let third = order(Factory::Vehicle, 3);
+    let infantry = order(Factory::Infantry, 4);
+    let requested = [first, second, third, infantry];
+    let projected = sim.production_with_pending(&requested);
+    sim.step(&requested);
+    assert_eq!(sim.production(), projected);
+    assert_eq!(
+        sim.production().iter().map(|o| o.kind).collect::<Vec<_>>(),
+        [1, 2, 4]
+    );
+
+    let cancel = Command::CancelProduce {
+        factory: Factory::Vehicle,
+        kind: 2,
+    };
+    let commands = [hold(1, true), third, cancel, third];
+    let before = sim.save_bytes().unwrap();
+    let mut loaded = Sim::from_save_bytes(&before).unwrap();
+    let projected = sim.production_with_pending(&commands);
+    sim.step(&commands);
+    loaded.step(&commands);
+    assert_eq!(sim.production(), projected);
+    assert_eq!(
+        sim.production().iter().map(|o| o.kind).collect::<Vec<_>>(),
+        [1, 4, 3]
+    );
+    assert_eq!(sim.save_bytes().unwrap(), loaded.save_bytes().unwrap());
+    assert_eq!(sim.state_hash(), loaded.state_hash());
+}
+
+#[test]
+fn production_queue_capacity_preserves_legacy_saves_and_setup_fingerprints() {
+    let original = fixture();
+    let saved = original.save_bytes().unwrap();
+    let setup = original.setup_fingerprint_bytes().unwrap();
+    let loaded = Sim::from_save_bytes(&saved).unwrap();
+    assert!(!loaded.has_production_queue_limit());
+    assert_eq!(loaded.save_bytes().unwrap(), saved);
+    assert_eq!(loaded.state_hash(), original.state_hash());
+    assert!(!loaded.unit_queue_full(Factory::Vehicle));
+
+    let mut enabled = original.clone();
+    enabled.configure_production_queue_limit(Some(2));
+    assert_eq!(enabled.setup_fingerprint_bytes().unwrap(), setup);
+    assert_ne!(enabled.state_hash(), original.state_hash());
+    assert!(enabled.unit_queue_full(Factory::Vehicle));
+    assert!(!enabled.unit_queue_full(Factory::Infantry));
+    assert!(!enabled.unit_queue_full(Factory::Building));
+
+    enabled.configure_production_queue_limit(Some(1));
+    assert!(
+        enabled.save_bytes().is_err(),
+        "a capped save cannot exceed the limit"
+    );
+    enabled.configure_production_queue_limit(Some(-1));
+    assert_eq!(enabled.save_bytes().unwrap(), saved);
+    enabled.configure_production_queue_limit(Some(0));
+    assert!(
+        enabled.unit_queue_full(Factory::Infantry),
+        "zero waiting still allows the head"
+    );
+}

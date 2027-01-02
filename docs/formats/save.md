@@ -1267,6 +1267,16 @@ same bytes and hash. Loading rejects a charge without a living lab, a
 timer past its rules length, and a shield on a missing building. Restart
 keeps the table the save already had.
 
+## Player unit queue capacity (#1924)
+
+New matches with a valid `MaximumQueuedObjects` entry record an optional
+`player_queue_capacity`. It counts the active slot plus the waiting
+slots. The reader accepts capacities from 1 to 2,147,483,648 in current
+matches and checks the player's unit queues against the configured cap.
+The field is hashed under `QUEUECAP` and omitted from setup fingerprints.
+Old saves omit it and preserve their bytes, hashes and unlimited queues
+on reload and restart.
+
 ## Device clocks (#687)
 
 The optional `powers` table distinguishes older matches from new matches

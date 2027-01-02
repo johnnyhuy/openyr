@@ -961,6 +961,8 @@ pub struct Globals {
     pub veteran_rof: Option<Decimal>,
     pub veteran_armor: Option<Decimal>,
     pub build_speed: Option<Decimal>,
+    /// Waiting unit orders, before counting the active order.
+    pub maximum_queued_objects: Option<i32>,
     pub buildup_time: Option<Decimal>,
     pub low_power_penalty_modifier: Option<Decimal>,
     pub min_low_power_production_speed: Option<Decimal>,
@@ -2194,6 +2196,7 @@ fn load_globals(rules: &IniFile) -> Globals {
         condition_red: dec(rules.section("AudioVisual"), "ConditionRed")
             .filter(|v| (Decimal::ZERO..=Decimal::ONE).contains(v)),
         build_speed: dec(g, "BuildSpeed"),
+        maximum_queued_objects: int(g, "MaximumQueuedObjects").and_then(|n| i32::try_from(n).ok()),
         buildup_time: dec(g, "BuildupTime"),
         low_power_penalty_modifier: dec(g, "LowPowerPenaltyModifier"),
         min_low_power_production_speed: dec(g, "MinLowPowerProductionSpeed"),

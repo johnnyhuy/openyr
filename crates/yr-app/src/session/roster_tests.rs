@@ -1139,6 +1139,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             defence_turns: true,
             vehicle_aim: true,
             build_limits: false,
+            production_queue_limit: false,
             split_shots: false,
             base_defences: false,
             idle_miners: false,

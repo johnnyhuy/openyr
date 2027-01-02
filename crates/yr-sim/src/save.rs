@@ -133,6 +133,7 @@ impl Sim {
         setup.force_shield = Default::default();
         setup.powers = None;
         setup.build_limits = Default::default();
+        setup.player_queue_capacity = None;
         setup.suicides = Default::default();
         setup.ground_fire = false;
         setup.reachable_ore = false;
@@ -783,6 +784,23 @@ impl Sim {
         self.validate_powers()?;
         self.validate_vision()?;
         self.validate_build_limits()?;
+        if let Some(capacity) = self.player_queue_capacity {
+            require(
+                !self.uses_legacy_kernels() && capacity.get() <= 1 << 31,
+                "invalid player queue capacity",
+            )?;
+            let orders = self.production();
+            for factory in crate::Factory::ALL.into_iter().filter(|f| !f.uses_yard()) {
+                require(
+                    orders
+                        .iter()
+                        .filter(|order| order.factory == factory)
+                        .nth(capacity.get() as usize)
+                        .is_none(),
+                    "player production queue exceeds capacity",
+                )?;
+            }
+        }
         self.validate_splits()?;
         self.suicides.validate(self.uses_legacy_kernels())?;
         for (&id, job) in &self.repairs {
