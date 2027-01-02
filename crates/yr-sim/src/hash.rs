@@ -384,6 +384,9 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
         if let Some(launch) = p.launch {
             launch.hash(&mut h);
         }
+        if p.stops_at_walls {
+            h.write_u64(u64::from_be_bytes(*b"WALLSTOP"));
+        }
     }
     h.write_u64(sim.ai_players().len() as u64);
     for ai in sim.ai_players() {
@@ -555,6 +558,7 @@ mod tests {
             ground: None,
             damage: 50,
             speed: Fix::ONE,
+            stops_at_walls: false,
         });
         let before = sim.state_hash();
         let mut changed = sim.clone();

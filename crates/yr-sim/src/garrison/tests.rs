@@ -242,6 +242,7 @@ fn next_hit(sim: &mut Sim, damage: i64) {
         target: 1,
         ground: None,
         speed: Fix::ONE,
+        stops_at_walls: false,
     });
 }
 

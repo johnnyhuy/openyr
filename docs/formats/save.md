@@ -1439,3 +1439,21 @@ reservations, and inconsistent phase invariants. `snapshot::restore` checks
 `Role::Combat` for `Factory=AircraftType` sites in pre-airfield saves, and
 `SetupMode.air` / `restart_mode().air` preserve whether the loaded save used
 airfield rules.
+
+### Walls stop shots (#1888)
+
+New matches also store an optional `subject_to_walls` set of weapon source
+identities inside `walls` (omitted when absent, hashed under tag `WALLSHOT`,
+cleared in `setup_fingerprint_bytes`), an optional `ordered_hunters` set of
+explicitly ordered leaping hunter unit ids inside `walls` (omitted when empty,
+hashed under tag `WALLHUNT`, cleared in `setup_fingerprint_bytes`), and an
+optional `stops_at_walls` flag on moving ground-to-ground projectiles whose
+weapon carries `SubjectToWalls=yes` (omitted when false, hashed under tag
+`WALLSTOP`, cleared in `setup_fingerprint_bytes`). Loading rejects
+`subject_to_walls` on legacy kernels or without wall types, rejects
+`ordered_hunters` without `subject_to_walls` or naming any id that is not a
+live or leaping hunter with an active attack target, and rejects
+`stops_at_walls` without `subject_to_walls`, with zero speed, on a weapon not
+in `subject_to_walls`, or on a shot targeting a flying unit.
+`SetupMode::wall_shots` and `restart_mode()` keep whether a loaded save had
+wall-blocked shots enabled.

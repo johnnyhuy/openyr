@@ -3574,6 +3574,66 @@ Nothing here has been compared with the original. Walls have no owner in
 OpenYR, so a Fortress also drives through those of its own side. Whether the
 original tilts the hull or slows it down is not known.
 
+### Walls stop shots (#1888)
+
+New matches read `SubjectToWalls=` from each projectile in `RULESMD.INI` and
+record the weapon source identities that carry it (`Sim::configure_wall_shots`).
+Older saves omit this table and keep every shot, hash, byte and restart
+unchanged.
+
+Ten projectiles in installed `RULESMD.INI` set `SubjectToWalls=yes`:
+`AAHeatSeeker3`, `ADOGJUMP`, `Cannon`, `DOGJUMP`, `FlakTProj`, `InvisibleLow`
+(also spelled `Invisiblelow` on the Gattling ground weapons), `JUMP`, `SQDJUMP`,
+`SmallCometP` and `SmallTeslaP`. Every other projectile either sets
+`SubjectToWalls=no` or leaves it unset (the engine default is `no`), including
+arcing artillery shells (`Ballistic`, `GrandCannonBall`, `Lobbed`, `Lobbed2`),
+missiles (`HeatSeeker`, `AAHeatSeeker`, `AAHeatSeeker2`, `MedusaProjectile`,
+`NavalToGroundSeeker`), prism beams (`LargeCometP`, `SuperCometP`) and garrison
+weapons (`InvisibleHigh`). The flag is read for primary, secondary, elite,
+IFV gunner, gattling stage, garrison and structure defence weapons.
+
+A single integer DDA in `crates/yr-sim/src/walls/shots.rs` decides which map
+cells a straight segment crosses using exact lepton arithmetic (256 leptons per
+cell, `i128` cross-products, no floating point). Traversing from `B` to `A`
+visits the exact reverse sequence of traversing from `A` to `B`. When a segment
+passes through an exact grid corner, both orthogonal corner cells are visited
+in reverse-symmetric order (`(cx, cy + sy)` then `(cx + sx, cy)`), matching
+movement's no-corner-cutting rule so shots cannot slip through a diagonal seam
+between two walls.
+
+When a standing wall lies strictly between a ground shooter and a ground target
+(the endpoint cells themselves are excluded so force-fire directly at a wall
+cell keeps working):
+
+- A weapon whose warhead cannot hurt the wall (`Wall=no`, or `Wood=yes` alone
+  against concrete) cannot fire through it. Automatic targeting (idle units,
+  attack-move, structures, garrisons and computer teams) skips walled-off
+  targets. On an explicit attack or ground-fire order, a mobile ground unit
+  looks for the closest reachable passable cell in weapon range with a clear
+  line to the target, using the cached connected-component labels and a bounded
+  derived per-component firing-stand cache (capped at 256 LRU entries) that
+  clears whenever a wall or building changes. It keeps a valid planned stand
+  across ticks to avoid oscillation and per-tick map searches.
+- A weapon whose warhead can hurt the wall (`Wall=yes`,
+  `WallAbsoluteDestroyer=yes`, or `Wood=yes` against wooden walls) may aim over
+  the wall. If the projectile is instant and invisible (`Inviso=yes`, zero
+  speed, such as the Tesla Tank's `TankBolt`), the shot passes the wall and
+  reaches the target (including a second wall behind the first). If the
+  projectile moves (`Inviso=no`, positive speed, such as tank `Cannon` shells),
+  it flies toward the target and hits the first standing wall it crosses, once,
+  at that wall's centre with its blast if any, and ends there. When a moving
+  shell breaks a wall, a following shell crossing that cell on the same tick
+  flies through the breach.
+- A wall built or destroyed while a moving projectile is in flight takes effect
+  on the next step.
+- Attack Dogs (`DOGJUMP`, `ADOGJUMP`) and Terror Drones (`JUMP`) set
+  `SubjectToWalls=yes` with `Wall=no`. They ignore targets behind walls when
+  idle, route around walls on explicit orders, and if a wall is built in front
+  of a leap already in flight, the leap aborts and lands the hunter on the near
+  side of the wall so it never hangs in the air. An explicit attack order
+  survives that abort while the prey is still valid so the hunter routes around
+  the wall; a self-chosen target is dropped.
+
 ### What OpenYR chose
 
 - Damage below a full level adds up from shot to shot. ModEnc does not say
@@ -3584,18 +3644,44 @@ original tilts the hull or slows it down is not known.
   auto-filled cell) when the placed cell is in sight, and destruction plays
   `DieSound` or `[AudioVisual] BuildingDieSound` plus `Explosion=` when the
   broken cell is in sight.
+- Exact grid corners include both orthogonal neighbour cells in reverse-symmetric
+  order so diagonally touching walls do not leak shots between them.
+- Warheads with `Wood=yes` and `Wall=no` (such as `Shock` on the Tesla Trooper)
+  are allowed to aim over wooden walls (`Armor=wood`) and blocked by concrete
+  walls (`Armor=concrete`), matching `WallHit::hurts_armor`.
+- An intercepted moving projectile detonates at the centre of the first wall
+  cell it enters so narrow blasts (such as `AP` with `CellSpread=.3`) always
+  apply full printed damage to that wall and align the impact animation and
+  sound with the wall cell.
+- A mobile unit explicitly ordered to attack a completely walled-in target
+  clears its movement target and rechecks the firing-stand cache every ten
+  ticks (`BLOCKED_REPLAN_TICKS`) without running A* path searches or rescanning
+  the grid while walls stay unchanged; attack-move drops a wall-blocked target
+  and resumes its destination.
+- Structures, garrisons and deployed infantry cannot walk, so when an ordered
+  target ends up behind a wall they give up the order (as they do today when a
+  target leaves their range) rather than holding the order while waiting. No
+  public source settles this.
+- A line-of-sight check to a building goes to its middle (`b.centre()`),
+  matching where the shot aims and from where its range is measured. No public
+  source settles this.
+- Units in the air shoot and are shot at over walls without line blocking or
+  wall interception. A plane on its dock stands on the ground, so a wall covers
+  it. No public source settles this.
 
 ### Still missing
 
-- Walls that stop shots with `SubjectToWalls=yes` (#1888).
+- `SubjectToCliffs=`, `SubjectToElevation=` and `Level=` projectile rules.
 - Gates.
 - Computer opponents planning or placing walls (`ConcreteWalls`, `AIBuildsWalls`) (#1889).
 - Side-by-side comparison with a running copy of the original game.
 
 ```sh
+cargo test -p yr-rules --lib subject_to_walls_parses_as_written
 cargo test -p yr-sim --lib walls::tests
 cargo test -p yr-render --lib wall_shp_candidates
 cargo test -p yr-app --lib restarting_keeps_the_saved_walls
+cargo test -p yr-app --lib restarting_keeps_the_saved_wall_shots
 cargo test -p yr-app --lib an_older_match_still_draws_the_walls_of_its_map
 cargo test -p yr-app --bin openyr roster::walls
 ```

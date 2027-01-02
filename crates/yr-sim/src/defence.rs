@@ -705,13 +705,7 @@ impl Sim {
             .is_some_and(|b| {
                 self.defences.guns.get(&b.kind).is_some_and(|gun| {
                     let grid_online = !gun.powered || self.grid_online(b.owner);
-                    let supply = crate::overpower::effective(
-                        &self.units,
-                        &self.overpower,
-                        b,
-                        gun.weapon,
-                        grid_online,
-                    );
+                    let supply = crate::overpower::effective(self, b, gun.weapon, grid_online);
                     let gun = Gun {
                         weapon: supply.weapon,
                         ..*gun
@@ -797,13 +791,7 @@ impl Sim {
                 weapon,
                 online,
                 charged,
-            } = crate::overpower::effective(
-                &self.units,
-                &self.overpower,
-                b,
-                gun.weapon,
-                grid_online,
-            );
+            } = crate::overpower::effective(self, b, gun.weapon, grid_online);
             let gun = &Gun { weapon, ..gun };
             if reloading {
                 if gun.rot != 0 && online {
@@ -989,6 +977,8 @@ impl Sim {
                     self.defences.active.insert(b.id, state);
                     continue;
                 }
+                let target_air = (self.ground_unit(found.target)).is_some_and(|t| t.is_airborne());
+                let stops_at_walls = !target_air && self.weapon_subject_to_walls(weapon.source);
                 shots.fire(
                     (b.id, b.owner),
                     start,
@@ -997,6 +987,7 @@ impl Sim {
                     None,
                     self.blasts
                         .key(b.kind, found.slot, charged && !gattling, weapon),
+                    stops_at_walls,
                 );
             }
             if gun.gattling {

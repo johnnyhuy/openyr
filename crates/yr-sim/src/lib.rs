@@ -375,6 +375,7 @@ enum ShotTarget {
 }
 
 impl Shots {
+    #[allow(clippy::too_many_arguments)]
     fn fire(
         &mut self,
         (shooter, house): (u32, u8),
@@ -383,6 +384,7 @@ impl Shots {
         target: ShotTarget,
         launch: Option<Launch>,
         blast: Option<blast::Key>,
+        stops_at_walls: bool,
     ) {
         let (target, damage, ground) = match target {
             ShotTarget::Object(id, armor) => (id, w.damage_against(armor), None),
@@ -416,6 +418,7 @@ impl Shots {
                 ground,
                 damage,
                 speed: w.projectile_speed,
+                stops_at_walls,
             });
         }
     }
@@ -970,6 +973,9 @@ pub struct Projectile {
     ground: Option<(Fix, Fix)>,
     damage: i64,
     speed: Fix,
+    /// Ground shot whose projectile sets `SubjectToWalls=yes`. Absent in older saves.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    stops_at_walls: bool,
 }
 
 impl Projectile {
@@ -1540,6 +1546,10 @@ impl Sim {
                         u.attack = Some(target);
                         u.attack_ground = None;
                         u.guard = None;
+                        let kind = u.kind;
+                        if self.walls_stop_shots() && self.hunts(kind) {
+                            self.walls.ordered_hunters.insert(id);
+                        }
                         self.on_air_attack_ordered(id);
                     } else if self.can_order_defence_attack(id, target) {
                         self.defences.order(id, target);
@@ -1564,6 +1574,7 @@ impl Sim {
                         u.attack_ground = Some((x, y));
                         u.guard = None;
                         self.on_air_attack_ordered(id);
+                        self.walls.ordered_hunters.remove(&id);
                     }
                 }
                 Command::AttackMove { id, x, y } => {
@@ -1597,6 +1608,7 @@ impl Sim {
                         u.attack_ground = None;
                         u.guard = Some((x, y));
                         u.target = Some((x, y));
+                        self.walls.ordered_hunters.remove(&id);
                     }
                 }
                 Command::Stop { id } => {
@@ -1624,6 +1636,7 @@ impl Sim {
                         u.target = None;
                         u.path.clear();
                         self.stop_air(id);
+                        self.walls.ordered_hunters.remove(&id);
                     }
                 }
                 Command::Move { id, x, y } => {
@@ -1644,12 +1657,14 @@ impl Sim {
                         }
                         u.target = Some((x, y));
                         self.on_air_move_ordered(id);
+                        self.walls.ordered_hunters.remove(&id);
                     }
                 }
                 Command::Remove { id } => {
                     self.cancel_entry(id);
                     self.lose_transport(id);
                     self.forget_refinery(id);
+                    self.walls.ordered_hunters.remove(&id);
                     self.units.retain(|u| u.id != id);
                 }
                 Command::FirePower { owner, power, x, y } => self.fire_power(owner, power, (x, y)),
@@ -1737,7 +1752,9 @@ impl Sim {
                 continue;
             }
             if let Some(id) = self.nearest_hostile_in_range(i) {
+                let uid = self.units[i].id;
                 self.units[i].attack = Some(id);
+                self.walls.ordered_hunters.remove(&uid);
             }
         }
         // Attack-move: engage the nearest hostile in weapon range, else
@@ -1756,11 +1773,13 @@ impl Sim {
                 .can_passive_acquire(&self.units[i])
                 .then(|| self.nearest_hostile_in_range(i))
                 .flatten();
+            let uid = self.units[i].id;
             let u = &mut self.units[i];
             if let Some(id) = hostile {
                 u.attack = Some(id);
                 u.target = None;
                 u.path.clear();
+                self.walls.ordered_hunters.remove(&uid);
             } else if u.target.is_none() {
                 // Arrived, or as close as the crowd/terrain allows.
                 let near = Fix::from_int(GUARD_ARRIVE_CELLS);
@@ -1782,14 +1801,16 @@ impl Sim {
                 continue;
             }
             if let Some(pos) = self.units[i].attack_ground {
-                let Some((_, near)) = self.ground_reach(&self.units[i], pos) else {
+                let Some((gw, min_range, in_range)) = self.ground_reach_limits(&self.units[i], pos)
+                else {
                     self.units[i].abandon_target();
                     continue;
                 };
+                let blocked = self.wall_blocks_aim(&self.units[i], pos, false, gw);
                 if self.units[i].flight.is_some() {
                     // Fixed-wing aircraft never hold position or snap facing to fire.
                     self.units[i].target = Some(pos);
-                } else if near {
+                } else if in_range && !blocked {
                     let (dx, dy) = (pos.0 - self.units[i].x, pos.1 - self.units[i].y);
                     let turret = self.has_turret(&self.units[i]);
                     let turning = self.vehicle_gun_step(&self.units[i]).is_some();
@@ -1807,7 +1828,7 @@ impl Sim {
                 } else if self.units[i].stance.is_some() {
                     self.units[i].attack_ground = None;
                 } else {
-                    self.units[i].target = Some(pos);
+                    self.pursue_firing_stand(i, pos, min_range, gw, blocked);
                 }
                 continue;
             }
@@ -1829,23 +1850,45 @@ impl Sim {
                 self.units[i].abandon_target();
                 continue;
             }
-            let (ex, ey, near) = if self.holds_charge(u, enemy) {
+            let (ex, ey, near, min_range, aim_w, blocked) = if self.holds_charge(u, enemy) {
                 // The assault weapon reaches less far than the main gun,
                 // so go on until it can touch the coil.
+                let aim_w = self.overpower.assault(u.kind).unwrap_or(w);
+                let aim_pos = self
+                    .buildings
+                    .iter()
+                    .find(|b| b.id == enemy)
+                    .map_or(target.pos, |b| blast::nearest_cell(b, (u.x, u.y)));
+                let blocked = self.wall_blocks_aim(u, aim_pos, false, aim_w);
+                let (ex, ey) = if blocked { aim_pos } else { target.pos };
                 (
-                    target.pos.0,
-                    target.pos.1,
+                    ex,
+                    ey,
                     self.charge_shot(u, enemy).is_some(),
+                    0,
+                    aim_w,
+                    blocked,
                 )
             } else if let Some((ax, ay, in_range)) = self.suicide_building_reach(u, mode, &w, enemy)
             {
-                (ax, ay, in_range)
+                let blocked = self.wall_blocks_aim(u, (ax, ay), false, w);
+                (ax, ay, in_range && !blocked, 0, w, blocked)
             } else {
+                let reach = self.targeting(u, mode, &w)(target.pos, target.class);
+                let (in_range, min_range, aim_w, blocked) = match reach {
+                    Some(r) => {
+                        let b = self.wall_blocks_aim(u, target.pos, target.class.air, *r.weapon);
+                        (r.in_range && !b, r.min_range, *r.weapon, b)
+                    }
+                    None => (false, 0, w, false),
+                };
                 (
                     target.pos.0,
                     target.pos.1,
-                    self.targeting(u, mode, &w)(target.pos, target.class)
-                        .is_some_and(|r| r.in_range),
+                    in_range,
+                    min_range,
+                    aim_w,
+                    blocked,
                 )
             };
             let (dx, dy) = (ex - self.units[i].x, ey - self.units[i].y);
@@ -1873,7 +1916,7 @@ impl Sim {
             } else if self.units[i].stance.is_some() {
                 self.units[i].attack = None;
             } else {
-                self.units[i].target = Some((ex, ey));
+                self.pursue_firing_stand(i, (ex, ey), min_range, aim_w, blocked);
             }
         }
         // Lend the grid to movement and restore it before passenger placement.
@@ -2040,7 +2083,10 @@ impl Sim {
             } else {
                 i64::from(native::lepton_distance(dx.raw(), dy.raw()))
             };
-            if best.is_none_or(|(bd, _)| d < bd) && self.weapon_accepts(me, id, false) {
+            if best.is_none_or(|(bd, _)| d < bd)
+                && !self.wall_blocks_aim(me, (x, y), air, *found.weapon)
+                && self.weapon_accepts(me, id, false)
+            {
                 best = Some((d, id));
             }
         };
@@ -2660,7 +2706,7 @@ impl Sim {
                 .attack_ground
                 .and_then(|pos| self.suicide_ground_reach(u, pos).map(|reach| (pos, reach)))
             {
-                if !in_range || pending.is_some() {
+                if !in_range || pending.is_some() || self.wall_blocks_aim(u, pos, false, base_w) {
                     continue;
                 }
                 let (dx, dy) = (pos.0 - u.x, pos.1 - u.y);
@@ -2785,6 +2831,13 @@ impl Sim {
                     )
                 };
             let mode = reach_mode;
+            let target_air = ground.is_none() && class.air;
+            if self.wall_blocks_aim(u, (ex, ey), target_air, base_weapon) {
+                continue;
+            }
+            let stops_at_walls = u.loco != terrain::Loco::Fly
+                && !target_air
+                && self.weapon_subject_to_walls(base_weapon.source);
             let w = self.veterancy.armed(u, base_weapon);
             let tables = self.tables_for(u);
             let elite = tables.elite;
@@ -2891,6 +2944,7 @@ impl Sim {
                         ShotTarget::Object(enemy_id, earmor),
                         launcher.map(|l| l.launch(u, second, elite)),
                         blast,
+                        stops_at_walls,
                     );
                 }
             } else {
@@ -2903,6 +2957,7 @@ impl Sim {
                     aimed.map_or(ShotTarget::Object(enemy_id, earmor), ShotTarget::Ground),
                     launcher.map(|l| l.launch(u, second, elite)),
                     blast,
+                    stops_at_walls,
                 );
                 if mode.is_none() && !secondary && self.hunts(u.kind) {
                     leaps.push(u.id);
@@ -3026,6 +3081,37 @@ impl Sim {
         next == to
     }
 
+    fn resolve_projectile_hit(
+        &mut self,
+        p: Projectile,
+        from: (Fix, Fix),
+        split_budget: &mut split::Budget,
+    ) {
+        let seen = self.events.len();
+        if self.is_leap(&p) {
+            self.strike(&p, from);
+            self.credit_kills(seen, p.origin.map_or(p.owner, |o| o.shooter));
+            return;
+        }
+        let centre = self.apply_impact_at(p.target, p.damage, p.origin, Some(from), p.ground);
+        if let Some(key) = p.blast {
+            self.apply_blast(key, p.target, (p.x, p.y), p.origin);
+        } else if let Some((at, origin)) = p.ground.zip(p.origin) {
+            self.hit_wall_at_point(at, p.origin, origin.damage);
+        }
+        if let (Some(pos), Some(house)) = (centre, p.house) {
+            self.apply_splits(
+                p.owner,
+                house,
+                p.origin.and_then(|o| o.weapon),
+                p.target,
+                pos,
+                split_budget,
+            );
+        }
+        self.credit_kills(seen, p.origin.map_or(p.owner, |o| o.shooter));
+    }
+
     fn projectile_phase(&mut self, split_budget: &mut split::Budget) {
         let mut hits = Vec::new();
         let mut alive: Vec<Projectile> = Vec::new();
@@ -3045,6 +3131,31 @@ impl Sim {
             let from = (p.x, p.y);
             let arrived = self.advance_projectile(&mut p, target);
             let to = (p.x, p.y);
+            let wall_hit = (p.stops_at_walls && !self.walls.cells.is_empty())
+                .then(|| self.first_wall_on_segment(from, to, p.ground.and_then(walls::point_cell)))
+                .flatten();
+            if let Some(wall_cell) = wall_hit {
+                if self.is_leap(&p) {
+                    self.abort_leap_at_wall(p.owner, from);
+                    continue;
+                }
+                let hit_pos = garrison::centre(wall_cell);
+                (p.x, p.y) = hit_pos;
+                p.target = 0;
+                p.ground = Some(hit_pos);
+                p.damage = 0;
+                if from != hit_pos {
+                    self.events.push(Event::ProjectileMoved {
+                        from,
+                        to: hit_pos,
+                        origin: p.origin,
+                    });
+                }
+                // Apply wall-breaking hits immediately so a following shell on
+                // the same tick flies through the breach instead of stopping.
+                self.resolve_projectile_hit(p, from, split_budget);
+                continue;
+            }
             if arrived || from != to {
                 self.events.push(Event::ProjectileMoved {
                     from,
@@ -3053,36 +3164,21 @@ impl Sim {
                 });
             }
             if arrived {
-                hits.push((p, from));
+                if self.walls_stop_shots()
+                    && !self.walls.cells.is_empty()
+                    && (p.ground.is_some() || p.blast.is_some())
+                {
+                    self.resolve_projectile_hit(p, from, split_budget);
+                } else {
+                    hits.push((p, from));
+                }
             } else {
                 alive.push(p);
             }
         }
         self.projectiles = alive;
         for (p, from) in hits {
-            let seen = self.events.len();
-            if self.is_leap(&p) {
-                self.strike(&p, from);
-                self.credit_kills(seen, p.origin.map_or(p.owner, |o| o.shooter));
-                continue;
-            }
-            let centre = self.apply_impact_at(p.target, p.damage, p.origin, Some(from), p.ground);
-            if let Some(key) = p.blast {
-                self.apply_blast(key, p.target, (p.x, p.y), p.origin);
-            } else if let Some((at, origin)) = p.ground.zip(p.origin) {
-                self.hit_wall_at_point(at, p.origin, origin.damage);
-            }
-            if let (Some(pos), Some(house)) = (centre, p.house) {
-                self.apply_splits(
-                    p.owner,
-                    house,
-                    p.origin.and_then(|o| o.weapon),
-                    p.target,
-                    pos,
-                    split_budget,
-                );
-            }
-            self.credit_kills(seen, p.origin.map_or(p.owner, |o| o.shooter));
+            self.resolve_projectile_hit(p, from, split_budget);
         }
         self.reap_dead();
     }

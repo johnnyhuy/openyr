@@ -225,7 +225,8 @@ impl Sim {
             .target_info(target)
             .filter(|_| self.weapon_accepts(u, target, true))?;
         let r = self.targeting(u, mode, &w)(t.pos, t.class)?;
-        (!r.too_close && (u.stance.is_none() || r.in_range)).then_some(r.secondary)
+        let clear = u.stance.is_none() || !self.wall_blocks_aim(u, t.pos, t.class.air, *r.weapon);
+        (!r.too_close && (u.stance.is_none() || (r.in_range && clear))).then_some(r.secondary)
     }
 
     pub fn can_attack_target(&self, u: &Unit, target: u32) -> bool {

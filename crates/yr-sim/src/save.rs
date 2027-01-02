@@ -158,6 +158,7 @@ impl Sim {
             projectile.blast = None;
             projectile.house = None;
             projectile.ground = None;
+            projectile.stops_at_walls = false;
         }
         if let Some(ai) = &mut setup.ai {
             ai.project_legacy_setup();
@@ -743,6 +744,18 @@ impl Sim {
                     "invalid projectile ground target",
                 )?;
             }
+            if p.stops_at_walls {
+                require(
+                    self.walls_stop_shots()
+                        && p.speed > crate::Fix::ZERO
+                        && self.weapon_subject_to_walls(p.origin.and_then(|o| o.weapon))
+                        // A plane may have taken off since the shot.
+                        && !self.ground_unit(p.target).is_some_and(|u| {
+                            u.loco == crate::terrain::Loco::Fly && u.flight.is_none()
+                        }),
+                    "invalid wall-stopped projectile",
+                )?;
+            }
             if let Some(origin) = p.origin {
                 require(
                     (-MAX_STAT..=MAX_STAT).contains(&origin.damage),
@@ -1068,6 +1081,7 @@ mod tests {
             ground: None,
             damage: 65,
             speed: Fix::from_raw(16),
+            stops_at_walls: false,
         });
         sim.terrain
             .as_mut()

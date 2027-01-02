@@ -8082,3 +8082,188 @@ evidence = "docs/formats/rules.md"
 groups = ["combat"]
 target = "yr-sim --lib"
 test = "a_computer_fires_its_launcher_from_as_far_as_it_reaches"
+
+[[scenario]]
+scope = "Straight-line cell traversal for wall blocking uses fixed-point maths and visits the exact reverse sequence in both directions including corners"
+state = "implemented"
+issue = 1888
+groups = ["combat", "determinism"]
+target = "yr-sim --lib"
+test = "line_cells_is_exact_reverse_in_both_directions_including_corners"
+
+[[scenario]]
+scope = "A mobile unit whose weapon is subject to walls with Wall=no moves to a reachable clear firing stand and fires without per-tick map searches. Original game not compared"
+state = "approximate"
+issue = 1888
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement"]
+target = "yr-sim --lib"
+test = "wall_blocks_infantry_moves_to_clear_stand_and_fires"
+
+[[scenario]]
+scope = "A unit ordered against a completely walled-in target rechecks the firing-stand cache every ten ticks without running A* or grid searches and resumes once a breach opens, while attack-move resumes its route. Original game not compared"
+state = "approximate"
+issue = 1888
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement"]
+target = "yr-sim --lib"
+test = "sealed_wall_does_not_search_every_tick_and_resumes_when_breached"
+
+[[scenario]]
+scope = "Structures, gattling towers, garrisoned soldiers and deployed infantry skip walled ground targets and drop orders behind walls while still shooting air targets over walls. Original game not compared"
+state = "approximate"
+issue = 1888
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "structures_garrisons_and_deployed_infantry_hold_fire_behind_wall"
+
+[[scenario]]
+scope = "Automatic targeting skips walled targets unless the weapon ignores walls or can hurt them. Original game not compared"
+state = "approximate"
+issue = 1888
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "auto_targeting_skips_walled_targets_unless_weapon_can_shoot_through_or_break"
+
+[[scenario]]
+scope = "Moving Wall=yes shots with SubjectToWalls hit the first wall on their way once with their blast, end there and survive mid-flight save/load. Original game not compared"
+state = "approximate"
+issue = 1888
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "moving_wall_yes_shot_hits_first_wall_once_with_blast_and_ends_there"
+
+[[scenario]]
+scope = "Instant invisible Wall=yes shots with SubjectToWalls pass walls and reach the target behind them. Original game not compared"
+state = "approximate"
+issue = 1888
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "instant_wall_yes_shot_passes_wall_and_reaches_target"
+
+[[scenario]]
+scope = "Walls built or broken while a moving SubjectToWalls projectile is in flight take effect on subsequent ticks. Original game not compared"
+state = "approximate"
+issue = 1888
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "wall_built_or_broken_mid_flight_changes_in_flight_shot"
+
+[[scenario]]
+scope = "Elite weapon upgrades and IFV passenger weapon slots follow their own projectile SubjectToWalls flag. Original game not compared"
+state = "approximate"
+issue = 1888
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "elite_weapons_and_ifv_gunner_slots_follow_their_own_projectile_flag"
+
+[[scenario]]
+scope = "Attack dogs and Terror Drones do not leap over walls, route around them and land safely on the near side if a wall is built mid-leap. Original game not compared"
+state = "approximate"
+issue = 1888
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "dogs_and_terror_drones_cannot_leap_walls_and_never_hang_in_air"
+
+[[scenario]]
+scope = "Force-fire on bare ground and directly at a wall keeps working while a moving shell aimed at a wall behind another wall hits the first one. Original game not compared"
+state = "approximate"
+issue = 1888
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "force_fire_ground_and_wall_behind_wall"
+
+[[scenario]]
+scope = "Flying units shoot and are shot at over walls without blocking or interception. Original game not compared"
+state = "approximate"
+issue = 1888
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "air_units_shoot_and_are_shot_at_over_walls"
+
+[[scenario]]
+scope = "A wall covers a plane on its dock, and a shell on its way to one that takes off saves on every tick. Original game not compared"
+state = "approximate"
+issue = 1888
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_shell_sent_at_a_parked_plane_that_takes_off_saves_on_every_tick"
+
+[[scenario]]
+scope = "Older matches keep every shot without wall-shot fields and hostile wall-shot saves are rejected on load"
+state = "implemented"
+issue = 1888
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "old_matches_keep_every_shot_and_hostile_saves_are_rejected"
+
+[[scenario]]
+scope = "Restarting a saved match preserves whether walls stop shots"
+state = "implemented"
+issue = 1888
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_the_saved_wall_shots"
+
+[[scenario]]
+scope = "Installed GI rifle holds and flanks GAWALL while Grizzly tank shells hit GAWALL first with audio and effects before breaking through. Original game not compared"
+state = "approximate"
+issue = 1888
+evidence = "docs/formats/rules.md"
+groups = ["combat", "audio", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_infantry_and_tank_shots_obey_walls"
+
+[[scenario]]
+scope = "Aborted dog and Terror Drone leaps keep an explicit attack order from all eight directions with every-tick save/load while self-chosen leaps drop their target. Original game not compared"
+state = "approximate"
+issue = 1888
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "aborted_leap_keeps_explicit_order_for_all_eight_directions_and_drops_self_chosen"
+
+[[scenario]]
+scope = "The derived firing-stand cache stays within its entry cap for long-moving targets without altering simulation hashes or events"
+state = "implemented"
+issue = 1888
+groups = ["combat", "determinism"]
+target = "yr-sim --lib"
+test = "firing_stand_cache_is_bounded_for_moving_targets_without_changing_results"
+
+[[scenario]]
+scope = "When two moving shells cross a wall on the same tick and the first breaks it, the second flies through the breach to its target. Original game not compared"
+state = "approximate"
+issue = 1888
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "same_tick_first_shell_breaks_wall_and_second_flies_through"
+
+[[scenario]]
+scope = "Twenty soldiers ordered through a single one-cell wall gap all reach clear firing stands and fire without oscillating. Original game not compared"
+state = "approximate"
+issue = 1888
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement"]
+target = "yr-sim --lib"
+test = "twenty_soldiers_through_one_gap_all_fire_without_oscillating"
+
+[[scenario]]
+scope = "A crusher tank standing on a fence cell it flattened fires and is fired at cleanly while neighbouring intact fences still block shots. Original game not compared"
+state = "approximate"
+issue = 1888
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement", "save-load"]
+target = "yr-sim --lib"
+test = "crusher_tank_standing_on_flattened_fence_fires_and_is_fired_at"

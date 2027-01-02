@@ -3704,9 +3704,8 @@ mod render_tests {
             app.session = Some(session);
             app
         };
-        let capture = |app: &App, name: &str, full: bool| {
+        let draw = |app: &App, name: &str, full: bool| {
             let hash = app.session.as_ref().unwrap().sim.state_hash();
-            let save = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
             let mut frame = vec![0; (WIN_W * WIN_H * 4) as usize];
             app.compose(&mut frame, WIN_W, WIN_H);
             if let Some(out) = std::env::var_os("OPENYR_VISUAL_DUMP") {
@@ -3753,6 +3752,11 @@ mod render_tests {
                 .unwrap();
             }
             assert_eq!(app.session.as_ref().unwrap().sim.state_hash(), hash);
+            frame
+        };
+        let capture = |app: &App, name: &str, full: bool| {
+            let save = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+            let frame = draw(app, name, full);
             assert!(yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap() == save);
             frame
         };
@@ -3942,7 +3946,8 @@ mod render_tests {
                 }
                 session.sim = serde_json::from_value(hidden).unwrap();
                 assert_eq!(session.sim.state_hash(), hash);
-                let without = capture(&app, "projectile-without-source-same-tick", true);
+                // No match saves a shell that walls stop without its source.
+                let without = draw(&app, "projectile-without-source-same-tick", true);
                 app.session.as_mut().unwrap().sim = original;
                 assert_ne!(
                     with, without,

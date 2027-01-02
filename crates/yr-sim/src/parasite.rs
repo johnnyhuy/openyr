@@ -458,12 +458,54 @@ impl Sim {
                 }
             }
         }
+        if !self.walls.ordered_hunters.is_empty() {
+            let keep: BTreeSet<u32> = self
+                .walls
+                .ordered_hunters
+                .iter()
+                .copied()
+                .filter(|&id| self.is_ordered_hunter_live(id))
+                .collect();
+            self.walls.ordered_hunters = keep;
+        }
+    }
+
+    /// Whether `id` is a live or leaping hunter still carrying an attack target.
+    pub(crate) fn is_ordered_hunter_live(&self, id: u32) -> bool {
+        let unit = self
+            .ground_unit(id)
+            .filter(|u| u.hp > 0)
+            .or_else(|| self.parasites.leaping.get(&id));
+        unit.is_some_and(|u| self.hunts(u.kind) && u.attack.is_some())
     }
 
     /// The shot's target is gone, so it comes down where it had got to.
     pub(crate) fn drop_leap(&mut self, p: &Projectile) {
+        self.walls.ordered_hunters.remove(&p.owner);
         if let Some(hunter) = self.parasites.leaping.remove(&p.owner) {
             self.land(hunter, (p.x, p.y));
+        }
+    }
+
+    /// Put a leaping hunter back down on the near side of a wall. An explicit
+    /// attack order survives while the prey is still valid so the hunter routes
+    /// around the wall; a self-chosen target is dropped.
+    pub(crate) fn abort_leap_at_wall(&mut self, owner: u32, at: (Fix, Fix)) {
+        let Some(mut hunter) = self.parasites.leaping.remove(&owner) else {
+            return;
+        };
+        let keep = self.walls.ordered_hunters.contains(&owner)
+            && hunter
+                .attack
+                .is_some_and(|target| self.parasite_accepts(&hunter, target));
+        let spot = self.landing_spot(&hunter, at).unwrap_or(at);
+        if keep {
+            (hunter.x, hunter.y) = spot;
+            let idx = self.units.partition_point(|u| u.id < hunter.id);
+            self.units.insert(idx, hunter);
+        } else {
+            self.walls.ordered_hunters.remove(&owner);
+            self.set_down(hunter, spot);
         }
     }
 
