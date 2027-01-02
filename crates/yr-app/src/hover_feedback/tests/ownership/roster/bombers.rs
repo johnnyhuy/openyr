@@ -150,6 +150,7 @@ fn retail_v3_launcher_full_shot_lifecycle_voices_and_empty_rack() {
             UnitAppearance {
                 kind: "V3",
                 tilt: [0, 0],
+                shadow_tilt: [0, 0],
                 turret: None,
                 passenger: None,
                 charge: None,
@@ -169,6 +170,7 @@ fn retail_v3_launcher_full_shot_lifecycle_voices_and_empty_rack() {
             UnitAppearance {
                 kind: "V3",
                 tilt: [0, 0],
+                shadow_tilt: [0, 0],
                 turret: None,
                 passenger: None,
                 charge: None,

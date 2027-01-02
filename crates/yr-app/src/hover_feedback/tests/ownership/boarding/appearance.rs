@@ -2,7 +2,7 @@ use super::*;
 use map_unit_lifetime::voxel_part;
 
 // A postal van with a flat rack and two interchangeable cargo boxes.
-pub(super) fn van_bank() -> yr_render::sprites::SpriteBank {
+pub(in super::super) fn van_bank() -> yr_render::sprites::SpriteBank {
     van_bank_with("", Vec::new())
 }
 
@@ -13,7 +13,7 @@ pub(super) fn van_bank_with(
     van_bank_with_art(extra_rules, "", files)
 }
 
-pub(super) fn van_bank_with_art(
+pub(in super::super) fn van_bank_with_art(
     extra_rules: &str,
     extra_art: &str,
     mut files: Vec<(String, Vec<u8>)>,

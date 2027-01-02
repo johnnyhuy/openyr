@@ -109,7 +109,9 @@ fn moving_gun_keeps_flash_and_first_round_on_the_displayed_mount() {
             let shot = &shots[0];
             let (sx, sy) = projected(&app, shot.position, shot.offset);
             let (rx, ry) = projected(&control, ref_shots[0].position, ref_shots[0].offset);
-            let muzzle = yr_render::firing_offset(64, [190, 0, 88]);
+            let lean = yr_app::interaction::ground_slope_tilt(s.sim.terrain(), (15.75, 17.5));
+            assert_eq!(lean != [0; 2], ramp != 0);
+            let muzzle = yr_render::tilted_firing_offset(64, [190, 0, 88], lean);
             assert_eq!(flash.offset, muzzle);
             let err = [fx - x, fy - y, (sx - x) - (rx - px), (sy - y) - (ry - py)];
             if line && ramp == 0 {

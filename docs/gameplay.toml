@@ -9631,3 +9631,111 @@ evidence = "docs/formats/rules.md"
 groups = ["combat", "save-load", "determinism"]
 target = "yr-sim --lib"
 test = "a_leaper_does_not_follow_a_boat_down_but_a_leap_in_the_air_lands"
+
+[[scenario]]
+scope = "The middle of each of the twelve ramps leans as steeply as it rises, the lean grows at the foot and fades at the top, and cliffs, steps and map edges beside a flat cell or a straight ramp do not change it. Original game not compared"
+state = "approximate"
+issue = 1911
+evidence = "docs/formats/tmp.md"
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "slope_tilt_matches_true_angle_smooth_transitions_corners_and_cliffs"
+
+[[scenario]]
+scope = "Every corner ramp keeps its angle from its low to its high corner. Original game not compared"
+state = "approximate"
+issue = 1911
+evidence = "docs/formats/tmp.md"
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "corner_ramp_lean_keeps_the_corner_angle_away_from_the_cell_centre"
+
+[[scenario]]
+scope = "A model that climbs lifts its front, keeps its tracks within a pixel of the ground on all twelve ramps, turns its turret about the leaning axis and lays its shadow on the slope. Original game not compared"
+state = "approximate"
+issue = 1911
+evidence = "docs/formats/vxl.md"
+groups = ["rendering"]
+target = "yr-render --lib"
+test = "sloped_asymmetric_hull_lifts_front_uphill_and_tracks_lie_along_slope_for_all_twelve_ramps"
+
+[[scenario]]
+scope = "Every locomotor of the installed rules has its own lean on a slope and its own answer to a blast, and a sprite has neither. Original game not compared"
+state = "approximate"
+issue = 1911
+evidence = "docs/formats/vxl.md"
+groups = ["rendering", "movement"]
+target = "yr-app --lib"
+test = "each_locomotor_has_its_own_lean_and_rocking"
+
+[[scenario]]
+scope = "A blast rocks ships as it rocks vehicles, and planes stay level. Original game not compared"
+state = "approximate"
+issue = 1911
+evidence = "docs/formats/vxl.md"
+groups = ["rendering", "combat"]
+target = "yr-app --lib"
+test = "ships_rock_and_planes_do_not"
+
+[[scenario]]
+scope = "A Chrono Miner leans on a slope and rocks under a blast only while it drives, and its shadow lies on the slope always. Original game not compared"
+state = "approximate"
+issue = 1911
+evidence = "docs/formats/vxl.md"
+groups = ["rendering", "combat"]
+target = "yr-app --lib"
+test = "a_chrono_miner_leans_and_rocks_only_while_it_drives"
+
+[[scenario]]
+scope = "Weight decides how a model rocks, -1 switches that off and IsTilter does nothing. Original game not compared"
+state = "approximate"
+issue = 1911
+evidence = "docs/formats/effects.md"
+groups = ["rendering", "combat"]
+target = "yr-app --lib"
+test = "weight_decides_rocking_and_is_tilter_does_not"
+
+[[scenario]]
+scope = "A tank on a ramp leans by the full angle, and its firing point rises when it faces uphill. Original game not compared"
+state = "approximate"
+issue = 1911
+evidence = "docs/formats/vxl.md"
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "drive_tank_on_slope_leans_and_lifts_its_front_uphill"
+
+[[scenario]]
+scope = "Types standing on a ramp lean as their locomotor says, a hovercraft stays level over a sloped shadow, and a Chrono Miner leans only while it drives. Original game not compared"
+state = "approximate"
+issue = 1911
+evidence = "docs/formats/vxl.md"
+groups = ["rendering", "animation"]
+target = "yr-app --bin openyr"
+test = "locomotors_select_slope_lean_ignoring_istilter"
+
+[[scenario]]
+scope = "The flash, the shell, the trail and the clickable pixels of a tank that is rocked on a slope follow the leaning body, and a save keeps them. Original game not compared"
+state = "approximate"
+issue = 1911
+evidence = "docs/formats/vxl.md"
+groups = ["rendering", "combat", "save-load"]
+target = "yr-app --bin openyr"
+test = "sloped_tank_agrees_across_flash_shell_line_rocking_save_and_picking"
+
+[[scenario]]
+scope = "A beam and a shell without a trail leave the leaning barrel, and the turret that a passenger brings leans with the vehicle. Original game not compared"
+state = "approximate"
+issue = 1911
+evidence = "docs/formats/vxl.md"
+groups = ["rendering", "combat"]
+target = "yr-app --bin openyr"
+test = "sloped_untrailed_shell_beam_and_carried_turret_agree"
+
+[[scenario]]
+scope = "With the installed game the Grizzly, the IFV, the Chaos Drone and a driving Chrono Miner lean on a ramp of EB1, and a GI, a Terror Drone and a parked Chrono Miner do not. Original game not compared"
+state = "approximate"
+issue = 1911
+evidence = "docs/formats/vxl.md"
+groups = ["rendering", "animation"]
+target = "yr-app --bin openyr"
+test = "retail_vehicles_follow_locomotor_rules_on_eb1_slope"

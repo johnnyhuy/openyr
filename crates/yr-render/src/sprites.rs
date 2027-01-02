@@ -364,14 +364,22 @@ struct LayerKey {
     tint: Option<[u8; 3]>,
 }
 
+/// How a voxel model stands. See [`UnitAppearance`] for the tilts.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Pose {
+    heading: u8,
+    tilt: [i8; 2],
+    shadow_tilt: [i8; 2],
+    turret: Option<u8>,
+    /// Leptons below the surface of the water.
+    sunk: u16,
+}
+
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum SpriteFrame {
     Shp(usize),
     Voxel {
-        heading: u8,
-        tilt: [i8; 2],
-        turret: Option<u8>,
-        sunk: u16,
+        pose: Pose,
         variant: model_cache::ModelVariant,
         poses: Vec<usize>,
     },
@@ -402,6 +410,8 @@ pub struct UnitAppearance<'a> {
     pub passenger: Option<&'a str>,
     /// Horizontal tilt vector in map axes, in units of 1/256 radian.
     pub tilt: [i8; 2],
+    /// Ground slope tilt for the projected shadow, in units of 1/256 radian.
+    pub shadow_tilt: [i8; 2],
     /// Absolute bearing for separate turret and barrel parts.
     pub turret: Option<u8>,
     /// Present when the simulation has a reload for this unit.
@@ -1358,6 +1368,7 @@ impl SpriteBank {
                 passenger: None,
                 empty_rack: false,
                 tilt: [0; 2],
+                shadow_tilt: [0; 2],
                 turret: None,
                 charge: None,
             },
@@ -1448,7 +1459,13 @@ impl SpriteBank {
             return self
                 .voxel_sprite(
                     (id, variant),
-                    (facing, unit.tilt, unit.turret, sunk),
+                    Pose {
+                        heading: facing,
+                        tilt: unit.tilt,
+                        shadow_tilt: unit.shadow_tilt,
+                        turret: unit.turret,
+                        sunk,
+                    },
                     remap,
                     tick,
                     level,
@@ -1471,7 +1488,7 @@ impl SpriteBank {
     fn voxel_sprite(
         &mut self,
         model_key: model_cache::ModelKey,
-        (heading, tilt, turret, sunk): (u8, [i8; 2], Option<u8>, u16),
+        mut pose: Pose,
         remap: Option<[u8; 3]>,
         tick: u64,
         level: Option<u16>,
@@ -1503,20 +1520,24 @@ impl SpriteBank {
             }
             return None;
         };
-        let turret =
-            turret.filter(|&aim| remap.is_some() && aim != heading && model.has_attachments());
+        let techno = self.rules.techno(id)?;
+        let style = crate::voxels::VoxelStyle::for_type(techno, &self.rules_ini, &self.art_ini);
+        let body = remap.is_some();
+        pose.turret =
+            (pose.turret).filter(|&aim| body && aim != pose.heading && model.has_attachments());
         let mut poses = model.frames_at(tick);
-        if remap.is_none() {
+        if !body {
             // Attachments cast no shadow.
             poses.truncate(1);
+            pose.tilt = [0; 2];
+        }
+        if style.shadow_limb().is_none() {
+            pose.shadow_tilt = [0; 2];
         }
         let key = (
             id.clone(),
             SpriteFrame::Voxel {
-                heading,
-                tilt,
-                turret,
-                sunk,
+                pose,
                 variant,
                 poses: poses.clone(),
             },
@@ -1524,14 +1545,7 @@ impl SpriteBank {
             level,
         );
         if !self.cache.contains_key(&key) {
-            let sprite = self.render_voxel(
-                model,
-                self.rules.techno(id)?,
-                (heading, tilt, turret, sunk),
-                &poses,
-                remap,
-                level,
-            );
+            let sprite = self.render_voxel(model, techno, style, pose, &poses, remap, level);
             self.cache.insert(key.clone(), sprite, &[]);
         }
         if let Some(loaded) = loaded {
@@ -1540,16 +1554,17 @@ impl SpriteBank {
         self.cache.get(&key).and_then(Option::as_ref)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn render_voxel(
         &self,
         model: &crate::voxels::VoxelModel,
         techno: &yr_rules::TechnoType,
-        (heading, tilt, turret, sunk): (u8, [i8; 2], Option<u8>, u16),
+        style: crate::voxels::VoxelStyle,
+        pose: Pose,
         poses: &[usize],
         remap: Option<[u8; 3]>,
         level: Option<u16>,
     ) -> Option<Sprite> {
-        let style = crate::voxels::VoxelStyle::for_type(techno, &self.rules_ini, &self.art_ini);
         let mut paint = crate::voxels::VoxelPaint::plain(&self.unit_pal, remap, style)
             .with_lighting(
                 crate::voxels::light_table(&self.vfs),
@@ -1557,10 +1572,12 @@ impl SpriteBank {
                 &self.houses,
             );
         paint.shadow_only = remap.is_none();
-        paint.tilt = tilt;
-        paint.sunk = sunk;
-        paint.turret = turret.map(crate::voxels::unit_rotation);
-        crate::voxels::animated_sprite(model, crate::voxels::unit_rotation(heading), poses, paint)
+        paint.tilt = pose.tilt;
+        paint.sunk = pose.sunk;
+        paint.shadow_tilt = pose.shadow_tilt;
+        paint.turret = pose.turret.map(crate::voxels::unit_rotation);
+        let facing = crate::voxels::unit_rotation(pose.heading);
+        crate::voxels::animated_sprite(model, facing, poses, paint)
     }
 
     // Resolved frame keys and retained RGBA capacity bound history independently

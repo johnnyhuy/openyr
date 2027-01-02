@@ -57,7 +57,8 @@ fn malformed_effect_history_does_not_replace_a_live_session() {
         bad_row(&rows.replace("\"kind\":0", "\"kind\":1")),
         bad_row(&rows.replace("\"x\":256", "\"x\":-1")),
         bad_row(&rows.replace("\"facing\":16", "\"other\":16")),
-        bad_row(&rows.replace("\"facing\":16", "\"facing\":16,\"tilt\":[65,0]")),
+        bad_row(&rows.replace("\"facing\":16", "\"facing\":16,\"tilt\":[-128,0]")),
+        bad_row(&rows.replace("\"facing\":16", "\"facing\":16,\"tilt\":[100,100]")),
         replacement(&serde_json::to_vec(&[unit(2), unit(1)]).unwrap()),
         replacement(
             &serde_json::to_vec(&(0..=MAX_EFFECTS).map(|_| unit(1)).collect::<Vec<_>>()).unwrap(),
@@ -85,6 +86,7 @@ fn a_leap_keeps_the_pose_it_was_fired_from() {
     let cue = Cue::observe(
         s.sight(),
         (&s.animations, &s.particles),
+        &s.particle_sources,
         &[],
         &Default::default(),
         &event,
@@ -150,6 +152,7 @@ fn unobserved_activity_never_enters_history() {
     let cue = Cue::observe(
         s.sight(),
         (&s.animations, &s.particles),
+        &s.particle_sources,
         &[],
         &no_crashes,
         &event,
@@ -160,6 +163,7 @@ fn unobserved_activity_never_enters_history() {
     history.observe(
         s.sight(),
         (&s.animations, &s.particles),
+        &s.particle_sources,
         s.kinds.len(),
         &[false],
         &no_crashes,
@@ -199,6 +203,7 @@ fn visible_cues_evict_the_oldest_before_writing_a_save() {
         history.observe(
             s.sight(),
             (&s.animations, &s.particles),
+            &s.particle_sources,
             s.kinds.len(),
             &[false],
             &no_crashes,
@@ -485,6 +490,7 @@ fn infantry_death_needs_a_visible_victim_and_a_known_lethal_weapon() {
     history.observe(
         s.sight(),
         (&s.animations, &s.particles),
+        &s.particle_sources,
         1,
         &[false],
         &no_crashes,
@@ -498,6 +504,7 @@ fn infantry_death_needs_a_visible_victim_and_a_known_lethal_weapon() {
     history.observe(
         s.sight(),
         (&s.animations, &s.particles),
+        &s.particle_sources,
         1,
         &[false],
         &no_crashes,
@@ -507,6 +514,7 @@ fn infantry_death_needs_a_visible_victim_and_a_known_lethal_weapon() {
     history.observe(
         s.sight(),
         (&s.animations, &s.particles),
+        &s.particle_sources,
         1,
         &[false],
         &no_crashes,
@@ -717,6 +725,7 @@ fn a_hidden_submarine_leaves_no_muzzle_cue() {
         Cue::observe(
             s.sight(),
             (&s.animations, &s.particles),
+            &Default::default(),
             &[],
             &Default::default(),
             &event,

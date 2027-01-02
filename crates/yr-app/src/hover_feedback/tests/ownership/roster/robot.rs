@@ -90,6 +90,7 @@ fn retail_robot_tank_hovers_crosses_water_obeys_control_centre_and_renders() {
                 passenger: None,
                 empty_rack: false,
                 tilt: [0, 0],
+                shadow_tilt: [0, 0],
                 turret: Some(64),
                 charge: None,
             },

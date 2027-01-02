@@ -1382,6 +1382,7 @@ fn passenger_appearance_uses_final_pairs_and_rejects_unknown_art() {
             passenger: Some("visitor"),
             empty_rack: false,
             tilt: [0; 2],
+            shadow_tilt: [0; 2],
             turret: None,
             charge: None,
         };
@@ -1413,6 +1414,7 @@ fn retail_passenger_appearance_keeps_body_shadow_and_cache_separate() {
                     passenger,
                     empty_rack: false,
                     tilt: [0; 2],
+                    shadow_tilt: [0; 2],
                     turret: None,
                     charge: None,
                 },
@@ -1489,6 +1491,7 @@ fn rack_sprite(
                 passenger: None,
                 empty_rack,
                 tilt: [0; 2],
+                shadow_tilt: [0; 2],
                 turret: None,
                 charge: None,
             },
@@ -1659,6 +1662,7 @@ fn a_soldier_in_the_air_casts_the_shadow_that_its_body_would_hide() {
         empty_rack: false,
         passenger: None,
         tilt: [0; 2],
+        shadow_tilt: [0; 2],
         turret: None,
         charge: None,
     };

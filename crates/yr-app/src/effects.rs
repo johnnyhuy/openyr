@@ -587,7 +587,12 @@ impl EffectScene {
                     sources.open_topped_flash(source).map(str::to_owned)
                 });
                 if let Some(name) = flash {
-                    let tilt = session.particles.vehicle_tilt(carrier, tick, 0.);
+                    let tilt = session.vehicle_tilt_at(
+                        carrier,
+                        host.kind_id,
+                        (host.x, host.y),
+                        host.altitude,
+                    );
                     let offset = session.particle_sources.muzzles.alternate_point(
                         host.kind_id,
                         host.facing,
@@ -867,7 +872,16 @@ impl EffectScene {
                             entity.facing,
                             gun,
                             follow_up,
-                            session.particles.vehicle_tilt(id, tick, 0.),
+                            if entity.foundation.is_some() {
+                                [0; 2]
+                            } else {
+                                session.vehicle_tilt_at(
+                                    id,
+                                    entity.kind_id,
+                                    (entity.x, entity.y),
+                                    entity.altitude,
+                                )
+                            },
                         )
                     })
                     .map_or((0., 0.), |(_, p)| p);
@@ -1125,7 +1139,16 @@ impl EffectScene {
                             entity.facing,
                             gun,
                             follow_up,
-                            session.particles.vehicle_tilt(shooter, tick, 0.),
+                            if entity.foundation.is_some() {
+                                [0; 2]
+                            } else {
+                                session.vehicle_tilt_at(
+                                    shooter,
+                                    entity.kind_id,
+                                    (entity.x, entity.y),
+                                    entity.altitude,
+                                )
+                            },
                         )
                     };
                     let mut from_offset = muzzle(gun)
@@ -1270,7 +1293,12 @@ impl EffectScene {
                     if !segment_has_sight(sight, from, to) {
                         continue;
                     }
-                    let tilt = session.particles.vehicle_tilt(carrier, tick, 0.);
+                    let tilt = session.vehicle_tilt_at(
+                        carrier,
+                        host.kind_id,
+                        (host.x, host.y),
+                        host.altitude,
+                    );
                     let from_offset = session.particle_sources.muzzles.alternate_point(
                         host.kind_id,
                         host.facing,

@@ -290,6 +290,7 @@ fn check_tank(tank: Tank) {
             passenger: None,
             empty_rack: false,
             tilt: [0; 2],
+            shadow_tilt: [0; 2],
             turret,
             charge: None,
         };

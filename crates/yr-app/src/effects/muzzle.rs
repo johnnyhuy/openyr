@@ -200,7 +200,7 @@ impl Muzzles {
         Some((points.source, offset))
     }
 
-    fn missile_mount(&self, launch: yr_sim::Launch, source: u64) -> (f32, f32) {
+    fn missile_mount(&self, launch: yr_sim::Launch, source: u64, tilt: [i8; 2]) -> (f32, f32) {
         [false, true]
             .into_iter()
             .find_map(|secondary| {
@@ -215,7 +215,7 @@ impl Muzzles {
                         yr_render::tilted_firing_offset(
                             launch.facing,
                             offsets[usize::from(launch.second)],
-                            [0; 2],
+                            tilt,
                         )
                     })
                 })
@@ -321,8 +321,9 @@ impl Flight {
         muzzles: &Muzzles,
         launch: yr_sim::Launch,
         source: u64,
+        tilt: [i8; 2],
     ) -> (f32, f32) {
-        let start = muzzles.missile_mount(launch, source);
+        let start = muzzles.missile_mount(launch, source, tilt);
         (
             start.0,
             self.peak(-yr_render::firing_offset(0, [0, 0, 1]).1),
@@ -801,7 +802,19 @@ impl Session {
         if launch.remaining > rise {
             return None;
         }
-        let start = sources.muzzles.missile_mount(launch, shot.source);
+        let launch_cell = (
+            launch.start.0.raw() as f32 / 256.0,
+            launch.start.1.raw() as f32 / 256.0,
+        );
+        let (launch_tilt, _) = sources.unit_tilts(
+            self.sim.terrain(),
+            (launch.kind, launch_cell, 0),
+            false,
+            [0; 2],
+        );
+        let start = sources
+            .muzzles
+            .missile_mount(launch, shot.source, launch_tilt);
         // Early steps can round to zero on one or both axes. Aim along the
         // remaining path when visible so rounding cannot flick the body.
         if launch.has_motor()
@@ -1254,7 +1267,7 @@ mod tests {
         .unwrap();
         let expected = yr_render::firing_offset(64, [100, 0, 50]);
         assert_ne!(expected.0, 0.);
-        assert_eq!(muzzles.missile_mount(launch, elite), expected);
+        assert_eq!(muzzles.missile_mount(launch, elite, [0; 2]), expected);
         let trail = TrailLaunch {
             kind: 0,
             facing: 64,

@@ -138,3 +138,28 @@ The inferred corner heights agree on 16,808 of 16,836 edges in the local
 install. The remaining 28 and the exact surface within each corner
 need further measurement. The authored tests cover all 12 shapes at
 scales 1, 2 and 4, a continuous ascent and a camera following a vehicle.
+
+## Vehicle lean on slopes (#1911)
+
+A vehicle leans with the surface that lifts it. `ground_slope_tilt` in
+`crates/yr-app/src/interaction/projection.rs` takes the height half a cell to
+both sides of the unit on each map axis. Over a cell edge it reads the
+neighbour, provided that cell is usable ground and the two surfaces meet
+there within 0.001 levels. Where they do not meet, at a cliff, a step or the
+edge of the map, it looks no further than the cell edge, and no further on
+the other side either. A vehicle beside a cliff therefore stays level, and a
+corner ramp beside one keeps its own angle. Where two surfaces do not meet,
+the lean changes at once as the vehicle crosses over. Bridges have no deck of their own
+in `yr-sim` yet, so a vehicle on one follows the cell.
+
+The rise is rounded to quarters of a full face. Flat ground, the middle of a
+corner ramp (half) and a straight ramp (one) stay exact, and the steps at the
+foot and the top of a ramp share a few cached pictures. One terrain level is
+`LEVEL_H / cos(30 deg)` high and one cell `HALF_W * sqrt(2)` long, which
+makes a straight ramp `atan(1 / sqrt(6))`, about 22.2 degrees or 99/256
+radians. A corner ramp is about 16.1 degrees, 51/256 radians on each axis.
+Slope and blast together are held to 127/256 radians before each axis is
+rounded, which fits the two signed bytes that saves already have for a lean.
+
+The lean follows from the shape of the ground. How the original game turns a
+vehicle at the foot and the top of a ramp has not been measured.

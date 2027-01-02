@@ -67,6 +67,7 @@ impl Trail {
     pub(super) fn place_missile_line(
         &mut self,
         sources: &Sources,
+        grid: Option<&yr_sim::TerrainGrid>,
         before: &MissilePoints,
         after: &MissilePoints,
     ) -> bool {
@@ -80,10 +81,17 @@ impl Trail {
             // With no launch delay the first horizontal step can happen on
             // the firing tick. The second missile has its own firing point.
             (None, Some(Some(end))) if end.launch.start == self.from => {
+                let launch_cell = (
+                    end.launch.start.0.raw() as f32 / 256.0,
+                    end.launch.start.1.raw() as f32 / 256.0,
+                );
+                let (tilt, _) =
+                    sources.unit_tilts(grid, (end.launch.kind, launch_cell, 0), false, [0; 2]);
                 let start = sources.flights[&self.source].departure(
                     &sources.muzzles,
                     end.launch,
                     self.source,
+                    tilt,
                 );
                 self.offsets = [start, end.offset];
             }

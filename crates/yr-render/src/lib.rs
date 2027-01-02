@@ -42,7 +42,7 @@ mod terrain_art;
 pub use terrain_art::TerrainArt;
 mod voxels;
 pub use buildings::building_turret_mount;
-pub use voxels::{firing_offset, lift, tilted_firing_offset};
+pub use voxels::{firing_offset, lift, slope_rise_per_cell, tilted_firing_offset};
 
 use std::collections::HashMap;
 #[cfg(test)]
@@ -230,7 +230,7 @@ impl RenderedMap {
 
 const HALF_W: i32 = 30;
 const HALF_H: i32 = 15;
-const LEVEL_H: i32 = 15;
+pub const LEVEL_H: i32 = 15;
 mod raster_bounds;
 
 fn darken_ground(rgba: &mut [u8], pixel: usize) {
@@ -966,7 +966,7 @@ pub fn render_parsed_map_with_cancel(
                         }
                     },
                 );
-                for [dx, dy] in model.shadow_pixels(*facing, &[], style.shadow_limb()) {
+                for [dx, dy] in model.shadow_pixels(*facing, &[], style.shadow_limb(), [0; 2]) {
                     let (x, y) = (
                         cx.saturating_add(dx) as usize,
                         cy.saturating_add(dy) as usize,

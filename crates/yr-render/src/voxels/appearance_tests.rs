@@ -332,7 +332,7 @@ fn vehicle_shadow_tracks_one_animated_limb_and_keeps_screen_light_direction() {
     });
     body.vxl.limbs.push(point.clone());
     let trace = |m: &VoxelModel, facing, frame| {
-        m.shadow_pixels(facing, &[frame], Some(3))
+        m.shadow_pixels(facing, &[frame], Some(3), [0; 2])
             .collect::<Vec<_>>()
     };
     for facing in [0, 64, 128, 192] {
@@ -567,5 +567,249 @@ fn aimed_top_and_barrel_share_the_impact_axis_and_keep_the_chassis_anchor() {
             assert_eq!(aimed.points[count..], turned.points[count..]);
             assert_ne!(aimed.points[count..], forward.points[count..]);
         }
+    }
+}
+
+#[test]
+fn sloped_asymmetric_hull_lifts_front_uphill_and_tracks_lie_along_slope_for_all_twelve_ramps() {
+    // Asymmetric hull: front at +16 (color 10), rear at -16 (color 20),
+    // port/starboard tracks at y = -8 / +8 (colors 30 / 40), plus a bottom
+    // track rail along z = 0 (color 50).
+    let mut hull = block("body", [1; 3], [15.5, -0.5, 0.]);
+    hull.min_bounds = [-16.5, -8.5, 0.];
+    hull.max_bounds = [16.5, 8.5, 1.];
+    hull.size = [33, 17, 1];
+    hull.voxels = vec![
+        Voxel {
+            x: 32,
+            y: 8,
+            z: 0,
+            color: 10,
+            normal: 0,
+        },
+        Voxel {
+            x: 0,
+            y: 8,
+            z: 0,
+            color: 20,
+            normal: 0,
+        },
+        Voxel {
+            x: 16,
+            y: 0,
+            z: 0,
+            color: 30,
+            normal: 0,
+        },
+        Voxel {
+            x: 16,
+            y: 16,
+            z: 0,
+            color: 40,
+            normal: 0,
+        },
+    ];
+    for x in 1..32 {
+        hull.voxels.push(Voxel {
+            x,
+            y: 8,
+            z: 0,
+            color: 50,
+            normal: 0,
+        });
+    }
+    let barrel = block("barrel", [1; 3], [13.5, -0.5, 11.5]);
+    let model = VoxelModel {
+        parts: vec![
+            Part::new(
+                VxlFile {
+                    palette: [0; 768],
+                    remap: (16, 31),
+                    limbs: vec![hull],
+                },
+                None,
+            ),
+            Part::new(
+                VxlFile {
+                    palette: [0; 768],
+                    remap: (16, 31),
+                    limbs: vec![barrel],
+                },
+                None,
+            ),
+        ],
+    };
+
+    let rise = slope_rise_per_cell();
+    let tilt_for = |gx: f64, gy: f64| -> [i8; 2] {
+        let g = gx.hypot(gy);
+        let angle = (g * rise).atan() * 256.;
+        [
+            (-gx / g * angle).round() as i8,
+            (-gy / g * angle).round() as i8,
+        ]
+    };
+    let point_of = |facing: u8, tilt: [i8; 2], color: u8| -> [f32; 3] {
+        let pts = projected_points(
+            &model,
+            unit_rotation(facing),
+            &[],
+            None,
+            VoxelStyle::Vehicle { shadow: Some(0) },
+            tilt,
+            None,
+        );
+        pts.points
+            .into_iter()
+            .find(|(_, c, _)| *c == color)
+            .unwrap()
+            .0
+    };
+    // Exact screen Y of the ground plane at map offset (dx_cells, dy_cells)
+    // relative to the cell center: flat screen y is (dx+dy)*15, lifted by -(gx*dx+gy*dy)*15.
+    let ground_screen_y = |sx: f32, sy_flat: f32, gx: f64, gy: f64| -> f32 {
+        let a = f64::from(sx) / f64::from(crate::HALF_W);
+        let b = f64::from(sy_flat) / f64::from(crate::HALF_H);
+        let (dx, dy) = ((a + b) * 0.5, (b - a) * 0.5);
+        (f64::from(sy_flat) - (gx * dx + gy * dy) * f64::from(crate::LEVEL_H)) as f32
+    };
+
+    // Ramps 1..=4 (four faces) and 5..=12 (eight corners):
+    // (ramp, gx, gy, heading_up)
+    let ramps: [(u8, f64, f64, u8); 12] = [
+        (1, 1., 0., 64),
+        (2, 0., 1., 128),
+        (3, -1., 0., 192),
+        (4, 0., -1., 0),
+        (5, 0.5, 0.5, 96),
+        (6, -0.5, 0.5, 160),
+        (7, -0.5, -0.5, 224),
+        (8, 0.5, -0.5, 32),
+        (9, 0.5, 0.5, 96),
+        (10, -0.5, 0.5, 160),
+        (11, -0.5, -0.5, 224),
+        (12, 0.5, -0.5, 32),
+    ];
+    for (ramp, gx, gy, up) in ramps {
+        let tilt = tilt_for(gx, gy);
+        let down = up.wrapping_add(128);
+        let across_cw = up.wrapping_add(64);
+        let across_ccw = up.wrapping_sub(64);
+
+        // Driving up lifts the front (smaller screen Y) and drops the back.
+        let front_up = point_of(up, tilt, 10);
+        let front_flat = point_of(up, [0; 2], 10);
+        let back_up = point_of(up, tilt, 20);
+        let back_flat = point_of(up, [0; 2], 20);
+        assert!(
+            front_up[1] < front_flat[1] - 2.0,
+            "ramp {ramp} heading {up}: front must lift uphill ({front_up:?} vs {front_flat:?})"
+        );
+        assert!(
+            back_up[1] > back_flat[1] + 2.0,
+            "ramp {ramp} heading {up}: back must drop downhill ({back_up:?} vs {back_flat:?})"
+        );
+
+        // Driving down drops the front and lifts the back.
+        let front_down = point_of(down, tilt, 10);
+        let front_down_flat = point_of(down, [0; 2], 10);
+        let back_down = point_of(down, tilt, 20);
+        let back_down_flat = point_of(down, [0; 2], 20);
+        assert!(
+            front_down[1] > front_down_flat[1] + 2.0,
+            "ramp {ramp} heading {down}: front must drop downhill"
+        );
+        assert!(
+            back_down[1] < back_down_flat[1] - 2.0,
+            "ramp {ramp} heading {down}: back must lift uphill"
+        );
+
+        // Driving across keeps nose/tail lift symmetric (near zero pitch) while rolling sideways.
+        for across in [across_cw, across_ccw] {
+            let f = point_of(across, tilt, 10);
+            let ff = point_of(across, [0; 2], 10);
+            let b = point_of(across, tilt, 20);
+            let bf = point_of(across, [0; 2], 20);
+            assert!(
+                (f[1] - ff[1]).abs() < 0.5 && (b[1] - bf[1]).abs() < 0.5,
+                "ramp {ramp} across {across}: nose/tail should stay level"
+            );
+            let port = point_of(across, tilt, 30);
+            let port_flat = point_of(across, [0; 2], 30);
+            let stbd = point_of(across, tilt, 40);
+            let stbd_flat = point_of(across, [0; 2], 40);
+            // Going clockwise from up puts uphill on the left (port, model -Y);
+            // going counter-clockwise puts uphill on the right (starboard, model +Y).
+            if across == across_cw {
+                assert!(
+                    port[1] < port_flat[1] - 1.0 && stbd[1] > stbd_flat[1] + 1.0,
+                    "ramp {ramp} across cw: port uphill, stbd downhill"
+                );
+            } else {
+                assert!(
+                    stbd[1] < stbd_flat[1] - 1.0 && port[1] > port_flat[1] + 1.0,
+                    "ramp {ramp} across ccw: stbd uphill, port downhill"
+                );
+            }
+        }
+
+        // Track line lies along the slope within one pixel at every tested heading.
+        for heading in [up, down, across_cw, across_ccw] {
+            let proj = Projection::new(unit_rotation(heading));
+            let rot = lean(tilt, proj);
+            for x in -16..=16 {
+                let p = rot([x as f32, 0., 0.]);
+                let [sx, sy, _] = proj.apply(p);
+                // The horizontal footprint of p on flat ground has z = 0:
+                let [sx_flat, sy_flat, _] = proj.apply([p[0], p[1], 0.]);
+                assert!((sx - sx_flat).abs() < 1e-4);
+                let expected_y = ground_screen_y(sx_flat, sy_flat, gx, gy);
+                assert!(
+                    (sy - expected_y).abs() < 1.0,
+                    "ramp {ramp} heading {heading} x={x}: track y {sy} vs slope {expected_y}"
+                );
+            }
+        }
+
+        // Ground shadow lies along the slope within one pixel (including for a level hover body).
+        let shadow_pts: Vec<_> = model
+            .shadow_pixels(unit_rotation(up), &[], Some(0), tilt)
+            .collect();
+        let flat_shadow_pts: Vec<_> = model
+            .shadow_pixels(unit_rotation(up), &[], Some(0), [0; 2])
+            .collect();
+        assert_ne!(
+            shadow_pts, flat_shadow_pts,
+            "ramp {ramp}: shadow must follow the slope"
+        );
+        // Check that front shadow pixel lifts relative to flat shadow pixel.
+        let front_shadow_y = shadow_pts[0][1];
+        let front_flat_shadow_y = flat_shadow_pts[0][1];
+        assert!(
+            front_shadow_y < front_flat_shadow_y - 2,
+            "ramp {ramp}: front shadow must lift uphill ({front_shadow_y} vs {front_flat_shadow_y})"
+        );
+    }
+
+    // Turret turns about the leaning axis (the barrel tip stays at constant height
+    // along the leaned normal as turret bearing rotates through 360 degrees).
+    let tilt = tilt_for(1., 0.);
+    let proj0 = Projection::new(unit_rotation(64));
+    let leaned_normal = lean(tilt, proj0)([0., 0., 1.]);
+    let mut barrel_heights = Vec::new();
+    for aim in (0..=224).step_by(32) {
+        let proj = Projection::new(unit_rotation(aim));
+        let p = lean(tilt, proj)([14., 0., 12.]);
+        // Express p in map coordinates (rx, ry, z) and dot with leaned_normal (which is in map coords at H=64).
+        let rx = p[0] * proj.cos - p[1] * proj.sin;
+        let ry = p[0] * proj.sin + p[1] * proj.cos;
+        let along_normal = rx * leaned_normal[0] + ry * leaned_normal[1] + p[2] * leaned_normal[2];
+        barrel_heights.push(along_normal);
+    }
+    for &h in &barrel_heights {
+        assert!(
+            (h - 12.0).abs() < 0.05,
+            "turret must spin around leaning axis (height {h} != 12.0)"
+        );
     }
 }

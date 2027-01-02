@@ -58,11 +58,39 @@ pub(super) fn destruction(t: &TechnoType, ini: &IniFile, rules: &Rules) -> Optio
 pub(super) const MAX_ROCKS: usize = 64;
 const SETTLE: u64 = 18;
 const MAX_ANGLE: f64 = 64.;
+pub(crate) const MAX_POSE_TILT: f64 = i8::MAX as f64;
 const FREQUENCY: f64 = std::f64::consts::FRAC_PI_6;
 
 pub(in crate::effects) fn valid_tilt(tilt: [i8; 2]) -> bool {
     tilt.into_iter()
         .all(|x| x.unsigned_abs() <= MAX_ANGLE as u8)
+}
+
+/// Saved firing poses carry the combined ground slope and blast rocking tilt.
+pub(in crate::effects) fn valid_pose_tilt(tilt: [i8; 2]) -> bool {
+    tilt.into_iter()
+        .all(|x| x.unsigned_abs() <= MAX_POSE_TILT as u8)
+        && f64::from(tilt[0]).hypot(f64::from(tilt[1]))
+            <= MAX_POSE_TILT + std::f64::consts::FRAC_1_SQRT_2
+}
+
+pub(crate) fn combine_tilt(slope: [i8; 2], rock: [i8; 2]) -> [i8; 2] {
+    if slope == [0; 2] {
+        return rock;
+    }
+    if rock == [0; 2] {
+        return slope;
+    }
+    let sum = [
+        f64::from(slope[0]) + f64::from(rock[0]),
+        f64::from(slope[1]) + f64::from(rock[1]),
+    ];
+    let len = sum[0].hypot(sum[1]);
+    if len <= MAX_POSE_TILT {
+        return [sum[0] as i8, sum[1] as i8];
+    }
+    let scale = MAX_POSE_TILT / len;
+    sum.map(|x| (x * scale).round() as i8)
 }
 
 pub(in crate::effects) fn level(lean: &[i8; 2]) -> bool {
@@ -119,7 +147,7 @@ impl Rock {
     }
 
     pub(super) fn visible(self, sight: Sight<'_>) -> bool {
-        matches!(sight.contact(self.id), Some(Contact::Unit(u)) if matches!(u.loco, Loco::Track | Loco::Hover))
+        matches!(sight.contact(self.id), Some(Contact::Unit(u)) if rides(u.loco))
     }
 
     pub(super) fn restore(self, sources: &Sources, sight: Sight<'_>) -> Result<bool, String> {
@@ -136,8 +164,13 @@ impl Rock {
         }
         Ok(tick - self.born < SETTLE
             && sources.rockers.contains_key(&self.weapon)
-            && matches!(sight.contact(self.id), Some(Contact::Unit(u)) if matches!(u.loco, Loco::Track | Loco::Hover) && sources.weights.contains_key(&u.kind)))
+            && matches!(sight.contact(self.id), Some(Contact::Unit(u)) if rides(u.loco) && sources.weights.contains_key(&u.kind)))
     }
+}
+
+/// Vehicles and ships rock. Soldiers and whatever flies do not.
+fn rides(loco: Loco) -> bool {
+    matches!(loco, Loco::Track | Loco::Hover | Loco::Ship)
 }
 
 fn relative(to: Point, from: Point) -> (f64, f64) {
@@ -215,7 +248,7 @@ impl Particles {
                 _ => sight.target_position(shooter),
             });
             for u in sight.sim.units() {
-                if !matches!(u.loco, Loco::Track | Loco::Hover) || u.hp <= 0 {
+                if !rides(u.loco) || u.hp <= 0 {
                     continue;
                 }
                 let Some(&weight) = sources.weights.get(&u.kind) else {

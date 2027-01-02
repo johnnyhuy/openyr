@@ -1437,6 +1437,7 @@ impl App {
             passenger: Option<&'a str>,
             empty_rack: bool,
             tilt: [i8; 2],
+            shadow_tilt: [i8; 2],
             turret: Option<u8>,
             charge: Option<yr_render::sprites::ChargeReload>,
             animation: yr_render::sprites::InfantryAnimation,
@@ -1492,6 +1493,7 @@ impl App {
                     passenger: self.passenger,
                     empty_rack: self.empty_rack,
                     tilt: self.tilt,
+                    shadow_tilt: self.shadow_tilt,
                     turret: self.turret,
                     charge: self.charge,
                 }
@@ -1665,6 +1667,7 @@ impl App {
                     passenger: None,
                     empty_rack: false,
                     tilt: [0; 2],
+                    shadow_tilt: [0; 2],
                     turret: None,
                     charge: None,
                     animation: Default::default(),
@@ -1707,6 +1710,7 @@ impl App {
                     passenger: None,
                     empty_rack: false,
                     tilt: [0; 2],
+                    shadow_tilt: [0; 2],
                     turret: None,
                     charge: None,
                     animation: Default::default(),
@@ -1779,6 +1783,7 @@ impl App {
                         (body_ax, body_ay),
                     ));
                 }
+                let (tilt, shadow_tilt) = session.vehicle_tilts(u);
                 markers.push(Marker {
                     object_id: if falling { 0 } else { u.id },
                     footprint: yr_render::depth::Footprint {
@@ -1808,7 +1813,8 @@ impl App {
                         .map(String::as_str),
                     animation: session.animations.get(u.id),
                     empty_rack: sim.missile_rack_empty(u),
-                    tilt: session.vehicle_tilt(u.id),
+                    tilt,
+                    shadow_tilt,
                     turret,
                     charge: sim
                         .unit_reload(u)
@@ -1858,6 +1864,7 @@ impl App {
                     passenger: None,
                     empty_rack: false,
                     tilt: [0; 2],
+                    shadow_tilt: [0; 2],
                     turret: None,
                     charge: None,
                     animation: Default::default(),
@@ -1897,6 +1904,7 @@ impl App {
                     passenger: None,
                     empty_rack: false,
                     tilt: [0; 2],
+                    shadow_tilt: [0; 2],
                     turret: wreck.turret,
                     charge: None,
                     animation: Default::default(),

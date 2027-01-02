@@ -71,7 +71,10 @@ impl Shells {
         &mut self,
         sight: Sight<'_>,
         sources: &Sources,
-        particles: &crate::effects::Particles,
+        previous: (
+            &crate::animation::UnitAnimations,
+            &crate::effects::Particles,
+        ),
         events: &[Event],
     ) {
         let sim = sight.sim;
@@ -79,6 +82,7 @@ impl Shells {
             self.0.clear();
             return;
         }
+        let (prev_anim, particles) = previous;
         let mut previous = std::mem::take(&mut self.0);
         for event in events {
             let Event::Fired {
@@ -104,7 +108,15 @@ impl Shells {
                 follow_up,
                 travelled: 0.,
                 height: 0,
-                tilt: particles.vehicle_tilt(shooter, sim.tick(), 0.),
+                tilt: super::unit_tilt_at_tick(
+                    sim,
+                    (prev_anim, particles),
+                    sources,
+                    shooter,
+                    kind,
+                    pos,
+                    altitude,
+                ),
             }
             .at_altitude(sim.terrain(), pos, altitude);
             let Some(weapon) = sources.muzzles.source(kind, launch.gun()) else {
@@ -284,6 +296,23 @@ mod tests {
         let good = LAUNCH;
         let restored = Shells::restore(&sim, 1, vec![(0, good)]).unwrap();
         assert_eq!(restored.save(&sim).len(), 1);
+        for sloped in [[-99, 0], [-51, -51], [-127, 0]] {
+            assert!(
+                Shells::restore(
+                    &sim,
+                    1,
+                    vec![(
+                        0,
+                        TrailLaunch {
+                            tilt: sloped,
+                            ..good
+                        }
+                    )]
+                )
+                .is_ok(),
+                "sloped pose {sloped:?} must restore"
+            );
+        }
         for bad in [
             vec![],
             vec![(1, good)],
@@ -312,7 +341,11 @@ mod tests {
                 ..good
             },
             TrailLaunch {
-                tilt: [-65, 0],
+                tilt: [i8::MIN, 0],
+                ..good
+            },
+            TrailLaunch {
+                tilt: [100, 100],
                 ..good
             },
             TrailLaunch {

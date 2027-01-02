@@ -125,11 +125,13 @@ fn airborne_shots_ignore_the_strip_between_level_endpoints() {
 }
 
 // Both ends are above the valley. The launcher sits halfway up a ramp
-// and is gone before the oldest visible segment expires.
+// and is gone before the oldest visible segment expires. Its locomotor keeps
+// it level there, so only the ground makes a difference.
 #[test]
 fn ramp_launch_reaches_the_lower_bank_after_fading_and_reload() {
     let slow = ROCKET.replace("Speed=18", "Speed=8");
     for (line, rules) in [(true, slow.as_str()), (false, &slow), (false, SPAWNED)] {
+        let rules = &rules.replace("{4A582741", "{4A582747");
         let scene = |above: bool| {
             let mut app = scene_at(line, true, rules, if above { [2, 0, 1] } else { [0; 3] });
             if above {

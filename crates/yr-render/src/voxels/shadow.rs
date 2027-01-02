@@ -9,6 +9,7 @@ impl VoxelModel {
         facing: u16,
         frames: &[usize],
         index: Option<usize>,
+        tilt: [i8; 2],
     ) -> impl Iterator<Item = [i32; 2]> + Clone + '_ {
         let projection = Projection::new(facing);
         let source = index.and_then(|index| {
@@ -23,9 +24,20 @@ impl VoxelModel {
                     return None;
                 }
                 let [x, y, z] = model_point(limb, &transform, voxel)?;
-                let [u, v, _] = projection.apply([x, y, 0.]);
-                // The light direction stays fixed on screen as the unit turns.
-                let pixel = [(u + z * 0.25).floor() + 1., v.floor()];
+                let pixel = if tilt == [0; 2] {
+                    let [u, v, _] = projection.apply([x, y, 0.]);
+                    // The light direction stays fixed on screen as the unit turns.
+                    [(u + z * 0.25).floor() + 1., v.floor()]
+                } else {
+                    // Cast the sun offset along the sloped ground plane so the
+                    // shadow stays on the slope for both leaning and hover hulls.
+                    let shift = z * 0.25 * std::f32::consts::FRAC_1_SQRT_2;
+                    let dx = shift * (projection.cos - projection.sin);
+                    let dy = -shift * (projection.cos + projection.sin);
+                    let ground = super::lean(tilt, projection)([x + dx, y + dy, 0.]);
+                    let [u, v, _] = projection.apply(ground);
+                    [u.floor() + 1., v.floor()]
+                };
                 pixel
                     .iter()
                     .all(|n| n.abs() < MAX_SPRITE_SIDE)

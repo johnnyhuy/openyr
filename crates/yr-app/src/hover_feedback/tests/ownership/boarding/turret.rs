@@ -82,7 +82,8 @@ fn armed_vehicle(
         Vec::new()
     };
     let mut assets = files.clone();
-    assets.push(("ARTMD.INI".into(), art.as_bytes().to_vec()));
+    let art = format!("[MTNK]\nVoxel=yes\n{art}");
+    assets.push(("ARTMD.INI".into(), art.into_bytes()));
     let mut s = session_with_files(&rules, &rules, assets);
     s.sim.set_ai(None);
     let hull = voxel_part([34, 20, 9], [-17., -10., 0.], |x, y, z| {

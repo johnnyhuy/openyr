@@ -199,7 +199,7 @@ fn a_model_in_the_air_casts_the_shadow_that_its_body_would_hide() {
                 .collect()
         };
         let whole: std::collections::BTreeSet<_> =
-            model.shadow_pixels(facing, &[], Some(0)).collect();
+            model.shadow_pixels(facing, &[], Some(0), [0; 2]).collect();
         assert_eq!(shadow(true), whole);
         let seen = shadow(false);
         assert!(seen.is_subset(&whole) && seen.len() < whole.len());

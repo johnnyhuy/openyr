@@ -886,6 +886,7 @@ fn retail_desolator_is_trained_by_iraq_fires_beam_deploys_radiates_heals_and_boa
                     passenger,
                     empty_rack: false,
                     tilt: [0; 2],
+                    shadow_tilt: [0; 2],
                     turret: Some(0),
                     charge: None,
                 },

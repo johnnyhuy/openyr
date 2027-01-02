@@ -907,6 +907,7 @@ fn retail_crowd_sweep_cost() {
                         passenger: None,
                         empty_rack: false,
                         tilt: [0; 2],
+                        shadow_tilt: [0; 2],
                         turret: Some(heading(n, step, frame)),
                         charge: None,
                     };
