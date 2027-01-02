@@ -3464,6 +3464,28 @@ Nothing here has been compared with the original. Walls have no owner in
 OpenYR, so a Fortress also drives through those of its own side. Whether the
 original tilts the hull or slows it down is not known.
 
+### Projectile interception (#1888)
+
+[ModEnc](https://modenc.renegadeprojects.com/SubjectToWalls) describes
+`SubjectToWalls=` as a projectile flag that defaults to no. A `Wall=yes`
+weapon can fire at something behind a wall. A moving shot then hits the wall.
+An invisible, instant shot still reaches the target.
+
+The [public rules listing](https://gist.github.com/Mirage-Zero-Nine/0c2df4046c279a15ee1f80e6d1608e7d)
+sets it on `InvisibleLow`, `Cannon`, `JUMP`, `DOGJUMP`, `ADOGJUMP`,
+`SQDJUMP`, `AAHeatSeeker3`, `FlakTProj`, `SmallCometP` and
+`SmallTeslaP`. `Cannon` also sets `Arcing=true` and is the projectile
+for the `90mm`, `105mm` and `120mm` weapons with the `AP` warhead.
+
+In new OpenYR matches, an eligible moving shot tests the cells its segment
+enters each tick. The first wall takes direct damage at the contact point.
+Other nearby walls can take normal splash damage. Invisible shots, spawned
+missiles, parasite leaps and weapons whose projectile lacks the flag keep
+their existing flight or impact. A flagged arcing shell uses the same
+horizontal cell test as other eligible shells. A segment that passes exactly
+through a corner enters the diagonal cell at that point. The original's arc
+height, cell boundary and corner behavior still need runtime comparison.
+
 ### What OpenYR chose
 
 - Damage below a full level adds up from shot to shot. ModEnc does not say
@@ -3477,7 +3499,8 @@ original tilts the hull or slows it down is not known.
 
 ### Still missing
 
-- Walls that stop shots with `SubjectToWalls=yes` (#1888).
+- Finding a clear firing position and rejecting a blocked automatic target
+  when the warhead cannot hurt the wall (#1888).
 - Gates.
 - Computer opponents planning or placing walls (`ConcreteWalls`, `AIBuildsWalls`) (#1889).
 - Side-by-side comparison with a running copy of the original game.

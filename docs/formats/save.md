@@ -1368,6 +1368,14 @@ optional `elite_crashes` for those with another elite gun, hashed under
 wall `cells` (`x`, `y`, `kind`, `hp`) in strict `(x, y)` order. Shells on
 their way to a wall use the ground target of #1867.
 
+The optional `intercepting` list records the ordered weapon source IDs that
+stop their moving shots at walls (#1888). Every ID must also have a `Wall`
+or `Absolute` entry in the same table's warheads. The list contributes to
+the state hash only when nonempty and is excluded from the historical
+setup fingerprint with the rest of the wall table. A save without the
+list keeps its former flight behavior when loaded or restarted. No
+projectile fields have changed.
+
 When `walls` is empty it is omitted from JSON and from the state hash.
 The loader looks for the table before it sets the match up
 (`yr_sim::save::names_walls`), because walls change the list of kinds and

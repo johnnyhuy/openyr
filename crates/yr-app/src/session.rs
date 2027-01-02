@@ -941,6 +941,7 @@ pub struct SetupMode {
     vision: bool,
     demolitions: bool,
     walls: bool,
+    wall_interception: bool,
     force_shield: bool,
     powers: Option<bool>,
     walk_out: bool,
@@ -986,6 +987,7 @@ impl From<MatchRules> for SetupMode {
             vision: true,
             demolitions: true,
             walls: true,
+            wall_interception: true,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -1090,6 +1092,7 @@ pub(crate) fn load_with_setup(
         vision: mode.vision,
         demolitions: mode.demolitions,
         walls: mode.walls,
+        wall_interception: mode.wall_interception,
         force_shield: mode.force_shield,
         powers: mode.powers,
         walk_out: mode.walk_out,
@@ -1297,6 +1300,7 @@ pub fn setup(
             vision: true,
             demolitions: true,
             walls: true,
+            wall_interception: true,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -1423,6 +1427,7 @@ struct MatchSetup<'a> {
     vision: bool,
     demolitions: bool,
     walls: bool,
+    wall_interception: bool,
     force_shield: bool,
     powers: Option<bool>,
     walk_out: bool,
@@ -1480,6 +1485,7 @@ fn setup_profile(
         vision,
         demolitions,
         walls,
+        wall_interception,
         force_shield,
         powers,
         walk_out,
@@ -2030,6 +2036,9 @@ fn setup_profile(
         // Older matches had no buildable or destructible wall overlay table.
         if walls {
             sim.configure_walls(&kinds, rules);
+            if wall_interception {
+                sim.configure_wall_interception(rules);
+            }
             for ((x, y), name, data) in map_walls.drain(..) {
                 let kind = kinds.iter().position(|k| k.eq_ignore_ascii_case(&name));
                 if let Some(kind) = kind.and_then(|i| u16::try_from(i).ok()) {
@@ -3321,6 +3330,7 @@ impl Session {
                 mind_control: self.sim.controls_minds(),
                 vision: self.sim.has_vision(),
                 demolitions: self.sim.has_demolitions(),
+                wall_interception: self.sim.has_wall_interception(),
                 force_shield: self.sim.force_shield_enabled(),
                 powers: self.sim.power_profile(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
@@ -4878,7 +4888,8 @@ pub(crate) mod save_tests {
 
     #[test]
     fn restarting_keeps_the_saved_walls() {
-        assert!(SetupMode::from(MatchRules::Current).walls);
+        let mode = SetupMode::from(MatchRules::Current);
+        assert!(mode.walls && mode.wall_interception);
         assert_eq!(
             wall_build_ticks(100, 700_000, yr_rules::Decimal::parse("3.0")),
             189
@@ -4886,7 +4897,9 @@ pub(crate) mod save_tests {
         assert_eq!(wall_build_ticks(100, 700_000, None), 63);
         let rules = Rules::load(
             &yr_formats::IniFile::parse(
-                "[BuildingTypes]\n0=GAWALL\n[GAWALL]\nWall=yes\nStrength=300\nArmor=concrete\nGuardRange=5\n",
+                "[BuildingTypes]\n0=GAWALL\n[GAWALL]\nWall=yes\nStrength=300\nArmor=concrete\nGuardRange=5\n\
+                 [VehicleTypes]\n0=Tank\n[Tank]\nPrimary=Gun\n[Warheads]\n0=AP\n\
+                 [Gun]\nProjectile=Shell\nWarhead=AP\n[Shell]\nSubjectToWalls=yes\n[AP]\nWall=yes\n",
             ),
             &yr_formats::IniFile::parse(
                 "[GAWALL]\nFoundation=1x1\nToOverlay=GAWALL\nDamageLevels=3\nNewTheater=yes\n",
@@ -4895,15 +4908,20 @@ pub(crate) mod save_tests {
         let mut session = fresh("GI", 200, None);
         session.sim.set_field_timing(vec![5]);
         session.sim.enable_yard_turns([]);
-        for current in [false, true] {
+        for (current, interception) in [(false, false), (true, false), (true, true)] {
             if current {
                 session.sim.configure_walls(&["GAWALL".into()], &rules);
+            }
+            if interception {
+                session.sim.configure_wall_interception(&rules);
             }
             let saved = crate::snapshot::encode(&session).unwrap();
             let mut restored = fresh("GI", 200, None);
             crate::snapshot::restore(&mut restored, &saved).unwrap();
             assert_eq!(restored.sim.has_walls(), current);
             assert_eq!(restored.restart_mode().walls, current);
+            assert_eq!(restored.sim.has_wall_interception(), interception);
+            assert_eq!(restored.restart_mode().wall_interception, interception);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }

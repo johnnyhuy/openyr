@@ -706,6 +706,8 @@ pub struct ProjectileType {
     pub arcing: Option<bool>,
     pub inviso: Option<bool>,
     pub flak_scatter: Option<bool>,
+    /// `SubjectToWalls=`: this projectile can be stopped by a wall.
+    pub subject_to_walls: Option<bool>,
     pub anti_air: Option<bool>,
     pub anti_ground: Option<bool>,
     pub image: Option<String>,
@@ -1838,6 +1840,7 @@ fn load_projectile(rules: &IniFile, id: &str) -> ProjectileType {
         arcing: flag("Arcing"),
         inviso: flag("Inviso"),
         flak_scatter: flag("FlakScatter"),
+        subject_to_walls: flag("SubjectToWalls"),
         anti_air: flag("AA"),
         anti_ground: flag("AG"),
         image: reference(sec, "Image"),

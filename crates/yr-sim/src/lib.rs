@@ -3011,6 +3011,12 @@ impl Sim {
         } else {
             next
         };
+        if let Some(contact) = self.projectile_wall_contact(p, from) {
+            (p.x, p.y) = contact;
+            p.target = 0;
+            p.ground = Some(contact);
+            return true;
+        }
         next == to
     }
 

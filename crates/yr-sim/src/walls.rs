@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use yr_rules::{Armor, Decimal, Rules, TechnoKind};
 
+mod interception;
+
 pub(crate) const MAX_WALL_GUARD_RANGE: i64 = 64;
 pub(crate) const MAX_WALL_DAMAGE_LEVELS: i64 = 8;
 /// What a wall passes on to each neighbour when it loses a damage level.
@@ -163,6 +165,9 @@ pub(crate) struct Walls {
     pub(crate) types: BTreeMap<u16, WallType>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) warheads: BTreeMap<u64, WallHit>,
+    /// Moving, wall-damaging weapons whose projectiles stop on an overlay.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    intercepting: BTreeSet<u64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) deaths: BTreeMap<u16, (WallHit, i64)>,
     /// What an elite plane does where it crashes, if its gun is another one.
@@ -193,6 +198,7 @@ impl Walls {
     pub(crate) fn empty(&self) -> bool {
         self.types.is_empty()
             && self.warheads.is_empty()
+            && self.intercepting.is_empty()
             && self.deaths.is_empty()
             && self.elite_crashes.is_empty()
             && self.bomb.is_none()
@@ -263,6 +269,13 @@ impl Walls {
             h.write_u64(y.into());
             h.write_u64(cell.kind.into());
             h.write_i64(cell.hp);
+        }
+        if !self.intercepting.is_empty() {
+            h.write_u64(u64::from_be_bytes(*b"WALLSHOT"));
+            h.write_u64(self.intercepting.len() as u64);
+            for &source in &self.intercepting {
+                h.write_u64(source);
+            }
         }
     }
 }
@@ -433,6 +446,7 @@ impl Sim {
         self.walls = Walls {
             types,
             warheads,
+            intercepting: BTreeSet::new(),
             deaths,
             elite_crashes,
             bomb,
@@ -875,6 +889,15 @@ impl Sim {
                 "invalid wall type",
             )?;
         }
+        require(
+            w.intercepting.iter().all(|source| {
+                matches!(
+                    w.warheads.get(source),
+                    Some(WallHit::Wall | WallHit::Absolute)
+                )
+            }),
+            "invalid wall interception weapon",
+        )?;
         require(
             (w.deaths.values().chain(w.elite_crashes.values()))
                 .chain(&w.bomb)

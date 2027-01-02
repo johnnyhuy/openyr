@@ -1254,8 +1254,14 @@ Johnny on 2026-10-31.
       `Wood=` / `WallAbsoluteDestroyer=` damage stages, 200 damage to the
       walls beside one that loses a stage, damaged walls that can be built
       over, passable breaches and mid-drive rerouting, while leaving older
-      saves unchanged. Walls that stop shots (#1888), gates, computer wall
-      building and original-game comparisons remain open.
+      saves unchanged. Gates, computer wall building and original-game
+      comparisons remain open.
+- [x] Let moving, wall-damaging shots with `SubjectToWalls=yes` hit the
+      first wall on their route (#1888). Instant fire and older saves keep
+      their previous behavior. See [projectile interception](formats/rules.md#projectile-interception-1888).
+- [ ] Find a clear firing position when a projectile is blocked by a wall
+      that its warhead cannot hurt. Filter automatic acquisition and compare
+      an infantry gun and tank shell against the original (#1888).
 - [ ] Drop crates (#1860).
 - [ ] Offer Easy, Medium and Brutal computer opponents (#1861).
 - [ ] Plan several orders and start them together (#1862).

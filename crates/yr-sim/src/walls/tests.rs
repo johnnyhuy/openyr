@@ -10,6 +10,7 @@ use yr_rules::{Armor, Rules};
 
 mod crushed;
 mod damage;
+mod interception;
 mod shots;
 
 const YARD: u16 = 0;

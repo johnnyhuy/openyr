@@ -7942,7 +7942,22 @@ target = "yr-render --lib"
 test = "wall_shp_candidates_follow_new_theater_fallback"
 
 [[scenario]]
-scope = "Restarting a saved match preserves whether buildable walls were enabled and applies WallBuildSpeedCoefficient"
+scope = "A travelling shot hits the first wall on its path, including with a moving target and after reload"
+state = "implemented"
+issue = 1888
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "travelling_shell_hits_the_first_wall_after_a_reload"
+
+[[scenario]]
+scope = "A clear firing position and automatic target selection for a weapon that cannot hurt an intervening wall"
+state = "missing"
+issue = 1888
+groups = ["combat", "movement"]
+
+[[scenario]]
+scope = "Restarting a saved match preserves buildable walls and projectile interception and applies WallBuildSpeedCoefficient"
 state = "implemented"
 issue = 1858
 groups = ["save-load"]
