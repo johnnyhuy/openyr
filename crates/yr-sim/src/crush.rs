@@ -139,7 +139,7 @@ impl Sim {
     /// A unit still stepping out of a host keeps its reserved tile.
     pub(crate) fn drives_over(&self, vehicle: &Unit, other: &Unit) -> bool {
         let t = &self.crushing;
-        if vehicle.loco != Loco::Track
+        if !matches!(vehicle.loco, Loco::Track | Loco::Hover)
             || self.curtain_ticks(other.id) > 0
             || other.landing.is_some()
             || other.owner == vehicle.owner
@@ -152,7 +152,7 @@ impl Sim {
             .as_ref()
             .filter(|omni| omni.crushers.contains(&vehicle.kind))
         {
-            return matches!(other.loco, Loco::Foot | Loco::Track)
+            return matches!(other.loco, Loco::Foot | Loco::Track | Loco::Hover)
                 && omni.targets.contains(&other.kind);
         }
         if other.loco != Loco::Foot || !t.crushers.contains(&vehicle.kind) {
@@ -197,7 +197,7 @@ impl Sim {
             self.events.push(Event::Crushed {
                 id: u.id,
                 by,
-                vehicle_crusher: (u.loco == Loco::Track).then_some(by_kind),
+                vehicle_crusher: matches!(u.loco, Loco::Track | Loco::Hover).then_some(by_kind),
                 kind,
                 x: u.x,
                 y: u.y,

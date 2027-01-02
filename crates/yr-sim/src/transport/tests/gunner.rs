@@ -139,6 +139,10 @@ fn gunner_repair_follows_a_friendly_vehicle_and_stops_at_full_health() {
     s.units[1].armor = 1;
     assert!(!s.can_repair_vehicle(1, target));
     s.units[1].armor = 0;
+    for loco in [Loco::Hover, Loco::Track] {
+        s.units[1].loco = loco;
+        assert!(s.can_repair_vehicle(1, target), "{loco:?}");
+    }
     s.step(&[
         Command::AssignOwner {
             id: target,

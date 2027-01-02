@@ -92,7 +92,7 @@ impl Shells {
             else {
                 continue;
             };
-            let Some((kind, facing, pos, altitude)) = super::firing_pose(sim, shooter) else {
+            let Some((kind, facing, pos, altitude)) = super::firing_pose(sight, shooter) else {
                 continue;
             };
             let launch = TrailLaunch {

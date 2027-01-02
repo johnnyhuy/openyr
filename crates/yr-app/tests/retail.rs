@@ -922,6 +922,7 @@ fn eb1_sidebar_slots_produce_units() {
             ("AEGIS", 1200),
             ("BFRT", 2000),
             ("DLPH", 500),
+            ("ROBO", 600),
         ]
     );
     for b in &session.buildables {

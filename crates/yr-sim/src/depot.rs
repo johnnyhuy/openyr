@@ -70,6 +70,10 @@ pub(crate) struct Docks {
     /// `Cost=` of every vehicle type a dock takes.
     #[serde(default)]
     costs: BTreeMap<u16, i64>,
+    /// Hovercraft that a shipyard takes, and whether a depot on land takes
+    /// them as well.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    hovercraft: BTreeMap<u16, bool>,
     step: i64,
     interval: u32,
     percent: Decimal,
@@ -103,6 +107,14 @@ impl Docks {
         for (&kind, &cost) in &self.costs {
             h.write_u64(kind.into());
             h.write_i64(cost);
+        }
+        if !self.hovercraft.is_empty() {
+            h.write_u64(u64::from_be_bytes(*b"DEPOTHOV"));
+            h.write_u64(self.hovercraft.len() as u64);
+            for (&kind, &both) in &self.hovercraft {
+                h.write_u64(kind.into());
+                h.write_u64(both.into());
+            }
         }
         h.write_u64(self.visits.len() as u64);
         for (&host, visit) in &self.visits {
@@ -196,6 +208,22 @@ impl Sim {
         }
     }
 
+    /// Which docks take which hovercraft. `Naval=yes` ones use a shipyard, and
+    /// `MovementZone=Amphibious` lets one use every dock.
+    pub(crate) fn configure_hover_docks(&mut self, kinds: &[String], rules: &Rules) {
+        if self.docks.bays.is_empty() {
+            return;
+        }
+        self.docks.hovercraft = (crate::combat::types(kinds, rules).into_iter())
+            .filter(|(kind, t)| t.is_hover_vehicle() && self.docks.costs.contains_key(kind))
+            .filter_map(|(kind, t)| {
+                let zone = t.movement_zone.as_deref().unwrap_or_default();
+                let both = zone.eq_ignore_ascii_case("Amphibious");
+                (both || t.naval == Some(true)).then_some((kind, both))
+            })
+            .collect();
+    }
+
     /// Whether depots and shipyards repair in this match.
     pub fn repairs_units(&self) -> bool {
         !self.docks.bays.is_empty()
@@ -218,11 +246,23 @@ impl Sim {
         self.docks.bays.get(&kind).copied()
     }
 
+    fn bay_accepts(&self, u: &Unit, bay: Bay) -> bool {
+        match u.loco {
+            Loco::Track => !bay.naval,
+            Loco::Ship => bay.naval,
+            Loco::Hover => match self.docks.hovercraft.get(&u.kind) {
+                Some(both) => bay.naval || *both,
+                None => !bay.naval,
+            },
+            Loco::Foot | Loco::Fly => false,
+        }
+    }
+
     /// Whether the dock has anything to do for this vehicle. A bomb counts
     /// only once its side has seen it, or the cursor would give it away,
     /// but an order already given goes on if the bomb drops out of sight.
     pub(crate) fn dock_takes(&self, u: &Unit, bay: Bay, any_bomb: bool) -> bool {
-        u.loco == bay.loco()
+        self.bay_accepts(u, bay)
             && self.docks.costs.contains_key(&u.kind)
             && (u.hp < u.max_hp
                 || self.parasite_in(u.id).is_some()
@@ -233,7 +273,7 @@ impl Sim {
                 })
     }
 
-    fn short_of_power(&self, owner: u8) -> bool {
+    pub(crate) fn short_of_power(&self, owner: u8) -> bool {
         let (produced, drained) = self.power_of(owner);
         drained > produced
     }
@@ -259,6 +299,7 @@ impl Sim {
             return false;
         }
         if self.docks.visits.contains_key(&host.id)
+            || self.is_deactivated(id)
             || (bay.powered && self.short_of_power(host.owner))
         {
             return false;
@@ -378,6 +419,16 @@ impl Sim {
         let Ok(i) = self.units.binary_search_by_key(&visit.unit, |u| u.id) else {
             return;
         };
+        if self.is_deactivated(visit.unit) {
+            self.docks.visits.insert(
+                host,
+                Visit {
+                    stage: Stage::Waiting,
+                    ..visit
+                },
+            );
+            return;
+        }
         let exit = (self.buildings.iter().find(|b| b.id == host))
             .and_then(|b| self.dock_exit(&self.units[i], b));
         let stage = match exit {
@@ -406,6 +457,10 @@ impl Sim {
 
     /// A new order for a vehicle on or entering a dock sends it off.
     pub(crate) fn release_dock(&mut self, unit: u32) {
+        // One that stands still without power stays, and is still repaired.
+        if self.is_deactivated(unit) {
+            return;
+        }
         let host = (self.docks.visits.iter())
             .find_map(|(&host, v)| (v.unit == unit && v.stage != Stage::Leaving).then_some(host));
         if let Some(host) = host {
@@ -420,6 +475,9 @@ impl Sim {
             return;
         };
         self.drive_off(host);
+        if self.is_deactivated(unit) {
+            return;
+        }
         let rally = (self.buildings.iter().find(|b| b.id == host)).and_then(|b| b.rally);
         if let (Some(at), Ok(i)) = (rally, self.units.binary_search_by_key(&unit, |u| u.id)) {
             let u = &mut self.units[i];
@@ -611,7 +669,10 @@ impl Sim {
         let table = &self.docks;
         if table.bays.is_empty() {
             return require(
-                table.costs.is_empty() && table.visits.is_empty() && table.step == 0,
+                table.costs.is_empty()
+                    && table.hovercraft.is_empty()
+                    && table.visits.is_empty()
+                    && table.step == 0,
                 "dock state without a depot",
             );
         }
@@ -646,7 +707,7 @@ impl Sim {
             let docked = u.owner == b.owner && !self.support.orders.contains_key(&u.id);
             require(
                 seen.insert(u.id)
-                    && u.loco == bay.loco()
+                    && self.bay_accepts(u, bay)
                     && table.costs.contains_key(&u.kind)
                     && match visit.stage {
                         Stage::Entering => docked && u.landing == Some(dock),

@@ -276,7 +276,9 @@ impl Sim {
     }
 
     pub fn can_attack_target(&self, u: &Unit, target: u32) -> bool {
-        !self.hidden_from(u.owner, u.kind, target) && self.secondary_for_target(u, target).is_some()
+        !self.is_deactivated(u.id)
+            && !self.hidden_from(u.owner, u.kind, target)
+            && self.secondary_for_target(u, target).is_some()
     }
 
     /// Use the same target and range checks for order feedback as for aiming.

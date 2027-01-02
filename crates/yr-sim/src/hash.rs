@@ -239,6 +239,9 @@ pub(crate) fn unit(h: &mut Hasher, u: &crate::Unit) {
     if let Some(flight) = u.flight.as_deref() {
         flight.hash(h);
     }
+    if let Some(hover_motion) = u.hover_motion {
+        hover_motion.hash(h);
+    }
 }
 
 pub(crate) fn state(sim: &crate::Sim) -> u64 {
@@ -265,6 +268,8 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     sim.naval.hash(&mut h);
     sim.diving.hash(&mut h);
     sim.sonic.hash(&mut h);
+    sim.hover.hash(&mut h);
+    sim.powered.hash(&mut h);
     sim.air.hash(&mut h);
     sim.defences.hash(&mut h);
     if !sim.garrisons.empty() {

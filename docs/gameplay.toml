@@ -9354,6 +9354,168 @@ target = "yr-sim --lib"
 test = "a_mod_without_a_wait_does_not_raise_a_watched_boat_on_every_tick"
 
 [[scenario]]
+scope = "Hover vehicles cross land, beaches, ore and water with configured Hover land speeds, HoverBoost straightaway speed, HoverAcceleration/HoverBrake ramps, Accelerates=false, cliff/ramp checks and fence flattening while saving and reloading every tick. Original game not compared"
+state = "approximate"
+issue = 1857
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "hover_terrain_speeds_beaches_cliffs_walls_and_acceleration_round_trip"
+
+[[scenario]]
+scope = "Hover vehicles roll out of a War Factory and exit a Shipyard, spread into distinct group stopping cells on land and water and save-load cleanly on every tick. Original game not compared"
+state = "approximate"
+issue = 1857
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "hover_group_moves_and_factory_rollout_round_trip"
+
+[[scenario]]
+scope = "Hover targeting matrix on water and land (torpedoes, depth charges, tank shells, AA, commando NavalTargeting=4, Terror Drone, submerged subs) and crushing/omni-crushing rules match configured tables. Original game not compared"
+state = "approximate"
+issue = 1857
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "hover_targeting_matrix_on_water_and_land_and_crushing"
+
+[[scenario]]
+scope = "A Robot Tank stops on land and sinks over water while its side has no working Robot Control Center, after a sale, low power or a capture, for computer and neutral sides too, with a save and load every tick. Original game not compared"
+state = "approximate"
+issue = 1857
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_robot_tank_stops_or_sinks_without_a_working_centre"
+
+[[scenario]]
+scope = "A Robot Tank built without a centre leaves the factory and stops outside. OpenYR choice; original game not compared"
+state = "approximate"
+issue = 1857
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "a_robot_tank_leaves_its_factory_before_it_stops"
+
+[[scenario]]
+scope = "A Robot Tank that loses its centre on the way onto a dock is repaired there and waits for a centre. OpenYR choice; original game not compared"
+state = "approximate"
+issue = 1857
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "a_robot_tank_on_a_dock_waits_there_for_a_centre"
+
+[[scenario]]
+scope = "A stopped Robot Tank does not shoot at an enemy in range"
+state = "implemented"
+issue = 1857
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_robot_tank_without_a_centre_holds_its_fire"
+
+[[scenario]]
+scope = "PowersUnit does nothing for a vehicle without PoweredUnit=yes, and the match can be saved"
+state = "implemented"
+issue = 1857
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_centre_for_an_ordinary_vehicle_is_left_out"
+
+[[scenario]]
+scope = "HoverAcceleration and HoverBrake set how long a hovercraft takes to start and to stop, and Accelerates=no skips both. Original game not compared"
+state = "approximate"
+issue = 1857
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "a_hovercraft_takes_time_to_start_and_to_stop"
+
+[[scenario]]
+scope = "A hovercraft that turns without stopping loses its HoverBoost in the turn"
+state = "approximate"
+issue = 1857
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "a_hovercraft_loses_its_boost_in_a_turn"
+
+[[scenario]]
+scope = "Robot Tank is immune to mind control and radiation, infected by Terror Drones on land, refused by Tank Bunkers, repaired by Service Depots and refused by Shipyards, while hover transports use both. Original game not compared"
+state = "approximate"
+issue = 1857
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "immunities_terror_drone_bunker_and_depot_vs_shipyard"
+
+[[scenario]]
+scope = "Corrupted hover and powered-unit save payloads are rejected on load"
+state = "implemented"
+issue = 1857
+evidence = "docs/formats/save.md"
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "corrupted_hover_and_powered_saves_are_rejected"
+
+[[scenario]]
+scope = "Restarting a saved match preserves whether hover physics and powered-unit rules are enabled"
+state = "implemented"
+issue = 1857
+evidence = "docs/formats/save.md"
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_hover_and_powered_rules"
+
+[[scenario]]
+scope = "Hovercraft bob above the ground without changing the simulation hash, and a stopped Robot Tank rests on it. Original game not compared"
+state = "approximate"
+issue = 1857
+evidence = "docs/formats/rules.md"
+groups = ["rendering", "animation", "determinism"]
+target = "yr-app --lib"
+test = "hover_lift_bobs_without_changing_the_hash"
+
+[[scenario]]
+scope = "Robot Tank ActivateSound, DeactivateSound and VoiceSelectDeactivated respect sight and deactivation state"
+state = "implemented"
+issue = 1857
+evidence = "docs/formats/rules.md"
+groups = ["audio"]
+target = "yr-app --lib"
+test = "robot_tank_power_audio_cues_and_deactivated_select_voice_respect_sight"
+
+[[scenario]]
+scope = "Hover vehicle shows NoEnter cursor over Tank Bunkers and deactivated powered units produce no Move or Attack orders"
+state = "implemented"
+issue = 1857
+evidence = "docs/formats/rules.md"
+groups = ["rendering", "movement"]
+target = "yr-app --lib"
+test = "hover_vehicle_is_refused_by_tank_bunker_and_deactivated_unit_takes_no_orders"
+
+[[scenario]]
+scope = "The General Wake animation appears behind hovercraft and ships that the player sees moving over water, and not behind divers"
+state = "approximate"
+issue = 1857
+evidence = "docs/formats/rules.md"
+groups = ["rendering", "animation"]
+target = "yr-app --lib"
+test = "hover_wake_spawns_only_when_moving_over_water_and_honours_wake_key"
+
+[[scenario]]
+scope = "Installed Robot Tank is offered at roster 13 to Allies, renders ROBO.VXL with shadow and ROBOICON cameo, leaves WAKE1 on water, plays retail power/select sounds, sinks when deactivated on water, freezes on land and repairs at GADEPT only"
+state = "implemented"
+issue = 1857
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat", "rendering", "audio", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_robot_tank_hovers_crosses_water_obeys_control_centre_and_renders"
+
+[[scenario]]
 scope = "A hidden boat leaves no remembered muzzle cue, and its owner's boat still does. OpenYR choice; original game not compared"
 state = "approximate"
 issue = 1850

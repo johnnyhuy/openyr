@@ -73,6 +73,7 @@ impl Sim {
             let u = &self.units[i];
             let free = u.hp > 0
                 && u.owner != OWNER_NEUTRAL
+                && !self.is_deactivated(u.id)
                 && self.fires_in_passing(u)
                 && (u.target.is_some() || u.role == Role::Harvester)
                 && u.guard.is_none()

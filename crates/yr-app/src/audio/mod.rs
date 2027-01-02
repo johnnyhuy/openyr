@@ -590,7 +590,10 @@ impl AudioScene {
                 // Pursuit and attack-move recalculate the heading each tick
                 // without latching a steering order. In-range aim has no route.
                 let driving = sim.uses_field_timing()
-                    && u.loco == yr_sim::terrain::Loco::Track
+                    && matches!(
+                        u.loco,
+                        yr_sim::terrain::Loco::Track | yr_sim::terrain::Loco::Hover
+                    )
                     && u.target.is_some()
                     && u.rolling_out_of().is_none()
                     && !u.disembarking();
@@ -741,7 +744,12 @@ impl AudioScene {
                 .get(id)
                 .is_some_and(|e| e.owner == OWNER_PLAYER)
         }) {
-            self.voice(session.sim.tick(), id, Bus::Selection, &["VoiceSelect"]);
+            let keys: &[&str] = if session.sim.is_deactivated(id) {
+                &["VoiceSelectDeactivated", "VoiceSelect"]
+            } else {
+                &["VoiceSelect"]
+            };
+            self.voice(session.sim.tick(), id, Bus::Selection, keys);
         }
     }
 
@@ -754,7 +762,15 @@ impl AudioScene {
             let Some(entity) = self.entities.get(&id).filter(|e| e.owner == OWNER_PLAYER) else {
                 continue;
             };
-            let Some(name) = self.bank.rules.value(&entity.kind, "VoiceSelect") else {
+            let name = if session.sim.is_deactivated(id) {
+                self.bank
+                    .rules
+                    .value(&entity.kind, "VoiceSelectDeactivated")
+                    .or_else(|| self.bank.rules.value(&entity.kind, "VoiceSelect"))
+            } else {
+                self.bank.rules.value(&entity.kind, "VoiceSelect")
+            };
+            let Some(name) = name else {
                 continue;
             };
             if let Some(limit) = self.bank.effect_limit(name) {
@@ -778,24 +794,27 @@ impl AudioScene {
     /// One acknowledgement per group order, with independent EVA queueing.
     pub fn commands(&mut self, session: &Session, commands: &[Command]) {
         let tick = session.sim.tick();
-        if let Some((id, keys)) = commands.iter().find_map(|cmd| match *cmd {
-            Command::Engineer { id, .. } | Command::EnterBuilding { id, .. } => {
-                Some((id, &["VoiceCapture", "VoiceEnter", "VoiceMove"][..]))
-            }
-            Command::Board { id, .. } => Some((id, &["VoiceEnter", "VoiceMove"][..])),
-            Command::Move { id, .. } | Command::RepairVehicle { id, .. } => {
-                Some((id, &["VoiceMove"][..]))
-            }
-            Command::Harvest { id } | Command::HarvestAt { id, .. } => {
-                Some((id, &["VoiceHarvest", "VoiceMove"][..]))
-            }
-            Command::Attack { id, target } if session.sim.attack_uses_secondary(id, target) => {
-                Some((id, &["VoiceSecondaryWeaponAttack", "VoiceAttack"][..]))
-            }
-            Command::Attack { id, .. }
-            | Command::AttackGround { id, .. }
-            | Command::AttackMove { id, .. } => Some((id, &["VoiceAttack"][..])),
-            _ => None,
+        if let Some((id, keys)) = commands.iter().find_map(|cmd| {
+            let pair = match *cmd {
+                Command::Engineer { id, .. } | Command::EnterBuilding { id, .. } => {
+                    Some((id, &["VoiceCapture", "VoiceEnter", "VoiceMove"][..]))
+                }
+                Command::Board { id, .. } => Some((id, &["VoiceEnter", "VoiceMove"][..])),
+                Command::Move { id, .. } | Command::RepairVehicle { id, .. } => {
+                    Some((id, &["VoiceMove"][..]))
+                }
+                Command::Harvest { id } | Command::HarvestAt { id, .. } => {
+                    Some((id, &["VoiceHarvest", "VoiceMove"][..]))
+                }
+                Command::Attack { id, target } if session.sim.attack_uses_secondary(id, target) => {
+                    Some((id, &["VoiceSecondaryWeaponAttack", "VoiceAttack"][..]))
+                }
+                Command::Attack { id, .. }
+                | Command::AttackGround { id, .. }
+                | Command::AttackMove { id, .. } => Some((id, &["VoiceAttack"][..])),
+                _ => None,
+            };
+            pair.filter(|&(id, _)| !session.sim.is_deactivated(id))
         }) {
             self.voice(tick, id, Bus::Response, keys);
         }
@@ -1060,6 +1079,25 @@ impl AudioScene {
                     if let Some(name) = self.bank.rules.value(&entity.kind, key).map(str::to_owned)
                     {
                         self.effect(tick, &name);
+                    }
+                }
+                Event::UnitPowerChanged {
+                    id,
+                    kind,
+                    x,
+                    y,
+                    active,
+                } if session.sight().point(x, y) => {
+                    let Some(name_id) = session.kinds.get(usize::from(kind)) else {
+                        continue;
+                    };
+                    let key = if active {
+                        "ActivateSound"
+                    } else {
+                        "DeactivateSound"
+                    };
+                    if let Some(sound) = self.bank.rules.value(name_id, key).map(str::to_owned) {
+                        self.spatial_effect(tick, &sound, impact_pan(id, x, y));
                     }
                 }
                 Event::DefenceWindUp { shooter, .. } => {

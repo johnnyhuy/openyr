@@ -52,6 +52,7 @@ pub use demolition::{Bomb, BombMark, Charge, ChargeOrder};
 mod explode;
 mod fleet;
 mod force_shield;
+mod hover;
 mod mind;
 pub use mind::MindLink;
 mod native;
@@ -60,6 +61,7 @@ mod overpower;
 mod parasite;
 mod passing;
 pub mod path;
+mod powered;
 mod powers;
 mod primary;
 mod prism;
@@ -346,6 +348,28 @@ pub enum Command {
         x: u16,
         y: u16,
     },
+}
+
+impl Command {
+    /// The unit that a player's order is for. Setup commands give `None`.
+    fn orders_unit(&self) -> Option<u32> {
+        match *self {
+            Command::Engineer { id, .. }
+            | Command::EnterBuilding { id, .. }
+            | Command::Board { id, .. }
+            | Command::RepairVehicle { id, .. }
+            | Command::Unload { id }
+            | Command::Move { id, .. }
+            | Command::AttackMove { id, .. }
+            | Command::Attack { id, .. }
+            | Command::AttackGround { id, .. }
+            | Command::Harvest { id }
+            | Command::HarvestAt { id, .. }
+            | Command::SetStance { id, .. }
+            | Command::Stop { id } => Some(id),
+            _ => None,
+        }
+    }
 }
 
 /// Resolve every shooter before applying instant hits, including occupants.
@@ -814,6 +838,14 @@ pub enum Event {
         x: Fix,
         y: Fix,
     },
+    /// A `PoweredUnit=yes` vehicle went offline or came back online.
+    UnitPowerChanged {
+        id: u32,
+        kind: u16,
+        x: Fix,
+        y: Fix,
+        active: bool,
+    },
 }
 
 /// What a unit is for; drives the economy state machine.
@@ -967,6 +999,9 @@ pub struct Unit {
     /// When a submarine is out of sight and when it is fully up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) dive: Option<diving::Dive>,
+    /// Deterministic hover velocity ramp and straightaway boost. Omitted at rest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) hover_motion: Option<hover::Motion>,
 }
 
 impl Unit {
@@ -1204,6 +1239,12 @@ pub struct Sim {
     diving: diving::Diving,
     #[serde(default, skip_serializing_if = "sonic::Sonic::empty")]
     sonic: sonic::Sonic,
+    /// Hover physics (`HoverBoost`, `HoverAcceleration`, `HoverBrake`).
+    #[serde(default, skip_serializing_if = "hover::HoverRules::empty")]
+    hover: hover::HoverRules,
+    /// Units that need a building (`PoweredUnit`, `PowersUnit`).
+    #[serde(default, skip_serializing_if = "powered::PoweredUnits::empty")]
+    powered: powered::PoweredUnits,
     events: Vec<Event>,
     economies: std::collections::BTreeMap<u8, Economy>,
     ai: Option<ai::ComputerPlayers>,
@@ -1348,6 +1389,8 @@ impl Sim {
             docks: Default::default(),
             diving: Default::default(),
             sonic: Default::default(),
+            hover: Default::default(),
+            powered: Default::default(),
             events: Vec::new(),
             economies: std::collections::BTreeMap::new(),
             ai: None,
@@ -1452,6 +1495,9 @@ impl Sim {
             ) {
                 limits_dirty = true;
             }
+            if cmd.orders_unit().is_some_and(|id| self.is_deactivated(id)) {
+                continue;
+            }
             match *cmd {
                 Command::Engineer {
                     id,
@@ -1549,6 +1595,7 @@ impl Sim {
                         rollout: None,
                         flight: None,
                         dive: None,
+                        hover_motion: None,
                     });
                 }
                 Command::PlaceBuilding {
@@ -1820,6 +1867,7 @@ impl Sim {
                     }
                     if let Some(u) = self.interrupt_route(id) {
                         u.drive_leg = None;
+                        u.hover_motion = None;
                         u.cancel_salvo();
                         u.set_attack_target(None);
                         u.attack_ground = None;
@@ -1859,6 +1907,7 @@ impl Sim {
                     self.remove_bunkered_unit(id);
                     self.lose_transport(id);
                     self.forget_refinery(id);
+                    self.forget_powered_unit(id);
                     self.walls.ordered_hunters.remove(&id);
                     self.units.retain(|u| u.id != id);
                 }
@@ -1932,6 +1981,7 @@ impl Sim {
             let u = &self.units[i];
             if u.hp <= 0
                 || u.role != Role::Combat
+                || self.is_deactivated(u.id)
                 || u.deploying()
                 || u.steering()
                 || self.transports.unloading.contains(&u.id)
@@ -1957,7 +2007,7 @@ impl Sim {
         // Attack-move: engage the nearest hostile in weapon range, else
         // keep (or resume) moving to the guarded destination.
         for i in 0..self.units.len() {
-            if self.units[i].walking_out() {
+            if self.units[i].walking_out() || self.is_deactivated(self.units[i].id) {
                 continue;
             }
             let Some(dest) = self.units[i].guard else {
@@ -1995,6 +2045,7 @@ impl Sim {
         for i in 0..self.units.len() {
             if self.units[i].hp <= 0
                 || self.units[i].walking_out()
+                || self.is_deactivated(self.units[i].id)
                 || !self.air_can_pursue(&self.units[i])
             {
                 continue;
@@ -2152,6 +2203,7 @@ impl Sim {
         self.force_shield_phase();
         self.powers_phase();
         self.demolition_phase();
+        self.sync_powered_units();
         self.settle_parasites();
         self.settle_bunkers();
         self.settle_docks();
@@ -2168,7 +2220,10 @@ impl Sim {
         let mut i = 0;
         while let Some(u) = self.units.get(i) {
             let (id, from, seen) = (u.id, (u.x, u.y), self.events.len());
-            if !self.is_bunkered(id) && (id < first_new_id || !u.walking_out()) {
+            if !self.is_bunkered(id)
+                && !self.is_deactivated(id)
+                && (id < first_new_id || !u.walking_out())
+            {
                 self.move_unit(i, routes.as_mut(), terrain, legacy);
             }
             let moved = (self.units[i].x, self.units[i].y) != from;
@@ -2229,14 +2284,24 @@ impl Sim {
             leg.map_or(movement::Drive::Start, movement::Drive::Continue)
         };
         let Some((tx, ty)) = self.units[i].target else {
+            self.units[i].hover_motion = None;
             return;
         };
         match routes {
             Some(routes) => self.move_on_grid(i, routes, tx, ty, drive),
             None => {
-                let (rate, speed) = self.drive_step(i);
+                let (rate, mut speed) = self.drive_step(i);
                 if !legacy && !self.align_for_drive(i, (tx, ty), rate, drive) {
+                    self.units[i].hover_motion = None;
                     return;
+                }
+                if self.units[i].loco == terrain::Loco::Hover {
+                    let heading = self.units[i].facing;
+                    let rem_dist = native::lepton_distance(
+                        (tx - self.units[i].x).raw(),
+                        (ty - self.units[i].y).raw(),
+                    );
+                    speed = self.hover_step_budget(i, speed, heading, rem_dist);
                 }
                 let field = self.uses_field_timing();
                 let u = &mut self.units[i];
@@ -2250,6 +2315,7 @@ impl Sim {
                 u.y = ny;
                 if u.x == tx && u.y == ty {
                     u.target = None;
+                    u.hover_motion = None;
                 } else if !legacy && field && rate != 0 {
                     u.keep_course((tx, ty));
                 }
@@ -2919,7 +2985,7 @@ impl Sim {
                 continue;
             }
             let u = &self.units[i];
-            if u.hp <= 0 || u.walking_out() || !self.air_can_fire(u) {
+            if u.hp <= 0 || u.walking_out() || self.is_deactivated(u.id) || !self.air_can_fire(u) {
                 continue;
             }
             if let Some(base_w) = u.deployed_area_repeat() {
@@ -3817,6 +3883,7 @@ impl Sim {
         self.units.retain(|u| u.hp > 0 || u.is_falling());
         for (id, kind, x, y, origin, facing) in dead {
             self.forget_refinery(id);
+            self.forget_powered_unit(id);
             let suicide = suicides.contains(&id);
             if !suicide {
                 self.queue_death_explosion(id, kind, x, y);
@@ -4074,6 +4141,7 @@ impl Sim {
             rollout: None,
             flight: None,
             dive: None,
+            hover_motion: None,
         });
         id
     }

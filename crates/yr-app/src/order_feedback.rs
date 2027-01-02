@@ -446,7 +446,10 @@ impl App {
                     let command = session.deploy(u.id);
                     changing_stance |= command.is_none() && u.infantry_phase().is_some();
                     blocked_deployment |= command.is_none()
-                        && u.loco == yr_sim::terrain::Loco::Track
+                        && matches!(
+                            u.loco,
+                            yr_sim::terrain::Loco::Track | yr_sim::terrain::Loco::Hover
+                        )
                         && session.supports_deployment(u.kind);
                     command
                 }

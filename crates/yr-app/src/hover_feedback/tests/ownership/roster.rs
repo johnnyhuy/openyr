@@ -13,6 +13,7 @@ mod naval;
 mod parasites;
 mod passing;
 mod radiation;
+mod robot;
 mod support;
 mod vision;
 mod walls;
@@ -564,13 +565,13 @@ fn retail_vehicle_tab_draws_every_slot_and_its_prerequisites() {
             _ if country.side() == Side::Allied => &["ORCA"],
             _ => &[],
         };
-        let fortress: &[&str] = match country.side() {
-            Side::Allied => &["BFRT"],
+        let tanks: &[&str] = match country.side() {
+            Side::Allied => &["BFRT", "ROBO"],
             _ => &[],
         };
         assert_eq!(
             listed[4..],
-            [&added, minds, &ships, drone, plane, fortress].concat(),
+            [&added, minds, &ships, drone, plane, tanks].concat(),
             "{country:?}"
         );
     }

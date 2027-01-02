@@ -496,12 +496,12 @@ impl Particles {
             self.trails.push(trail);
         }
         faded.attach(&mut self.trails);
-        self.mark_arrivals(tick, Some(sight.sim), events);
+        self.mark_arrivals(tick, Some(sight), events);
     }
 
     /// Two rounds can arrive together, even from the same launcher.
     /// Match the whole last leg and leave ambiguous segments at their site.
-    fn mark_arrivals(&mut self, tick: u64, sim: Option<&yr_sim::Sim>, events: &[Event]) {
+    fn mark_arrivals(&mut self, tick: u64, sight: Option<Sight<'_>>, events: &[Event]) {
         if self.trails.last().is_none_or(|t| t.born != tick)
             || !events.iter().any(|e| {
                 matches!(
@@ -544,9 +544,10 @@ impl Particles {
                 if let Some(Some(i)) = legs.get(&key) {
                     self.trails[*i].impact_target = Some(target);
                     if target != 0 {
-                        if let Some(sim) = sim {
-                            if let Ok(u_idx) = sim.units().binary_search_by_key(&target, |u| u.id) {
-                                self.trails[*i].end_altitude = sim.units()[u_idx].altitude();
+                        if let Some(sight) = sight {
+                            let units = sight.sim.units();
+                            if let Ok(u) = units.binary_search_by_key(&target, |u| u.id) {
+                                self.trails[*i].end_altitude = sight.altitude(&units[u]);
                             }
                         }
                     }

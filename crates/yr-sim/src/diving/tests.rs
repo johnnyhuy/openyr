@@ -283,13 +283,17 @@ fn a_boat_goes_down_after_the_delay_and_only_its_owner_and_a_detector_see_it() {
     let at = w.sim.tick;
     let sub = w.put(LURKER, P, 6, 5);
     let picket = w.put(PICKET, E, 30, 5);
+    w.put(PICKET, P, 6, 8);
     w.building(EAR, E, 1, 4, 1);
+    let detected = |w: &World| [P, E, OTHER].map(|side| w.sim.detected(side, w.unit(sub)));
     w.run_to(at + DOWN - 1);
     assert!(!w.sim.submerged(sub) && !w.hidden(E, sub));
+    assert_eq!(detected(&w), [false; 3], "everybody sees it");
     w.step(&[]);
     assert!(w.sim.submerged(sub));
     assert_eq!(w.submergings(sub), [at + DOWN - 9]);
     assert!(w.hidden(E, sub), "a building detects nothing");
+    assert!(w.sim.diving.spotted.is_empty(), "its own side is not told");
     assert!(w.hidden(OTHER, sub));
     assert!(!w.hidden(P, sub), "its owner keeps seeing it");
     // Four cells off is within the picket's five.
@@ -298,6 +302,7 @@ fn a_boat_goes_down_after_the_delay_and_only_its_owner_and_a_detector_see_it() {
     assert!(w.sim.submerged(sub));
     assert!(!w.hidden(E, sub));
     assert!(w.hidden(OTHER, sub), "what one side sees stays its own");
+    assert_eq!(detected(&w), [false, true, false]);
     // And it is lost again when the picket leaves.
     w.move_to(picket, 30, 5);
     w.run(200);
@@ -896,6 +901,7 @@ fn passengers_fire_only_at_a_boat_their_carrier_s_side_has_found() {
             true,
             &format!(
                 "[SCOUT]\nNaval=no\nOpenTopped=yes\nPassengers=2\nSizeLimit=2\nPrimary=\n\
+                 NavalTargeting=5\n\
                  [LURKER]\nCanPassiveAquire=no\n[PICKET]\nCanPassiveAquire=no\n\
                  [WADER]\nSize=1\nNavalTargeting={}\n",
                 if reaches { 5 } else { 0 }
@@ -927,6 +933,11 @@ fn passengers_fire_only_at_a_boat_their_carrier_s_side_has_found() {
         let name = (reaches, found);
         assert_eq!(w.hidden(P, sub), !found, "{name:?}");
         assert_eq!(w.hp(sub) < 1000, reaches && found, "{name:?}");
+        // An order to the carrier does not help them either.
+        assert_eq!(w.order(ferry, sub), found, "{name:?}");
+        w.run(20);
+        assert_eq!(w.hp(sub) < 1000, reaches && found, "{name:?}");
+        w.step(&[Command::Stop { id: ferry }]);
         // On the surface anybody fires at it.
         w.sim.units.iter_mut().find(|u| u.id == sub).unwrap().dive = None;
         w.run(5);

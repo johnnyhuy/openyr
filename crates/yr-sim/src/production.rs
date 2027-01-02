@@ -343,7 +343,7 @@ impl crate::Sim {
         let loco = spec.loco;
         if order.factory == Factory::Vehicle
             && size == (5, 3)
-            && loco == Loco::Track
+            && matches!(loco, Loco::Track | Loco::Hover)
             && spec.speed > Fix::ZERO
             && self
                 .terrain
@@ -427,7 +427,7 @@ impl crate::Sim {
         let x = i32::from(door.0) + 1;
         let y = i32::from(door.1);
         // A tank rolls over a fence in front of the door.
-        let mover = self.kind_mover(kind, Loco::Track);
+        let mover = self.kind_mover(kind, spec.loco);
         let mut free = [(0, 0); 3];
         let mut count = 0;
         for dy in -1..=1 {
@@ -439,24 +439,26 @@ impl crate::Sim {
         let landing = match count {
             0 => {
                 // Make room one cell further along the ramp. Leave hostile
-                // units, active orders and impassable ground alone.
-                if let Some(clear) = self.standable_exit(Loco::Track, x + 1, y) {
-                    if let Some(u) = self.units.iter_mut().find(|u| {
-                        u.owner == owner
-                            && u.held_cell() == (x, y)
-                            && u.loco == Loco::Track
-                            && u.role == Role::Combat
-                            && u.speed > Fix::ZERO
-                            && !u.walking_out()
-                            && !u.deploying()
-                            && !self.transports.unloading.contains(&u.id)
-                            && !self.transports.exit_turns.contains(&u.id)
-                            && u.path.is_empty()
-                            && u.target.is_none()
-                            && u.attack.is_none()
-                            && u.guard.is_none()
-                    }) {
-                        u.target = Some(crate::garrison::centre(clear));
+                // units, active orders, deactivated units and impassable ground alone.
+                if let Some(u) = self.units.iter().position(|u| {
+                    u.owner == owner
+                        && u.held_cell() == (x, y)
+                        && matches!(u.loco, Loco::Track | Loco::Hover)
+                        && !self.is_deactivated(u.id)
+                        && u.role == Role::Combat
+                        && u.speed > Fix::ZERO
+                        && !u.walking_out()
+                        && !u.deploying()
+                        && !self.transports.unloading.contains(&u.id)
+                        && !self.transports.exit_turns.contains(&u.id)
+                        && u.path.is_empty()
+                        && u.target.is_none()
+                        && u.attack.is_none()
+                        && u.guard.is_none()
+                }) {
+                    let blocker_mover = self.mover(&self.units[u]);
+                    if let Some(clear) = self.standable_exit(blocker_mover, x + 1, y) {
+                        self.units[u].target = Some(crate::garrison::centre(clear));
                     }
                 }
                 return None;

@@ -1263,3 +1263,59 @@ fn retail_battle_fortress_and_tank_bunker_rules_match_install() {
         assert_eq!(super_wh.penetrates_bunker, Some(true));
     }
 }
+
+#[test]
+fn retail_hover_and_robot_tank_rules_match_installed_data() {
+    let Some(r) = retail() else { return };
+    let g = &r.globals;
+    assert_eq!(g.hover_height, Some(120));
+    assert_eq!(g.hover_dampen, Decimal::parse("40%"));
+    assert_eq!(g.hover_bob, Decimal::parse(".04"));
+    assert_eq!(g.hover_boost, Decimal::parse("150%"));
+    assert_eq!(g.hover_acceleration, Decimal::parse(".02"));
+    assert_eq!(g.hover_brake, Decimal::parse(".03"));
+    assert_eq!(g.wake.as_deref(), Some("WAKE1"));
+    assert_eq!(g.land.clear.hover, Decimal::parse("50%"));
+    assert_eq!(g.land.rough.hover, Decimal::parse("50%"));
+    assert_eq!(g.land.road.hover, Decimal::parse("75%"));
+    assert_eq!(g.land.water.hover, Decimal::parse("100%"));
+    assert_eq!(g.land.beach.hover, Decimal::parse("75%"));
+    assert_eq!(g.land.tiberium.hover, Decimal::parse("50%"));
+    assert_eq!(g.land.rock.hover, Decimal::parse("0%"));
+
+    for id in ["ROBO", "LCRF", "SAPC", "YHVR"] {
+        let t = r.techno(id).unwrap();
+        assert!(t.is_hover_vehicle(), "{id}");
+        assert_eq!(
+            t.locomotor.as_deref(),
+            Some(yr_rules::HOVER_LOCOMOTOR),
+            "{id}"
+        );
+    }
+    for id in ["DISK", "ZEP", "SHAD", "MTNK", "DEST", "JUMPJET"] {
+        assert!(!r.techno(id).unwrap().is_hover_vehicle(), "{id}");
+    }
+
+    let robo = r.techno("ROBO").unwrap();
+    assert_eq!(robo.movement_zone.as_deref(), Some("AmphibiousDestroyer"));
+    assert_eq!(robo.powered_unit, Some(true));
+    assert_eq!(robo.accelerates, Some(false));
+    assert_eq!(robo.naval, None);
+    assert!(robo.immune_to_psionics);
+    assert!(robo.immune_to_radiation);
+    assert_eq!(robo.crusher, Some(true));
+    assert_eq!(robo.parasiteable, None);
+    assert_eq!(robo.organic, None);
+    assert_eq!(robo.activate_sound.as_deref(), Some("RobotTankOnline"));
+    assert_eq!(robo.deactivate_sound.as_deref(), Some("RobotTankOffline"));
+    assert_eq!(
+        robo.voice_select_deactivated.as_deref(),
+        Some("RobotTankSelectDeactivated")
+    );
+
+    let ctrl = r.techno("GAROBO").unwrap();
+    assert_eq!(ctrl.powers_unit.as_deref(), Some("ROBO"));
+    assert_eq!(ctrl.powered, Some(true));
+    assert_eq!(ctrl.toggle_power, Some(true));
+    assert_eq!(ctrl.power, Some(-100));
+}

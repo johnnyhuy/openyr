@@ -404,7 +404,7 @@ impl Sim {
     /// Whether this unit can aim independently, even when its weapon
     /// currently points in the direction of travel.
     pub fn has_turret(&self, u: &Unit) -> bool {
-        matches!(u.loco, Loco::Track | Loco::Ship)
+        matches!(u.loco, Loco::Track | Loco::Ship | Loco::Hover)
             && self
                 .turret_kinds()
                 .is_some_and(|kinds| kinds.contains(&u.kind))
@@ -474,7 +474,7 @@ impl Sim {
         let u = &self.units[i];
         let rate = self
             .vehicle_turn_rates()
-            .filter(|_| u.loco == Loco::Track)
+            .filter(|_| matches!(u.loco, Loco::Track | Loco::Hover))
             .and_then(|rates| rates.get(usize::from(u.kind)))
             .copied()
             .unwrap_or(0);
@@ -660,11 +660,21 @@ impl Sim {
                 return;
             }
             if !u.path.is_empty() && self.waypoint_blocked(i, grid, start, waypoint, goal) {
+                self.units[i].hover_motion = None;
                 return;
             }
             self.units[i].blocked = 0;
             if !self.align_for_drive(i, (px, py), rate, drive) {
+                self.units[i].hover_motion = None;
                 return;
+            }
+            if !moved && self.units[i].loco == Loco::Hover {
+                let heading = self.units[i].facing;
+                let rem_dist = native::lepton_distance(
+                    (target.0 - self.units[i].x).raw(),
+                    (target.1 - self.units[i].y).raw(),
+                );
+                remaining = self.hover_step_budget(i, remaining, heading, rem_dist);
             }
             let diagonal_carry = moved && dx != 0 && dy != 0 && self.uses_field_timing();
             let u = &mut self.units[i];
@@ -729,6 +739,7 @@ impl Sim {
             u.path.pop_front();
             if waypoint == goal {
                 u.target = None;
+                u.hover_motion = None;
                 return;
             }
             // The rest of this step can carry the hull into another tile.

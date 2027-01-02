@@ -1237,8 +1237,14 @@ Johnny on 2026-10-31.
         computer Desolator use (#1889) and original-game comparisons remain
         open. See
         [radiation and the Desolator](formats/rules.md#radiation-and-the-desolator-1853).
-  - [ ] The Chrono Legionnaire (#1854), spies (#1855) and the Robot Tank
-        (#1857).
+  - [ ] The Chrono Legionnaire (#1854) and spies (#1855).
+  - [x] Hovering and the Robot Tank (#1857). Roster 13 adds `ROBO` for Allied
+        countries. Hovercraft cross land and water at the `Hover=` rates, speed
+        up to `HoverBoost` on a straight line, bob above the ground and leave
+        wakes. A Robot Tank stops on land and sinks over water while its side
+        has no working Robot Control Center. The space under bridges, computer
+        use (#1889) and original-game comparisons remain open. See
+        [hover movement and the Robot Tank](formats/rules.md#hover-movement-and-the-robot-tank-1857).
   - [x] Passengers that fire from the Battle Fortress (#1856) and vehicles
         parked in the Tank Bunker (#1859). Roster 11 adds `BFRT` for Allied
         countries with `OpenTopped=yes`, independent passenger reloads,
@@ -1265,7 +1271,7 @@ Johnny on 2026-10-31.
         Roster 9 adds the Aegis Cruiser, Sea Scorpion and Dreadnought. The
         Aegis fires while it sails, Dreadnought missiles go to the cell of
         their target and heavy ships sink to `SinkingSound`. `DistributedFire`,
-        shooting down missiles (#1868), wakes and the sinking picture remain.
+        shooting down missiles (#1868) and the sinking picture (#1899) remain.
         Yards repair ships in new matches. Submarines and Roster 12's Dolphin
         dive out of sight in new matches, sensors find them and the Dolphin's
         wave hurts what it passes.

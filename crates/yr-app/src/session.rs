@@ -17,7 +17,7 @@ mod roster_tests;
 use crate::match_config::{
     Country, MatchConfig, Side, COLOR_NAMES, ROSTER_AIRCRAFT, ROSTER_BOMBERS, ROSTER_DIVERS,
     ROSTER_FLEET, ROSTER_FORTRESS, ROSTER_INFANTRY, ROSTER_MINDS, ROSTER_NAVAL, ROSTER_PARASITES,
-    ROSTER_RADIATION, ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES, SECOND_COMPUTER,
+    ROSTER_RADIATION, ROSTER_ROBOT, ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES, SECOND_COMPUTER,
 };
 use std::collections::{HashMap, HashSet};
 use yr_assets::{AssetFs, Theater};
@@ -72,6 +72,50 @@ struct CivilianSite {
     size: (u16, u16),
 }
 
+/// Presentation-only hover and wake metadata from `[General]` and types.
+/// Never enters the simulation or the state hash.
+#[derive(Clone, Default)]
+pub(crate) struct HoverVisuals {
+    pub height: i32,
+    pub bob_ticks: f64,
+    pub dampen: f64,
+    pub wake: Option<String>,
+    pub underwater: std::collections::BTreeSet<u16>,
+}
+
+impl HoverVisuals {
+    fn load(rules: &Rules, kinds: &[String]) -> Self {
+        let g = &rules.globals;
+        let height = g.hover_height.unwrap_or(0).clamp(0, 4096) as i32;
+        let bob_ticks = g
+            .hover_bob
+            .filter(|d| *d > yr_rules::Decimal::ZERO)
+            .map_or(0.0, |d| (d.units() as f64 / 1_000_000.0) * 900.0);
+        let dampen = g
+            .hover_dampen
+            .map_or(0.4, |d| (d.units() as f64 / 1_000_000.0).clamp(0.0, 1.0));
+        let mut underwater = std::collections::BTreeSet::new();
+        for (i, id) in kinds.iter().enumerate() {
+            let Ok(kind) = u16::try_from(i) else {
+                break;
+            };
+            let Some(t) = rules.techno(id) else {
+                continue;
+            };
+            if t.underwater == Some(true) {
+                underwater.insert(kind);
+            }
+        }
+        Self {
+            height,
+            bob_ticks,
+            dampen,
+            wake: g.wake.clone(),
+            underwater,
+        }
+    }
+}
+
 pub struct Session {
     /// Reconstructed presentation identity, excluded from saves/setup hashes.
     map_unit_houses: std::collections::BTreeMap<u32, (u16, String)>,
@@ -96,6 +140,7 @@ pub struct Session {
     /// Tank Bunker wall transitions (`building_id -> (up, start_tick)`).
     pub(crate) bunker_walls: std::collections::BTreeMap<u32, (bool, u64)>,
     pub(crate) repairs: crate::animation::repair::Repairs,
+    pub(crate) hover_visuals: HoverVisuals,
     /// IDs below this boundary existed before the first player order.
     pub(crate) initial_id_limit: u32,
     pub outcome: Outcome,
@@ -363,6 +408,7 @@ fn techno_loco(t: &yr_rules::TechnoType) -> Loco {
     match t.kind {
         TechnoKind::Infantry => Loco::Foot,
         TechnoKind::Aircraft => Loco::Fly,
+        TechnoKind::Vehicle if t.is_hover_vehicle() => Loco::Hover,
         TechnoKind::Vehicle
             if t.naval == Some(true)
                 && t.speed_type
@@ -954,6 +1000,8 @@ pub struct SetupMode {
     walls: bool,
     wall_shots: bool,
     radiation: bool,
+    hover: bool,
+    powered: bool,
     force_shield: bool,
     powers: Option<bool>,
     walk_out: bool,
@@ -1009,6 +1057,8 @@ impl From<MatchRules> for SetupMode {
             walls: true,
             wall_shots: true,
             radiation: true,
+            hover: true,
+            powered: true,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -1129,6 +1179,8 @@ pub(crate) fn load_with_setup(
         walls: mode.walls,
         wall_shots: mode.wall_shots,
         radiation: mode.radiation,
+        hover: mode.hover,
+        powered: mode.powered,
         force_shield: mode.force_shield,
         powers: mode.powers,
         walk_out: mode.walk_out,
@@ -1366,6 +1418,8 @@ pub fn setup(
             walls: true,
             wall_shots: true,
             radiation: true,
+            hover: true,
+            powered: true,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -1502,6 +1556,8 @@ struct MatchSetup<'a> {
     walls: bool,
     wall_shots: bool,
     radiation: bool,
+    hover: bool,
+    powered: bool,
     force_shield: bool,
     powers: Option<bool>,
     walk_out: bool,
@@ -1569,6 +1625,8 @@ fn setup_profile(
         walls,
         wall_shots,
         radiation,
+        hover,
+        powered,
         force_shield,
         powers,
         walk_out,
@@ -1723,6 +1781,7 @@ fn setup_profile(
         });
     }
     let afloat = naval && shared_forces && match_rules == MatchRules::Current;
+    let hovering = hover && shared_forces && match_rules == MatchRules::Current;
     let mut map_unit_houses = std::collections::BTreeMap::new();
     for (index, obj) in map
         .units
@@ -1743,10 +1802,10 @@ fn setup_profile(
             &mut extra,
         ) {
             map_unit_houses.insert(id, (intern(&mut kinds, &obj.kind), obj.owner.clone()));
-            // Older matches put ships down as vehicles on land.
-            for command in extra.iter_mut().filter(|_| !afloat) {
+            // Older matches put ships and hovercraft down as vehicles on land.
+            for command in extra.iter_mut() {
                 if let Command::Spawn { loco, .. } = command {
-                    if *loco == Loco::Ship {
+                    if (!afloat && *loco == Loco::Ship) || (!hovering && *loco == Loco::Hover) {
                         *loco = Loco::Track;
                     }
                 }
@@ -2213,6 +2272,13 @@ fn setup_profile(
         if radiation {
             sim.configure_radiation(&kinds, rules);
         }
+        // Older matches had no hover physics or powered-unit control centres.
+        if hover {
+            sim.configure_hover(&kinds, rules);
+        }
+        if powered {
+            sim.configure_powered(&kinds, rules);
+        }
     }
     let sight: Vec<_> = kinds
         .iter()
@@ -2312,6 +2378,7 @@ fn setup_profile(
         wind_ups: crate::animation::wind_up::WindUps::load(fs, rules, art_ini, &kinds, cancelled)?,
         bunker_walls: std::collections::BTreeMap::new(),
         repairs: Default::default(),
+        hover_visuals: HoverVisuals::load(rules, &kinds),
         initial_id_limit: sim.next_id_peek(),
         building_ui: crate::selection::BuildingUi::load(fs, rules, &map.ini, &kinds, &names),
         transport_rules: sim.transport_rules().cloned(),
@@ -3084,6 +3151,14 @@ fn catalog_buildables(
             let eligible = t.naval == Some(true) && !in_pack(t) && open_vehicle(t) && yard_open(t);
             (t.id.as_str(), Factory::Naval, eligible)
         });
+    let added_robot = ROSTER_ROBOT
+        .iter()
+        .filter(|_| roster >= 13)
+        .filter_map(|id| rules.techno(id))
+        .map(|t| {
+            let eligible = !in_pack(t) && open_vehicle(t);
+            (t.id.as_str(), Factory::Vehicle, eligible)
+        });
     let specialists = rules
         .infantry
         .iter()
@@ -3113,6 +3188,7 @@ fn catalog_buildables(
         .chain(added_radiation)
         .chain(added_fortress)
         .chain(added_divers)
+        .chain(added_robot)
         .enumerate()
     {
         check_batch(index)?;
@@ -3300,11 +3376,10 @@ impl Session {
     }
 
     fn sample_units(&mut self) {
-        self.animations
-            .update_with_sight(crate::visibility::Sight::new(
-                &self.sim,
-                self.explored_terrain_fog,
-            ));
+        self.animations.update_with_sight(
+            crate::visibility::Sight::new(&self.sim, self.explored_terrain_fog)
+                .with_hover(self.hover_visuals.height),
+        );
     }
 
     pub fn unit_indicator(&self, kind: u16) -> Option<&crate::selection::Indicator> {
@@ -3441,6 +3516,45 @@ impl Session {
         self.seed
     }
 
+    /// Presentation-only hover lift in leptons (height + bob). Zero when
+    /// deactivated, non-hover, or in matches without hover rules.
+    pub fn hover_lift(&self, u: &yr_sim::Unit) -> i32 {
+        if u.loco != Loco::Hover
+            || self.sim.is_deactivated(u.id)
+            || !self.sim.uses_hover_rules()
+            || self.hover_visuals.height <= 0
+        {
+            return 0;
+        }
+        let base = f64::from(self.hover_visuals.height);
+        if self.hover_visuals.bob_ticks <= 0.0 {
+            return self.hover_visuals.height;
+        }
+        let amp = (base * (1.0 - self.hover_visuals.dampen).clamp(0.1, 1.0) * 0.25).round();
+        let t = self.sim.tick() as f64 + f64::from(self.animations.phase());
+        let phase = (u.id as f64) * 1.7;
+        let offset = amp * (std::f64::consts::TAU * t / self.hover_visuals.bob_ticks + phase).sin();
+        (base + offset).round().max(0.0) as i32
+    }
+
+    /// How high to draw a unit above the ground it is over, in leptons.
+    pub fn drawn_altitude(&self, u: &yr_sim::Unit) -> i32 {
+        match u.altitude() {
+            0 => self.hover_lift(u),
+            altitude => altitude,
+        }
+    }
+
+    pub fn wake_anim(&self) -> Option<&str> {
+        self.hover_visuals.wake.as_deref()
+    }
+
+    pub fn shows_wake(&self, u: &yr_sim::Unit) -> bool {
+        matches!(u.loco, Loco::Hover | Loco::Ship)
+            && !self.sim.is_deactivated(u.id)
+            && !self.hover_visuals.underwater.contains(&u.kind)
+    }
+
     /// Keep the original starting positions as well as the simulation timing.
     pub fn restart_mode(&self) -> SetupMode {
         let rules = if self.sim.uses_legacy_kernels() {
@@ -3492,6 +3606,8 @@ impl Session {
                 demolitions: self.sim.has_demolitions(),
                 wall_shots: self.sim.walls_stop_shots(),
                 radiation: self.sim.uses_radiation(),
+                hover: self.sim.uses_hover_rules(),
+                powered: self.sim.uses_powered_units(),
                 force_shield: self.sim.force_shield_enabled(),
                 powers: self.sim.power_profile(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
@@ -3802,8 +3918,12 @@ impl Session {
     pub fn step(&mut self, commands: &[Command]) {
         self.sample_units();
         let before = self.missile_points();
-        self.effect_history
-            .remember(&self.sim, &self.building_ui, self.explored_terrain_fog);
+        let height = self.hover_visuals.height;
+        self.effect_history.remember(
+            crate::visibility::Sight::new(&self.sim, self.explored_terrain_fog)
+                .with_buildings(&self.building_ui)
+                .with_hover(height),
+        );
         let first_event = self.sim.events().len();
         let displayed = self.displayed_credits();
         self.sim
@@ -3824,7 +3944,8 @@ impl Session {
         self.update_bunker_walls(first_event);
         self.repairs.update(&self.sim);
         self.powered_loops.update(&self.sim);
-        let sight = crate::visibility::Sight::new(&self.sim, self.explored_terrain_fog);
+        let sight = crate::visibility::Sight::new(&self.sim, self.explored_terrain_fog)
+            .with_hover(self.hover_visuals.height);
         self.effect_history.update(
             sight,
             (&self.animations, &self.particles),
@@ -4332,6 +4453,7 @@ pub(crate) mod save_tests {
             wind_ups: Default::default(),
             bunker_walls: Default::default(),
             repairs: Default::default(),
+            hover_visuals: Default::default(),
             initial_id_limit: sim.next_id_peek(),
             civilian_sites: Vec::new(),
             building_ui: Default::default(),
@@ -5425,6 +5547,153 @@ pub(crate) mod save_tests {
             assert_eq!(restored.restart_mode().tank_bunkers, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
+    }
+
+    #[test]
+    fn restarting_keeps_hover_and_powered_rules() {
+        let mode = SetupMode::from(MatchRules::Current);
+        assert!(mode.hover);
+        assert!(mode.powered);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[General]\nHoverHeight=120\nHoverDampen=40%\nHoverBob=.04\n\
+                 HoverBoost=150%\nHoverAcceleration=.02\nHoverBrake=.03\n\
+                 [Clear]\nHover=50%\n[Water]\nHover=100%\n[Beach]\nHover=75%\n\
+                 [BuildingTypes]\n0=GAROBO\n[VehicleTypes]\n0=ROBO\n\
+                 [GAROBO]\nPowered=true\nTogglePower=yes\nPowersUnit=ROBO\n\
+                 [ROBO]\nSpeedType=Hover\nLocomotor={4A582742-9839-11d1-B709-00A024DDAFD1}\n\
+                 PoweredUnit=yes\nAccelerates=false\n",
+            ),
+            &Default::default(),
+        );
+        let kinds = vec!["GAROBO".into(), "ROBO".into()];
+        let mut session = fresh("ROBO", 600, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session.sim.configure_hover(&kinds, &rules);
+                session.sim.configure_powered(&kinds, &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("ROBO", 600, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.uses_hover_rules(), current);
+            assert_eq!(restored.sim.uses_powered_units(), current);
+            assert_eq!(restored.restart_mode().hover, current);
+            assert_eq!(restored.restart_mode().powered, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn hover_lift_bobs_without_changing_the_hash() {
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[General]\nHoverHeight=120\nHoverDampen=40%\nHoverBob=.04\n\
+                 HoverBoost=150%\nHoverAcceleration=.02\nHoverBrake=.03\nWake=WAKE1\n\
+                 [Clear]\nHover=50%\n[Water]\nHover=100%\n[Beach]\nHover=75%\n\
+                 [BuildingTypes]\n0=GAROBO\n1=GAPOWR\n\
+                 [VehicleTypes]\n0=ROBO\n\
+                 [GAROBO]\nPowered=true\nTogglePower=yes\nPowersUnit=ROBO\nPower=-100\n\
+                 [GAPOWR]\nPower=200\n\
+                 [ROBO]\nSpeedType=Hover\nLocomotor={4A582742-9839-11d1-B709-00A024DDAFD1}\n\
+                 PoweredUnit=yes\n",
+            ),
+            &Default::default(),
+        );
+        let kinds: Vec<String> = ["GAROBO", "GAPOWR", "ROBO"].map(Into::into).to_vec();
+        let mut session = fresh("ROBO", 600, None);
+        session.kinds = kinds.clone();
+        session.hover_visuals = HoverVisuals::load(&rules, &kinds);
+        session.sim.set_terrain(TerrainGrid::new(0, 0, 16, 16));
+        session.sim.set_field_timing(vec![0, 0, 5]);
+        session.sim.enable_yard_turns([]);
+        session.sim.configure_hover(&kinds, &rules);
+        session.sim.configure_powered(&kinds, &rules);
+        session.sim.step(&[
+            Command::PlaceBuilding {
+                kind: 1,
+                x: 1,
+                y: 1,
+                w: 2,
+                h: 2,
+                hp: 500,
+                armor: 0,
+                power: 200,
+                owner: yr_sim::OWNER_PLAYER,
+                role: Role::Combat,
+            },
+            Command::PlaceBuilding {
+                kind: 0,
+                x: 4,
+                y: 1,
+                w: 2,
+                h: 2,
+                hp: 500,
+                armor: 0,
+                power: -100,
+                owner: yr_sim::OWNER_PLAYER,
+                role: Role::Combat,
+            },
+            Command::Spawn {
+                kind: 2,
+                x: Fix::from_int(6) + Fix::from_raw(128),
+                y: Fix::from_int(6) + Fix::from_raw(128),
+                loco: Loco::Hover,
+                speed: Fix::from_raw(256),
+                hp: 180,
+                armor: 4,
+                weapon: None,
+            },
+        ]);
+        let robo_id = session.sim.units().iter().find(|u| u.kind == 2).unwrap().id;
+        session.step(&[Command::AssignOwner {
+            id: robo_id,
+            owner: yr_sim::OWNER_PLAYER,
+        }]);
+        assert_eq!(session.wake_anim(), Some("WAKE1"));
+        let mut lifts = std::collections::BTreeSet::new();
+        for _ in 0..20 {
+            let hash_before = session.sim.state_hash();
+            let u = session
+                .sim
+                .units()
+                .iter()
+                .find(|u| u.id == robo_id)
+                .unwrap();
+            let lift = session.hover_lift(u);
+            assert!(lift > 0, "powered ROBO hovers above ground");
+            assert_eq!(session.drawn_altitude(u), lift, "what is drawn on it");
+            assert_eq!(session.sight().altitude(u), 120, "where shots strike");
+            lifts.insert(lift);
+            assert_eq!(
+                session.sim.state_hash(),
+                hash_before,
+                "bobbing must not alter simulation hash"
+            );
+            session.step(&[]);
+        }
+        assert!(lifts.len() > 3, "hover bob must oscillate over time");
+        // Without its centre it stands on the ground.
+        let ctrl_id = session
+            .sim
+            .buildings()
+            .iter()
+            .find(|b| b.kind == 0)
+            .unwrap()
+            .id;
+        session.step(&[Command::Destroy { id: ctrl_id }]);
+        assert!(session.sim.is_deactivated(robo_id));
+        let u = session
+            .sim
+            .units()
+            .iter()
+            .find(|u| u.id == robo_id)
+            .unwrap();
+        assert_eq!(session.hover_lift(u), 0, "deactivated ROBO drops to ground");
+        assert_eq!(session.drawn_altitude(u), 0);
+        assert_eq!(session.sight().altitude(u), 0);
     }
 
     #[test]

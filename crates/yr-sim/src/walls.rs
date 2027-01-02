@@ -757,7 +757,7 @@ impl Sim {
 
     pub(crate) fn kind_mover(&self, kind: u16, loco: Loco) -> Mover {
         let flattens = match loco {
-            Loco::Track => self.walls.crushers.get(&kind).copied(),
+            Loco::Track | Loco::Hover => self.walls.crushers.get(&kind).copied(),
             _ => None,
         };
         Mover {

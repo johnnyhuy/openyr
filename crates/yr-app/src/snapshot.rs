@@ -547,12 +547,14 @@ fn restore_with_cancel(
         None => Counter::initial(&sim, h.config.mobile_start),
     };
     let animations = crate::animation::UnitAnimations::from_history(
-        crate::visibility::Sight::new(&sim, session.explored_terrain_fog),
+        crate::visibility::Sight::new(&sim, session.explored_terrain_fog)
+            .with_hover(session.hover_visuals.height),
         session.initial_id_limit,
         h.history,
         cancelled,
     )?;
-    let sight = crate::visibility::Sight::new(&sim, session.explored_terrain_fog);
+    let sight = crate::visibility::Sight::new(&sim, session.explored_terrain_fog)
+        .with_hover(session.hover_visuals.height);
     let effects = crate::effects::history::History::decode(
         h.effects,
         sight,

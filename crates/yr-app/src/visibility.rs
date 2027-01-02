@@ -29,11 +29,15 @@ pub struct Sight<'a> {
     pub(crate) sim: &'a Sim,
     pub(crate) policy: PlayerSight,
     buildings: Option<&'a crate::selection::BuildingUi>,
+    /// How far a hovercraft stands off the ground, in leptons.
+    hover: i32,
 }
 
 impl Session {
     pub fn sight(&self) -> Sight<'_> {
-        Sight::new(&self.sim, self.explored_terrain_fog).with_buildings(&self.building_ui)
+        Sight::new(&self.sim, self.explored_terrain_fog)
+            .with_buildings(&self.building_ui)
+            .with_hover(self.hover_visuals.height)
     }
 }
 
@@ -47,6 +51,24 @@ impl<'a> Sight<'a> {
                 PlayerSight::Explored
             },
             buildings: None,
+            hover: 0,
+        }
+    }
+
+    pub(crate) fn with_hover(mut self, height: i32) -> Self {
+        self.hover = height;
+        self
+    }
+
+    /// Where shots leave and strike a unit above the ground it is over. A
+    /// hovercraft bobs around this height.
+    pub(crate) fn altitude(self, u: &Unit) -> i32 {
+        let hovers = u.loco == yr_sim::terrain::Loco::Hover
+            && self.sim.uses_hover_rules()
+            && !self.sim.is_deactivated(u.id);
+        match u.altitude() {
+            0 if hovers => self.hover,
+            altitude => altitude,
         }
     }
 
@@ -127,7 +149,7 @@ impl<'a> Sight<'a> {
         if let Ok(i) = units.binary_search_by_key(&id, |u| u.id) {
             let u = &units[i];
             return ((u.hp > 0 || u.is_falling()) && self.unit(u))
-                .then_some(((u.x, u.y), u.altitude()));
+                .then_some(((u.x, u.y), self.altitude(u)));
         }
         let buildings = self.sim.buildings();
         let b = &buildings[buildings.binary_search_by_key(&id, |b| b.id).ok()?];

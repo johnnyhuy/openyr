@@ -301,7 +301,11 @@ impl Sim {
     }
 
     fn seats(&self, host: &Unit) -> Option<Seats> {
-        if !available(host, Loco::Track) || self.mind.holds(host.id) || self.is_bunkered(host.id) {
+        if !(available(host, Loco::Track) || available(host, Loco::Hover))
+            || self.mind.holds(host.id)
+            || self.is_bunkered(host.id)
+            || self.is_deactivated(host.id)
+        {
             return None;
         }
         self.transport_rules()?.carriers.get(&host.kind).copied()

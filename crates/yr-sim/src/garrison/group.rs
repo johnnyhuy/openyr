@@ -52,7 +52,11 @@ impl Routes<'_> {
         }
         if on_arrival && !orders.is_empty() {
             for u in group.filter(|u| {
-                u.loco == Loco::Track && u.role == Role::Combat && u.hp > 0 && u.speed > Fix::ZERO
+                matches!(u.loco, Loco::Track | Loco::Hover)
+                    && !sim.is_deactivated(u.id)
+                    && u.role == Role::Combat
+                    && u.hp > 0
+                    && u.speed > Fix::ZERO
             }) {
                 if let Some(p) = self.vehicle_stop(u, host, &entrances) {
                     entrances.insert(p);

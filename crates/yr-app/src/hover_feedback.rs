@@ -157,7 +157,7 @@ impl App {
         };
         let point = contact.displayed_position(&session.animations);
         let altitude = match contact {
-            Contact::Unit(u) => u.altitude(),
+            Contact::Unit(u) => session.drawn_altitude(u),
             Contact::Building(_) => 0,
         };
         let (x, y) = yr_app::interaction::air_point(map, session.sim.terrain(), point, altitude);

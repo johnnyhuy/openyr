@@ -2,7 +2,7 @@
 use super::*;
 use crate::match_config::{
     CURRENT_ROSTER, ROSTER_AIRCRAFT, ROSTER_DIVERS, ROSTER_FLEET, ROSTER_FORTRESS, ROSTER_INFANTRY,
-    ROSTER_NAVAL, ROSTER_RADIATION, ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES,
+    ROSTER_NAVAL, ROSTER_RADIATION, ROSTER_ROBOT, ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES,
 };
 use crate::snapshot;
 use yr_formats::IniFile;
@@ -52,7 +52,7 @@ fn ids(slots: &[Buildable]) -> Vec<&str> {
 /// roster-10 Desolator, the roster-11 Fortress and the roster-12 Dolphin.
 fn authored(changes: &str) -> Rules {
     let mut ini = IniFile::parse(
-        "[VehicleTypes]\n0=MTNK\n1=YTNK\n2=TNKD\n3=TTNK\n4=MGTK\n5=AMCV\n6=SMCV\n7=PCV\n8=SREF\n9=PACK\n10=V3\n11=DTRUCK\n12=MIND\n13=DEST\n14=SUB\n15=BSUB\n16=DRON\n17=AEGIS\n18=HYD\n19=DRED\n20=BFRT\n21=DLPH\n\
+        "[VehicleTypes]\n0=MTNK\n1=YTNK\n2=TNKD\n3=TTNK\n4=MGTK\n5=AMCV\n6=SMCV\n7=PCV\n8=SREF\n9=PACK\n10=V3\n11=DTRUCK\n12=MIND\n13=DEST\n14=SUB\n15=BSUB\n16=DRON\n17=AEGIS\n18=HYD\n19=DRED\n20=BFRT\n21=DLPH\n22=ROBO\n\
          [InfantryTypes]\n0=ENGINEER\n1=TANY\n2=GHOST\n3=BORIS\n4=VIRUS\n5=TERROR\n6=YURI\n7=IVAN\n8=ADOG\n9=DOG\n10=YADOG\n11=YDOG\n12=DESO\n\
          [AircraftTypes]\n0=ORCA\n1=BEAG\n\
          [BuildingTypes]\n0=GAPOWR\n1=GAYARD\n2=NAYARD\n3=YAYARD\n\
@@ -95,7 +95,8 @@ fn authored(changes: &str) -> Rules {
          [ORCA]\nOwner=Americans,Germans,British,French\nForbiddenHouses=Alliance\nPrerequisite=RADAR\nTechLevel=3\nCost=1200\n\
          [BEAG]\nOwner=Americans,Germans,British,French,Alliance\nRequiredHouses=Alliance\nPrerequisite=RADAR\nTechLevel=3\nCost=1200\n\
          [DESO]\nOwner=Russians,Confederation,Africans,Arabs\nRequiredHouses=Arabs\nPrerequisite=NAHAND,RADAR\nTechLevel=8\nCost=600\n\
-         [BFRT]\nOwner=Americans,Germans,British,French,Alliance\nPrerequisite=GAWEAP,GATECH\nTechLevel=10\nCost=2000\n",
+         [BFRT]\nOwner=Americans,Germans,British,French,Alliance\nPrerequisite=GAWEAP,GATECH\nTechLevel=10\nCost=2000\n\
+         [ROBO]\nOwner=Americans,Germans,British,French,Alliance\nPrerequisite=GAWEAP,GAROBO\nSpeedType=Hover\nLocomotor={4A582742-9839-11d1-B709-00A024DDAFD1}\nPoweredUnit=yes\nTechLevel=2\nCost=600\n",
     );
     ini.merge_from(&IniFile::parse(changes));
     Rules::load(
@@ -317,6 +318,20 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
             assert_eq!(
                 (slot.factory, slot.category),
                 (Factory::Naval, BuildCategory::Vehicles)
+            );
+        }
+        assert!(ids(&r12).iter().all(|id| !ROSTER_ROBOT.contains(id)));
+        let r13 = catalog(&fs, &rules, country, 13, &["PACK"]);
+        let robot: &[&str] = match country.side() {
+            Side::Allied => &["ROBO"],
+            _ => &[],
+        };
+        assert_eq!(ids(&r13)[..r12.len()], ids(&r12), "{country:?}");
+        assert_eq!(ids(&r13)[r12.len()..], *robot, "{country:?}");
+        for slot in &r13[r12.len()..] {
+            assert_eq!(
+                (slot.factory, slot.category),
+                (Factory::Vehicle, BuildCategory::Vehicles)
             );
         }
     }
@@ -564,6 +579,7 @@ fn prerequisite_override_opens_a_slot_with_any_listed_building() {
         wind_ups: Default::default(),
         bunker_walls: Default::default(),
         repairs: Default::default(),
+        hover_visuals: Default::default(),
         initial_id_limit: sim.next_id_peek(),
         civilian_sites: Vec::new(),
         building_ui: Default::default(),
@@ -1130,6 +1146,8 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             walls: false,
             wall_shots: false,
             radiation: false,
+            hover: false,
+            powered: false,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -1388,8 +1406,8 @@ fn a_new_match_has_the_addon_vehicle_and_the_longer_list() {
     assert_eq!(ids.iter().filter(|id| **id == "OYRPC").count(), 1);
     // This map switches the shipyards off, so it offers no ship either.
     assert_eq!(
-        ids[ids.len() - 9..],
-        ["TNKD", "MGTK", "AMCV", "TANY", "GHOST", "YURI", "ADOG", "ORCA", "BFRT"]
+        ids[ids.len() - 10..],
+        ["TNKD", "MGTK", "AMCV", "TANY", "GHOST", "YURI", "ADOG", "ORCA", "BFRT", "ROBO"]
     );
 }
 
