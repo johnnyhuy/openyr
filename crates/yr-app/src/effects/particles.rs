@@ -78,6 +78,7 @@ pub(crate) struct Sources {
     rockers: BTreeMap<u64, Blast>,
     reports: BTreeMap<u64, yr_render::ImpactList<String>>,
     fire_reports: BTreeMap<u64, String>,
+    open_topped_flashes: BTreeMap<u64, String>,
     launch_sounds: BTreeMap<u64, String>,
     destruction: BTreeMap<u16, (u64, i64)>,
     direct: f64,
@@ -123,6 +124,10 @@ impl PowerEffect {
 impl Sources {
     pub(crate) fn beam(&self, source: u64) -> Option<yr_render::BeamStyle> {
         self.beams.get(&source).copied()
+    }
+
+    pub(crate) fn open_topped_flash(&self, source: u64) -> Option<&str> {
+        self.open_topped_flashes.get(&source).map(String::as_str)
     }
 
     /// Screen offset of the end of a beam from a helping Prism Tower.
@@ -350,6 +355,9 @@ impl Sources {
                 if !elite {
                     if let Some(name) = w.report.first().filter(|n| !n.is_empty()) {
                         out.fire_reports.insert(source, name.clone());
+                    }
+                    if let Some(anim) = w.open_topped_anim.as_deref().filter(|n| !n.is_empty()) {
+                        out.open_topped_flashes.insert(source, anim.to_owned());
                     }
                     if let Some(style) =
                         yr_render::BeamStyle::for_weapon(rules, ini, w, palette.as_ref())

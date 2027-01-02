@@ -1,17 +1,20 @@
 //! Reservations follow a moving carrier. Only arrival takes a unit off the map.
+#[cfg(test)]
+use crate::OWNER_PLAYER;
 use crate::{
     garrison::{cell, centre, stop_entry},
     hash::{unit, Hasher},
     path,
     save::{require, SaveError},
     terrain::Loco,
-    Event, Fix, Role, Sim, Unit, OWNER_PLAYER,
+    Event, Fix, Role, Sim, Unit, OWNER_NEUTRAL,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use yr_rules::{Rules, TechnoKind};
 
 pub(crate) mod gunner;
+pub(crate) mod open_topped;
 use gunner::Gunners;
 
 type Cell = (u16, u16);
@@ -58,6 +61,16 @@ pub struct TransportRules {
     release_ticks: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     gunners: Option<Gunners>,
+}
+
+impl TransportRules {
+    pub(crate) fn has_carrier(&self, kind: u16) -> bool {
+        self.carriers.contains_key(&kind)
+    }
+
+    pub(crate) fn has_passenger(&self, kind: u16) -> bool {
+        self.sizes.contains_key(&kind)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -207,7 +220,7 @@ fn route_to_carrier(
 
 fn available(u: &Unit, loco: Loco) -> bool {
     u.loco == loco
-        && u.owner == OWNER_PLAYER
+        && u.owner != OWNER_NEUTRAL
         && u.hp > 0
         && u.role == Role::Combat
         && u.master().is_none()
@@ -288,7 +301,7 @@ impl Sim {
     }
 
     fn seats(&self, host: &Unit) -> Option<Seats> {
-        if !available(host, Loco::Track) || self.mind.holds(host.id) {
+        if !available(host, Loco::Track) || self.mind.holds(host.id) || self.is_bunkered(host.id) {
             return None;
         }
         self.transport_rules()?.carriers.get(&host.kind).copied()
@@ -309,15 +322,33 @@ impl Sim {
             .map(usize::from)
     }
 
-    fn empty_places(&self, host: &Unit) -> usize {
-        let used = self
-            .passengers(host.id)
+    /// Size of an infantry unit already riding inside `carrier_kind`. A
+    /// mind controller inside an open-topped carrier may hold a victim.
+    fn passenger_size_inside(&self, u: &Unit, carrier_kind: u16) -> Option<usize> {
+        if !available(u, Loco::Foot)
+            || self.mind.holds(u.id)
+            || (!self.open_topped.is_carrier(carrier_kind) && self.mind_linked(u))
+        {
+            return None;
+        }
+        self.transport_rules()?
+            .sizes
+            .get(&u.kind)
+            .copied()
+            .map(usize::from)
+    }
+
+    pub fn occupied_seats(&self, host: &Unit) -> usize {
+        self.passengers(host.id)
             .iter()
-            .filter_map(|u| self.passenger_size(u))
-            .sum();
+            .filter_map(|u| self.passenger_size_inside(u, host.kind))
+            .sum()
+    }
+
+    fn empty_places(&self, host: &Unit) -> usize {
         self.transport_capacity(host)
             .unwrap_or(0)
-            .saturating_sub(used)
+            .saturating_sub(self.occupied_seats(host))
     }
 
     /// Places still available for a new reservation.
@@ -334,7 +365,8 @@ impl Sim {
 
     fn boarding_size(&self, u: &Unit, host: &Unit) -> Option<usize> {
         let size = self.passenger_size(u)?;
-        (!self.transports.unloading.contains(&host.id)
+        (u.owner == host.owner
+            && !self.transports.unloading.contains(&host.id)
             && size <= usize::from(self.seats(host)?.limit))
         .then_some(size)
     }
@@ -717,6 +749,7 @@ impl Sim {
                     self.transports.release_wait.insert(id, ticks);
                 }
             }
+            guest.burst = None;
             (guest.x, guest.y) = origin;
             let (tx, ty) = centre(dest);
             guest.align_for_move(tx, ty, 0);
@@ -806,6 +839,7 @@ impl Sim {
                 self.die_inside(guest.id, x, y);
                 continue;
             };
+            guest.burst = None;
             (guest.x, guest.y) = (x, y);
             guest.align_for_move(tx, ty, 0);
             (guest.x, guest.y) = (tx, ty);
@@ -851,13 +885,20 @@ impl Sim {
             gunners.validate(table)?;
         }
         let mut used = BTreeMap::<u32, usize>::new();
-        let mut reserve = |id, u: &Unit, waiting: bool| {
+        let mut reserve = |id, u: &Unit, waiting: bool, inside: bool| {
             let host = self.ground_unit(id)?;
-            let cost = self.passenger_size(u)?;
-            // Whoever rides in a controlled carrier waits for it to return.
-            let seats = if self.mind.holds(id) {
+            let cost = if inside {
+                self.passenger_size_inside(u, host.kind)?
+            } else {
+                self.passenger_size(u)?
+            };
+            // Whoever rides in a controlled or bunkered carrier waits for it to return.
+            let seats = if self.mind.holds(id) || (inside && self.is_bunkered(id)) {
                 *table.carriers.get(&host.kind)?
             } else {
+                if !inside && u.owner != host.owner {
+                    return None;
+                }
                 self.seats(host)?
             };
             let total = used.entry(id).or_default();
@@ -882,7 +923,7 @@ impl Sim {
                             && u.target.is_none()
                             && u.path.is_empty()
                             && u.blocked == 0
-                            && reserve(carrier, u, false).is_some()
+                            && reserve(carrier, u, false, true).is_some()
                     }),
                 "invalid passenger",
             )?;
@@ -932,7 +973,8 @@ impl Sim {
                     && !self.garrisons.orders.contains_key(&id)
                     && !self.engineers.orders.contains_key(&id)
                     && self.ground_unit(id).is_some_and(|u| {
-                        u.target.is_some() && reserve(o.carrier, u, o.waiting) == Some(o.goal)
+                        u.target.is_some()
+                            && reserve(o.carrier, u, o.waiting, false) == Some(o.goal)
                     })
                     && self
                         .terrain

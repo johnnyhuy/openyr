@@ -5,7 +5,7 @@
 //! map renderer's shadow pass.
 
 pub use crate::buildings::{
-    has_powered_loop, BuildingAnimation, ConstructionClip, PlacementClip, WindUpClip,
+    has_powered_loop, BuildingAnimation, BunkerWalls, ConstructionClip, PlacementClip, WindUpClip,
 };
 use crate::buildings::{BuildingArt, Layer, Overlay, TurretArt};
 use crate::check_render_cancel;
@@ -1068,7 +1068,7 @@ impl SpriteBank {
             .filter_map(|overlay| overlay_keys(overlay, &|layer| Some(state_frame(layer))))
             .collect();
         let roof = overlay_keys(&art.roof, &|layer| Some(state_frame(layer)));
-        let roof_key = roof.as_ref().map(|_| keys.len());
+        let mut roof_key = roof.as_ref().map(|_| keys.len());
         keys.extend(roof);
         let phase = |layer: &Layer, ticks| {
             layer.clip.frame(if layer.powered && !animation.powered {
@@ -1110,6 +1110,36 @@ impl SpriteBank {
             keys.extend(overlay_keys(&art.special, &|layer| {
                 layer.clip.frame_once(elapsed)
             }));
+        } else if let Some((walls, bunker)) = animation.bunker_walls.zip(art.bunker_walls.as_ref())
+        {
+            let (back, front) = match walls {
+                BunkerWalls::Up(elapsed) => (
+                    overlay_keys(&bunker.back_up, &|layer| {
+                        Some(layer.clip.frame_hold(elapsed))
+                    }),
+                    overlay_keys(&bunker.front_up, &|layer| {
+                        Some(layer.clip.frame_hold(elapsed))
+                    }),
+                ),
+                BunkerWalls::Down(elapsed) => {
+                    let pick = |layer: &Layer| {
+                        if layer.reverse {
+                            layer.clip.frame_reverse_once(elapsed)
+                        } else {
+                            layer.clip.frame_once(elapsed)
+                        }
+                    };
+                    (
+                        overlay_keys(&bunker.back_down, &pick),
+                        overlay_keys(&bunker.front_down, &pick),
+                    )
+                }
+            };
+            keys.extend(back);
+            if let Some(front) = front {
+                roof_key = roof_key.or(Some(keys.len()));
+                keys.push(front);
+            }
         }
         let turret = art.turret.clone();
         // Reserve the base first, then retain every earlier layer in this

@@ -983,7 +983,10 @@ impl Sim {
                     (b.id, b.owner),
                     start,
                     weapon,
-                    ShotTarget::Object(found.target, found.armor),
+                    ShotTarget::Object(
+                        found.target,
+                        self.effective_impact_armor(found.target, found.armor, false),
+                    ),
                     None,
                     self.blasts
                         .key(b.kind, found.slot, charged && !gattling, weapon),

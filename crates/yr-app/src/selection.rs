@@ -295,12 +295,7 @@ impl crate::session::Session {
         let Some(places) = self.sim.transport_capacity(&units[i]) else {
             return;
         };
-        let filled = self
-            .sim
-            .passengers(id)
-            .iter()
-            .filter_map(|u| self.sim.passenger_size(u))
-            .sum();
+        let filled = self.sim.occupied_seats(&units[i]);
         let (light, base) = self
             .unit_indicator(units[i].kind)
             .map_or(([255, 112, 60, 255], [238, 78, 38, 255]), |art| {

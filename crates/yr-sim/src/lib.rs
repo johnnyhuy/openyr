@@ -41,6 +41,7 @@ mod veterancy;
 use deployment::YardOrder;
 mod blast;
 mod build_limit;
+mod bunker;
 mod burst;
 mod charge;
 mod demolition;
@@ -354,6 +355,21 @@ struct Shots {
     bombs: Vec<(u32, u32)>,
 }
 
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[repr(u8)]
+pub(crate) enum ShotBoost {
+    #[default]
+    None = 0,
+    OpenTopped = 1,
+    Bunker = 2,
+}
+
+impl ShotBoost {
+    fn is_none(&self) -> bool {
+        *self == Self::None
+    }
+}
+
 struct InstantHit {
     origin: ShotOrigin,
     /// The firer's house, carried so splits still skip its own side.
@@ -364,6 +380,8 @@ struct InstantHit {
     impact_at: Option<(Fix, Fix)>,
     /// A blast around the shooter and a house that it spares.
     own_blast: Option<(blast::Profile, Option<u8>)>,
+    boost: ShotBoost,
+    penetrates_bunker: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -382,6 +400,30 @@ impl Shots {
     #[allow(clippy::too_many_arguments)]
     fn fire(
         &mut self,
+        shooter_house: (u32, u8),
+        pos: (Fix, Fix),
+        w: WeaponSpec,
+        target: ShotTarget,
+        launch: Option<Launch>,
+        blast: Option<blast::Key>,
+        stops_at_walls: bool,
+    ) {
+        self.fire_with(
+            shooter_house,
+            pos,
+            w,
+            target,
+            launch,
+            blast,
+            stops_at_walls,
+            ShotBoost::None,
+            false,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn fire_with(
+        &mut self,
         (shooter, house): (u32, u8),
         (x, y): (Fix, Fix),
         w: WeaponSpec,
@@ -389,6 +431,8 @@ impl Shots {
         launch: Option<Launch>,
         blast: Option<blast::Key>,
         stops_at_walls: bool,
+        boost: ShotBoost,
+        penetrates_bunker: bool,
     ) {
         let (target, damage, ground) = match target {
             ShotTarget::Object(id, armor) => (id, w.damage_against(armor), None),
@@ -408,6 +452,8 @@ impl Shots {
                 blast,
                 impact_at: ground,
                 own_blast: None,
+                boost,
+                penetrates_bunker,
             });
         } else {
             self.spawned.push(Projectile {
@@ -423,6 +469,8 @@ impl Shots {
                 damage,
                 speed: w.projectile_speed,
                 stops_at_walls,
+                boost,
+                penetrates_bunker,
             });
         }
     }
@@ -440,6 +488,25 @@ pub enum Event {
         carrier: u32,
         kind: u16,
         entered: bool,
+    },
+    /// A passenger fired from inside an open-topped transport.
+    OpenToppedFired {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        elite: bool,
+        carrier: u32,
+        shooter: u32,
+        kind: u16,
+        slot: u8,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        secondary: bool,
+        target: u32,
+    },
+    /// Tank Bunker protective walls rose around an entering vehicle or lowered
+    /// when the vehicle exited or died inside.
+    BunkerWalls {
+        building: u32,
+        vehicle: u32,
+        up: bool,
     },
     RepairStarted {
         id: u32,
@@ -991,6 +1058,12 @@ pub struct Projectile {
     /// Ground shot whose projectile sets `SubjectToWalls=yes`. Absent in older saves.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     stops_at_walls: bool,
+    /// Damage/blast multiplier source for open-topped or bunkered fire.
+    #[serde(default, skip_serializing_if = "ShotBoost::is_none")]
+    boost: ShotBoost,
+    /// Warhead sets `PenetratesBunker=yes`. Absent in older saves.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    penetrates_bunker: bool,
 }
 
 impl Projectile {
@@ -1127,6 +1200,15 @@ pub struct Sim {
     demolitions: demolition::Demolitions,
     #[serde(default, skip_serializing_if = "transport::Transports::empty")]
     transports: transport::Transports,
+    /// Saves without this table keep open-topped transports silent.
+    #[serde(
+        default,
+        skip_serializing_if = "transport::open_topped::OpenTopped::empty"
+    )]
+    open_topped: transport::open_topped::OpenTopped,
+    /// Saves without this table keep Tank Bunkers inert.
+    #[serde(default, skip_serializing_if = "bunker::TankBunkers::empty")]
+    bunkers: bunker::TankBunkers,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default)]
@@ -1240,6 +1322,8 @@ impl Sim {
             engineers: Default::default(),
             demolitions: Default::default(),
             transports: Default::default(),
+            open_topped: Default::default(),
+            bunkers: Default::default(),
         }
     }
 
@@ -1335,6 +1419,7 @@ impl Sim {
                 Command::EnterBuilding { id, building } => {
                     if !self.order_air_return(id, building)
                         && !self.order_support_entry(id, building)
+                        && !self.order_bunker_entry(id, building)
                     {
                         self.order_entry(id, building);
                     }
@@ -1342,7 +1427,14 @@ impl Sim {
                 Command::Board { id, carrier } => self.order_boarding(id, carrier),
                 Command::Unload { id } => self.unload(id),
                 Command::Evacuate { building } => {
-                    if !self.support_occupants(building).is_empty()
+                    if self.bunker_occupant(building).is_some()
+                        && self
+                            .buildings
+                            .iter()
+                            .any(|b| b.id == building && self.can_evacuate_bunker(b))
+                    {
+                        self.evacuate_bunker(building, None);
+                    } else if !self.support_occupants(building).is_empty()
                         && self.buildings.iter().any(|b| b.id == building && b.hp > 0)
                     {
                         self.evacuate_support(building);
@@ -1503,7 +1595,7 @@ impl Sim {
                     let before = self.side_of(id);
                     if let Some(u) = self.interrupt_unit(id) {
                         u.owner = owner;
-                        if owner != OWNER_PLAYER {
+                        if before != Some(owner) {
                             u.stance = None;
                             self.lose_transport(id);
                         }
@@ -1549,6 +1641,9 @@ impl Sim {
                 }
                 Command::Attack { id, target } => {
                     if self.order_charge(id, target) {
+                        continue;
+                    }
+                    if self.bunker_of(id) == Some(target) {
                         continue;
                     }
                     if self.is_repair_carrier(id)
@@ -1614,6 +1709,29 @@ impl Sim {
                     {
                         continue;
                     }
+                    if let Some(building) = self.bunker_of(id) {
+                        let inside = self
+                            .buildings
+                            .iter()
+                            .find(|b| b.id == building)
+                            .is_some_and(|b| Self::point_in_building(b, (x, y)));
+                        if inside {
+                            if let Some(u) = self.interrupt_route(id) {
+                                u.drive_turn = None;
+                                u.drive_leg = None;
+                                u.path.clear();
+                                u.burst = None;
+                                u.set_attack_target(None);
+                                u.attack_ground = None;
+                                u.guard = Some((x, y));
+                                u.target = None;
+                            }
+                            continue;
+                        }
+                        if self.try_exit_bunker_towards(id, (x, y)) == Some(false) {
+                            continue;
+                        }
+                    }
                     let field = self.uses_field_timing();
                     if let Some(u) = self.interrupt_route(id).filter(|u| u.stance.is_none()) {
                         u.drive_turn = None;
@@ -1674,6 +1792,9 @@ impl Sim {
                         continue;
                     }
                     let (x, y) = group_moves.get(&(id, (x, y))).copied().unwrap_or((x, y));
+                    if self.try_exit_bunker_towards(id, (x, y)) == Some(false) {
+                        continue;
+                    }
                     let clear_route = self.vehicle_turn_rates.is_some();
                     if let Some(u) = self.interrupt_route(id).filter(|u| u.stance.is_none()) {
                         u.burst = None;
@@ -1692,6 +1813,7 @@ impl Sim {
                 }
                 Command::Remove { id } => {
                     self.cancel_entry(id);
+                    self.remove_bunkered_unit(id);
                     self.lose_transport(id);
                     self.forget_refinery(id);
                     self.walls.ordered_hunters.remove(&id);
@@ -1949,6 +2071,12 @@ impl Sim {
                 }
             } else if self.units[i].stance.is_some() {
                 self.units[i].set_attack_target(None);
+            } else if self.is_bunkered(self.units[i].id) {
+                let u = &mut self.units[i];
+                u.target = None;
+                u.path.clear();
+                u.drive_turn = None;
+                u.drive_leg = None;
             } else {
                 self.pursue_firing_stand(i, (ex, ey), min_range, aim_w, blocked);
             }
@@ -1962,6 +2090,7 @@ impl Sim {
         self.admit_infantry();
         self.admit_support();
         self.admit_passengers();
+        self.admit_bunkers();
         self.resolve_engineers(sight);
         self.resolve_planters();
         self.choose_passing_targets();
@@ -1979,6 +2108,7 @@ impl Sim {
         self.powers_phase();
         self.demolition_phase();
         self.settle_parasites();
+        self.settle_bunkers();
         self.refresh_exploration();
         self.forget_dropped_targets();
         self.tick += 1;
@@ -1991,7 +2121,7 @@ impl Sim {
         let mut i = 0;
         while let Some(u) = self.units.get(i) {
             let (id, from, seen) = (u.id, (u.x, u.y), self.events.len());
-            if id < first_new_id || !u.walking_out() {
+            if !self.is_bunkered(id) && (id < first_new_id || !u.walking_out()) {
                 self.move_unit(i, routes.as_mut(), terrain, legacy);
             }
             let moved = (self.units[i].x, self.units[i].y) != from;
@@ -2766,6 +2896,8 @@ impl Sim {
                         blast: None,
                         impact_at: Some((u.x, u.y)),
                         own_blast: self.radiation.pulse(u.kind, w).map(|p| (p, None)),
+                        boost: ShotBoost::None,
+                        penetrates_bunker: false,
                     });
                     let u = &mut self.units[i];
                     u.shots += 1;
@@ -2817,6 +2949,8 @@ impl Sim {
                     blast: None,
                     impact_at: Some(pos),
                     own_blast,
+                    boost: ShotBoost::None,
+                    penetrates_bunker: false,
                 });
                 let u = &mut self.units[i];
                 u.drive_leg = None;
@@ -2916,6 +3050,16 @@ impl Sim {
             let tables = self.tables_for(u);
             let elite = tables.elite;
             let blast = tables.blast(u.kind, mode, secondary, w);
+            let (w, bunkered) = self.bunkered_weapon(u.id, w);
+            let boost = if bunkered {
+                ShotBoost::Bunker
+            } else {
+                ShotBoost::None
+            };
+            let penetrates =
+                self.weapon_penetrates_bunker(u.kind, combat::slot(mode, secondary), elite);
+            let penetrates = self.reaches_into_bunker(&w, enemy_id, penetrates);
+            let impact_armor = self.effective_impact_armor(enemy_id, earmor, penetrates);
             let suicide_slot = self.suicide_slot(u, mode, secondary);
             let second = matches!(release, Some(launcher::Release::FollowUp));
             // A burst or a pair that has begun goes on, because the gun was
@@ -2994,7 +3138,7 @@ impl Sim {
                 shots.bombs.push((u.id, enemy_id));
                 self.units[i].set_attack_target(None);
             } else if let Some(slot) = suicide_slot {
-                let damage = w.damage_against(earmor);
+                let damage = w.damage_against(impact_armor);
                 let origin = ShotOrigin {
                     shooter: u.id,
                     weapon: w.source,
@@ -3009,29 +3153,38 @@ impl Sim {
                         blast: None,
                         impact_at: suicide_bldg.map(|(ax, ay, _)| (ax, ay)),
                         own_blast: slot.profile(w, u.owner),
+                        boost,
+                        penetrates_bunker: penetrates,
                     });
                 } else {
-                    shots.fire(
+                    shots.fire_with(
                         (u.id, u.owner),
                         (u.x, u.y),
                         w,
-                        ShotTarget::Object(enemy_id, earmor),
+                        ShotTarget::Object(enemy_id, impact_armor),
                         launcher.map(|l| l.launch(u, second, elite)),
                         blast,
                         stops_at_walls,
+                        boost,
+                        penetrates,
                     );
                 }
             } else {
                 let aimed =
                     ground.or_else(|| launcher.and_then(|_| self.launch_point(u.kind, enemy_id)));
-                shots.fire(
+                shots.fire_with(
                     (u.id, u.owner),
                     (u.x, u.y),
                     w,
-                    aimed.map_or(ShotTarget::Object(enemy_id, earmor), ShotTarget::Ground),
+                    aimed.map_or(
+                        ShotTarget::Object(enemy_id, impact_armor),
+                        ShotTarget::Ground,
+                    ),
                     launcher.map(|l| l.launch(u, second, elite)),
                     blast,
                     stops_at_walls,
+                    boost,
+                    penetrates,
                 );
                 if mode.is_none() && !secondary && self.hunts(u.kind) {
                     leaps.push(u.id);
@@ -3063,6 +3216,7 @@ impl Sim {
         self.turn_gattlings();
         self.defence_fire_phase(&mut shots);
         self.garrison_fire_phase(&mut shots);
+        self.open_topped_fire_phase(&mut shots);
         for mut shot in shots.spawned {
             if !self.splits.splits(shot.origin) {
                 shot.house = None;
@@ -3087,13 +3241,28 @@ impl Sim {
                 }
                 hit.impact_at
             } else {
-                self.apply_impact_at(hit.target, hit.damage, origin, None, hit.impact_at)
+                self.apply_impact_at_with(
+                    hit.target,
+                    hit.damage,
+                    origin,
+                    None,
+                    hit.impact_at,
+                    hit.penetrates_bunker,
+                )
             };
+            let actual = self.redirect_bunker_impact(hit.target, hit.penetrates_bunker);
             if let (Some((profile, skip_owner)), Some(pos)) = (hit.own_blast, centre) {
                 let spares = |_, owner| skip_owner == Some(owner);
-                self.apply_profile_filtered(profile, hit.target, pos, origin, spares);
+                self.apply_profile_filtered(profile, actual, pos, origin, spares);
             } else if let (Some(key), Some(pos)) = (hit.blast, centre) {
-                self.apply_blast(key, hit.target, pos, origin);
+                self.apply_blast_boosted(
+                    key,
+                    actual,
+                    pos,
+                    origin,
+                    hit.boost,
+                    hit.penetrates_bunker,
+                );
             }
             if let Some(pos) = centre {
                 self.radiate_from_weapon(hit.origin.weapon, pos);
@@ -3171,9 +3340,24 @@ impl Sim {
             self.credit_kills(seen, p.origin.map_or(p.owner, |o| o.shooter));
             return;
         }
-        let centre = self.apply_impact_at(p.target, p.damage, p.origin, Some(from), p.ground);
+        let centre = self.apply_impact_at_with(
+            p.target,
+            p.damage,
+            p.origin,
+            Some(from),
+            p.ground,
+            p.penetrates_bunker,
+        );
+        let actual = self.redirect_bunker_impact(p.target, p.penetrates_bunker);
         if let Some(key) = p.blast {
-            self.apply_blast(key, p.target, (p.x, p.y), p.origin);
+            self.apply_blast_boosted(
+                key,
+                actual,
+                (p.x, p.y),
+                p.origin,
+                p.boost,
+                p.penetrates_bunker,
+            );
         } else if let Some((at, origin)) = p.ground.zip(p.origin) {
             self.hit_wall_at_point(at, p.origin, origin.damage);
         }
@@ -3282,6 +3466,19 @@ impl Sim {
         flight_from: Option<(Fix, Fix)>,
         at: Option<(Fix, Fix)>,
     ) -> Option<(Fix, Fix)> {
+        self.apply_impact_at_with(target, damage, origin, flight_from, at, false)
+    }
+
+    pub(crate) fn apply_impact_at_with(
+        &mut self,
+        target: u32,
+        damage: i64,
+        origin: Option<ShotOrigin>,
+        flight_from: Option<(Fix, Fix)>,
+        at: Option<(Fix, Fix)>,
+        penetrates_bunker: bool,
+    ) -> Option<(Fix, Fix)> {
+        let target = self.redirect_bunker_impact(target, penetrates_bunker);
         let centre = at.or_else(|| self.projectile_target_pos(target));
         if let Some((x, y)) = centre {
             self.events.push(Event::Impact {
@@ -3567,6 +3764,7 @@ impl Sim {
             self.garrisons.orders.remove(&id);
             self.engineers.orders.remove(&id);
             self.transports.orders.remove(&id);
+            self.remove_bunkered_unit(id);
             if suicide {
                 for guest in self.take_passengers(id) {
                     self.die_inside(guest.id, x, y);
@@ -3871,6 +4069,7 @@ impl Sim {
     ) -> Option<(u16, u16)> {
         if unit.kind != kind
             || unit.walking_out()
+            || self.is_bunkered(unit.id)
             || self.mind.holds(unit.id)
             || self.parasite_in(unit.id).is_some()
             || self.transport_capacity(unit).is_some()

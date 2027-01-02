@@ -394,6 +394,13 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
         if p.stops_at_walls {
             h.write_u64(u64::from_be_bytes(*b"WALLSTOP"));
         }
+        if p.boost != crate::ShotBoost::None {
+            h.write_u64(u64::from_be_bytes(*b"SHOTBST1"));
+            h.write_u64(p.boost as u64);
+        }
+        if p.penetrates_bunker {
+            h.write_u64(u64::from_be_bytes(*b"PENBNK01"));
+        }
     }
     h.write_u64(sim.ai_players().len() as u64);
     for ai in sim.ai_players() {
@@ -509,6 +516,8 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     sim.walls.hash(&mut h);
     sim.fleet.hash(&mut h);
     sim.radiation.hash(&mut h);
+    sim.open_topped.hash(&mut h);
+    sim.bunkers.hash(&mut h);
     h.finish()
 }
 
@@ -575,6 +584,8 @@ mod tests {
             damage: 50,
             speed: Fix::ONE,
             stops_at_walls: false,
+            boost: ShotBoost::None,
+            penetrates_bunker: false,
         });
         let before = sim.state_hash();
         let mut changed = sim.clone();

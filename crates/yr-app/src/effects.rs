@@ -533,6 +533,57 @@ impl EffectScene {
                 }
                 continue;
             }
+            if let Event::OpenToppedFired {
+                carrier,
+                kind,
+                slot,
+                secondary,
+                elite,
+                ..
+            } = *event
+            {
+                let Some(host) = entities.get(&carrier) else {
+                    continue;
+                };
+                if !session.sight().point(host.x, host.y) {
+                    continue;
+                }
+                let gun = Gun {
+                    mode: None,
+                    secondary,
+                    elite,
+                };
+                // `Anim` of the weapon goes before its `OpenToppedAnim`.
+                let sources = &session.particle_sources;
+                let flash = muzzle_flash(session, bank, kind, host.facing, gun).or_else(|| {
+                    let source = sources.muzzles.source(kind, gun)?;
+                    sources.open_topped_flash(source).map(str::to_owned)
+                });
+                if let Some(name) = flash {
+                    let tilt = session.particles.vehicle_tilt(carrier, tick, 0.);
+                    let offset = session.particle_sources.muzzles.alternate_point(
+                        host.kind_id,
+                        host.facing,
+                        slot,
+                        tilt,
+                    );
+                    self.push(
+                        bank,
+                        Effect {
+                            shooter: Some(carrier),
+                            impact_target: None,
+                            offset,
+                            name,
+                            window: None,
+                            x: host.x,
+                            y: host.y,
+                            born: tick,
+                            foundation: None,
+                        },
+                    );
+                }
+                continue;
+            }
             if let Event::ProjectileMoved { from, to, origin } = *event {
                 if from != to {
                     if let Some((source, trailer)) = origin
@@ -1125,6 +1176,60 @@ impl EffectScene {
                         to_offset: (0., altitude_offset_y(target_alt)),
                         from_foundation: host.foundation,
                         to_foundation: entities.get(&target).and_then(|e| e.foundation),
+                        born: tick,
+                        style,
+                    });
+                }
+                Event::OpenToppedFired {
+                    carrier,
+                    shooter,
+                    kind,
+                    slot,
+                    secondary,
+                    target,
+                    elite,
+                } => {
+                    let Some(host) = entities.get(&carrier) else {
+                        continue;
+                    };
+                    let gun = Gun {
+                        mode: None,
+                        secondary,
+                        elite,
+                    };
+                    let Some(source) = session.particle_sources.muzzles.source(kind, gun) else {
+                        continue;
+                    };
+                    let Some(style) = session.particle_sources.beam(source) else {
+                        continue;
+                    };
+                    let Some(to) = target_point(shooter, source, target) else {
+                        continue;
+                    };
+                    let from = (host.x, host.y);
+                    if !segment_has_sight(sight, from, to) {
+                        continue;
+                    }
+                    let tilt = session.particles.vehicle_tilt(carrier, tick, 0.);
+                    let from_offset = session.particle_sources.muzzles.alternate_point(
+                        host.kind_id,
+                        host.facing,
+                        slot,
+                        tilt,
+                    );
+                    let target_alt = entities.get(&target).map_or(0, |e| e.altitude);
+                    self.push_beam(Beam {
+                        shooter,
+                        owner: host.owner,
+                        from,
+                        window_cell: None,
+                        from_offset,
+                        to,
+                        to_offset: (0., altitude_offset_y(target_alt)),
+                        from_foundation: None,
+                        to_foundation: (target != 0)
+                            .then(|| entities.get(&target).and_then(|e| e.foundation))
+                            .flatten(),
                         born: tick,
                         style,
                     });

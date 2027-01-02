@@ -139,6 +139,7 @@ impl Sim {
         self.forget_refinery(building.id);
         self.cancel_engineers_at(building.id);
         self.dismiss_slaves(building.id);
+        self.release_bunker(building);
         self.repairs.remove(&building.id);
         // Pick the exit before removing the foundation. Otherwise the group
         // can walk back through rubble or appear beyond a sealed perimeter.

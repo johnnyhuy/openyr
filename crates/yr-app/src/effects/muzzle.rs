@@ -40,6 +40,8 @@ pub(crate) struct Muzzles {
     elite_windows: BTreeMap<u16, String>,
     /// Where a structure's drawn turret stands, from its foundation centre.
     turrets: BTreeMap<u16, (f32, f32)>,
+    /// Passenger firing points (`AlternateFLH0..`) for open-topped carriers.
+    alternate_flh: BTreeMap<u16, Vec<[i16; 3]>>,
 }
 
 fn coordinates(value: &str) -> Option<[i16; 3]> {
@@ -59,6 +61,21 @@ fn coordinates(value: &str) -> Option<[i16; 3]> {
 impl Muzzles {
     pub(crate) fn register(&mut self, kind: u16, t: &TechnoType, rules: &Rules, art: &IniFile) {
         Self::add(&mut self.ordinary, kind, t, rules, art);
+        if let Some(section) = art.section(&t.image) {
+            let mut alts = Vec::new();
+            for index in 0..16u8 {
+                let Some(point) = section
+                    .get(&format!("AlternateFLH{index}"))
+                    .and_then(coordinates)
+                else {
+                    break;
+                };
+                alts.push(point);
+            }
+            if !alts.is_empty() {
+                self.alternate_flh.insert(kind, alts);
+            }
+        }
         if let Some(weapon) = t
             .occupy_weapon
             .as_deref()
@@ -142,6 +159,24 @@ impl Muzzles {
 
     fn turret_mount(&self, kind: u16) -> Option<(f32, f32)> {
         self.turrets.get(&kind).copied()
+    }
+
+    pub(crate) fn alternate_point(
+        &self,
+        carrier_kind: u16,
+        facing: u8,
+        slot: u8,
+        tilt: [i8; 2],
+    ) -> (f32, f32) {
+        let Some(alts) = self
+            .alternate_flh
+            .get(&carrier_kind)
+            .filter(|v| !v.is_empty())
+        else {
+            return (0., 0.);
+        };
+        let flh = alts[usize::from(slot) % alts.len()];
+        yr_render::tilted_firing_offset(facing, flh, tilt)
     }
 
     pub(crate) fn point(

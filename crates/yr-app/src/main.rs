@@ -1723,8 +1723,8 @@ impl App {
                 } else {
                     (ax, ay)
                 };
-                if let Some(host) = u.rolling_out_of() {
-                    // Only pair visible entities. A lost factory leaves
+                if let Some(host) = u.rolling_out_of().or_else(|| sim.bunker_of(u.id)) {
+                    // Only pair visible entities. A lost factory or bunker leaves
                     // the vehicle in ordinary world order.
                     if let Some(index) = markers
                         .iter()

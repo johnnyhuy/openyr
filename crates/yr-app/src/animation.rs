@@ -96,6 +96,9 @@ pub fn building_animation(
         production,
         unloading: sim.refinery_unloading(building.id).map(u64::from),
         wind_up: sim.defence_wind_up_elapsed(building.id).map(u64::from),
+        bunker_walls: sim
+            .bunker_occupant(building.id)
+            .map(|_| yr_render::sprites::BunkerWalls::Up(u64::MAX)),
         red_health: sim.red_health(building),
         damaged: i128::from(building.hp) * 2 <= i128::from(building.max_hp),
         powered: produced >= drained,
@@ -178,6 +181,14 @@ impl<'a> BuildingAnimations<'a> {
             wind_up: self.session.map_or_else(
                 || self.sim.defence_wind_up_elapsed(b.id).map(u64::from),
                 |s| s.wind_ups.age(b, self.sim),
+            ),
+            bunker_walls: self.session.map_or_else(
+                || {
+                    self.sim
+                        .bunker_occupant(b.id)
+                        .map(|_| yr_render::sprites::BunkerWalls::Up(u64::MAX))
+                },
+                |s| s.bunker_walls_state(b),
             ),
             red_health: self.sim.red_health(b),
             damaged: i128::from(b.hp) * 2 <= i128::from(b.max_hp),

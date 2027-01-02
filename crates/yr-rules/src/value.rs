@@ -35,6 +35,11 @@ impl Decimal {
         Decimal(v.saturating_mul(SCALE))
     }
 
+    /// The same value without its sign.
+    pub const fn abs(self) -> Decimal {
+        Decimal(self.0.saturating_abs())
+    }
+
     /// Raw `units` (value * 10^6).
     pub const fn units(self) -> i64 {
         self.0

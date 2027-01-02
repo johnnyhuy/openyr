@@ -248,6 +248,7 @@ impl Sim {
                     .is_some_and(|&v| v > Decimal::ZERO)
             })
             && self.curtain_ticks(target) == 0
+            && !self.is_bunkered(target)
             && !table.riders.contains_key(&target)
     }
 
@@ -361,11 +362,13 @@ impl Sim {
                 damage: weapon.damage,
             };
             let damage = weapon.damage_against(armor);
-            self.apply_impact(
+            self.apply_impact_at_with(
                 host,
                 damage,
                 Some(origin),
                 Some((x + Fix::from_raw(side), y)),
+                None,
+                true,
             );
             if alive && self.units[i].hp <= 0 {
                 kills.push((parasite, kind, owner));

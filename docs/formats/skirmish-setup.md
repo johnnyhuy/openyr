@@ -665,9 +665,9 @@ range 1.5, `TerrorBombWH`, `Anim=RING1`, `Suicide=yes`) and turret index 3
 (`FVTUR3`). Boarding clears any prior auto-acquired target and keeps the
 loaded IFV from passively detonating; on an explicit attack or ground-attack
 order, firing `CRTerrorBomb` destroys both the IFV and the Terrorist inside
-instead of releasing the passenger. `FireInTransport=no` on `TerrorBomb` is
-parsed, though open-topped transports (such as the Battle Fortress) are not
-implemented yet; closed transports (`HTK`) never fire passenger weapons.
+instead of releasing the passenger. `FireInTransport=no` on `TerrorBomb` is enforced for open-topped transports
+(such as the Battle Fortress, #1856); closed transports (`HTK`) never fire
+passenger weapons.
 
 The computer does not build `V3`, `TERROR` or `DTRUCK`. Its offered builds,
 produced units and random draws stay identical across rosters 0, 1, 2, 3 and 4.
@@ -817,6 +817,27 @@ radiation in new matches are described in
 cargo test -p yr-app --lib radiation
 cargo test -p yr-app --lib roster
 cargo test -p yr-app --bin openyr ownership::roster::radiation
+```
+
+## The Battle Fortress (#1856)
+
+Roster 11 appends the Battle Fortress after the Desolator of roster 10, so
+every earlier slot keeps its number.
+
+| Type | Countries | Needs | TechLevel | Cost |
+| --- | --- | --- | ---: | ---: |
+| Battle Fortress `BFRT` | the five Allied countries | `GAWEAP`, `GATECH` | 10 | 2000 |
+
+The values come from the installed `rulesmd.ini`, read on 2 January 2027.
+`NATBNK` (Yuri's Tank Bunker) was already in the structures catalog; in new
+matches `SetupMode::tank_bunkers` enables driving eligible vehicles inside
+while older saves and restarts keep it inert. What both do is described in
+[open-topped transports](rules.md#open-topped-transports-and-the-battle-fortress-1856)
+and [Tank Bunkers](rules.md#tank-bunkers-1859).
+
+```sh
+cargo test -p yr-app --lib roster
+cargo test -p yr-app --bin openyr ownership::roster::inside
 ```
 
 ## Demonstration sessions

@@ -192,6 +192,16 @@ pub struct TechnoType {
     pub passengers: Option<i64>,
     pub passenger_size: Option<i64>,
     pub size_limit: Option<i64>,
+    /// `OpenTopped=`: passengers can shoot out while riding inside.
+    pub open_topped: Option<bool>,
+    /// `OpenTransportWeapon=`: weapon slot (`0` primary, `1` secondary, `-1` normal) when riding inside an open-topped transport.
+    pub open_transport_weapon: Option<i64>,
+    /// `Bunker=`: building acts as a Tank Bunker that houses a ground vehicle.
+    pub bunker: Option<bool>,
+    /// `Bunkerable=`: whether a vehicle may enter a Tank Bunker.
+    pub bunkerable: Option<bool>,
+    /// `NumberImpassableRows=`: how many rows of a building footprint block ground movement.
+    pub number_impassable_rows: Option<i64>,
     pub ground_vehicle: bool,
     pub occupy_weapon: Option<String>,
     pub elite_occupy_weapon: Option<String>,
@@ -459,6 +469,8 @@ pub struct WeaponType {
     pub suicide: Option<bool>,
     /// `FireInTransport=`: whether a passenger may fire this from an open-topped transport.
     pub fire_in_transport: Option<bool>,
+    /// `OpenToppedAnim=`: muzzle animation used when fired from an open-topped transport.
+    pub open_topped_anim: Option<String>,
     /// `RadLevel=`: radiation left by this weapon.
     pub rad_level: Option<i64>,
     /// `FireOnce=`: weapon fires once per command/deployment instead of repeating.
@@ -538,6 +550,8 @@ pub struct WarheadType {
     pub psychic_damage: bool,
     /// `Radiation=`: warhead damage is ignored by `ImmuneToRadiation=yes` types.
     pub radiation: bool,
+    /// `PenetratesBunker=`: warhead hits the vehicle inside an occupied Tank Bunker instead of the bunker.
+    pub penetrates_bunker: Option<bool>,
     pub wall: Option<bool>,
     /// `Wood=`: warhead can hurt terrain objects and wooden walls.
     pub wood: Option<bool>,
@@ -850,6 +864,12 @@ pub struct Globals {
     pub occupy_damage_multiplier: Option<Decimal>,
     pub occupy_rof_multiplier: Option<Decimal>,
     pub occupy_weapon_range: Option<Decimal>,
+    pub bunker_damage_multiplier: Option<Decimal>,
+    pub bunker_rof_multiplier: Option<Decimal>,
+    pub bunker_weapon_range_bonus: Option<Decimal>,
+    pub open_topped_range_bonus: Option<Decimal>,
+    pub open_topped_damage_multiplier: Option<Decimal>,
+    pub open_topped_warp_distance: Option<Decimal>,
     /// `[General] VeteranRatio`: multiple of its own value a unit must destroy
     /// for each level.
     pub veteran_ratio: Option<Decimal>,
@@ -1603,6 +1623,11 @@ fn load_techno(
         passengers: int(sec, "Passengers"),
         passenger_size: int(sec, "Size"),
         size_limit: int(sec, "SizeLimit"),
+        open_topped: sec.and_then(|x| x.get_bool("OpenTopped")),
+        open_transport_weapon: int(sec, "OpenTransportWeapon"),
+        bunker: sec.and_then(|x| x.get_bool("Bunker")),
+        bunkerable: sec.and_then(|x| x.get_bool("Bunkerable")),
+        number_impassable_rows: int(sec, "NumberImpassableRows"),
         ground_vehicle: kind == TechnoKind::Vehicle
             && sec.is_some_and(|s| {
                 s.get_bool("Naval") != Some(true)
@@ -1814,6 +1839,7 @@ fn load_weapon(rules: &IniFile, id: &str) -> WeaponType {
         omni_fire: sec.and_then(|s| s.get_bool("OmniFire")) == Some(true),
         suicide: sec.and_then(|s| s.get_bool("Suicide")),
         fire_in_transport: sec.and_then(|s| s.get_bool("FireInTransport")),
+        open_topped_anim: reference(sec, "OpenToppedAnim"),
         rad_level: int(sec, "RadLevel"),
         fire_once: sec.and_then(|s| s.get_bool("FireOnce")),
         area_fire: sec.and_then(|s| s.get_bool("AreaFire")) == Some(true),
@@ -1876,6 +1902,7 @@ fn load_warhead(rules: &IniFile, id: &str, issues: &mut Vec<Issue>) -> WarheadTy
         temporal: sec.and_then(|s| s.get_bool("Temporal")),
         psychic_damage: sec.and_then(|s| s.get_bool("PsychicDamage")) == Some(true),
         radiation: sec.and_then(|s| s.get_bool("Radiation")) == Some(true),
+        penetrates_bunker: sec.and_then(|s| s.get_bool("PenetratesBunker")),
         wall: sec.and_then(|s| s.get_bool("Wall")),
         wood: sec.and_then(|s| s.get_bool("Wood")),
         wall_absolute_destroyer: sec.and_then(|s| s.get_bool("WallAbsoluteDestroyer")),
@@ -2026,6 +2053,12 @@ fn load_globals(rules: &IniFile) -> Globals {
         occupy_damage_multiplier: dec(c, "OccupyDamageMultiplier"),
         occupy_rof_multiplier: dec(c, "OccupyROFMultiplier"),
         occupy_weapon_range: dec(c, "OccupyWeaponRange"),
+        bunker_damage_multiplier: dec(c, "BunkerDamageMultiplier"),
+        bunker_rof_multiplier: dec(c, "BunkerROFMultiplier"),
+        bunker_weapon_range_bonus: dec(c, "BunkerWeaponRangeBonus"),
+        open_topped_range_bonus: dec(c, "OpenToppedRangeBonus"),
+        open_topped_damage_multiplier: dec(c, "OpenToppedDamageMultiplier"),
+        open_topped_warp_distance: dec(c, "OpenToppedWarpDistance"),
         veteran_ratio: dec(g, "VeteranRatio"),
         veteran_cap: int(g, "VeteranCap"),
         veteran_combat: dec(g, "VeteranCombat"),
@@ -3488,5 +3521,61 @@ BuildLimit=99999999999999999999999999
         let wh = rules.warheads.get("FalloutWH").unwrap();
         assert!(wh.radiation);
         assert_eq!(wh.cell_inset, Some(2));
+    }
+
+    #[test]
+    fn open_topped_and_tank_bunker_keys_parse_as_written() {
+        let rules = Rules::load(
+            &IniFile::parse(
+                "[CombatDamage]\n\
+                 BunkerDamageMultiplier=1.3\n\
+                 BunkerROFMultiplier=1.3\n\
+                 BunkerWeaponRangeBonus=2\n\
+                 OpenToppedRangeBonus=2\n\
+                 OpenToppedDamageMultiplier=1.2\n\
+                 OpenToppedWarpDistance=7\n\
+                 [BuildingTypes]\n0=BNK\n\
+                 [VehicleTypes]\n0=FORT\n1=NOPE\n\
+                 [InfantryTypes]\n0=G1\n1=G2\n\
+                 [BNK]\nBunker=yes\nNumberImpassableRows=0\nNumberOfDocks=1\n\
+                 [FORT]\nOpenTopped=yes\nPassengers=5\nSizeLimit=2\nPrimary=W1\n\
+                 [NOPE]\nBunkerable=no\nPrimary=W2\n\
+                 [G1]\nOpenTransportWeapon=1\nPrimary=W1\nSecondary=W2\n\
+                 [G2]\nOpenTransportWeapon=0\nPrimary=W2\n\
+                 [W1]\nDamage=20\nROF=15\nRange=5\nWarhead=WH1\nOpenToppedAnim=FLASH\n\
+                 [W2]\nDamage=10\nROF=20\nRange=3\nWarhead=WH2\nFireInTransport=no\n\
+                 [WH1]\nPenetratesBunker=yes\n\
+                 [WH2]\n",
+            ),
+            &IniFile::parse(""),
+        );
+        let g = &rules.globals;
+        assert_eq!(g.bunker_damage_multiplier, Decimal::parse("1.3"));
+        assert_eq!(g.bunker_rof_multiplier, Decimal::parse("1.3"));
+        assert_eq!(g.bunker_weapon_range_bonus, Decimal::parse("2"));
+        assert_eq!(g.open_topped_range_bonus, Decimal::parse("2"));
+        assert_eq!(g.open_topped_damage_multiplier, Decimal::parse("1.2"));
+        assert_eq!(g.open_topped_warp_distance, Decimal::parse("7"));
+        let bnk = rules.techno("BNK").unwrap();
+        assert_eq!(bnk.bunker, Some(true));
+        assert_eq!(bnk.number_impassable_rows, Some(0));
+        assert_eq!(bnk.number_of_docks, Some(1));
+        let fort = rules.techno("FORT").unwrap();
+        assert_eq!(fort.open_topped, Some(true));
+        assert_eq!(fort.bunkerable, None);
+        assert_eq!(rules.techno("NOPE").unwrap().bunkerable, Some(false));
+        assert_eq!(rules.techno("G1").unwrap().open_transport_weapon, Some(1));
+        assert_eq!(rules.techno("G2").unwrap().open_transport_weapon, Some(0));
+        let w1 = rules.weapons.get("W1").unwrap();
+        assert_eq!(w1.open_topped_anim.as_deref(), Some("FLASH"));
+        assert_eq!(w1.fire_in_transport, None);
+        let w2 = rules.weapons.get("W2").unwrap();
+        assert_eq!(w2.open_topped_anim, None);
+        assert_eq!(w2.fire_in_transport, Some(false));
+        assert_eq!(
+            rules.warheads.get("WH1").unwrap().penetrates_bunker,
+            Some(true)
+        );
+        assert_eq!(rules.warheads.get("WH2").unwrap().penetrates_bunker, None);
     }
 }

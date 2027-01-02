@@ -1062,9 +1062,22 @@ impl AudioScene {
                         }
                     }
                 }
+                Event::BunkerWalls { building, up, .. } => {
+                    if self.entities.get(&building).is_some_and(|e| e.in_sight) {
+                        let key = if up {
+                            "BunkerWallsUpSound"
+                        } else {
+                            "BunkerWallsDownSound"
+                        };
+                        self.audio_visual_effect_at(tick, key, pan(building, None));
+                    }
+                }
                 Event::Fired { shooter, .. }
                 | Event::GarrisonFired {
                     building: shooter, ..
+                }
+                | Event::OpenToppedFired {
+                    carrier: shooter, ..
                 } => {
                     let Some(entity) = self.entities.get(&shooter).filter(|e| e.in_sight) else {
                         continue;
@@ -1076,6 +1089,19 @@ impl AudioScene {
                         Event::GarrisonFired { kind, elite, .. } => {
                             muzzles.elite_window(kind, elite)
                         }
+                        Event::OpenToppedFired {
+                            kind,
+                            secondary,
+                            elite,
+                            ..
+                        } => muzzles.elite_weapon(
+                            kind,
+                            Gun {
+                                mode: None,
+                                secondary,
+                                elite,
+                            },
+                        ),
                         Event::Fired {
                             mode,
                             secondary,
@@ -1100,6 +1126,14 @@ impl AudioScene {
                         rules
                             .value(infantry, "OccupyWeapon")
                             .or_else(|| rules.value(infantry, "Primary"))
+                    } else if let Event::OpenToppedFired {
+                        kind, secondary, ..
+                    } = *event
+                    {
+                        let Some(infantry) = session.kinds.get(usize::from(kind)) else {
+                            continue;
+                        };
+                        rules.value(infantry, if secondary { "Secondary" } else { "Primary" })
                     } else if let Event::Fired {
                         secondary: true, ..
                     } = *event

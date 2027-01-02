@@ -458,7 +458,10 @@ impl Sim {
                     (u.id, u.owner),
                     b.centre(),
                     w,
-                    crate::ShotTarget::Object(target, armor),
+                    crate::ShotTarget::Object(
+                        target,
+                        self.effective_impact_armor(target, armor, false),
+                    ),
                     None,
                     blast,
                     stops_at_walls,

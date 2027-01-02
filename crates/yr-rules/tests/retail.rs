@@ -1169,3 +1169,97 @@ fn retail_radiation_and_desolator_rules_match_installed_data() {
     assert_eq!(deso.firing_stance, None);
     assert_eq!(deso.area_stance, Some((15, 1)));
 }
+
+#[test]
+fn retail_battle_fortress_and_tank_bunker_rules_match_install() {
+    let Some(r) = retail() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let g = &r.globals;
+    assert_eq!(g.bunker_damage_multiplier, yr_rules::Decimal::parse("1.3"));
+    assert_eq!(g.bunker_rof_multiplier, yr_rules::Decimal::parse("1.3"));
+    assert_eq!(g.bunker_weapon_range_bonus, yr_rules::Decimal::parse("2"));
+    assert_eq!(g.open_topped_range_bonus, yr_rules::Decimal::parse("2"));
+    assert_eq!(
+        g.open_topped_damage_multiplier,
+        yr_rules::Decimal::parse("1.2")
+    );
+    assert_eq!(g.open_topped_warp_distance, yr_rules::Decimal::parse("7"));
+
+    let bfrt = r.techno("BFRT").unwrap();
+    assert_eq!(bfrt.open_topped, Some(true));
+    assert_eq!(bfrt.passengers, Some(5));
+    assert_eq!(bfrt.size_limit, Some(2));
+    assert_eq!(bfrt.passenger_size, Some(6));
+    assert_eq!(bfrt.primary.as_deref(), Some("20mmRapid"));
+    assert_eq!(bfrt.omni_crusher, Some(true));
+    assert!(!bfrt.has_turret);
+
+    let bnk = r.techno("NATBNK").unwrap();
+    assert_eq!(bnk.bunker, Some(true));
+    assert_eq!(bnk.number_of_docks, Some(1));
+    assert_eq!(bnk.number_impassable_rows, Some(0));
+    assert_eq!(bnk.capturable, Some(false));
+    assert!(!bnk.immune_to_psionics);
+
+    for (id, slot) in [
+        ("E1", 1),
+        ("GGI", 1),
+        ("YURIPR", 1),
+        ("GHOST", 0),
+        ("TANY", 0),
+        ("CCOMAND", 0),
+        ("BORIS", 0),
+    ] {
+        assert_eq!(
+            r.techno(id).unwrap().open_transport_weapon,
+            Some(slot),
+            "{id}"
+        );
+    }
+    for id in [
+        "AMCV", "LCRF", "CMIN", "DRON", "V3", "SMCV", "SAPC", "HARV", "TELE", "CAOS", "PCV",
+        "YHVR", "SMIN", "SHAD", "SCHP", "SCHD", "ZEP",
+    ] {
+        assert_eq!(r.techno(id).unwrap().bunkerable, Some(false), "{id}");
+    }
+    for id in [
+        "TerrorBomb",
+        "DroneJump",
+        "BadTeeth",
+        "GoodTeeth",
+        "Punch",
+        "Smash",
+        "Mummypunch",
+        "DefuseKit",
+        "IvanBomber",
+        "MakeupKit",
+        "PunchE",
+        "SmashE",
+        "IvanBomberE",
+    ] {
+        assert_eq!(
+            r.weapons.get(id).unwrap().fire_in_transport,
+            Some(false),
+            "{id}"
+        );
+    }
+    for id in ["PsychicJab", "Virusgun", "VirusgunE", "PsychicJabE"] {
+        assert_eq!(
+            r.weapons.get(id).unwrap().open_topped_anim.as_deref(),
+            Some("GUNFIRE"),
+            "{id}"
+        );
+    }
+    for id in ["ORCAAP", "DiskWH", "Crush"] {
+        assert_eq!(
+            r.warheads.get(id).unwrap().penetrates_bunker,
+            Some(true),
+            "{id}"
+        );
+    }
+    if let Some(super_wh) = r.warheads.get("Super") {
+        assert_eq!(super_wh.penetrates_bunker, Some(true));
+    }
+}

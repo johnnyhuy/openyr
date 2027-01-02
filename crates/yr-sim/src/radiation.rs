@@ -665,6 +665,7 @@ impl Sim {
                     || u.is_airborne()
                     || self.radiation.immune.contains(&u.kind)
                     || self.curtain_ticks(u.id) > 0
+                    || self.is_bunkered(u.id)
                 {
                     continue;
                 }

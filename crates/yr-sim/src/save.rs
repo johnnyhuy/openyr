@@ -99,6 +99,8 @@ impl Sim {
         setup.engineers = Default::default();
         setup.demolitions = Default::default();
         setup.transports = Default::default();
+        setup.open_topped = Default::default();
+        setup.bunkers = Default::default();
         setup.launchers = Default::default();
         setup.minimum_ranges = Default::default();
         setup.bursts = Default::default();
@@ -164,6 +166,8 @@ impl Sim {
             projectile.house = None;
             projectile.ground = None;
             projectile.stops_at_walls = false;
+            projectile.boost = crate::ShotBoost::None;
+            projectile.penetrates_bunker = false;
         }
         if let Some(ai) = &mut setup.ai {
             ai.project_legacy_setup();
@@ -183,6 +187,8 @@ impl Sim {
                     | crate::Event::WallPlaced { .. }
                     | crate::Event::WallDestroyed { .. }
                     | crate::Event::WallFlattened { .. }
+                    | crate::Event::OpenToppedFired { .. }
+                    | crate::Event::BunkerWalls { .. }
             )
         });
         let mut bytes = setup.save_bytes()?;
@@ -707,6 +713,8 @@ impl Sim {
         self.validate_engineers()?;
         self.validate_demolitions()?;
         self.validate_transports()?;
+        self.validate_open_topped()?;
+        self.validate_bunkers()?;
         self.launchers.validate()?;
         self.minimum_ranges.validate()?;
         self.validate_attack_move_ranges()?;
@@ -1108,6 +1116,8 @@ mod tests {
             damage: 65,
             speed: Fix::from_raw(16),
             stops_at_walls: false,
+            boost: crate::ShotBoost::None,
+            penetrates_bunker: false,
         });
         sim.terrain
             .as_mut()
