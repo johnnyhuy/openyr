@@ -53,6 +53,10 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
         } else if let Some(im) = &art.background {
             c.image((0, 0), im);
         }
+    } else if s.page == Page::Score {
+        if let Some(im) = art.score.background.as_ref().or(art.background.as_ref()) {
+            c.image((0, 0), im);
+        }
     } else if let Some(im) = &art.background {
         c.image((0, 0), im);
     }
@@ -100,6 +104,7 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
         Page::Options => art.label("GUI:OptionsMenu", "Options"),
         Page::Keyboard => art.label("GUI:KeyboardOptions", "Keyboard Options"),
         Page::Controls => "OpenYR controls",
+        Page::Score => art.label("GUI:SkirmishScore", "Skirmish Score"),
         _ => "OpenYR",
     };
     let (title_x, title_width) = if s.page == Page::ChooseMap {
@@ -133,6 +138,7 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
     match &s.page {
         Page::Options => super::options::draw(&mut c, art, s),
         Page::Keyboard => super::options::keyboard(&mut c, art, s),
+        Page::Score => super::score::draw(&mut c, art, s),
         Page::Controls => {
             c.text(
                 (32, 80),
@@ -282,6 +288,8 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
             Button::Load => art.label("GUI:LoadGame", "Restore"),
             Button::Delete => art.label("GUI:DeleteGame", "Delete saved match"),
             Button::Quit => art.label("GUI:ExitGame", "Exit"),
+            Button::Restart => art.label("GUI:Restart", "Restart"),
+            Button::Continue => art.label("GUI:Continue", "Continue"),
             Button::Back if matches!(s.page, Page::ChooseMap | Page::Loading) => {
                 art.label("GUI:Cancel", "Cancel")
             }
@@ -422,6 +430,20 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
         }
         Page::ChooseMap => "Select a Battle map. Enter uses it; Escape keeps the current map.",
         Page::Loading => "Escape cancels and returns.",
+        Page::Score => {
+            let focused = buttons.get(s.focus).filter(|_| button_focus).map(|b| b.0);
+            let point = l.local(scene.cursor);
+            message_status = match hovered.or(focused) {
+                Some(Button::Continue) => {
+                    let label = art.label("STT:MPScoreButtonContinue", "Return to the main menu.");
+                    label.to_owned()
+                }
+                Some(Button::Restart) => "Play the same match again.".to_owned(),
+                Some(Button::Quit) => "Leave OpenYR.".to_owned(),
+                _ => super::score::status(art, &s.score, point),
+            };
+            &message_status
+        }
         Page::Confirm(intent) => {
             message_status = crate::menu::confirmation::status(c.face, l, intent, s.message_scroll);
             &message_status
@@ -442,7 +464,7 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
         _ => "Escape returns. Tab selects controls.",
     };
     c.face = c.face.with_max_bitmap_rows((c.height - STATUS_Y) as i32);
-    if saved_list || s.page == Page::Loading {
+    if saved_list || matches!(s.page, Page::Loading | Page::Score) {
         c.face = c.face.for_label(status, STATUS_WIDTH);
     }
     c.text(

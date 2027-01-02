@@ -560,10 +560,20 @@ impl SoundBank {
     }
 
     pub fn menu_theme(&mut self) -> Option<Cue> {
-        let sample = self.themes.section("Intro")?.get("Sound")?.to_string();
+        self.shell_theme("Intro", "MenuTheme")
+    }
+
+    /// The theme after a match, and whether it starts over.
+    pub(super) fn score_theme(&mut self) -> Option<(Cue, bool)> {
+        let repeats = self.themes.section("SCORE")?.get_bool("Repeat") == Some(true);
+        Some((self.shell_theme("SCORE", "ScoreTheme")?, repeats))
+    }
+
+    fn shell_theme(&mut self, section: &str, event: &str) -> Option<Cue> {
+        let sample = self.themes.section(section)?.get("Sound")?.to_string();
         let pcm = self.sample(&sample)?;
         Some(Cue {
-            event: "MenuTheme".into(),
+            event: event.into(),
             sample,
             playback: Playback {
                 playback_rate: pcm.sample_rate,

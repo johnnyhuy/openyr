@@ -346,6 +346,20 @@ impl AudioScene {
         }
     }
 
+    /// The match is over, so its music gives way to the score theme.
+    pub fn score_theme(&mut self, tick: u64) {
+        let Some((mut cue, repeats)) = self.bank.score_theme() else {
+            return;
+        };
+        let selection = self.theme_selection.wrapping_add(1).max(1);
+        // Music without an end mark starts over by itself.
+        cue.playback.music_end = (!repeats).then_some(selection);
+        if self.emit(tick, cue) {
+            self.upcoming_theme = None;
+            self.theme_selection = selection;
+        }
+    }
+
     /// Play the configured sound for an accepted menu button activation.
     pub fn menu_click(&mut self, tick: u64) {
         let event = self

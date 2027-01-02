@@ -3643,7 +3643,7 @@ impl Session {
                 hover: self.sim.uses_hover_rules(),
                 powered: self.sim.uses_powered_units(),
                 vehicle_transports: self.sim.uses_vehicle_transports(),
-                scores: self.sim.tally(OWNER_PLAYER).is_some(),
+                scores: self.sim.tally(PLAYER).is_some(),
                 force_shield: self.sim.force_shield_enabled(),
                 powers: self.sim.power_profile(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
@@ -4012,30 +4012,32 @@ impl Session {
         if self.outcome != Outcome::Ongoing {
             return;
         }
-        let alive = |owner| {
-            self.sim.buildings().iter().any(|b| b.owner == owner)
-                || (!self.match_config.short_game
-                    && (self.sim.has_occupants(owner)
-                        || self.sim.parasite_units().any(|u| u.owner == owner)))
-                || self.sim.units().iter().any(|u| {
-                    u.owner == owner
-                        && u.hp > 0
-                        && (!self.match_config.short_game
-                            || self.kinds.get(usize::from(u.kind)).is_some_and(|kind| {
-                                [Side::Allied, Side::Soviet, Side::Yuri]
-                                    .iter()
-                                    .any(|side| kind == side.force()[0])
-                            }))
-                })
-        };
-        let player_alive = alive(PLAYER);
-        let enemy_alive =
-            alive(ENEMY) || (self.match_config.second_computer.is_some() && alive(SECOND_COMPUTER));
+        let player_alive = self.is_alive(PLAYER);
+        let enemy_alive = self.is_alive(ENEMY)
+            || (self.match_config.second_computer.is_some() && self.is_alive(SECOND_COMPUTER));
         if !player_alive {
             self.outcome = Outcome::Lost;
         } else if self.had_enemy && !enemy_alive {
             self.outcome = Outcome::Won;
         }
+    }
+
+    /// Whether this side still has what keeps it in the match.
+    pub(crate) fn is_alive(&self, owner: u8) -> bool {
+        self.sim.buildings().iter().any(|b| b.owner == owner)
+            || (!self.match_config.short_game
+                && (self.sim.has_occupants(owner)
+                    || self.sim.parasite_units().any(|u| u.owner == owner)))
+            || self.sim.units().iter().any(|u| {
+                u.owner == owner
+                    && u.hp > 0
+                    && (!self.match_config.short_game
+                        || self.kinds.get(usize::from(u.kind)).is_some_and(|kind| {
+                            [Side::Allied, Side::Soviet, Side::Yuri]
+                                .iter()
+                                .any(|side| kind == side.force()[0])
+                        }))
+            })
     }
 
     pub(crate) fn update_bunker_walls(&mut self, first_event: usize) {
@@ -5651,6 +5653,29 @@ pub(crate) mod save_tests {
             crate::snapshot::restore(&mut restored, &saved).unwrap();
             assert_eq!(restored.sim.uses_vehicle_transports(), current);
             assert_eq!(restored.restart_mode().vehicle_transports, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn restarting_keeps_the_counts_or_their_absence() {
+        assert!(SetupMode::from(MatchRules::Current).scores);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse("[InfantryTypes]\n0=E1\n[E1]\nCost=200\n"),
+            &Default::default(),
+        );
+        let mut session = fresh("E1", 900, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session.sim.configure_scores(&["E1".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("E1", 900, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.tally(PLAYER).is_some(), current);
+            assert_eq!(restored.restart_mode().scores, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }

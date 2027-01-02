@@ -1287,7 +1287,7 @@ fn selected_speed_keeps_the_window_clock_exact_and_bounds_long_stalls() {
         assert_eq!(reference.outcome, Outcome::Lost);
         app.pending = decisive;
         assert!(app.advance_clock(app.last_tick + Duration::from_secs(60)));
-        assert_eq!(app.menu.page, Page::Result(false));
+        assert_eq!(app.menu.page, Page::Score);
         assert_synced(&app, &reference);
         assert!(!app.advance_clock(app.last_tick + Duration::from_secs(60)));
         assert_synced(&app, &reference);

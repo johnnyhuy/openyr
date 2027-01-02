@@ -184,6 +184,11 @@ fn scene(size: (u32, u32)) -> (App, u32, u32) {
     (app, own, enemy)
 }
 
+/// A match with a base on each side.
+pub(crate) fn authored_match() -> Session {
+    session_with_map_objects("[Waypoints]\n0=8008\n1=24024\n")
+}
+
 pub(crate) fn radar_order_scene() -> App {
     let (mut app, _, second) = scene((WIN_W, WIN_H));
     app.session

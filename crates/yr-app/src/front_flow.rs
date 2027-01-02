@@ -4,7 +4,7 @@ pub(super) mod chooser;
 impl App {
     pub(super) fn poll_front_presentation(&mut self) {
         self.poll_map_chooser();
-        if !self.menu.front {
+        if !self.menu.front && self.menu.page != Page::Score {
             return;
         }
         let phase = (self.front_epoch.elapsed().as_nanos() * 15 / 1_000_000_000) as u64;

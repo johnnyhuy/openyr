@@ -7,6 +7,7 @@ use yr_app::menu::Button;
 mod match_result;
 mod named_load;
 mod quickload;
+mod score_screen;
 
 const SCRATCH_ATTEMPTS: usize = 32;
 

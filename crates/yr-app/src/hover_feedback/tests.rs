@@ -424,4 +424,4 @@ fn proof(app: &mut App, size: (u32, u32), name: &str) {
 }
 
 mod ownership;
-pub(crate) use ownership::radar_order_scene;
+pub(crate) use ownership::{authored_match, radar_order_scene};

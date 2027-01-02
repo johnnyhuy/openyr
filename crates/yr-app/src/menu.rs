@@ -35,8 +35,13 @@ pub enum Page {
     Abort,
     Confirm(Intent),
     Loading,
+    /// A match that kept no counts ends on a card.
     Result(bool),
-    Message { text: String, back: Box<Page> },
+    Score,
+    Message {
+        text: String,
+        back: Box<Page>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,6 +115,7 @@ pub enum Button {
     Back,
     Quit,
     Restart,
+    Continue,
     Mute,
     ZoomOut,
     ZoomIn,
@@ -255,6 +261,7 @@ pub struct State {
     pub setup: setup::Setup,
     pub heading_refreshed: bool,
     pub loading: LoadStatus,
+    pub score: crate::frontend::score::Screen,
 }
 
 impl Default for State {
@@ -290,6 +297,7 @@ impl Default for State {
             setup: Default::default(),
             heading_refreshed: false,
             loading: LoadStatus::default(),
+            score: Default::default(),
         }
     }
 }
@@ -322,8 +330,10 @@ impl State {
         self.wheel_remainder = 0.0;
         self.focus = 0;
         self.keyboard_focus = false;
-        if self.page == Page::SinglePlayer {
-            self.focus = 1;
+        match self.page {
+            Page::SinglePlayer => self.focus = 1,
+            Page::Score => self.focus = 2,
+            _ => {}
         }
         self.pressed = None;
         self.activation = None;
@@ -457,6 +467,7 @@ impl State {
                 (Resume, true),
             ],
             Page::Result(_) => vec![(Restart, true), (MainMenu, true), (Quit, true)],
+            Page::Score => vec![(Restart, true), (Quit, true), (Continue, true)],
             Page::Confirm(_) => vec![(Accept, true), (Decline, true)],
             Page::Loading => vec![(Back, true)],
             Page::Message { .. } => vec![(Back, true)],
@@ -688,7 +699,7 @@ impl State {
                 Effect::None
             }
             (Page::Controls, Folder) => Effect::ChooseFolder,
-            (Page::Abort | Page::Result(_), MainMenu) => Effect::MainMenu,
+            (Page::Abort | Page::Result(_), MainMenu) | (Page::Score, Continue) => Effect::MainMenu,
             (Page::Pause, Controls) => {
                 self.set(Page::Controls);
                 Effect::None
@@ -711,8 +722,8 @@ impl State {
             (Page::Controls, ZoomIn) => Effect::Zoom(25),
             (Page::Controls, EdgeScroll) => Effect::EdgeScroll,
             (Page::Controls, NextTrack) => Effect::NextTrack,
-            (Page::Abort | Page::Result(_), Quit) => Effect::Quit,
-            (Page::Abort | Page::Result(_), Restart) => Effect::Restart,
+            (Page::Abort | Page::Result(_) | Page::Score, Quit) => Effect::Quit,
+            (Page::Abort | Page::Result(_) | Page::Score, Restart) => Effect::Restart,
             (Page::Pause | Page::Abort, Resume) => {
                 self.set(Page::Closed);
                 Effect::Resume
@@ -760,7 +771,7 @@ impl State {
                 self.awaiting_key = false;
                 Effect::None
             }
-            Page::Closed | Page::Result(_) => Effect::None,
+            Page::Closed | Page::Result(_) | Page::Score => Effect::None,
             Page::Main => self.activate(Button::Quit),
             Page::Exit => self.activate(Button::Decline),
             Page::SinglePlayer => self.activate(Button::MainMenu),
@@ -912,6 +923,7 @@ pub struct Layout {
     pub origin: (f64, f64),
     pub front: bool,
     battle_loading: bool,
+    score: bool,
 }
 impl Layout {
     pub fn new(width: u32, height: u32) -> Self {
@@ -928,6 +940,7 @@ impl Layout {
         Self {
             front: false,
             battle_loading: false,
+            score: false,
             width: w,
             height: h,
             scale,
@@ -939,7 +952,8 @@ impl Layout {
     }
     pub fn for_state(state: &State, width: u32, height: u32) -> Self {
         let battle_loading = state.page == Page::Loading && state.loading.battle;
-        if !state.front && !battle_loading {
+        let score = state.page == Page::Score;
+        if !state.front && !battle_loading && !score {
             return Self::new(width, height);
         }
         let scale = (f64::from(width) / 800.0)
@@ -955,6 +969,7 @@ impl Layout {
             ),
             front: true,
             battle_loading,
+            score,
         }
     }
     pub fn local(self, pos: (f64, f64)) -> Option<(i32, i32)> {
@@ -984,7 +999,12 @@ impl Layout {
                 Button::ResetKeys => return (336, 452, 126, 25),
                 _ => {}
             }
-            let y = if matches!(button, Button::MainMenu | Button::Back | Button::Quit) {
+            let bottom = match button {
+                Button::Quit => !self.score,
+                Button::MainMenu | Button::Back | Button::Continue => true,
+                _ => false,
+            };
+            let y = if bottom {
                 535
             } else if matches!(button, Button::Start | Button::GenerateMap) {
                 241

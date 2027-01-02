@@ -281,7 +281,7 @@ fn late_input_respects_pause_and_result_screens() {
     present(&mut app, t);
     app.session.as_mut().unwrap().outcome = Outcome::Won;
     stop(&mut app, t + Duration::from_millis(80));
-    assert_eq!(app.menu.page, Page::Result(true));
+    assert_eq!(app.menu.page, Page::Score);
     assert!(!app.held_keys.contains(&KeyCode::KeyS));
 }
 
