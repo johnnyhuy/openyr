@@ -3203,6 +3203,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       (#520, #97, #86). Opposing arrows and fresh input after key release
       allow camera navigation, and selected-unit radar orders remain
       available (`docs/formats/radar.md`, `docs/camera-input.md`).
+- [x] Mark base attacks on the radar and revisit them with Space (#1922).
+      The shrinking marker and the recent history use the map-merged rules.
+      Unit and miner alerts and original presentation checks remain open.
+      See [base attack alerts](formats/radar.md#base-attack-alerts-1922).
 - [x] Acknowledge powered-radar orders (#97): move/attack-move requests reuse
       native world-order text and snapped destination markers without changing
       commands, selection, zoom or order-time camera position. Navigation and

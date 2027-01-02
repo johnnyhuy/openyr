@@ -550,3 +550,32 @@ outside the world viewport do not pan the camera. The two-second notice and its
 colors/shape are native policies; original radar acknowledgement timing and
 appearance have not been measured. Headless input now uses the cached actual
 framebuffer size through the same target/navigation helpers as the live window.
+
+## Base attack alerts (#1922)
+
+Damage to a structure owned by the local player records its centre at the
+impact tick. A lethal hit uses the position recorded before removal. The
+marker shrinks towards that point on a powered radar, and Space visits
+the latest alert, then older alerts in turn. The history holds up to 16
+live alerts. A new nearby alert is skipped without extending the old one.
+Navigation works during a radar outage. Alerts are presentation state and
+are cleared on restore. They never change the simulation or saved bytes.
+
+The fourth entry in each six-value `[General]` list is the base-attacked
+event. OpenYR reads `RadarEventSuppressionDistances` in cells, and
+`RadarEventVisibilityDurations` and `RadarEventDurations` in simulation
+ticks. A missing or zero base duration disables the feature.
+`RadarEventMinRadius`, `RadarEventSpeed`, `RadarEventRotationSpeed`,
+`RadarEventColorSpeed`, `RadarCombatFlashTime` and `FlashFrameTime`
+control the marker's size, shrink, turn, brightness and flash. The
+appearance, units used for speeds, circular suppression and navigation
+during an outage are OpenYR choices pending comparison with the original.
+[ModEnc event slots](https://modenc2.markjfox.net/RadarEventSuppressionDistances),
+[visibility](https://modenc2.markjfox.net/RadarEventVisibilityDurations),
+[duration](https://modenc2.markjfox.net/RadarEventDurations),
+[shrink](https://modenc2.markjfox.net/RadarEventSpeed),
+[rotation](https://modenc2.markjfox.net/RadarEventRotationSpeed),
+[brightness](https://modenc2.markjfox.net/RadarEventColorSpeed) and
+[flash interval](https://modenc2.markjfox.net/FlashFrameTime).
+
+Unit and ore miner alerts remain open under #1922.

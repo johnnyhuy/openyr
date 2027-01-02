@@ -3971,7 +3971,8 @@ impl Session {
         self.sample_units();
         self.animations
             .release_guns(&self.sim.events()[first_event..]);
-        self.radar.update(&self.sim, &self.kinds);
+        self.radar
+            .update(&self.sim, &self.kinds, &self.sim.events()[first_event..]);
         if self.outcome != Outcome::Ongoing {
             return;
         }

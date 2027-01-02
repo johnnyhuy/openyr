@@ -714,6 +714,23 @@ impl App {
         self.camera.reset_pan_position(&self.view);
     }
 
+    fn jump_to_base_attack(&mut self) {
+        if self.map.is_none() {
+            return;
+        }
+        let Some(cell) = self
+            .session
+            .as_mut()
+            .filter(|s| s.outcome == yr_app::session::Outcome::Ongoing)
+            .and_then(|s| s.radar.next_base_attack())
+        else {
+            return;
+        };
+        self.cancel_pointer_action();
+        self.radar_pan(cell);
+        self.bound_camera(self.camera_size());
+    }
+
     fn radar_click(&mut self, cell: (f32, f32)) {
         let Some(session) = &self.session else {
             return;

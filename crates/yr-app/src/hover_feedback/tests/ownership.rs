@@ -15,6 +15,7 @@ mod mobile_opening;
 mod mobile_proc;
 mod mobile_status;
 mod primary;
+mod radar_alerts;
 mod roster;
 mod stance;
 mod terrain_shroud;
