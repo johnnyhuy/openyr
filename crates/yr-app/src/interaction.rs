@@ -81,7 +81,9 @@ pub fn draw_feedback(frame: &mut [u8], width: u32, height: u32, session: &Sessio
     canvas.text((12, 12), &fitted, [255, 255, 0, 255], FEEDBACK_CHARS);
 }
 
+mod guard;
 mod projection;
+pub use guard::guard_at;
 pub(crate) use projection::ground_height;
 pub use projection::{air_point, altitude_lift, cell_at, ground_point, ground_slope_tilt};
 

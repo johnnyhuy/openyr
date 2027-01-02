@@ -479,6 +479,7 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
         }
     }
     sim.hash_passing_fire(&mut h);
+    sim.hash_orders(&mut h);
     if let Some(kinds) = &sim.stationary_guards {
         h.write_u64(u64::from_be_bytes(*b"GUARDPOS"));
         h.write_u64(kinds.len() as u64);

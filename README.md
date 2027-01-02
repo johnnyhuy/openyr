@@ -97,7 +97,7 @@ The workspace defaults to `yr-app`. Use `-p mix-dump` for asset inspection or
 | Right-click | Cancel the current mode or selection |
 | Right-drag / arrow keys | Pan the camera |
 | Mouse wheel | Zoom the world; scroll lists/sidebar where applicable |
-| Ctrl+1-9 / 1-9 | Assign / recall a team; Shift+number adds it, double recall centers the camera |
+| Ctrl+1-9, 0 / 1-9, 0 | Assign / recall a team; Shift+number adds it, double recall centers the camera |
 | A, then click / Ctrl+Shift+click | Attack-move |
 | T | Expand selection to visible owned units of matching types |
 | P | Select all living owned units across the battlefield |
@@ -105,6 +105,10 @@ The workspace defaults to `yr-app`. Use `-p mix-dump` for asset inspection or
 | F | Toggle camera follow for a selected owned unit |
 | H | Center the camera on an owned construction yard |
 | S / Ctrl+H | Stop / harvest with eligible selected units |
+| G / Ctrl+Alt+click | Guard where the selected units are / a place, unit or building |
+| X / C | Scatter the selected units / let the infantry cheer |
+| Ctrl+F1-F4 / F1-F4 | Store / show a camera place |
+| Space | Show the latest radar mark, then older ones |
 | D | Deploy selected mobile construction vehicles on clear ground |
 | Q / W / E / R | Structures / defences / infantry / vehicles tab |
 | K / L | Repair / sell mode |

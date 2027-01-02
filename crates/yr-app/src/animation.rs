@@ -267,6 +267,8 @@ pub struct UnitAnimations {
     interval_start: f32,
     has_motion: bool,
     tick: Option<u64>,
+    /// When the player's soldiers began to cheer.
+    cheered: Option<u64>,
 }
 
 /// A display sample. The short line up to the body never enters saved history.
@@ -426,6 +428,7 @@ impl UnitAnimations {
         }
         let consecutive = self.tick.is_some_and(|t| t.checked_add(1) == Some(tick));
         self.tick = Some(tick);
+        self.cheered = sim.cheered();
         self.phase = None;
         self.interval_start = 0.;
         self.has_motion = false;
@@ -671,6 +674,9 @@ impl UnitAnimations {
             moving: state.moving,
             elapsed: tick.saturating_sub(state.changed_at),
             since_shot: state.fired_at.map(|t| tick.saturating_sub(t)),
+            since_cheer: (self.cheered)
+                .filter(|_| state.owner == yr_sim::OWNER_PLAYER)
+                .map(|at| tick.saturating_sub(at)),
         }
     }
 }

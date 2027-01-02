@@ -2767,6 +2767,85 @@ once, and does not get the list on a restart. A list beside an older clock is
 refused, and so is one that differs from the rules in use. What a team chose
 is saved with the vehicle, and absent when there is no such choice.
 
+## Guard, scatter and cheer (#1921)
+
+The manuals of
+[Red Alert 2](https://gamepedia.cursecdn.com/cnc_gamepedia_en/b/b5/Red_Alert_2_-_English.pdf)
+and
+[Yuri's Revenge](https://static.wikia.nocookie.net/cnc_gamepedia_en/images/8/8e/Red_Alert_2_-_Yuri%27s_Revenge_-_English.pdf)
+list three orders on keys. `G` guards the place where the selected units are,
+`X` scatters them so that they avoid being run over, and `C` makes the
+infantry cheer. Ctrl+Alt and a click on a place, a unit or a structure guards
+that. Units on guard attack what comes near and "then return to their
+original position", and other units do not come back.
+
+| Key | What a new match uses it for |
+| --- | --- |
+| `GuardRange` of a type | the area below, and without it the range of the primary weapon |
+| `CanPassiveAquire=no` beside a `GuardRange` | the unit attacks on its own, but only on guard |
+| `GuardAreaTargetingDelay` in `[General]` | ticks from one look for a target to the next |
+| `GuardModeStray` in `[General]` | how far a guarded unit gets before its escort follows |
+| `MaximumCheerRate` in `[General]` | ticks from one cheer to the next |
+| `CheerSound` in `[AudioVisual]` | the sound of a cheer |
+| `PlayerScatter` in `[CombatDamage]` | idle units of the player that are hit step aside |
+
+The area follows the formula that ModEnc gives for
+[`DefaultToGuardArea`](https://modenc2.markjfox.net/DefaultToGuardArea),
+which is 1.1 times the smaller of 16 cells and twice the `GuardRange`. It is
+never smaller than the range of the primary weapon, which ModEnc also names
+as the default of [`GuardRange`](https://modenc2.markjfox.net/GuardRange). A
+type without a primary weapon uses its secondary one.
+[SRN's guide](https://gamefaqs.gamespot.com/pc/476890-command-and-conquer-red-alert-2-yuris-revenge/faqs/14539)
+says that an Engineer on guard looks five cells further than its four cells of
+sight, and nine is its `GuardRange`, so that is its area. The installed
+readme, section 3.1, says what an Engineer does there. It repairs "player
+owned structures that are damaged into the red" and captures "nearby enemy
+buildings". It names no neutral ones, so a guard leaves those alone although
+an order can capture them. Another order ends the guard, and so does Stop. An
+order that is refused leaves it on.
+
+What the sources leave open are choices, and nothing here has been compared
+with the original game.
+
+- A guard takes a target while it is inside its area itself. One that is sent
+  to a far place goes there first. It gives a target up that is outside the
+  area and out of its weapon's range. Something that it cannot reach, or that
+  the player cannot see, it does not go for.
+- It looks for a target every `GuardAreaTargetingDelay` ticks and at no other
+  time. [ModEnc](https://modenc2.markjfox.net/GuardAreaTargetingDelay) says
+  that the key controls "targeting rates in frames, when engaged in guard
+  mode". An idle unit looks on every tick, so it can be faster with something
+  that comes into range. A wall hides what is out of range.
+- It goes back when it has nothing left to do. Somebody pushed more than three
+  cells from the place goes back as well.
+- An escort stays within `GuardModeStray` of what it guards. The distance to a
+  building counts from the nearest cell of it. When the unit or the building
+  is lost or changes sides, the escort guards the place where it stands then.
+- Ctrl+Alt on an enemy or on something neutral guards the ground there.
+- Each Engineer picks another building. A Repair IFV repairs damaged vehicles
+  in its area and leaves buildings alone.
+- Ships guard like vehicles. Transports and units without a weapon escort and
+  hold a place. Miners, slaves, aircraft, and units that are deployed, in a
+  bunker, on a dock, unloading or switched off refuse the order. Computer
+  players do not use it.
+- A scattered unit steps to a free cell beside its own, starting from a random
+  one of the eight. It stays where it is when none is free. Any soldier or
+  vehicle that is free to move does this. A miner steps off its ore and then
+  goes to the nearest ore. One on its way to ore or to a refinery drives on,
+  and one at a refinery stays. `Scatter=no` in the installed `[Harvest]` is
+  about threats, as
+  [ModEnc](https://modenc2.markjfox.net/Scatter) says, so it keeps a miner at
+  work only when `PlayerScatter` would move it.
+- A cheer needs one living soldier on foot. Every soldier that stands idle
+  acts it out, and one that moves, fires or is deployed does not. The limit
+  counts for the player and not for each soldier.
+
+A new match keeps the areas, the limits, who is on guard and the time of the
+last cheer, as [the save format](save.md) describes. An older match keeps its
+bytes and hash, answers the three keys with a notice, and does not get the
+orders on a restart. `VeteranAbilities` with `SCATTER` and the scattering of
+computer players are still missing.
+
 ## Unreachable route checks (#1828)
 
 OpenYR caches derived connected-component labels on `TerrainGrid` so a unit

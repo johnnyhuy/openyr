@@ -13,9 +13,11 @@ pub mod ai;
 mod base_defence;
 mod gattling;
 mod missile;
+mod radar_events;
 pub use base_defence::{BaseDefences, SideDefences};
 pub use gattling::{Gattling, GattlingStage};
 pub use missile::Missile;
+pub use radar_events::{OrderRules, RadarEventKind, RadarEvents};
 pub mod value;
 
 use std::collections::{BTreeMap, HashMap};
@@ -972,6 +974,8 @@ pub struct Globals {
     /// `[General] NormalTargetingDelay`: frames between two looks around for
     /// a target.
     pub normal_targeting_delay: Option<i64>,
+    pub orders: OrderRules,
+    pub radar_events: RadarEvents,
     /// `[General] CloakDelay`: game minutes a cloaked thing stays out once
     /// it has come out.
     pub cloak_delay: Option<Decimal>,
@@ -2174,6 +2178,7 @@ fn load_globals(rules: &IniFile) -> Globals {
     let int = |s: Option<&IniSection>, k: &str| s.and_then(|x| x.get_i64(k));
     let boolean = |s: Option<&IniSection>, k: &str| s.and_then(|x| x.get_bool(k));
     let ints = |s, k: &str| list(s, k).iter().map_while(|v| v.parse().ok()).collect();
+    let (radar_events, orders) = radar_events::load(rules);
     Globals {
         land: LandRules::load(rules),
         occupy_damage_multiplier: dec(c, "OccupyDamageMultiplier"),
@@ -2203,6 +2208,8 @@ fn load_globals(rules: &IniFile) -> Globals {
         repair_percent: dec(g, "RepairPercent"),
         repair_rate: dec(g, "RepairRate"),
         normal_targeting_delay: int(g, "NormalTargetingDelay"),
+        orders,
+        radar_events,
         cloak_delay: dec(g, "CloakDelay"),
         cloaking_stages: int(g, "CloakingStages"),
         unload_rate: dec(rules.section("Unload"), "Rate"),

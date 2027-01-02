@@ -140,6 +140,7 @@ impl Sim {
         setup.attack_move_ranges = None;
         setup.stationary_guards = None;
         setup.passing_fire = None;
+        setup.orders = None;
         setup.hover = Default::default();
         setup.powered = Default::default();
         for unit in &mut setup.units {
@@ -761,6 +762,7 @@ impl Sim {
             "legacy match has stationary guards",
         )?;
         self.validate_passing_fire()?;
+        self.validate_orders()?;
         self.bursts.validate()?;
         self.blasts.validate(&self.veterancy)?;
         self.target_rules.validate()?;

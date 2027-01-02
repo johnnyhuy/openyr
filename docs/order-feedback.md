@@ -38,6 +38,12 @@ not submit these orders. Deliberate presses cancel pending pointer gestures
 and placement/service/attack-move modes, preventing a stale mouse release from
 issuing an additional order.
 
+G, X and C send Guard, Scatter and Cheer under the same conditions, and
+Ctrl+Alt with a click guards what is under the pointer. See
+[the orders](formats/rules.md#guard-scatter-and-cheer-1921). G stays with
+Attack Move for a player who has put that on it in the key settings, which
+list no other command.
+
 Notices last two seconds of monotonic presentation time. The latest tactical
 order replaces the previous one. Selection, team shortcuts, right-click
 cancellation, Escape, service/sidebar/radar actions, focus loss, window resize

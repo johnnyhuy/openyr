@@ -533,6 +533,50 @@ were used. Original transition cadence, exact minimap colors/scale,
 visibility and input behavior still require oracle observations under #86.
 
 
+## Attack and news marks (#1922)
+
+An attack on something of the player's leaves a rectangle on the radar that
+turns and closes in on the place. Space takes the camera to the latest of
+them and, pressed again, to the one before it. `[General]` of the installed
+rules sets the pace, and the
+[ModEnc pages](https://modenc2.markjfox.net/RadarEventSuppressionDistances)
+of the keys describe them. The lists have a number for combat, news, a drop
+zone, the base, a miner and a sensed unit, in this order.
+
+| Key | Use |
+| --- | --- |
+| `RadarEventSuppressionDistances` | cells around a mark in which its kind gets no second one |
+| `RadarEventDurations` | ticks for which a mark lasts, for Space and for its neighbors |
+| `RadarEventVisibilityDurations` | ticks for which its rectangle shows |
+| `RadarEventMinRadius` | the smallest rectangle, in pixels |
+| `RadarEventSpeed`, `RadarEventRotationSpeed` | pixels and radians a tick |
+| `RadarEventColorSpeed` | change of its brightness a tick |
+| `RadarCombatFlashTime`, `FlashFrameTime` | how long an attacked blip flashes, and ticks between changes |
+
+Attacks are red and news is yellow. A
+[map tutorial](https://ra2map.com/posts/mission-tips) gives these colors for
+the radar events of the map actions. News are a new unit, a captured building
+and a repaired vehicle. The marks appear on the ticks on which the announcer
+speaks of the same things. A kind without a duration leaves no marks. ModEnc
+has further events for a unit that is produced or repaired and for a captured
+building, and notes that they "appear not to generate a radar event". OpenYR
+shows them as news. Only the player's own losses count, and nothing of
+it goes into the match, its hash or its saves.
+
+These are choices, and none has been compared with the original game.
+
+- Space goes through the marks that still last, at most eight, and starts
+  again after them. SRN's guide speaks of the last eight events and sets no
+  time. It works without a radar as well.
+- A rectangle starts at half the longer side of the radar and its brightness
+  changes between half and full.
+- A blip flashes red, and another hit does not start the flash again while it
+  lasts.
+- Loading a match clears the marks.
+
+A drop zone and a sensed unit have numbers in the rules, and no mark yet. A
+miner that a single hit destroys is marked as combat.
+
 ## Native order acknowledgements
 
 Powered radar orders now reuse the world-order feedback text and destination

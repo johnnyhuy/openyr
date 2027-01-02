@@ -131,13 +131,14 @@ fn centering_requires_two_deliberate_same_team_recalls_within_the_native_window(
         KeyCode::Digit7,
         KeyCode::Digit8,
         KeyCode::Digit9,
+        KeyCode::Digit0,
     ]
     .into_iter()
-    .zip(0..9)
+    .zip(0..10)
     {
         assert_eq!(slot(key), Some(index));
     }
-    assert_eq!(slot(KeyCode::Digit0), None);
+    assert_eq!(slot(KeyCode::KeyA), None);
 }
 
 #[test]

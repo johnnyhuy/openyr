@@ -381,6 +381,11 @@ impl AudioScene {
         self.audio_visual_effect(tick, "StopSound");
     }
 
+    /// `key` names the sound in `[AudioVisual]`, such as `GuardSound`.
+    pub fn keyboard_order(&mut self, tick: u64, key: &str) {
+        self.audio_visual_effect(tick, key);
+    }
+
     fn effect(&mut self, tick: u64, name: &str) {
         self.spatial_effect(tick, name, 0.0);
     }
@@ -795,9 +800,10 @@ impl AudioScene {
                     Some((id, &["VoiceCapture", "VoiceEnter", "VoiceMove"][..]))
                 }
                 Command::Board { id, .. } => Some((id, &["VoiceEnter", "VoiceMove"][..])),
-                Command::Move { id, .. } | Command::RepairVehicle { id, .. } => {
-                    Some((id, &["VoiceMove"][..]))
-                }
+                // G and X have a sound of their own. A click is an order to go.
+                Command::Move { id, .. }
+                | Command::RepairVehicle { id, .. }
+                | Command::Guard { id, post: Some(_) } => Some((id, &["VoiceMove"][..])),
                 Command::Harvest { id } | Command::HarvestAt { id, .. } => {
                     Some((id, &["VoiceHarvest", "VoiceMove"][..]))
                 }
@@ -1026,6 +1032,7 @@ impl AudioScene {
                 }
                 Event::ProductionHeld => self.event(tick, "EVA_OnHold", Bus::Eva, 0),
                 Event::ProductionCancelled { .. } => self.event(tick, "EVA_Canceled", Bus::Eva, 0),
+                Event::Cheered => self.audio_visual_effect(tick, "CheerSound"),
                 Event::BuildingCaptured { kind, .. } => {
                     let name = session
                         .kinds

@@ -16,6 +16,7 @@ mod all_selection;
 mod base_navigation;
 #[cfg(test)]
 mod beam_tests;
+mod bookmarks;
 mod camera;
 #[cfg(test)]
 mod combat_depth_tests;
@@ -145,6 +146,7 @@ struct App {
     selected: BTreeSet<u32>,
     limboed: yr_app::limbo::Limboed,
     groups: control_groups::ControlGroups,
+    bookmarks: bookmarks::Bookmarks,
     /// Last deliberate T press: time, represented types and resulting selection.
     type_press: Option<(Instant, BTreeSet<u16>, BTreeSet<u32>)>,
     order_feedback: order_feedback::Feedback,
@@ -323,9 +325,25 @@ impl App {
         self.attack_move || (self.control && self.shift)
     }
 
+    fn guard_requested(&self) -> bool {
+        self.control
+            && self.alt_key
+            && !self.shift
+            && !self.attack_move
+            && self.service_mode == ServiceMode::None
+    }
+
     fn world_action(&self, pos: (f64, f64)) -> Option<yr_app::interaction::Action> {
         let session = self.session.as_ref()?;
         let hit = self.order_point(pos)?;
+        if self.guard_requested() {
+            return Some(yr_app::interaction::guard_at(
+                session,
+                self.object_hits.borrow().positions(self, session),
+                &self.selected,
+                hit,
+            ));
+        }
         let mut action = yr_app::interaction::at_frame_with_force_fire(
             session,
             self.object_hits.borrow().positions(self, session),
@@ -3200,6 +3218,7 @@ fn new_app(gamedir: String, map_name: String, scale: u32) -> App {
         selected: BTreeSet::new(),
         limboed: Default::default(),
         groups: Default::default(),
+        bookmarks: Default::default(),
         type_press: None,
         order_feedback: Default::default(),
         bomb_click: None,

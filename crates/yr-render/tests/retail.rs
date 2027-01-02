@@ -235,6 +235,7 @@ fn infantry_animation_matches_retail_sequence_canvases() {
                             moving: true,
                             elapsed: phase * 6,
                             since_shot: None,
+                            since_cheer: None,
                         },
                         8 + direction * 6 + (phase % 6) as usize,
                     ),
@@ -245,6 +246,7 @@ fn infantry_animation_matches_retail_sequence_canvases() {
                             moving: false,
                             elapsed: 0,
                             since_shot: Some(phase * 3),
+                            since_cheer: None,
                         },
                         if phase < 6 {
                             fire_start + direction * 6 + phase as usize
@@ -259,6 +261,7 @@ fn infantry_animation_matches_retail_sequence_canvases() {
                             moving: false,
                             elapsed: 180 + phase,
                             since_shot: None,
+                            since_cheer: None,
                         },
                         56 + phase as usize,
                     ),

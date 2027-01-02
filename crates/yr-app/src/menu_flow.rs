@@ -966,6 +966,7 @@ impl App {
                 self.install_session(*session);
                 self.selected.clear();
                 self.groups = Default::default();
+                self.bookmarks = Default::default();
                 self.type_press = None;
                 self.order_feedback.clear();
                 self.pending.clear();

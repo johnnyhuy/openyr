@@ -40,6 +40,8 @@ pub struct InfantryAnimation {
     pub elapsed: u64,
     /// Ticks since the most recent shot, if one has been observed.
     pub since_shot: Option<u64>,
+    /// Ticks since this soldier was called on to cheer.
+    pub since_cheer: Option<u64>,
 }
 
 /// Ticks a stationary unit stands before the next idle gesture.
@@ -58,7 +60,9 @@ fn sequence_delay(name: &str) -> u64 {
     match name {
         "Deploy" | "Undeploy" | "DeployedFire" => 1,
         "Walk" => 6,
-        "FireUp" | "Idle2" | "Die1" => 3,
+        // No delay of `Cheer` has been read yet, so it goes at the pace of
+        // the slower idle gesture.
+        "FireUp" | "Idle2" | "Die1" | "Cheer" => 3,
         "Down" | "Crawl" | "Up" | "FireProne" | "Idle1" | "Die2" => 1,
         _ => 0,
     }
@@ -124,6 +128,7 @@ pub(crate) struct InfantrySequences {
     deployed_fire: Option<Sequence>,
     pack: Option<Sequence>,
     idle: [Option<Sequence>; 2],
+    cheer: Option<Sequence>,
     death: [Option<Sequence>; 2],
 }
 
@@ -154,6 +159,11 @@ impl InfantrySequences {
             .filter(|age| self.fire.is_some_and(|s| *age < s.duration()))
         {
             (self.fire, age)
+        } else if let Some(age) = animation
+            .since_cheer
+            .filter(|age| self.cheer.is_some_and(|s| *age < s.duration()))
+        {
+            (self.cheer, age)
         } else {
             // Play the two non-directional idle gestures occasionally,
             // returning to the current facing between gestures.
@@ -218,6 +228,7 @@ pub(crate) fn load_infantry_sequences(
                 deployed_fire: read("DeployedFire"),
                 pack: read("Undeploy"),
                 idle: [read("Idle1"), read("Idle2")],
+                cheer: read("Cheer"),
                 death: [read("Die1"), read("Die2")],
             },
         );
@@ -2268,6 +2279,7 @@ mod tests {
             moving: true,
             elapsed: 123,
             since_shot: Some(0),
+            since_cheer: None,
         };
         assert_eq!(
             signature(bank.get_animated_at("SHAD", 0, remap, moving, 2).unwrap()),
@@ -2335,6 +2347,7 @@ mod tests {
                 Sequence::parse("56,15,0,S", sequence_delay("Idle1")),
                 Sequence::parse("71,15,0,E", sequence_delay("Idle2")),
             ],
+            cheer: Sequence::parse("364,8,0,E", sequence_delay("Cheer")),
             death: [
                 Sequence::parse("134,15,0", sequence_delay("Die1")),
                 Sequence::parse("149,15,0", sequence_delay("Die2")),
@@ -2354,6 +2367,7 @@ mod tests {
                     moving: true,
                     elapsed: phase * sequence_delay("Walk"),
                     since_shot: Some(0),
+                    since_cheer: None,
                 };
                 assert_eq!(s.frame(octant, animation), 8 + facing * 6 + phase as usize);
                 let animation = InfantryAnimation {
@@ -2361,6 +2375,7 @@ mod tests {
                     moving: false,
                     elapsed: 0,
                     since_shot: Some(phase * sequence_delay("FireUp")),
+                    since_cheer: None,
                 };
                 assert_eq!(
                     s.frame(octant, animation),
@@ -2412,6 +2427,31 @@ mod tests {
         }
     }
 
+    /// A cheer is played once. Moving and firing come before it, and it comes
+    /// before the idle gestures.
+    #[test]
+    fn a_soldier_cheers_once_when_it_has_nothing_else_to_do() {
+        let s = sequences();
+        let at = |age, moving, since_shot| {
+            s.frame(
+                2,
+                InfantryAnimation {
+                    moving,
+                    elapsed: 2 * IDLE_WAIT_TICKS,
+                    since_shot,
+                    since_cheer: Some(age),
+                    ..Default::default()
+                },
+            )
+        };
+        let shown: Vec<_> = (0..24).map(|age| at(age, false, None)).collect();
+        let expected: Vec<_> = (0..24).map(|age| 364 + age / 3).collect();
+        assert_eq!(shown, expected);
+        assert_eq!(at(24, false, None), 56, "the idle gesture goes on");
+        assert!((8..56).contains(&at(0, true, None)));
+        assert!((164..212).contains(&at(0, false, Some(0))));
+    }
+
     #[test]
     fn hostile_sequences_fall_back_without_addressing_shadows() {
         for value in ["0,0,0", "-1,6,6", "8,no,6", "8,6", "8,6,-1"] {
@@ -2436,7 +2476,8 @@ mod tests {
                             stance: None,
                             moving: true,
                             elapsed: u64::MAX,
-                            since_shot: None
+                            since_shot: None,
+                            since_cheer: None,
                         }
                     ),
                     ready,
@@ -2463,6 +2504,7 @@ mod tests {
                 moving: true,
                 elapsed: u64::MAX,
                 since_shot: None,
+                since_cheer: None,
             },
         );
         assert!(

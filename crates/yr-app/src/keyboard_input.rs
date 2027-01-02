@@ -244,6 +244,8 @@ impl App {
             || self.next_unit_key(code, repeat, now)
             || self.follow_key(code, repeat, now)
             || self.base_key(code, repeat, now)
+            || self.bookmark_key(code, repeat, now)
+            || self.radar_mark_key(code, repeat, now)
             || self.sidebar_key(code, repeat)
             || self.unit_order_key(code, state, repeat, now)
         {

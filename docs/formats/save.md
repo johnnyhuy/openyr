@@ -217,6 +217,19 @@ on guard. Both fields affect the state hash and are omitted from the
 historical setup fingerprint. Earlier saves omit both fields and keep
 their pursuit behavior on load and restart.
 
+New matches save the orders from the keyboard in `orders` (#1921). It holds
+the guard area of each kind in leptons, the kinds that attack on guard only,
+and the delays and limits from the rules. `guards` has an entry for each unit
+on guard with its side and a place or the id of what it guards. `cheered` is
+the tick of the last cheer. Both are left out when there are none. A save is
+refused when a guard is missing, dead, deployed or in the air, or guards
+itself, a place outside the map, or something that is gone or on another
+side. It is also refused when it names a kind that the match does not have, or
+one that attacks on guard only and has no area. The table has its own
+state hash tag and stays outside the historical setup fingerprint. Earlier
+saves omit it and refuse the orders after load or restart. Camera bookmarks
+and the marks on the radar are not part of a save.
+
 A miner can also carry a pending waypoint while travelling (#1587).
 The route must end at the current target. An outbound route ends at
 the chosen deposit. A returning miner carries cargo and heads to a
