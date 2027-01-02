@@ -94,13 +94,15 @@ receive modal input. Left press/release must hit the same enabled control;
 focus loss clears the pending press. Tab selects controls. On Load, arrows
 select slots and scroll the list. Save accepts a bounded filename component.
 Right-click and Escape return, decline a confirmation or resume as appropriate.
-Won/Lost screens offer Restart, Main Menu and Quit.
+A match that kept counts ends on the
+[score screen](front-menu.md#screen-after-a-match-1923). An older one ends on a
+Won or Lost card with Restart, Main Menu and Quit.
 
 Visible menus stop sim ticks. Every transition clears elapsed-time accumulation;
 resuming starts a fresh clock without replaying paused wall time. Drawing does
 not mutate the simulation. Music may continue while the match is paused.
 
-The native window opens Won or Lost at the first decisive tick (#553).
+The native window opens the result at the first decisive tick (#553).
 A delayed redraw discards any remaining accumulated time as soon as that tick
 finishes. Loading a save with a recorded outcome opens the result before the
 window advances it. An ongoing match still catches up normally. Headless

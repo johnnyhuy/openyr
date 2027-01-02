@@ -2524,6 +2524,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       A captured depot takes the vehicle on its dock along, and depots and the
       outpost take rally points. Computers using depots and original-game
       comparisons remain open.
+- [x] Show a score screen after a match (#1923). New matches count what each
+      side builds, loses, destroys, earns and spends, and end on a screen with
+      a row for each player, the installed art, words and music. Older matches
+      keep the result card. See [match score](formats/rules.md#match-score-1923)
+      and [the screen](formats/front-menu.md#screen-after-a-match-1923).
+      Original-game comparisons remain open.
 - [ ] Let Tanya and the SEAL mine vehicles and ships (#1880), blow up
       bridges through their huts (#1882) and let computers use charges and
       bombs (#1889).

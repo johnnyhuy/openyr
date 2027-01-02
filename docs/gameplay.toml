@@ -9910,3 +9910,165 @@ evidence = "docs/formats/rules.md"
 groups = ["movement", "save-load"]
 target = "yr-app --bin openyr"
 test = "retail_water_map_ai_runs_cleanly_with_hover_transports_in_roster"
+
+[[scenario]]
+scope = "Only what a factory or construction yard finished counts as built, for the player and the computer"
+state = "implemented"
+issue = 1923
+evidence = "docs/formats/rules.md"
+groups = ["combat", "determinism"]
+target = "yr-sim --lib"
+test = "only_what_a_factory_or_yard_finished_was_built"
+
+[[scenario]]
+scope = "A destroyed unit or building is a loss for its side and a kill worth its Cost for the other"
+state = "implemented"
+issue = 1923
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_victim_is_a_loss_for_one_side_and_a_kill_worth_its_price_for_the_other"
+
+[[scenario]]
+scope = "Insignificant and DontScore kinds never score, and neutral objects count for their killer only"
+state = "implemented"
+issue = 1923
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "rules_decide_what_scores_and_neutral_objects_count_for_their_killer_only"
+
+[[scenario]]
+scope = "A shell in the air scores for the side of a gun that was destroyed or ground up, across a save on any tick"
+state = "implemented"
+issue = 1923
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_shell_still_scores_for_a_gun_that_is_gone"
+
+[[scenario]]
+scope = "Passengers and parasites that die inside something are losses for their own side, and survivors are not"
+state = "implemented"
+issue = 1923
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "whoever_dies_inside_is_lost_too"
+
+[[scenario]]
+scope = "Sold, ground up, deployed and packed objects are neither lost nor built"
+state = "implemented"
+issue = 1923
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "sold_ground_and_deployed_objects_are_neither_lost_nor_built"
+
+[[scenario]]
+scope = "A captured building is a loss for its owner and a kill for the taker"
+state = "implemented"
+issue = 1923
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_captured_building_is_lost_to_its_owner_and_scored_by_the_taker"
+
+[[scenario]]
+scope = "A plane that is shot down counts once when it hits the ground, also when its killer is gone"
+state = "implemented"
+issue = 1923
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_plane_counts_once_when_it_hits_the_ground"
+
+[[scenario]]
+scope = "Income minus spending explains the balance through production, refunds and repairs"
+state = "implemented"
+issue = 1923
+evidence = "docs/formats/rules.md"
+groups = ["determinism"]
+target = "yr-sim --lib"
+test = "money_in_and_out_explains_the_balance"
+
+[[scenario]]
+scope = "Every count is in the state hash of a new match"
+state = "implemented"
+issue = 1923
+evidence = "docs/formats/save.md"
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "every_count_is_in_the_hash"
+
+[[scenario]]
+scope = "A match without the score table keeps its bytes, hash and setup fingerprint"
+state = "implemented"
+issue = 1923
+evidence = "docs/formats/save.md"
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_match_without_the_table_keeps_its_bytes_and_counts_nothing"
+
+[[scenario]]
+scope = "A save with an impossible score table is refused"
+state = "implemented"
+issue = 1923
+evidence = "docs/formats/save.md"
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_save_with_an_impossible_table_is_refused"
+
+[[scenario]]
+scope = "A restart or reload keeps the counts of a match, or their absence"
+state = "implemented"
+issue = 1923
+evidence = "docs/formats/save.md"
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_the_counts_or_their_absence"
+
+[[scenario]]
+scope = "The score screen gives each player a bar with a flag and numbers in their colour"
+state = "implemented"
+issue = 1923
+evidence = "docs/formats/front-menu.md"
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "each_player_has_a_bar_with_a_flag_and_numbers_in_their_colour"
+
+[[scenario]]
+scope = "The installed score art, words and flags are found for each side"
+state = "implemented"
+issue = 1923
+evidence = "docs/formats/front-menu.md"
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "retail_score_art_and_words_are_found_for_each_side"
+
+[[scenario]]
+scope = "A finished match opens its score, stands still and keeps its bytes"
+state = "implemented"
+issue = 1923
+evidence = "docs/formats/front-menu.md"
+groups = ["rendering", "save-load"]
+target = "yr-app --bin openyr"
+test = "a_finished_match_opens_its_score_and_stands_still"
+
+[[scenario]]
+scope = "A cancelled or failed restart returns to the score"
+state = "implemented"
+issue = 1923
+evidence = "docs/formats/front-menu.md"
+groups = ["save-load"]
+target = "yr-app --bin openyr"
+test = "a_restart_that_is_cancelled_or_fails_returns_to_the_score"
+
+[[scenario]]
+scope = "The score theme replaces the match music and starts over when the rules say so"
+state = "implemented"
+issue = 1923
+evidence = "docs/formats/front-menu.md"
+groups = ["audio"]
+target = "yr-app --bin openyr"
+test = "the_score_theme_takes_over_and_starts_again"
