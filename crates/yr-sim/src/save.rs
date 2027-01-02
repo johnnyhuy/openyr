@@ -100,6 +100,7 @@ impl Sim {
         setup.engineers = Default::default();
         setup.demolitions = Default::default();
         setup.transports = Default::default();
+        setup.vehicle_transports = Default::default();
         setup.open_topped = Default::default();
         setup.bunkers = Default::default();
         setup.launchers = Default::default();
@@ -514,17 +515,34 @@ impl Sim {
                 } else {
                     (x - u.x).raw().unsigned_abs() <= 256 && (0..=256).contains(&(y - u.y).raw())
                 };
+                let vehicle_exit = u.disembarking() && self.uses_vehicle_transports();
                 require(
-                    u.loco == crate::terrain::Loco::Foot
+                    (u.loco == crate::terrain::Loco::Foot
+                        || (vehicle_exit
+                            && matches!(
+                                u.loco,
+                                crate::terrain::Loco::Track | crate::terrain::Loco::Hover
+                            )))
                         && u.speed > crate::Fix::ZERO
-                        && u.role == crate::Role::Combat
+                        && (u.role == crate::Role::Combat
+                            || (vehicle_exit && u.role == crate::Role::Harvester))
                         && u.enslaver.is_none()
                         && nearby
                         && (x, y) != (u.x, u.y)
                         && landings.insert(cell)
                         && self.terrain.as_ref().is_some_and(|g| {
                             (u.disembarking() || g.walks_from_door())
-                                && g.passable(u.loco, cell.0, cell.1)
+                                && g.cell(cell.0, cell.1)
+                                    .is_some_and(|c| c.ground != crate::terrain::Ground::Water)
+                                && g.passable(
+                                    if vehicle_exit {
+                                        self.mover(u)
+                                    } else {
+                                        u.loco.into()
+                                    },
+                                    cell.0,
+                                    cell.1,
+                                )
                         }),
                     "invalid reserved exit",
                 )?;

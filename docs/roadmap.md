@@ -1274,9 +1274,16 @@ Johnny on 2026-10-31.
         `DistributedFire` (#1907) and shooting down missiles (#1868) remain.
         Yards repair ships in new matches. Submarines and Roster 12's Dolphin
         dive out of sight in new matches, sensors find them and the Dolphin's
-        wave hurts what it passes.
-        Remaining ships, transports, spawners, bridges, naval AI, Rocketeers (`JUMPJET`) and other jumpjets remain
-        open.
+        wave hurts what it passes. Roster 14 adds the three amphibious hover
+        transports (`LCRF`, `SAPC`, `YHVR`) with mixed soldier and vehicle
+        boarding by `Size` and `SizeLimit` (capacity 12), beach and land
+        unloading, coming ashore from the water for whoever boards, no
+        unloading on water, the loss of everybody inside over water,
+        stateful passenger rules (harvesters, Battle Fortresses, mind control,
+        deactivated Robot Tanks, Ivan bombs, Terror Drones and pending dock
+        or bunker orders), 12 pips, wakes, voxel shadows, sounds and icons.
+        Remaining ships, spawners, bridges, naval AI (#1873), Rocketeers
+        (`JUMPJET`) and other jumpjets remain open.
 - [x] Let the Spy Satellite, Gap Generator and Psychic Sensor change what
       each side sees (#1848). SpySat reveals present map cells (unaffected
       by power loss, resetting explored memory when the last uplink is lost,

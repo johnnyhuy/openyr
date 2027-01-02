@@ -4592,7 +4592,8 @@ Computers never send a vehicle to a depot (#1889).
 [ModEnc on WeaponsFactory](https://modenc.renegadeprojects.com/WeaponsFactory)
 says most damage to a vehicle on a factory that also repairs passes to
 the building, which is not built for the shipyards. The "insufficient
-funds" line, amphibious transports and aircraft repair are missing too.
+funds" line and aircraft repair are missing too. Amphibious hover transports
+repair at both shipyards and Service Depots since roster 14.
 The closing picture is not restored by loading a save.
 The working loops read `LoopEnd=` as every looping clip does, so the depot
 and outpost loops stop a frame short of their sheets' sequences. Whether
@@ -4607,8 +4608,9 @@ cargo test -p yr-app --bin openyr roster::depots
 
 New matches move a vehicle with `SpeedType=Hover` or the hover `Locomotor=`
 as a hovercraft. That covers the four in the installed rules (`ROBO`, `LCRF`,
-`SAPC`, `YHVR`). Roster 13 offers only `ROBO`, to Allied countries, after the
-Robot Control Center (`GAROBO`). The three transports wait for #1850.
+`SAPC`, `YHVR`). Roster 13 offers `ROBO` to Allied countries after the
+Robot Control Center (`GAROBO`), and roster 14 adds the three amphibious
+transports (#1850).
 
 ### What public sources settle
 
@@ -4678,4 +4680,136 @@ only the drive, tunnel and ship locomotors tilt on slopes.
 ```sh
 cargo test -p yr-sim --lib hover::
 cargo test -p yr-app --bin openyr robot
+```
+
+## Amphibious hover transports (#1850)
+
+Roster 14 appends the three amphibious hover transports after the Robot Tank
+of roster 13: Allied Amphibious Transport (`LCRF`, `GAYARD`, `TechLevel=4`,
+`Cost=900`, `Armor=light`, `Size=16`, `Crusher=no`, `Cameo=LANDICON`),
+Soviet Armored Transport (`SAPC`, `NAYARD`, `Image=TRS`, `TechLevel=2`,
+`Cost=900`, `Armor=heavy`, `Size=15`, `Crusher=yes`, `Cameo=SAPCICON`), and
+Yuri Amphibious Transport (`YHVR`, `YAYARD`, `TechLevel=2`, `Cost=900`,
+`Armor=heavy`, `Size=15`, `Crusher=yes`, `Cameo=YHVRICON`). Earlier rosters
+omit them and keep their slot indices, setup fingerprints, save bytes, hashes
+and behaviour.
+
+### What public sources and installed rules settle
+
+The values come from the installed `RULESMD.INI` and `ARTMD.INI`, and what
+each key does from its ModEnc page.
+
+- [Passengers](https://modenc.renegadeprojects.com/Passengers),
+  [Size](https://modenc.renegadeprojects.com/Size) and
+  [SizeLimit](https://modenc.renegadeprojects.com/SizeLimit): all three
+  hover transports have `Passengers=12` and `SizeLimit=6`, carrying soldiers
+  and tracked or hover vehicles up to total `Size` 12 where each individual
+  passenger has `Size <= SizeLimit`. Their own `Size` is 16 (`LCRF`) or 15
+  (`SAPC`, `YHVR`), so they cannot board each other, and `Naval=yes` ships
+  cannot board them. A vehicle without `Size=` counts as 1.
+- [OpenTopped](https://modenc.renegadeprojects.com/OpenTopped): none of the
+  three hover transports sets `OpenTopped=yes`, so passengers inside cannot
+  fire out. An `OpenTopped=yes` Battle Fortress (`BFRT`, `Size=6`) riding
+  inside a hover transport keeps its soldiers inside silently until it
+  unloads.
+- [PipScale](https://modenc.renegadeprojects.com/PipScale): all three set
+  `PipScale=Passengers`. OpenYR draws 12 pip boxes wrapped onto two rows
+  above the selected health bar, filling each passenger's `Size` in seats.
+  The page gives vehicles other pictures than soldiers, the sixth and fourth
+  frames of `pips2.shp`. OpenYR draws the same box for both.
+- [DeployTime](https://modenc.renegadeprojects.com/DeployTime): the
+  installed rules set `DeployTime=.022` on `LCRF`, `SAPC`, `YHVR`, `FV` and
+  `HTK`, and the page calls it the time a transport needs to let its
+  passengers out. OpenYR parses it and does not use it. It lets one out every
+  15 ticks, which is `[Unload] Rate=.016` and was measured in #1148 and #1149.
+- [ShipSinkingWeight](https://modenc.renegadeprojects.com/ShipSinkingWeight):
+  only types with the Drive or Ship locomotor and a `Weight` above 3 sink. The
+  transports hover and have `Weight=1`, so one that is lost on water blows up.
+- ModEnc lists `NoManualEnter` and `NoManualUnload` as keys of the Ares
+  add-on. The original game does not know them, and OpenYR does not read them.
+- [TooBigToFitUnderBridge](https://modenc.renegadeprojects.com/TooBigToFitUnderBridge):
+  sends a vehicle away that stops under a bridge. All three set it to `true`.
+  OpenYR parses it and does nothing with it, because it does not know where a
+  bridge passes over a cell.
+- [MovementZone](https://modenc.renegadeprojects.com/MovementZone): all
+  three have `MovementZone=Amphibious`, `Naval=yes`, `SpeedType=Hover` and
+  the hover locomotor. They build from their side's shipyard (`Factory::Naval`),
+  respect shipyard rally points on water, cross land, beach and water, leave
+  `WAKE1` wakes over water, render voxel bodies with ground/water shadows,
+  and repair at both shipyards and Service Depots.
+- [EnterTransportSound](https://modenc.renegadeprojects.com/EnterTransportSound)
+  and [LeaveTransportSound](https://modenc.renegadeprojects.com/LeaveTransportSound):
+  all three set `EnterTransport` and `ExitTransport`, alongside their
+  side-specific `VoiceSelect` and `VoiceMove` lines, `MoveSound=LandingCraftMoveStart`,
+  `DieSound=GenVehicleDie`, and `CrushSound=TankCrush` on `SAPC` and `YHVR`.
+
+### Vehicle boarding, unloading and stateful passengers
+
+- Tracked and hover vehicles (`Role::Combat` and `Role::Harvester`) may
+  board any friendly transport whose `SizeLimit` fits their `Size` when
+  vehicle transports are enabled for the match. That includes Terror Drones
+  (`Size=2`, which also fit `HTK` with `SizeLimit=2`), harvesters carrying
+  ore, MCVs, Robot Tanks while active, idle Master Minds, and Battle
+  Fortresses carrying infantry.
+- Transports parked on a `Ground::Beach` shoreline tile accept boarding from
+  adjacent dry land cells without cutting corners across cliffs or walls,
+  and unload vehicles and infantry onto adjacent passable non-water cells.
+- Nobody gets in or out over `Ground::Water`, not even a hovering passenger
+  such as a Robot Tank. A transport that is on water when somebody is ordered
+  aboard comes ashore for them. SRN's guide says of a Chrono Legionnaire that
+  the transport "will move next to the Chrono Legionnaire first". OpenYR sends
+  it to the free land nearest to the passenger that it can reach, at most 8
+  cells away from them, and the order is refused when there is none. The
+  passenger waits at that cell, and another order to the transport calls the
+  boarding off.
+- A transport lost over `Ground::Water` takes everybody inside with it,
+  including soldiers riding inside a carried Battle Fortress. Destruction on
+  land or beach lets surviving vehicles escape onto distinct free non-water
+  neighbour cells and infantry onto remaining slots; any passenger with no
+  free cell dies inside.
+- Units that cannot board are Terror-Drone-infested vehicles, mind-controlled
+  vehicles, active mind controllers (including a Battle Fortress carrying an
+  active mind controller), deployed or packing/deploying units (`stance` or
+  `pending_yard`), deactivated powered vehicles (such as a Robot Tank without
+  a working Robot Control Center), and vehicles currently on a repair dock or
+  inside a Tank Bunker.
+- Ordering a vehicle that is on its way to a repair dock or Tank Bunker to
+  board cancels the old order cleanly. On admission, transient vehicle orders
+  (attack, guard, harvest target, drive/hover motion, turret aim, boarding
+  and unloading state) are cleared while harvester ore (`bails` and `cargo`)
+  and nested passengers stay intact. Incoming weapon, burst and defence
+  targets aimed at the boarded unit are cleared.
+- A vehicle carrying a Crazy Ivan bomb may board; the bomb fuse waits while
+  inside the transport and an overdue bomb detonates once the vehicle
+  unloads.
+- A Grinder pays for the transport and for everybody inside it, also for the
+  soldiers of a Battle Fortress that rides along.
+- SRN's [player guide](https://gamefaqs.gamespot.com/pc/476890-command-and-conquer-red-alert-2-yuris-revenge/faqs/14539)
+  to the original says the same about bombs, infested vehicles, Terror Drones,
+  mind controllers and the units they hold.
+
+### Choices and gaps
+
+- Whether `DeployTime=.022` adds a ramp open/close delay on top of
+  `[Unload] Rate` has not been measured in the original game.
+- Whether a vehicle with a pending dock or bunker visit cancels its order
+  immediately on a board click matches OpenYR's general order-replacement
+  rule; original-game precedence has not been compared.
+- Whether a vehicle unloading from a beach onto land takes a different turn
+  or exit cadence from infantry has not been measured in the original game;
+  OpenYR uses the same reverse-order staggered exit (`[Unload] Rate`) and
+  distinct-cell reservation.
+- The Passengers page says that a transport without the key holds as much as its
+  own `Size`, and its table gives 0 as the default. OpenYR takes such a type
+  for no transport. No installed transport leaves the key out.
+- No source says what becomes of the passengers of a hover transport that is
+  lost on water. OpenYR counts them as lost, as with any place they cannot
+  stand on.
+- Computer players do not build or load amphibious transports yet (#1873).
+- Nothing in this section has been compared with a running copy of the
+  original game.
+
+```sh
+cargo test -p yr-sim --lib transport::
+cargo test -p yr-app --bin openyr roster::transports
 ```

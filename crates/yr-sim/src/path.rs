@@ -150,23 +150,20 @@ pub(crate) fn nearest(
     max_r: i32,
 ) -> Option<(u16, u16)> {
     let mover = mover.into();
-    for r in 0..=max_r {
-        for dy in -r..=r {
-            for dx in -r..=r {
-                if dx.abs() != r && dy.abs() != r {
-                    continue;
-                }
-                let (x, y) = (i32::from(to.0) + dx, i32::from(to.1) + dy);
-                let (Ok(x), Ok(y)) = (u16::try_from(x), u16::try_from(y)) else {
-                    continue;
-                };
-                if grid.passable(mover, x, y) {
-                    return Some((x, y));
-                }
-            }
-        }
-    }
-    None
+    rings(to, max_r).find(|&(x, y)| grid.passable(mover, x, y))
+}
+
+/// The cells around `to`, one square ring after another, in (y, x) order.
+pub(crate) fn rings(to: (u16, u16), max_r: i32) -> impl Iterator<Item = (u16, u16)> {
+    (0..=max_r)
+        .flat_map(|r| (-r..=r).flat_map(move |dy| (-r..=r).map(move |dx| (r, dx, dy))))
+        .filter(|&(r, dx, dy): &(i32, i32, i32)| dx.abs() == r || dy.abs() == r)
+        .filter_map(move |(_, dx, dy)| {
+            Some((
+                u16::try_from(i32::from(to.0) + dx).ok()?,
+                u16::try_from(i32::from(to.1) + dy).ok()?,
+            ))
+        })
 }
 
 /// As [`find_path`], additionally treating `avoid` cells (e.g. cells

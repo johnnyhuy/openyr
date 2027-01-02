@@ -1,8 +1,9 @@
 //! The longer vehicle list of a new match, and the lists older saves keep (#1814).
 use super::*;
 use crate::match_config::{
-    CURRENT_ROSTER, ROSTER_AIRCRAFT, ROSTER_DIVERS, ROSTER_FLEET, ROSTER_FORTRESS, ROSTER_INFANTRY,
-    ROSTER_NAVAL, ROSTER_RADIATION, ROSTER_ROBOT, ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES,
+    CURRENT_ROSTER, ROSTER_AIRCRAFT, ROSTER_DIVERS, ROSTER_FLEET, ROSTER_FORTRESS,
+    ROSTER_HOVER_TRANSPORTS, ROSTER_INFANTRY, ROSTER_NAVAL, ROSTER_RADIATION, ROSTER_ROBOT,
+    ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES,
 };
 use crate::snapshot;
 use yr_formats::IniFile;
@@ -52,7 +53,7 @@ fn ids(slots: &[Buildable]) -> Vec<&str> {
 /// roster-10 Desolator, the roster-11 Fortress and the roster-12 Dolphin.
 fn authored(changes: &str) -> Rules {
     let mut ini = IniFile::parse(
-        "[VehicleTypes]\n0=MTNK\n1=YTNK\n2=TNKD\n3=TTNK\n4=MGTK\n5=AMCV\n6=SMCV\n7=PCV\n8=SREF\n9=PACK\n10=V3\n11=DTRUCK\n12=MIND\n13=DEST\n14=SUB\n15=BSUB\n16=DRON\n17=AEGIS\n18=HYD\n19=DRED\n20=BFRT\n21=DLPH\n22=ROBO\n\
+        "[VehicleTypes]\n0=MTNK\n1=YTNK\n2=TNKD\n3=TTNK\n4=MGTK\n5=AMCV\n6=SMCV\n7=PCV\n8=SREF\n9=PACK\n10=V3\n11=DTRUCK\n12=MIND\n13=DEST\n14=SUB\n15=BSUB\n16=DRON\n17=AEGIS\n18=HYD\n19=DRED\n20=BFRT\n21=DLPH\n22=ROBO\n23=LCRF\n24=SAPC\n25=YHVR\n\
          [InfantryTypes]\n0=ENGINEER\n1=TANY\n2=GHOST\n3=BORIS\n4=VIRUS\n5=TERROR\n6=YURI\n7=IVAN\n8=ADOG\n9=DOG\n10=YADOG\n11=YDOG\n12=DESO\n\
          [AircraftTypes]\n0=ORCA\n1=BEAG\n\
          [BuildingTypes]\n0=GAPOWR\n1=GAYARD\n2=NAYARD\n3=YAYARD\n\
@@ -96,7 +97,10 @@ fn authored(changes: &str) -> Rules {
          [BEAG]\nOwner=Americans,Germans,British,French,Alliance\nRequiredHouses=Alliance\nPrerequisite=RADAR\nTechLevel=3\nCost=1200\n\
          [DESO]\nOwner=Russians,Confederation,Africans,Arabs\nRequiredHouses=Arabs\nPrerequisite=NAHAND,RADAR\nTechLevel=8\nCost=600\n\
          [BFRT]\nOwner=Americans,Germans,British,French,Alliance\nPrerequisite=GAWEAP,GATECH\nTechLevel=10\nCost=2000\n\
-         [ROBO]\nOwner=Americans,Germans,British,French,Alliance\nPrerequisite=GAWEAP,GAROBO\nSpeedType=Hover\nLocomotor={4A582742-9839-11d1-B709-00A024DDAFD1}\nPoweredUnit=yes\nTechLevel=2\nCost=600\n",
+         [ROBO]\nOwner=Americans,Germans,British,French,Alliance\nPrerequisite=GAWEAP,GAROBO\nSpeedType=Hover\nLocomotor={4A582742-9839-11d1-B709-00A024DDAFD1}\nPoweredUnit=yes\nTechLevel=2\nCost=600\n\
+         [LCRF]\nOwner=Americans,Germans,British,French,Alliance\nPrerequisite=GAYARD\nNaval=yes\nSpeedType=Hover\nLocomotor={4A582742-9839-11d1-B709-00A024DDAFD1}\nMovementZone=Amphibious\nPassengers=12\nSizeLimit=6\nSize=16\nTechLevel=4\nCost=900\n\
+         [SAPC]\nOwner=Russians,Confederation,Africans,Arabs\nPrerequisite=NAYARD\nNaval=yes\nSpeedType=Hover\nLocomotor={4A582742-9839-11d1-B709-00A024DDAFD1}\nMovementZone=Amphibious\nPassengers=12\nSizeLimit=6\nSize=15\nTechLevel=2\nCost=900\n\
+         [YHVR]\nOwner=YuriCountry\nPrerequisite=YAYARD\nNaval=yes\nSpeedType=Hover\nLocomotor={4A582742-9839-11d1-B709-00A024DDAFD1}\nMovementZone=Amphibious\nPassengers=12\nSizeLimit=6\nSize=15\nTechLevel=2\nCost=900\n",
     );
     ini.merge_from(&IniFile::parse(changes));
     Rules::load(
@@ -332,6 +336,23 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
             assert_eq!(
                 (slot.factory, slot.category),
                 (Factory::Vehicle, BuildCategory::Vehicles)
+            );
+        }
+        assert!(ids(&r13)
+            .iter()
+            .all(|id| !ROSTER_HOVER_TRANSPORTS.contains(id)));
+        let r14 = catalog(&fs, &rules, country, 14, &["PACK"]);
+        let transports: &[&str] = match country.side() {
+            Side::Allied => &["LCRF"],
+            Side::Soviet => &["SAPC"],
+            Side::Yuri => &["YHVR"],
+        };
+        assert_eq!(ids(&r14)[..r13.len()], ids(&r13), "{country:?}");
+        assert_eq!(ids(&r14)[r13.len()..], *transports, "{country:?}");
+        for slot in &r14[r13.len()..] {
+            assert_eq!(
+                (slot.factory, slot.category),
+                (Factory::Naval, BuildCategory::Vehicles)
             );
         }
     }
@@ -1149,6 +1170,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             radiation: false,
             hover: false,
             powered: false,
+            vehicle_transports: false,
             force_shield: true,
             powers: Some(true),
             walk_out: true,

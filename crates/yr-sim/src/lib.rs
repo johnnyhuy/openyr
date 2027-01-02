@@ -1280,6 +1280,9 @@ pub struct Sim {
     demolitions: demolition::Demolitions,
     #[serde(default, skip_serializing_if = "transport::Transports::empty")]
     transports: transport::Transports,
+    /// Saves without this table keep infantry-only ground transports (#1850).
+    #[serde(default, skip_serializing_if = "transport::VehicleTransports::empty")]
+    vehicle_transports: transport::VehicleTransports,
     /// Saves without this table keep open-topped transports silent.
     #[serde(
         default,
@@ -1407,6 +1410,7 @@ impl Sim {
             engineers: Default::default(),
             demolitions: Default::default(),
             transports: Default::default(),
+            vehicle_transports: Default::default(),
             open_topped: Default::default(),
             bunkers: Default::default(),
         }
@@ -1452,6 +1456,24 @@ impl Sim {
         unit.drive_turn = None;
         unit.drive_leg = None;
         Some(unit)
+    }
+
+    fn order_move(&mut self, id: u32, to: (Fix, Fix)) {
+        let clear_route = self.vehicle_turn_rates.is_some();
+        if let Some(u) = self.interrupt_route(id).filter(|u| u.stance.is_none()) {
+            u.burst = None;
+            u.set_attack_target(None);
+            u.attack_ground = None;
+            u.guard = None;
+            if clear_route && u.target != Some(to) {
+                u.drive_leg = None;
+                u.path.clear();
+                u.blocked = 0;
+            }
+            u.target = Some(to);
+            self.on_air_move_ordered(id);
+            self.walls.ordered_hunters.remove(&id);
+        }
     }
 
     fn interrupt_route(&mut self, id: u32) -> Option<&mut Unit> {
@@ -1886,21 +1908,7 @@ impl Sim {
                     if self.try_exit_bunker_towards(id, (x, y)) == Some(false) {
                         continue;
                     }
-                    let clear_route = self.vehicle_turn_rates.is_some();
-                    if let Some(u) = self.interrupt_route(id).filter(|u| u.stance.is_none()) {
-                        u.burst = None;
-                        u.set_attack_target(None);
-                        u.attack_ground = None;
-                        u.guard = None;
-                        if clear_route && u.target != Some((x, y)) {
-                            u.drive_leg = None;
-                            u.path.clear();
-                            u.blocked = 0;
-                        }
-                        u.target = Some((x, y));
-                        self.on_air_move_ordered(id);
-                        self.walls.ordered_hunters.remove(&id);
-                    }
+                    self.order_move(id, (x, y));
                 }
                 Command::Remove { id } => {
                     self.cancel_entry(id);
@@ -2207,6 +2215,7 @@ impl Sim {
         self.settle_parasites();
         self.settle_bunkers();
         self.settle_docks();
+        self.settle_transports();
         self.refresh_exploration();
         self.forget_dropped_targets();
         self.tick += 1;
@@ -3895,7 +3904,7 @@ impl Sim {
             self.remove_bunkered_unit(id);
             if suicide {
                 for guest in self.take_passengers(id) {
-                    self.die_inside(guest.id, x, y);
+                    self.die_inside_carrier(guest, x, y);
                 }
             } else {
                 self.escape_transport(id, origin, facing, movement_terrain);
