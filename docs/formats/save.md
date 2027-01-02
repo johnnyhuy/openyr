@@ -202,6 +202,14 @@ The table has its own state hash tag and stays outside the setup
 fingerprint. Earlier saves omit it and continue their previous pursuits
 after load or restart.
 
+New matches save which vehicles fire on their way in `passing_fire` (#1897).
+It holds their `kinds` and `every`, the ticks from one look around to the
+next, from 1 to 10,000. An empty set of kinds records that the match uses the
+rule. A unit saves the id of whom it fires at without an order in `passing`.
+Both affect the state hash and are left out of the historical setup
+fingerprint. Earlier saves have neither, and their vehicles go on firing only
+at a standstill, also after a restart.
+
 New matches save the kind indices with `CanApproachTarget=no` in
 `stationary_guards` (#1814). An empty set records that the match uses the
 rule. A unit saves `stationary_attack` while tracking a target it acquired

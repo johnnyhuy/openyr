@@ -3152,8 +3152,32 @@ this only serves its helicopter, which OpenYR does not have yet. An attack
 move still stops the ship to engage. A ship with `CanPassiveAquire=no` picks
 nothing. The second round of a burst goes to the target of the first, unless
 that one has changed sides.
-Tanks with `OpportunityFire` and no `OmniFire`, such as the turreted ones,
-still fire only at a standstill.
+
+Vehicles do the same in a new match (#1897). One with `OpportunityFire=yes`
+fires on its way if it has a turret, or if its first weapon is `OmniFire`. In
+the installed rules these are `MTNK`, `HTNK`, `LTNK`, `YTNK`, `HARV`, `SMIN`
+and `MIND`. `TELE` has the key and a turret, but also `CanPassiveAquire=no`, so
+it waits for an order. `APOC`, `FV` and `MGTK` do not have the key and fire
+only at a standstill. `ROBO` hovers and waits for #1857.
+
+- The hull keeps its course, speed and heading, also while it lines up with
+  the next cell. The turret turns to the target at its `ROT`, fires when it
+  points there, and goes back to the front when nobody is left.
+- The vehicle looks for the nearest enemy in range every
+  [NormalTargetingDelay](https://modenc.renegadeprojects.com/NormalTargetingDelay)
+  ticks, 27 in the installed rules and where the rules do not say. Values from
+  1 to 10,000 are used as they are, and others are moved to the nearer limit.
+  Vehicles take turns by their id, so that a large group does not look around
+  on one tick. That order is a choice, and the original has not been compared.
+- It stays with that target until it leaves range, dies, changes sides or a
+  wall comes between them. The original keeps a target in a similar way, but
+  the exact moment at which it lets go has not been compared.
+- A vehicle that belongs to nobody fires at nobody.
+- A harvester also fires while it loads, unloads or waits, and never goes
+  after anybody. The ModEnc page names mining as an example.
+- An order to attack a unit or the ground comes first, and the vehicle then
+  fires at nobody else. An attack-move still stops to fight.
+- A Gattling Tank spins up while it fires on its way.
 
 [DistributedFire](https://modenc.renegadeprojects.com/DistributedFire) makes
 the Aegis fire one round, pick another nearby target, turn its aim and fire

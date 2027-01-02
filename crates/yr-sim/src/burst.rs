@@ -98,9 +98,10 @@ impl Sim {
                     && (1..tables.bursts.count(u.kind, selected)).contains(&next.fired)
             })
         };
-        // A sailing ship fires rounds that no order names.
-        let passing =
-            u.firing_target().is_none() && u.target.is_some() && self.fleet.fires_under_way(u.kind);
+        // A sailing ship or a driving tank fires rounds that no order names.
+        let passing = u.firing_target().is_none()
+            && (u.target.is_some() && self.fleet.fires_under_way(u.kind)
+                || u.passing == Some(next.target));
         require(
             self.held_ranks(u).any(fired)
                 && (passing || u.firing_target() == Some(next.target))

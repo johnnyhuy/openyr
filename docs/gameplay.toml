@@ -2196,6 +2196,132 @@ target = "yr-sim --lib"
 test = "a_spent_aircraft_clears_its_guard_attack_before_saving"
 
 [[scenario]]
+scope = "A tank with OpportunityFire fires at an enemy it drives past and keeps the course, pace and heading it has on an empty road"
+state = "implemented"
+issue = 1897
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_tank_fires_on_its_way_and_keeps_its_course"
+
+[[scenario]]
+scope = "Only a vehicle with the key and a turret, or a weapon without aim, fires on its way"
+state = "implemented"
+issue = 1897
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement"]
+target = "yr-sim --lib"
+test = "only_a_gun_with_the_key_that_leaves_the_hull_alone_fires_on_the_way"
+
+[[scenario]]
+scope = "The turret comes round before the first shot and goes back to the front afterwards"
+state = "implemented"
+issue = 1897
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement"]
+target = "yr-sim --lib"
+test = "the_turret_turns_before_it_fires_and_returns_to_the_front"
+
+[[scenario]]
+scope = "A driving tank stays with its target while another enemy comes nearer. Original game not compared"
+state = "approximate"
+issue = 1897
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement"]
+target = "yr-sim --lib"
+test = "a_tank_stays_with_its_target_until_that_one_is_gone"
+
+[[scenario]]
+scope = "A driving tank lets go of a target that dies, changes sides or ends up behind a wall"
+state = "implemented"
+issue = 1897
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_target_that_dies_changes_sides_or_hides_is_let_go"
+
+[[scenario]]
+scope = "A harvester fires while it drives and while it stands, and goes after nobody"
+state = "implemented"
+issue = 1897
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_harvester_fires_while_it_drives_and_while_it_stands"
+
+[[scenario]]
+scope = "A Gattling spins up while it fires on its way"
+state = "implemented"
+issue = 1897
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_gattling_spins_up_on_its_way"
+
+[[scenario]]
+scope = "An order to attack and an attack-move come before what stands beside the road"
+state = "implemented"
+issue = 1897
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement"]
+target = "yr-sim --lib"
+test = "orders_come_before_what_stands_beside_the_road"
+
+[[scenario]]
+scope = "A tank that lines up with the next cell goes on doing so after a shot, as it would without an enemy"
+state = "implemented"
+issue = 1897
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement", "save-load"]
+target = "yr-sim --lib"
+test = "a_shot_leaves_the_steering_of_the_hull_alone"
+
+[[scenario]]
+scope = "A driving tank that turns neutral holds its fire"
+state = "implemented"
+issue = 1897
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_tank_that_turns_neutral_holds_its_fire"
+
+[[scenario]]
+scope = "A driving tank looks for a target every NormalTargetingDelay ticks, and vehicles take turns. Original order not compared"
+state = "approximate"
+issue = 1897
+evidence = "docs/formats/rules.md"
+groups = ["combat", "determinism", "save-load"]
+target = "yr-sim --lib"
+test = "a_tank_looks_for_a_target_now_and_then"
+
+[[scenario]]
+scope = "A restart keeps whether tanks fire on their way"
+state = "implemented"
+issue = 1897
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_whether_tanks_fire_on_their_way"
+
+[[scenario]]
+scope = "Installed Grizzly, Rhino, Lasher, Gattling, Slave Miner and Mastermind fire on their way. IFV, Apocalypse, Mirage and Magnetron do not"
+state = "implemented"
+issue = 1897
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement"]
+target = "yr-app --bin openyr"
+test = "retail_tanks_with_the_key_fire_at_what_they_drive_past"
+
+[[scenario]]
+scope = "An installed War Miner fires on its way and at rest"
+state = "implemented"
+issue = 1897
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement"]
+target = "yr-app --bin openyr"
+test = "retail_war_miner_fires_at_work"
+
+[[scenario]]
 scope = "A guard with CanApproachTarget=no stays in its cell and lets go when a wall comes between it and its target. An order still moves it to a clear cell"
 state = "approximate"
 issue = 1814

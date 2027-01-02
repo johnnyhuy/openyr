@@ -357,7 +357,7 @@ impl Sim {
                     let (w, near) = self.ground_reach(u, pos)?;
                     return Some(near && !self.wall_blocks_aim(u, pos, false, w));
                 }
-                let target = self.target_info(u.attack?)?;
+                let target = self.target_info(u.attack.or(u.passing)?)?;
                 let (mode, w) = self.armament(u)?;
                 let reach = self.targeting(u, mode, &w)(target.pos, target.class)?;
                 Some(

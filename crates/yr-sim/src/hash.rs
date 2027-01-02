@@ -171,6 +171,10 @@ pub(crate) fn unit(h: &mut Hasher, u: &crate::Unit) {
         spin.hash(h);
     }
     h.write_u64(u.attack.map_or(0, u64::from));
+    if let Some(target) = u.passing {
+        h.write_u64(u64::from_be_bytes(*b"PASSATCK"));
+        h.write_u64(target.into());
+    }
     if u.stationary_attack {
         h.write_u64(u64::from_be_bytes(*b"GUARDATK"));
     }
@@ -456,6 +460,7 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
             h.write_i64(range.raw().into());
         }
     }
+    sim.hash_passing_fire(&mut h);
     if let Some(kinds) = &sim.stationary_guards {
         h.write_u64(u64::from_be_bytes(*b"GUARDPOS"));
         h.write_u64(kinds.len() as u64);

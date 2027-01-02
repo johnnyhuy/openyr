@@ -936,6 +936,7 @@ pub struct SetupMode {
     air: bool,
     attack_move_ranges: bool,
     stationary_guards: bool,
+    passing_fire: bool,
     suicide_rules: bool,
     ground_fire: bool,
     support_buildings: bool,
@@ -984,6 +985,7 @@ impl From<MatchRules> for SetupMode {
             air: true,
             attack_move_ranges: true,
             stationary_guards: true,
+            passing_fire: true,
             suicide_rules: true,
             ground_fire: true,
             support_buildings: true,
@@ -1092,6 +1094,7 @@ pub(crate) fn load_with_setup(
         air: mode.air,
         attack_move_ranges: mode.attack_move_ranges,
         stationary_guards: mode.stationary_guards,
+        passing_fire: mode.passing_fire,
         suicide_rules: mode.suicide_rules,
         ground_fire: mode.ground_fire,
         support_buildings: mode.support_buildings,
@@ -1322,6 +1325,7 @@ pub fn setup(
             air: true,
             attack_move_ranges: true,
             stationary_guards: true,
+            passing_fire: true,
             suicide_rules: true,
             ground_fire: true,
             support_buildings: true,
@@ -1451,6 +1455,7 @@ struct MatchSetup<'a> {
     air: bool,
     attack_move_ranges: bool,
     stationary_guards: bool,
+    passing_fire: bool,
     suicide_rules: bool,
     ground_fire: bool,
     support_buildings: bool,
@@ -1511,6 +1516,7 @@ fn setup_profile(
         air,
         attack_move_ranges,
         stationary_guards,
+        passing_fire,
         suicide_rules,
         ground_fire,
         support_buildings,
@@ -2109,6 +2115,9 @@ fn setup_profile(
         }
         if stationary_guards {
             sim.configure_stationary_guards(&kinds, rules);
+        }
+        if passing_fire {
+            sim.configure_passing_fire(&kinds, rules);
         }
         // Older matches left support buildings standing idle.
         if support_buildings {
@@ -3376,6 +3385,7 @@ impl Session {
                 air: self.sim.uses_air_rules(),
                 attack_move_ranges: self.sim.uses_attack_move_ranges(),
                 stationary_guards: self.sim.uses_stationary_guards(),
+                passing_fire: self.sim.uses_passing_fire(),
                 suicide_rules: self.sim.has_suicide_rules(),
                 ground_fire: self.sim.uses_ground_fire(),
                 support_buildings: self.sim.has_support(),
@@ -5483,6 +5493,37 @@ pub(crate) mod save_tests {
             let mut restored = fresh("GI", 200, None);
             crate::snapshot::restore(&mut restored, &saved).unwrap();
             assert_eq!(restored.restart_mode().stationary_guards, enabled);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn restarting_keeps_whether_tanks_fire_on_their_way() {
+        assert!(SetupMode::from(MatchRules::Current).passing_fire);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[VehicleTypes]
+0=Tank
+[Tank]
+OpportunityFire=yes
+Primary=Gun
+[Gun]
+Damage=1
+",
+            ),
+            &Default::default(),
+        );
+        for enabled in [false, true] {
+            let mut session = fresh("GI", 200, None);
+            session.sim.set_field_timing(vec![5]);
+            session.sim.enable_yard_turns([]);
+            if enabled {
+                session.sim.configure_passing_fire(&["Tank".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.restart_mode().passing_fire, enabled);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }

@@ -54,6 +54,7 @@ mod native;
 mod naval;
 mod overpower;
 mod parasite;
+mod passing;
 pub mod path;
 mod powers;
 mod primary;
@@ -810,6 +811,9 @@ pub struct Unit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     spin: Option<gattling::Spin>,
     pub attack: Option<u32>,
+    /// Whom this vehicle fires at on its way, without an order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    passing: Option<u32>,
     /// The target was acquired on guard by a kind that holds position.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     stationary_attack: bool,
@@ -1101,6 +1105,9 @@ pub struct Sim {
     /// New attack-move rules, with overrides for hunters' scanning weapons.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     attack_move_ranges: Option<std::collections::BTreeMap<u16, Fix>>,
+    /// Kinds whose turret fires while they drive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    passing_fire: Option<passing::PassingFire>,
     /// Kinds that can fire on guard but do not drive towards their targets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stationary_guards: Option<std::collections::BTreeSet<u16>>,
@@ -1220,6 +1227,7 @@ impl Sim {
             reachable_ore: false,
             attack_move_ranges: None,
             stationary_guards: None,
+            passing_fire: None,
             garrisons: Default::default(),
             engineers: Default::default(),
             demolitions: Default::default(),
@@ -1372,6 +1380,7 @@ impl Sim {
                         kept: None,
                         spin: None,
                         attack: None,
+                        passing: None,
                         stationary_attack: false,
                         attack_ground: None,
                         guard: None,
@@ -1947,6 +1956,7 @@ impl Sim {
         self.admit_passengers();
         self.resolve_engineers(sight);
         self.resolve_planters();
+        self.choose_passing_targets();
         self.aim_vehicles(&turrets);
         let mut split_budget = Self::split_budget();
         self.fire_phase(&mut split_budget);
@@ -2780,6 +2790,9 @@ impl Sim {
             let Some(enemy_id) = u
                 .firing_target()
                 .or_else(|| self.passing_target(i, pending))
+                .or_else(|| {
+                    (u.passing).filter(|&id| pending.is_none_or(|next| next.target() == id))
+                })
             else {
                 continue;
             };
@@ -2984,8 +2997,11 @@ impl Sim {
                 }
             }
             let u = &mut self.units[i];
-            // A shot can change the hull heading after the movement phase.
-            u.drive_leg = None;
+            // A shot can change the hull heading after the movement phase,
+            // but not that of a vehicle that fires in passing.
+            if u.passing.is_none() {
+                u.drive_leg = None;
+            }
             u.burst = next;
             u.kept = None;
             u.shots += 1;
@@ -3717,6 +3733,7 @@ impl Sim {
             kept: None,
             spin: None,
             attack: None,
+            passing: None,
             stationary_attack: false,
             attack_ground: None,
             guard: None,
