@@ -401,8 +401,8 @@ fn a_blast_pushes_nearby_bodies_outwards_and_releases_them_on_loss_of_sight() {
         spawn(11, 2, Loco::Track),
         spawn(9, 0, Loco::Foot),
     ]);
-    let ini = IniFile::parse("[VehicleTypes]\n0=LIGHT\n1=HEAVY\n2=FIXED\n[LIGHT]\nPrimary=Pop\nWeight=1\n[HEAVY]\nWeight=4\n[FIXED]\nIsTilter=no\n[Pop]\nWarhead=Blast\n[Blast]\nRocker=yes\nCellSpread=3\n");
-    let art = IniFile::default();
+    let ini = IniFile::parse("[VehicleTypes]\n0=LIGHT\n1=HEAVY\n2=FIXED\n[LIGHT]\nPrimary=Pop\nWeight=1\n[HEAVY]\nWeight=4\nIsTilter=no\n[FIXED]\nWeight=-1\n[Pop]\nWarhead=Blast\n[Blast]\nRocker=yes\nCellSpread=3\n");
+    let art = IniFile::parse("[LIGHT]\nVoxel=yes\n[HEAVY]\nVoxel=yes\n[FIXED]\nVoxel=yes\n");
     let rules = Rules::load(&ini, &art);
     let weapon = rules.weapons.get("Pop").unwrap().source_id();
     let sources = Sources::load(
@@ -709,4 +709,90 @@ fn moving_hit_matches_only_an_unambiguous_final_leg() {
         p.trails.iter().map(|t| t.impact_target).collect::<Vec<_>>(),
         [None, Some(5), Some(6), None, None, None]
     );
+}
+
+/// What one vehicle called `T` does on slopes and under blasts.
+fn vehicle(section: &str, art: &str) -> Sources {
+    let ini = IniFile::parse(&format!("[VehicleTypes]\n0=T\n[T]\n{section}\n"));
+    let art = IniFile::parse(&format!("[T]\n{art}\n"));
+    let rules = Rules::load(&ini, &art);
+    let fs = yr_assets::AssetFs::from_files(Vec::new());
+    Sources::load(&fs, &rules, &ini, &art, &["T".into()], &|| false).unwrap()
+}
+
+#[test]
+fn each_locomotor_has_its_own_lean_and_rocking() {
+    use When::{Always, Driving, Never};
+    let grid = TerrainGrid::from_tiles(0, 0, 16, 16, [(8, 8, 2, 13, 1)].into_iter());
+    let check = |name: &str, section: &str, expected: Option<(When, When)>| {
+        let sprite = vehicle(section, "Voxel=no");
+        assert!(sprite.handling.is_empty() && sprite.weights.is_empty());
+        let sources = vehicle(section, "Voxel=yes");
+        let rocks = expected.is_some_and(|e| e.1 != Never);
+        assert_eq!(sources.weights.contains_key(&0), rocks, "{name}");
+        for driving in [false, true] {
+            let part = |when, tilt| match when {
+                Always => tilt,
+                Driving if driving => tilt,
+                _ => [0; 2],
+            };
+            let seen = expected.map_or(([0; 2], [0; 2]), |(leans, rocks)| {
+                let (lean, rock) = (part(leans, [-99, 0]), part(rocks, [0, 20]));
+                ([lean[0] + rock[0], lean[1] + rock[1]], [-99, 0])
+            });
+            let at = (0, (8.5, 8.5), 0);
+            let tilts = sources.unit_tilts(Some(&grid), at, driving, [0, 20]);
+            assert_eq!(tilts, seen, "{name} driving {driving}");
+        }
+    };
+    let (both, rock) = (Some((Always, Always)), Some((Never, Always)));
+    let (moving, still) = (Some((Never, Driving)), Some((Never, Never)));
+    // The ids are those of the installed rules.
+    for (name, id, expected) in [
+        ("Drive", "4A582741-9839-11d1-B709-00A024DDAFD1", both),
+        ("Hover", "4A582742-9839-11d1-B709-00A024DDAFD1", rock),
+        ("Tunnel", "4A582743-9839-11d1-B709-00A024DDAFD1", both),
+        ("Walk", "4A582744-9839-11d1-B709-00A024DDAFD1", still),
+        ("DropPod", "4A582745-9839-11d1-B709-00A024DDAFD1", None),
+        ("Fly", "4A582746-9839-11d1-B709-00A024DDAFD1", None),
+        ("Teleport", "4A582747-9839-11d1-B709-00A024DDAFD1", moving),
+        ("Mech", "55D141B8-DB94-11d1-AC98-006008055BB5", still),
+        ("Jumpjet", "92612C46-F71F-11d1-AC9F-006008055BB5", still),
+        ("Ship", "2BEA74E1-7CCA-11d3-BE14-00104B62A16C", both),
+        ("Rocket", "B7B49766-E576-11d3-9BD9-00104B972FE8", None),
+        ("unknown", "00000000-0000-0000-0000-000000000000", moving),
+    ] {
+        check(name, &format!("Locomotor={{{id}}}"), expected);
+    }
+    check("no locomotor", "", moving);
+    let mech = "Locomotor={55D141B8-DB94-11d1-AC98-006008055BB5}\nTeleporter=yes";
+    check("Mech with Teleporter", mech, moving);
+}
+
+#[test]
+fn a_chrono_miner_leans_and_rocks_only_while_it_drives() {
+    let grid = TerrainGrid::from_tiles(0, 0, 16, 16, [(8, 8, 2, 13, 1)].into_iter());
+    let miner = "Locomotor={4A582747-9839-11d1-B709-00A024DDAFD1}\nTeleporter=yes";
+    let sources = vehicle(miner, "Voxel=yes");
+    let tilts = |driving, altitude| {
+        let at = (0, (8.5, 8.5), altitude);
+        sources.unit_tilts(Some(&grid), at, driving, [-10, 5])
+    };
+    assert_eq!(tilts(false, 0), ([0, 0], [-99, 0]));
+    assert_eq!(tilts(true, 0), ([-109, 5], [-99, 0]));
+    // In the air only its shadow is on the slope.
+    assert_eq!(tilts(true, 50), ([-10, 5], [-99, 0]));
+}
+
+#[test]
+fn weight_decides_rocking_and_is_tilter_does_not() {
+    let drive = "Locomotor={4A582741-9839-11d1-B709-00A024DDAFD1}";
+    let weight = |line: &str| {
+        let sources = vehicle(&format!("{drive}\n{line}"), "Voxel=yes");
+        sources.weights.get(&0).copied()
+    };
+    assert_eq!(weight("Weight=3.5"), Some(3.5));
+    assert_eq!(weight("Weight=3.5\nIsTilter=no"), Some(3.5));
+    assert_eq!(weight("IsTilter=no"), Some(1.));
+    assert_eq!(weight("Weight=-1"), None);
 }

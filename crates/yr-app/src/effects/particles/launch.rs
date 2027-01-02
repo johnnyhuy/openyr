@@ -1,6 +1,6 @@
 //! A firing pose stays with the visible flight after the vehicle moves,
 //! turns, settles or disappears.
-use super::{aloft, level, valid_tilt, Gun, Muzzles, Point};
+use super::{aloft, level, valid_pose_tilt, Gun, Muzzles, Point};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -42,7 +42,7 @@ impl TrailLaunch {
 
     pub(in crate::effects) fn valid_pose(&self) -> bool {
         // A cell at the maximum level can still have a rising ramp.
-        self.height <= 256 * 256 && valid_tilt(self.tilt)
+        self.height <= 256 * 256 && valid_pose_tilt(self.tilt)
     }
 }
 

@@ -50,6 +50,7 @@ fn turning_vehicle_crop_preserves_body_shadow_and_pick_pixels() {
         passenger: Some("E1"),
         empty_rack: false,
         tilt: [0; 2],
+        shadow_tilt: [0; 2],
         turret: None,
         charge: None,
     };

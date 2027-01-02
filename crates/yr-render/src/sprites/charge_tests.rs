@@ -125,6 +125,7 @@ fn render(bank: &mut SpriteBank, kind: &str, charge: Option<ChargeReload>, facin
             empty_rack: false,
             passenger: None,
             tilt: [0; 2],
+            shadow_tilt: [0; 2],
             turret: None,
             charge,
         },
@@ -350,6 +351,7 @@ RepairTurretIndex=2\nRepairTurretWeapon=1\n\
         empty_rack: false,
         passenger,
         tilt: [0; 2],
+        shadow_tilt: [0; 2],
         turret: None,
         charge,
     };
@@ -546,6 +548,7 @@ fn charge_turret_barrels_follow_their_turret_and_shadow_uses_the_same_model() {
             empty_rack: false,
             passenger: None,
             tilt: [8, 0],
+            shadow_tilt: [0; 2],
             turret: None,
             charge: Some(ChargeReload {
                 left: 50,
@@ -563,6 +566,7 @@ fn charge_turret_barrels_follow_their_turret_and_shadow_uses_the_same_model() {
             empty_rack: false,
             passenger: None,
             tilt: [0; 2],
+            shadow_tilt: [0; 2],
             turret: None,
             charge: Some(ChargeReload {
                 left: 50,
@@ -579,6 +583,7 @@ fn charge_turret_barrels_follow_their_turret_and_shadow_uses_the_same_model() {
             empty_rack: false,
             passenger: None,
             tilt: [0; 2],
+            shadow_tilt: [0; 2],
             turret: None,
             charge: Some(ChargeReload {
                 left: 50,

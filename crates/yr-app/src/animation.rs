@@ -245,6 +245,7 @@ struct Observation {
     altitude: i32,
     shots: u32,
     moving: bool,
+    driving: bool,
     changed_at: u64,
     fired_at: Option<u64>,
     seen_at: u64,
@@ -361,9 +362,48 @@ impl crate::session::Session {
         Some(shot)
     }
 
+    /// Lean of the body and of the shadow in map axes, in 1/256 radians.
+    pub fn vehicle_tilts(&self, u: &yr_sim::Unit) -> ([i8; 2], [i8; 2]) {
+        let phase = self.animations.phase.unwrap_or(0.);
+        let altitude = if u.is_falling() {
+            u.altitude().max(1)
+        } else {
+            u.altitude()
+        };
+        self.particle_sources.unit_tilts(
+            self.sim.terrain(),
+            (u.kind, self.animations.pose(u).0, altitude),
+            self.animations.is_driving(u.id),
+            self.particles.vehicle_tilt(u.id, self.sim.tick(), phase),
+        )
+    }
+
     pub fn vehicle_tilt(&self, id: u32) -> [i8; 2] {
+        let units = self.sim.units();
+        if let Ok(index) = units.binary_search_by_key(&id, |u| u.id) {
+            return self.vehicle_tilts(&units[index]).0;
+        }
         self.particles
             .vehicle_tilt(id, self.sim.tick(), self.animations.phase.unwrap_or(0.))
+    }
+
+    /// Lean of a body on this tick, also of one that fired and died on it.
+    pub(crate) fn vehicle_tilt_at(
+        &self,
+        id: u32,
+        kind: u16,
+        pos: (Fix, Fix),
+        altitude: i32,
+    ) -> [i8; 2] {
+        let cell = (pos.0.raw() as f32 / 256.0, pos.1.raw() as f32 / 256.0);
+        self.particle_sources
+            .unit_tilts(
+                self.sim.terrain(),
+                (kind, cell, altitude),
+                self.animations.is_driving(id),
+                self.particles.vehicle_tilt(id, self.sim.tick(), 0.),
+            )
+            .0
     }
 }
 
@@ -414,6 +454,7 @@ impl UnitAnimations {
                 shots: u.shots,
                 stance: u.infantry_phase(),
                 moving: false,
+                driving: false,
                 changed_at: tick,
                 fired_at: None,
                 seen_at: tick,
@@ -455,6 +496,7 @@ impl UnitAnimations {
             previous.visible = visible;
             previous.seen_at = tick;
             let moving = position != previous.position;
+            previous.driving = continuous && moving;
             if moving != previous.moving {
                 previous.moving = moving;
                 previous.changed_at = tick;
@@ -582,6 +624,21 @@ impl UnitAnimations {
     pub fn cell(&self, u: &yr_sim::Unit) -> (i32, i32) {
         let ((x, y), _) = self.pose(u);
         (x.floor() as i32, y.floor() as i32)
+    }
+
+    pub(crate) fn is_driving(&self, id: u32) -> bool {
+        self.units.get(&id).is_some_and(|u| u.driving)
+    }
+
+    /// Check whether `pos` on the current tick is a continuous drive step from
+    /// the previously observed position (before `sample_units` advances).
+    pub(crate) fn is_driving_step(&self, id: u32, pos: (Fix, Fix)) -> bool {
+        self.units.get(&id).is_some_and(|prev| {
+            prev.visible
+                && pos != prev.position
+                && prev.position.0.raw().abs_diff(pos.0.raw()) <= 512
+                && prev.position.1.raw().abs_diff(pos.1.raw()) <= 512
+        })
     }
 
     pub(crate) fn was_on_foot(&self, id: u32) -> bool {

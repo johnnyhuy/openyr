@@ -16,7 +16,8 @@ use yr_sim::{Event, Fix};
 mod raised;
 use raised::MissilePoints;
 mod rocking;
-pub(super) use rocking::{level, valid_tilt};
+pub(crate) use rocking::{combine_tilt, MAX_POSE_TILT};
+pub(super) use rocking::{level, valid_pose_tilt};
 use rocking::{Blast, Rock, MAX_ROCKS};
 
 const INVALID: &str = "invalid saved particle or vehicle impact history";
@@ -67,6 +68,76 @@ impl Faded {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum When {
+    Never,
+    Driving,
+    Always,
+}
+
+/// What slopes and blasts do to a voxel vehicle, by its `Locomotor`. Its
+/// shadow lies on the slope in any case. ModEnc says that the original game
+/// ignores `IsTilter`. See `docs/formats/vxl.md`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Handling {
+    leans: When,
+    rocks: When,
+}
+
+impl Handling {
+    /// Nothing for sprites and for types that fly.
+    fn for_vehicle(t: &yr_rules::TechnoType, ini: &IniFile, art: &IniFile) -> Option<Self> {
+        if t.kind != TechnoKind::Vehicle {
+            return None;
+        }
+        let section = ini.section(&t.id);
+        let image = section
+            .and_then(|s| s.get("Image"))
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&t.image);
+        let voxel = art
+            .section(image)
+            .and_then(|s| s.get_bool("Voxel"))
+            .unwrap_or_else(|| t.art.as_ref().is_some_and(|a| a.voxel));
+        if !voxel {
+            return None;
+        }
+        const DRIVE: &str = "{4A582741-9839-11d1-B709-00A024DDAFD1}";
+        const HOVER: &str = "{4A582742-9839-11d1-B709-00A024DDAFD1}";
+        const TUNNEL: &str = "{4A582743-9839-11d1-B709-00A024DDAFD1}";
+        const WALK: &str = "{4A582744-9839-11d1-B709-00A024DDAFD1}";
+        const DROP_POD: &str = "{4A582745-9839-11d1-B709-00A024DDAFD1}";
+        const FLY: &str = "{4A582746-9839-11d1-B709-00A024DDAFD1}";
+        const TELEPORT: &str = "{4A582747-9839-11d1-B709-00A024DDAFD1}";
+        const MECH: &str = "{55D141B8-DB94-11d1-AC98-006008055BB5}";
+        const JUMPJET: &str = "{92612C46-F71F-11d1-AC9F-006008055BB5}";
+        const SHIP: &str = "{2BEA74E1-7CCA-11d3-BE14-00104B62A16C}";
+        const ROCKET: &str = "{B7B49766-E576-11d3-9BD9-00104B972FE8}";
+
+        let loco = section
+            .and_then(|s| s.get("Locomotor"))
+            .map(str::trim)
+            .unwrap_or(TELEPORT);
+        let teleporter = section.and_then(|s| s.get_bool("Teleporter")) == Some(true);
+        let is = |ids: &[&str]| ids.iter().any(|id| loco.eq_ignore_ascii_case(id));
+        let (leans, rocks) = if is(&[DRIVE, TUNNEL, SHIP]) {
+            (When::Always, When::Always)
+        } else if is(&[HOVER]) {
+            (When::Never, When::Always)
+        } else if is(&[JUMPJET]) || is(&[MECH, WALK]) && !teleporter {
+            (When::Never, When::Never)
+        } else if is(&[FLY, DROP_POD, ROCKET]) {
+            return None;
+        } else if teleporter && !is(&[MECH, WALK]) {
+            // A missing or unknown locomotor counts as Teleport.
+            (When::Driving, When::Driving)
+        } else {
+            (When::Never, When::Driving)
+        };
+        Some(Self { leans, rocks })
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Sources {
     pub(crate) curtain: Option<PowerEffect>,
@@ -75,6 +146,7 @@ pub(crate) struct Sources {
     raised_lines: bool,
     pub(super) flights: BTreeMap<u64, super::muzzle::Flight>,
     weights: BTreeMap<u16, f64>,
+    handling: BTreeMap<u16, Handling>,
     rockers: BTreeMap<u64, Blast>,
     reports: BTreeMap<u64, yr_render::ImpactList<String>>,
     fire_reports: BTreeMap<u64, String>,
@@ -122,6 +194,30 @@ impl PowerEffect {
 }
 
 impl Sources {
+    /// Lean of the body and of the shadow in map axes, in 1/256 radians. The
+    /// body adds `rock`, what a blast does to it at this moment.
+    pub(crate) fn unit_tilts(
+        &self,
+        grid: Option<&yr_sim::TerrainGrid>,
+        (kind, pos, altitude): (u16, (f32, f32), i32),
+        driving: bool,
+        rock: [i8; 2],
+    ) -> ([i8; 2], [i8; 2]) {
+        let Some(handling) = self.handling.get(&kind) else {
+            return ([0; 2], [0; 2]);
+        };
+        let applies = |when| match when {
+            When::Never => false,
+            When::Driving => driving,
+            When::Always => true,
+        };
+        let pick = |yes: bool, tilt| if yes { tilt } else { [0; 2] };
+        let ground = crate::interaction::ground_slope_tilt(grid, pos);
+        let lean = pick(altitude <= 0 && applies(handling.leans), ground);
+        let rock = pick(applies(handling.rocks), rock);
+        (combine_tilt(lean, rock), ground)
+    }
+
     pub(crate) fn beam(&self, source: u64) -> Option<yr_render::BeamStyle> {
         self.beams.get(&source).copied()
     }
@@ -285,23 +381,20 @@ impl Sources {
                     }
                 }
             }
-            if rules
-                .techno(id)
-                .is_some_and(|t| t.kind == TechnoKind::Vehicle)
-            {
-                if let (Ok(kind), Some(section)) = (u16::try_from(i), ini.section(id)) {
-                    if section.get_bool("IsTilter") != Some(false) {
-                        let weight = section
-                            .get_f64("Weight")
-                            .filter(|v| v.is_finite() && *v > 0.)
-                            .unwrap_or(1.);
-                        out.weights.insert(kind, weight);
+            if let Some(t) = rules.techno(id).filter(|t| t.kind == TechnoKind::Vehicle) {
+                if let Ok(kind) = u16::try_from(i) {
+                    if let Some(handling) = Handling::for_vehicle(t, ini, art) {
+                        out.handling.insert(kind, handling);
+                        // A weight of -1 switches rocking off.
+                        let weight = ini.section(id).and_then(|s| s.get_f64("Weight"));
+                        if handling.rocks != When::Never && weight != Some(-1.) {
+                            let weight = weight.filter(|v| v.is_finite() && *v > 0.);
+                            out.weights.insert(kind, weight.unwrap_or(1.));
+                        }
                     }
-                }
-                if let (Ok(kind), Some(profile)) =
-                    (u16::try_from(i), SmokeProfile::load(fs, ini, id))
-                {
-                    out.smoke.insert(kind, profile);
+                    if let Some(profile) = SmokeProfile::load(fs, ini, id) {
+                        out.smoke.insert(kind, profile);
+                    }
                 }
             }
         }
@@ -481,7 +574,7 @@ impl Particles {
             }
             if sources.raised_lines
                 && sources.flights.contains_key(&source)
-                && !trail.place_missile_line(sources, before, after)
+                && !trail.place_missile_line(sources, sight.sim.terrain(), before, after)
             {
                 continue;
             }

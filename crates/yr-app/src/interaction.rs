@@ -83,7 +83,7 @@ pub fn draw_feedback(frame: &mut [u8], width: u32, height: u32, session: &Sessio
 
 mod projection;
 pub(crate) use projection::ground_height;
-pub use projection::{air_point, altitude_lift, cell_at, ground_point};
+pub use projection::{air_point, altitude_lift, cell_at, ground_point, ground_slope_tilt};
 
 pub struct Action {
     pub cursor: Kind,

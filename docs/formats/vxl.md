@@ -485,6 +485,57 @@ single samples on a shared host.
 Nothing here was compared with the original game. The files and counts
 come from the private install, and the step boundaries are OpenYR choices.
 
+## Sloped bodies and ground shadows (#1911)
+
+What a slope and a blast do to a voxel vehicle depends on its `Locomotor`.
+`IsTilter` does nothing, says
+[ModEnc](https://modenc.renegadeprojects.com/IsTilter).
+
+| Locomotor | Leans on a slope | Rocks under a blast |
+| --- | --- | --- |
+| Drive, Tunnel, Ship | always | always |
+| Hover | never | always |
+| Teleport with `Teleporter=yes`, the Chrono Miner | while it drives | while it drives |
+| Teleport | never | while it drives |
+| Jumpjet, Mech, Walk | never | never |
+
+The shadow of all of them lies on the slope. A missing or unknown locomotor
+counts as Teleport. Fly, DropPod and Rocket, sprites, soldiers and planes
+neither lean nor rock.
+
+The column for slopes comes from an
+[older copy](https://modenc2.markjfox.net/Locomotor) of the page on
+Locomotor, which says more about this than the page of today. The column for
+blasts joins that copy with the page on
+[Rocker](https://modenc.renegadeprojects.com/Rocker), by which every vehicle
+rocks that does not fly. The copy adds that Teleport does so only while it
+moves and that Mech does not at all, unless it has `Teleporter=yes`, and it
+calls Walk the same as Mech. It also has Jumpjets rock while they move, and
+there OpenYR follows the other page. About the Chrono Miner the pages
+disagree as well. By the one on IsTilter it is level while it stands, and by
+the one on [Teleporter](https://modenc.renegadeprojects.com/Teleporter) it
+never leans. Nobody has checked which is right.
+
+Turret and barrel lean after they turn, so a turret spins about the leaning
+axis. Muzzle flashes, beams, trails, shells and mind control links start at
+the leaning barrel, with the slope and a blast added together. A V3 missile
+follows the slope only and starts up to seven pixels off while a blast rocks
+its launcher. Damage smoke still rises from the ground below the vehicle,
+because `DamageSmokeOffset` is not read. Selection boxes, health bars and
+pips stay upright. Clicks follow the picture, so they follow the lean.
+
+The shadow is projected onto the sloped ground with `shadow_tilt`, apart from
+the lean of the body. That keeps the shadow of a hovering or a rocking
+vehicle on the ground. On flat ground it is zero and the shadow is the same
+as before.
+
+One timing in a release build drew 200 tanks at 1280x720 on all twelve ramps
+and on flat ground. The first frame took 31.69 ms against 7.60 ms, a frame
+with all pictures cached 2.79 ms against 2.71 ms, and a frame while driving
+4.87 ms against 3.43 ms.
+
+Nothing here was compared with the original game.
+
 ## Retained unit models (#437)
 
 Live unit model history keys each model by type and visual index.

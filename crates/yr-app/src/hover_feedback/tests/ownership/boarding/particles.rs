@@ -185,12 +185,12 @@ fn particles_resume_on_the_same_pixels_and_expire_without_redraws() {
     assert_ne!(&snapshot::encode(end).unwrap()[8..12], &13u32.to_le_bytes());
 }
 
-pub(super) const ROCKET: &str = "[AudioVisual]\nDirectRockingCoefficient=1.5\n[MTNK]\nIsTilter=yes\nWeight=1\nPrimary=Rocket\n[Rocket]\nDamage=80\nROF=240\nRange=10\nSpeed=18\nProjectile=Dart\nWarhead=Blast\n[Dart]\nImage=DART\n[Blast]\nRocker=yes\nCellSpread=1.5\nAnimList=PUFF\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n";
+pub(super) const ROCKET: &str = "[AudioVisual]\nDirectRockingCoefficient=1.5\n[MTNK]\nLocomotor={4A582741-9839-11d1-B709-00A024DDAFD1}\nWeight=1\nPrimary=Rocket\n[Rocket]\nDamage=80\nROF=240\nRange=10\nSpeed=18\nProjectile=Dart\nWarhead=Blast\n[Dart]\nImage=DART\n[Blast]\nRocker=yes\nCellSpread=1.5\nAnimList=PUFF\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n";
 fn rocket_scene(line: bool) -> App {
     rocket_with_art(line, "", ROCKET)
 }
 
-pub(super) fn rocket_files() -> Vec<(String, Vec<u8>)> {
+pub(in super::super) fn rocket_files() -> Vec<(String, Vec<u8>)> {
     let mut files = steam();
     let mut dart = Vec::new();
     for n in [0u16, 9, 3, 1, 0, 0, 9, 3] {
@@ -222,15 +222,13 @@ fn new_rocket_match(line: bool, art: &str, rules: &str) -> App {
     prepare_scene(&mut app);
     let files = rocket_files();
     let mut assets = files.clone();
+    let mut shown = "[MTNK]\nVoxel=yes\n".to_string();
     if line {
-        assets.push((
-            "ARTMD.INI".into(),
-            format!("[DART]\nUseLineTrail=yes\nLineTrailColor=15,100,140\nLineTrailColorDecrement=12\n{art}").into_bytes(),
-        ));
+        shown.push_str(
+            "[DART]\nUseLineTrail=yes\nLineTrailColor=15,100,140\nLineTrailColorDecrement=12\n",
+        );
     }
-    if !line && !art.is_empty() {
-        assets.push(("ARTMD.INI".into(), art.as_bytes().to_vec()));
-    }
+    assets.push(("ARTMD.INI".into(), (shown + art).into_bytes()));
     let mut session = session_with_files(rules, rules, assets);
     session.sim.set_ai(None);
     app.sprites = Some(std::cell::RefCell::new(appearance::van_bank_with(
@@ -1186,7 +1184,7 @@ fn firing_point_moves_the_flash_and_line_together_and_survives_reload() {
         .any(|&(x, y)| x.abs_diff(153) < 3 && y.abs_diff(274) < 3));
 }
 
-const SPAWNED: &str = "[AircraftTypes]\n1=Parcel\n[General]\nParcelType=Parcel\nParcelDamage=80\nParcelPauseFrames=2\nParcelTiltFrames=4\nParcelAltitude=256\n[CombatDamage]\nParcelWarhead=Blast\n[MTNK]\nIsTilter=yes\nWeight=1\nPrimary=Rocket\nSpawns=Parcel\n[Rocket]\nSpawner=yes\nDamage=1\nROF=240\nRange=10\nProjectile=Order\nWarhead=Trigger\n[Order]\nInviso=yes\n[Trigger]\nRocker=no\n[Parcel]\nMissileSpawn=yes\nSpeed=18\nImage=DART\n[Blast]\nRocker=yes\nCellSpread=1.5\nAnimList=PUFF\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n";
+const SPAWNED: &str = "[AircraftTypes]\n1=Parcel\n[General]\nParcelType=Parcel\nParcelDamage=80\nParcelPauseFrames=2\nParcelTiltFrames=4\nParcelAltitude=256\n[CombatDamage]\nParcelWarhead=Blast\n[MTNK]\nLocomotor={4A582741-9839-11d1-B709-00A024DDAFD1}\nWeight=1\nPrimary=Rocket\nSpawns=Parcel\n[Rocket]\nSpawner=yes\nDamage=1\nROF=240\nRange=10\nProjectile=Order\nWarhead=Trigger\n[Order]\nInviso=yes\n[Trigger]\nRocker=no\n[Parcel]\nMissileSpawn=yes\nSpeed=18\nImage=DART\n[Blast]\nRocker=yes\nCellSpread=1.5\nAnimList=PUFF\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n";
 
 #[test]
 fn overlapping_missiles_preserve_the_lean_at_contact_and_across_reload() {

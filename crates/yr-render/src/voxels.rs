@@ -84,6 +84,14 @@ pub fn firing_offset(facing: u8, offset: [i16; 3]) -> (f32, f32) {
     tilted_firing_offset(facing, offset, [0; 2])
 }
 
+/// Rise per horizontal cell in world units for one terrain level.
+/// Derived from tile width, level height and the 30-degree camera elevation.
+pub fn slope_rise_per_cell() -> f64 {
+    let cell_world = f64::from(crate::HALF_W) * std::f64::consts::SQRT_2;
+    let level_world = f64::from(crate::LEVEL_H) / f64::from(Projection::vertical_scale());
+    level_world / cell_world
+}
+
 /// Apply the same map-axis lean as the barrel, in 1/256 radians.
 pub fn tilted_firing_offset(facing: u8, offset: [i16; 3], tilt: [i8; 2]) -> (f32, f32) {
     let local = offset.map(|d| f32::from(d) * lepton());
@@ -319,6 +327,7 @@ impl VoxelModel {
 /// surface to a palette index before applying the team shade and cell light.
 pub(crate) struct VoxelPaint<'a> {
     pub(crate) tilt: [i8; 2],
+    pub(crate) shadow_tilt: [i8; 2],
     pub(crate) turret: Option<u16>,
     /// Leave the body out, so that no part of its shadow is hidden.
     pub(crate) shadow_only: bool,
@@ -341,6 +350,7 @@ impl<'a> VoxelPaint<'a> {
             remap,
             style,
             tilt: [0; 2],
+            shadow_tilt: [0; 2],
             turret: None,
             shadow_only: false,
             sunk: 0,
@@ -456,7 +466,9 @@ fn sprite_with_nose(
         }
     }
     let casts = paint.style.shadow_limb().filter(|_| paint.sunk == 0);
-    let shadow: Vec<_> = model.shadow_pixels(facing, frames, casts).collect();
+    let shadow: Vec<_> = model
+        .shadow_pixels(facing, frames, casts, paint.shadow_tilt)
+        .collect();
     // A large or elevated custom model must never lose its body to a shadow.
     let (mut lo, mut hi) = (min, max);
     for pixel in &shadow {

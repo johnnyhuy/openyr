@@ -2302,6 +2302,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       and compare pixels, picks and poses during camera pans (#1553).
 - [x] Apply the slope of the ground to moving units, camera tracking and
       picking on the twelve common incline shapes (#1308, `docs/formats/tmp.md`).
+- [x] Lean voxel vehicles and their shadows on slopes as their locomotor says,
+      with the turret, the firing point, blasts and picking (#1911,
+      `docs/formats/tmp.md`, `docs/formats/vxl.md`). A comparison with the
+      original game is open.
 - [x] Resume a paused move or turn from the displayed pose without
       rewinding the body or its clickable pixels (#1392).
 - [x] Turn the body and turret clockwise between opposite headings.

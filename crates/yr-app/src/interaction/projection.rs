@@ -32,7 +32,10 @@ pub fn ground_point(
 ) -> (f32, f32) {
     let (x, y) = map.cell_to_px(cell.0, cell.1);
     let height = ground_height(grid, cell);
-    (x, y - height * 15.0 / map.scale.max(1) as f32)
+    (
+        x,
+        y - height * yr_render::LEVEL_H as f32 / map.scale.max(1) as f32,
+    )
 }
 
 /// Vertical lift in map pixels for an airborne altitude in leptons.
@@ -59,8 +62,120 @@ pub(crate) fn ground_height(grid: Option<&yr_sim::TerrainGrid>, cell: (f32, f32)
         .and_then(|(x, y)| grid.and_then(|g| g.cell(x, y)))
         .map_or(0., |c| {
             let (u, v) = (cell.0.fract(), cell.1.fract());
-            f32::from(c.height) + slope(c, [u, v, 1. - u, 1. - v])
+            surface_height(c, u, v)
         })
+}
+
+fn surface_height(cell: &Cell, u: f32, v: f32) -> f32 {
+    f32::from(cell.height) + slope(cell, [u, v, 1. - u, 1. - v])
+}
+
+fn usable_ground(cell: &Cell) -> bool {
+    !matches!(cell.ground, Ground::Absent | Ground::Cliff)
+}
+
+fn surfaces_meet(a: f32, b: f32) -> bool {
+    (a - b).abs() <= 1e-3
+}
+
+/// Quantisation steps per full ramp face so sloped sprites reuse the cache
+/// while keeping flat (0), corner centres (0.5) and full faces (1.0) exact.
+const SLOPE_QUANTISE: f64 = 4.0;
+
+/// Map-axis lean in 1/256 radians from the terrain surface under `cell`.
+/// Samples half a cell before and behind along each map axis, clamping at any
+/// cliff, vertical step or map edge where adjacent surfaces do not meet.
+pub fn ground_slope_tilt(grid: Option<&yr_sim::TerrainGrid>, cell: (f32, f32)) -> [i8; 2] {
+    let Some(grid) = grid else {
+        return [0; 2];
+    };
+    if !cell.0.is_finite() || !cell.1.is_finite() {
+        return [0; 2];
+    }
+    let (Ok(cx), Ok(cy)) = (
+        u16::try_from(cell.0.floor() as i32),
+        u16::try_from(cell.1.floor() as i32),
+    ) else {
+        return [0; 2];
+    };
+    let Some(here) = grid.cell(cx, cy).filter(|c| usable_ground(c)) else {
+        return [0; 2];
+    };
+    // One lepton from the edge there is still some ground on both sides.
+    let inside = |p: f32| p.clamp(1. / 256., 255. / 256.);
+    let u = inside(cell.0 - f32::from(cx));
+    let v = inside(cell.1 - f32::from(cy));
+    let gx = axis_gradient(u, |d| {
+        if d < 0.0 {
+            cx.checked_sub(1)
+                .and_then(|nx| grid.cell(nx, cy))
+                .filter(|n| {
+                    usable_ground(n)
+                        && surfaces_meet(surface_height(here, 0., v), surface_height(n, 1., v))
+                })
+                .map(|n| surface_height(n, d + 1.0, v))
+        } else if d > 1.0 {
+            cx.checked_add(1)
+                .and_then(|nx| grid.cell(nx, cy))
+                .filter(|n| {
+                    usable_ground(n)
+                        && surfaces_meet(surface_height(here, 1., v), surface_height(n, 0., v))
+                })
+                .map(|n| surface_height(n, d - 1.0, v))
+        } else {
+            Some(surface_height(here, d, v))
+        }
+    });
+    let gy = axis_gradient(v, |d| {
+        if d < 0.0 {
+            cy.checked_sub(1)
+                .and_then(|ny| grid.cell(cx, ny))
+                .filter(|n| {
+                    usable_ground(n)
+                        && surfaces_meet(surface_height(here, u, 0.), surface_height(n, u, 1.))
+                })
+                .map(|n| surface_height(n, u, d + 1.0))
+        } else if d > 1.0 {
+            cy.checked_add(1)
+                .and_then(|ny| grid.cell(cx, ny))
+                .filter(|n| {
+                    usable_ground(n)
+                        && surfaces_meet(surface_height(here, u, 1.), surface_height(n, u, 0.))
+                })
+                .map(|n| surface_height(n, u, d - 1.0))
+        } else {
+            Some(surface_height(here, u, d))
+        }
+    });
+    let qx = (gx * SLOPE_QUANTISE).round() / SLOPE_QUANTISE;
+    let qy = (gy * SLOPE_QUANTISE).round() / SLOPE_QUANTISE;
+    let g = qx.hypot(qy);
+    if g == 0.0 {
+        return [0; 2];
+    }
+    let angle = (g * yr_render::slope_rise_per_cell()).atan() * 256.0;
+    let clamped = angle.min(crate::effects::particles::MAX_POSE_TILT);
+    // Positive tilt pitches +axis down, so rising +axis needs negative tilt.
+    [
+        (-qx / g * clamped).round() as i8,
+        (-qy / g * clamped).round() as i8,
+    ]
+}
+
+fn axis_gradient(pos: f32, sample: impl Fn(f32) -> Option<f32>) -> f64 {
+    // Look half a cell to both sides. Where the ground ends on one side, look
+    // no further on the other, or a corner ramp would count too much of a face.
+    let mut reach = 0.5_f32;
+    if sample(pos - reach).is_none() {
+        reach = reach.min(pos);
+    }
+    if sample(pos + reach).is_none() {
+        reach = reach.min(1.0 - pos);
+    }
+    match (sample(pos - reach), sample(pos + reach)) {
+        (Some(low), Some(high)) => f64::from(high - low) / f64::from(2. * reach),
+        _ => 0.,
+    }
 }
 
 /// Invert the same height lift used for live objects. Overlapping ground
@@ -244,6 +359,158 @@ mod projection_tests {
         println!("SLOPES matched/checked by type {stats:?}");
         for (same, total) in stats {
             assert!(total > 0 && same * 100 >= 95 * total);
+        }
+    }
+
+    #[test]
+    fn slope_tilt_matches_true_angle_smooth_transitions_corners_and_cliffs() {
+        let full = (yr_render::slope_rise_per_cell().atan() * 256.0).round() as i8;
+        let corner = ((std::f64::consts::FRAC_1_SQRT_2 * yr_render::slope_rise_per_cell()).atan()
+            * 256.0
+            * std::f64::consts::FRAC_1_SQRT_2)
+            .round() as i8;
+        assert_eq!(full, 99);
+        assert_eq!(corner, 51);
+
+        // Flat ground and absent grid stay level.
+        assert_eq!(ground_slope_tilt(None, (8.5, 9.5)), [0, 0]);
+        let flat = yr_sim::TerrainGrid::new(0, 0, 16, 16);
+        assert_eq!(ground_slope_tilt(Some(&flat), (8.5, 9.5)), [0, 0]);
+
+        // Straight faces 1..=4 give exact opposite-sign full angles.
+        for (ramp, expected) in [
+            (1, [-full, 0]),
+            (2, [0, -full]),
+            (3, [full, 0]),
+            (4, [0, full]),
+        ] {
+            let grid =
+                yr_sim::TerrainGrid::from_tiles(0, 0, 16, 16, [(8, 8, 2, 13, ramp)].into_iter());
+            assert_eq!(
+                ground_slope_tilt(Some(&grid), (8.5, 8.5)),
+                expected,
+                "ramp {ramp}"
+            );
+        }
+
+        // Eight corner ramps 5..=12 give their diagonal leans.
+        for (ramp, expected) in [
+            (5, [-corner, -corner]),
+            (6, [corner, -corner]),
+            (7, [corner, corner]),
+            (8, [-corner, corner]),
+            (9, [-corner, -corner]),
+            (10, [corner, -corner]),
+            (11, [corner, corner]),
+            (12, [-corner, corner]),
+        ] {
+            let grid =
+                yr_sim::TerrainGrid::from_tiles(0, 0, 16, 16, [(8, 8, 2, 13, ramp)].into_iter());
+            assert_eq!(
+                ground_slope_tilt(Some(&grid), (8.5, 8.5)),
+                expected,
+                "corner ramp {ramp}"
+            );
+        }
+
+        // Smooth transition across foot and top of a straight ramp.
+        let ramp_run = yr_sim::TerrainGrid::from_tiles(
+            0,
+            0,
+            16,
+            16,
+            [
+                (6, 8, 2, 13, 0),
+                (7, 8, 2, 13, 0),
+                (8, 8, 2, 13, 1),
+                (9, 8, 3, 13, 0),
+                (10, 8, 3, 13, 0),
+            ]
+            .into_iter(),
+        );
+        let foot: Vec<i8> = [7.25, 7.5, 7.75, 8.0, 8.25, 8.5]
+            .into_iter()
+            .map(|x| ground_slope_tilt(Some(&ramp_run), (x, 8.5))[0])
+            .collect();
+        assert_eq!(foot[0], 0);
+        assert_eq!(foot[1], 0);
+        assert_eq!(*foot.last().unwrap(), -full);
+        for pair in foot.windows(2) {
+            assert!(pair[1] <= pair[0], "foot must rise monotonically: {foot:?}");
+        }
+        assert!(foot[2] < 0 && foot[2] > foot[3] && foot[3] > foot[4] && foot[4] > foot[5]);
+
+        let top: Vec<i8> = [8.5, 8.75, 9.0, 9.25, 9.5, 9.75]
+            .into_iter()
+            .map(|x| ground_slope_tilt(Some(&ramp_run), (x, 8.5))[0])
+            .collect();
+        assert_eq!(top[0], -full);
+        assert_eq!(top[4], 0);
+        assert_eq!(top[5], 0);
+        for pair in top.windows(2) {
+            assert!(pair[1] >= pair[0], "top must level monotonically: {top:?}");
+        }
+        assert_eq!(top[1], foot[4]);
+        assert_eq!(top[2], foot[3]);
+        assert_eq!(top[3], foot[2]);
+
+        // Cliffs, vertical steps and map edges never tip a unit on flat ground,
+        // and a ramp beside a drop-off keeps its own slope without false roll.
+        let cliff_grid = yr_sim::TerrainGrid::from_tiles(
+            0,
+            0,
+            8,
+            8,
+            [
+                (0, 0, 2, 13, 0),
+                (1, 0, 2, 15, 0), // cliff next to flat cell
+                (3, 3, 2, 13, 0),
+                (4, 3, 5, 13, 0), // 3-level vertical step next to flat cell
+                (3, 5, 2, 13, 1), // ramp 1 with flat drop-off at (3, 6) and step at (4, 5)
+                (3, 6, 2, 13, 0),
+                (4, 5, 0, 13, 0),
+                (5, 1, 2, 13, 0),
+                (6, 1, 4, 13, 1), // ramp two levels above the flat cell beside it
+                (7, 7, 2, 13, 0), // map corner
+            ]
+            .into_iter(),
+        );
+        assert_eq!(ground_slope_tilt(Some(&cliff_grid), (0.9, 0.5)), [0, 0]);
+        assert_eq!(ground_slope_tilt(Some(&cliff_grid), (0.1, 0.1)), [0, 0]);
+        assert_eq!(ground_slope_tilt(Some(&cliff_grid), (3.9, 3.5)), [0, 0]);
+        assert_eq!(ground_slope_tilt(Some(&cliff_grid), (5.99, 1.5)), [0, 0]);
+        assert_eq!(
+            ground_slope_tilt(Some(&cliff_grid), (6.01, 1.5)),
+            [-full, 0]
+        );
+        assert_eq!(ground_slope_tilt(Some(&cliff_grid), (7.9, 7.9)), [0, 0]);
+        assert_eq!(ground_slope_tilt(Some(&cliff_grid), (3.8, 5.8)), [-full, 0]);
+    }
+
+    #[test]
+    fn corner_ramp_lean_keeps_the_corner_angle_away_from_the_cell_centre() {
+        // A corner ramp rises from one corner of its cell to the opposite one.
+        // Its two faces meet on that line, and share the lean along all of it.
+        for (ramp, [x, y]) in [
+            (5, [-51, -51]),
+            (6, [51, -51]),
+            (7, [51, 51]),
+            (8, [-51, 51]),
+            (9, [-51, -51]),
+            (10, [51, -51]),
+            (11, [51, 51]),
+            (12, [-51, 51]),
+        ] {
+            let alone =
+                yr_sim::TerrainGrid::from_tiles(0, 0, 16, 16, [(8, 8, 0, 13, ramp)].into_iter());
+            for along in [0., 0.001, 0.003, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99, 0.999] {
+                let up = |tilt: i8| 8. + if tilt < 0 { along } else { 0.9999 - along };
+                assert_eq!(
+                    ground_slope_tilt(Some(&alone), (up(x), up(y))),
+                    [x, y],
+                    "ramp {ramp} at {along}"
+                );
+            }
         }
     }
 }

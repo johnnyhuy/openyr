@@ -192,10 +192,31 @@ fn foundation(b: &Building) -> Foundation {
     }
 }
 
+pub(super) fn unit_tilt_at_tick(
+    sim: &Sim,
+    (previous, particles): (&UnitAnimations, &super::Particles),
+    sources: &super::particles::Sources,
+    shooter: u32,
+    kind: u16,
+    pos: (Fix, Fix),
+    altitude: i32,
+) -> [i8; 2] {
+    let rock = particles.vehicle_tilt(shooter, sim.tick(), 0.);
+    if sim.defence_facing(shooter).is_some() {
+        return rock;
+    }
+    let cell = (pos.0.raw() as f32 / 256.0, pos.1.raw() as f32 / 256.0);
+    let driving = previous.is_driving_step(shooter, pos);
+    sources
+        .unit_tilts(sim.terrain(), (kind, cell, altitude), driving, rock)
+        .0
+}
+
 impl Cue {
     fn observe(
         sight: Sight<'_>,
         previous: (&UnitAnimations, &super::Particles),
+        sources: &super::particles::Sources,
         sites: &[Site],
         air_crashes: &std::collections::BTreeMap<u32, (u16, Fix, Fix)>,
         event: &Event,
@@ -250,7 +271,15 @@ impl Cue {
                     Source::Unit {
                         kind,
                         facing,
-                        tilt: particles.vehicle_tilt(shooter, sim.tick(), 0.),
+                        tilt: unit_tilt_at_tick(
+                            sim,
+                            (previous, particles),
+                            sources,
+                            shooter,
+                            kind,
+                            (x, y),
+                            altitude,
+                        ),
                         site: sim.defence_facing(shooter).map(|_| shooter),
                         mode,
                         secondary,
@@ -365,7 +394,7 @@ impl Cue {
                     usize::from(kind) < kinds
                         && (0..=MAX_ALTITUDE).contains(&altitude)
                         && (!elite || sim.arms_elites())
-                        && super::particles::valid_tilt(tilt)
+                        && super::particles::valid_pose_tilt(tilt)
                         && site.is_none_or(|id| {
                             tilt == [0; 2]
                                 && altitude == 0
@@ -547,7 +576,7 @@ impl History {
         let sim = sight.sim;
         self.aims.update(sight, &sim.events()[first_event..]);
         self.shells
-            .update(sight, sources, previous.1, &sim.events()[first_event..]);
+            .update(sight, sources, previous, &sim.events()[first_event..]);
         while self
             .cues
             .front()
@@ -562,20 +591,31 @@ impl History {
             }
         }
         for event in &sim.events()[first_event..] {
-            self.observe(sight, previous, kinds, blast_kinds, &air_crashes, event);
+            self.observe(
+                sight,
+                previous,
+                sources,
+                kinds,
+                blast_kinds,
+                &air_crashes,
+                event,
+            );
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn observe(
         &mut self,
         sight: Sight<'_>,
         previous: (&UnitAnimations, &super::Particles),
+        sources: &super::particles::Sources,
         kinds: usize,
         blast_kinds: &[bool],
         air_crashes: &std::collections::BTreeMap<u32, (u16, Fix, Fix)>,
         event: &Event,
     ) {
-        let Some(cue) = Cue::observe(sight, previous, &self.previous, air_crashes, event) else {
+        let Some(cue) = Cue::observe(sight, previous, sources, &self.previous, air_crashes, event)
+        else {
             return;
         };
         // A building without an explosion list only needs its old footprint

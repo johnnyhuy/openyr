@@ -1180,9 +1180,11 @@ marks a shot from an elite weapon (#1785), which uses this form even when
 it is level. The simulation must have elite weapons to accept the bit.
 Combining the flags leaves room for both signed angles within the
 existing byte limit. The reader rejects other bits, elevations above
-65536 and angles outside -64 to 64 per axis. The pair gives map-axis
-lean in 1/256 radians at release. A unit cue omits `tilt` when level.
-Older readers can reject saves containing a tilted launch or cue.
+65536 and a lean of more than 127.7 in total, which is 127 and the rounding
+of two axes. The pair gives map-axis
+lean in 1/256 radians at release, from the slope and from blasts (#1911).
+A unit cue omits `tilt` when level. Older readers can reject saves
+containing a tilted launch or cue.
 
 Coordinates are raw fixed-point values. Birth ticks must be positive,
 in order and no later than the saved tick. Puff IDs increase within a

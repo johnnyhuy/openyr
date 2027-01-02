@@ -233,6 +233,7 @@ fn retail_aegis_takes_only_what_flies_and_fires_on_the_way() {
         let shown = UnitAppearance {
             kind: &s.kinds[usize::from(wreck.kind)],
             tilt: [0, 0],
+            shadow_tilt: [0, 0],
             turret: wreck.turret,
             passenger: None,
             charge: None,
@@ -351,6 +352,7 @@ fn retail_dreadnought_lobs_two_missiles_and_waits_for_its_orders() {
         let shown = UnitAppearance {
             kind: "DRED",
             tilt: [0, 0],
+            shadow_tilt: [0, 0],
             turret: None,
             passenger: None,
             charge: None,

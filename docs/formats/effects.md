@@ -587,18 +587,28 @@ the sim, save bytes or RNG.
 Installed `RULESMD.INI` gives `ParaDropWeapon` and `HoverMissile` the same
 `AAHeatSeeker2` projectile. Their warheads differ. `MaverickHE` sets
 `Rocker=yes` and `CellSpread=1`, while `HE` sets `Rocker=no`.
-`[AudioVisual]` sets `DirectRockingCoefficient=1.5`. The vehicle sections
-set `IsTilter=yes` on MTNK and HTNK, `Weight=3.5` on HTNK and
-`IsTilter=no` on DRON.
+`[AudioVisual]` sets `DirectRockingCoefficient=1.5`. HTNK has
+`Weight=3.5`.
 
 A visible impact with positive damage and a unique weapon source can rock
-surviving tracked vehicles when the warhead opts in. A direct hit uses
+surviving vehicles and ships when the warhead opts in. A direct hit uses
 the final segment recorded on that particular impact (#1415). Both ends
 must be visible. Instant and stationary hits can use the visible shooter's
 position. Nearby vehicles lean away from the impact within the configured
-spread. Hidden units and vehicles with `IsTilter=no` are excluded. The voxel assembly
+spread. Hidden units are excluded. The locomotor decides whether a type rocks
+([the table](vxl.md#sloped-bodies-and-ground-shadows-1911)), sprites never do,
+and `Weight=-1` switches it off
+([Weight](https://modenc.renegadeprojects.com/Weight)). The original game
+reads `IsTilter` and does nothing with it
+([IsTilter](https://modenc.renegadeprojects.com/IsTilter)), so a Chaos Drone
+with `IsTilter=no` rocks too (#1911). The voxel assembly
 rotates about its ground anchor before lighting and projection. The route,
 facing, shadow and simulation coordinates stay unchanged.
+
+ModEnc describes two things that OpenYR does not do yet (#1917). A
+[rocking](https://modenc.renegadeprojects.com/Rocker) warhead with any spread
+reaches seven by seven cells there, and a vehicle that is turned right over
+is destroyed.
 
 Twelve installed warheads set `Rocker=yes` with positive `CellSpread` and
 `PercentAtMax` (#1434). OpenYR estimates the visual response by interpolating

@@ -2,13 +2,17 @@ use super::*;
 use std::collections::BTreeSet;
 
 fn row(kind: u16) -> Sim {
+    row_of(kind, Loco::Track)
+}
+
+fn row_of(kind: u16, loco: Loco) -> Sim {
     let mut sim = Sim::new(1);
     sim.set_terrain(TerrainGrid::new(0, 0, 24, 24));
     sim.step(&[128, 256, 257].map(|dx| Command::Spawn {
         kind,
         x: Fix::from_raw(10 * 256 + dx),
         y: Fix::from_int(10),
-        loco: Loco::Track,
+        loco,
         speed: Fix::ZERO,
         hp: 300,
         armor: 3,
@@ -55,7 +59,7 @@ fn config(edge: &str, owner: &str, radius: u8) -> (Sources, u64) {
         [Shot]\nWarhead=Blast\n[Pulse]\nWarhead=Blast\nDamage=128\n\
         [Blast]\nRocker=yes\nCellSpread={radius}\nPercentAtMax={edge}"
     ));
-    let art = IniFile::default();
+    let art = IniFile::parse("[Van]\nVoxel=yes\n");
     let rules = Rules::load(&ini, &art);
     let key = rules.weapons.get("Shot").unwrap().source_id();
     let sources = Sources::load(
@@ -86,6 +90,16 @@ fn nearby_response_stops_one_lepton_past_the_configured_edge() {
     }
     let (sources, key) = config("100%", "", 0);
     assert_eq!(response(&sim, &sources, &[hit(key)]), [0; 3]);
+}
+
+#[test]
+fn ships_rock_and_planes_do_not() {
+    let (sources, key) = config("25%", "", 1);
+    for (loco, expected) in [(Loco::Ship, [30, 12, 0]), (Loco::Fly, [0; 3])] {
+        let sim = row_of(0, loco);
+        assert_eq!(sim.units().len(), 3);
+        assert_eq!(response(&sim, &sources, &[hit(key)]), expected, "{loco:?}");
+    }
 }
 
 #[test]

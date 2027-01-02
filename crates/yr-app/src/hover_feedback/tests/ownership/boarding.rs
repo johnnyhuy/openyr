@@ -2,7 +2,7 @@ use super::*;
 use yr_app::{match_config::Country, snapshot};
 use yr_sim::{terrain::Loco, OWNER_PLAYER};
 
-mod appearance;
+pub(super) mod appearance;
 mod crushing;
 mod entry_sounds;
 mod explosions;
@@ -11,7 +11,7 @@ mod group_walk;
 mod gunner;
 mod loss;
 mod mining;
-mod particles;
+pub(super) mod particles;
 mod ranks;
 mod steering;
 mod turn_crop;
