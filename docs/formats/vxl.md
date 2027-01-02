@@ -151,9 +151,21 @@ clock; a loaded match resumes its phase from the saved absolute tick.
 The two-tick cadence at 15 ticks/s is a presentation choice, not verified
 retail timing. Wine comparison remains in #6. No interpolation, turret
 aiming or deployment-state selection is added to HVA playback here. Live
-rendering lifts flying aircraft bodies by `altitude * 15 / 256` pixels at
-scale 1 while keeping their ground shadow at the unlifted ground anchor
-(#1851); static map backgrounds still draw map-placed aircraft on the ground.
+rendering lifts the bodies of flying units above their shadow, which stays on
+the ground (#1851, #1913). That shadow is drawn without the body, because the body
+no longer covers any of it (#1914). Static map backgrounds still draw map-placed
+aircraft on the ground.
+
+`yr_render::lift` turns a height in leptons into pixels for units, their shots,
+clicks and brackets, with the camera that draws the models. That camera looks
+down at 30 degrees, because a cell of 256 by 256 leptons becomes a diamond of
+60 by 30 pixels. A lepton of height is `60 / (256 * sqrt(2)) * cos(30)` or about
+0.1435 pixels, so a terrain level of 15 pixels is 104.5 leptons. ModEnc gives
+208, two levels of 104, as the least useful
+[JumpjetHeight](https://modenc.renegadeprojects.com/JumpjetHeight) and 207 as a
+limit for [FlightLevel](https://modenc.renegadeprojects.com/FlightLevel). A
+plane at `FlightLevel=1500` is drawn 215 pixels up and a hovercraft at
+`HoverHeight=120` 17 pixels. Nobody has measured either in the original game.
 
 The installed `RA2.MIX/LOCAL.MIX/SHAD.HVA` is 360 bytes: two frames and
 three limbs named `CYLINDER18`, `CYLINDER09` and `DUMMY01`. In frame one,
@@ -587,7 +599,10 @@ alignment difference can change a long edge. See #973.
 
 The renderer uses the first limb of the main image unless the art
 specifies a zero-based ShadowIndex. The installed SHAD and SCHP art
-specifies 2. The rules set NoShadow on types including SQD. Invalid
+specifies 2. The rules set NoShadow on types including SQD. Planes use the
+same path for body and shadow (#1914), because ModEnc lists AircraftTypes for
+[ShadowIndex](https://modenc.renegadeprojects.com/ShadowIndex) and the installed
+rules turn the shadow off for the three missiles that fly as planes. Invalid
 indices suppress the shadow. Separate attachments and ownerless effects
 do not contribute. Sprite alpha 128 marks ground only. Previews with
 vehicle shadows use two bits per pixel to track prior objects and vehicle

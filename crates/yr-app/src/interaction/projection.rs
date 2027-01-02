@@ -36,12 +36,8 @@ pub fn ground_point(
 }
 
 /// Vertical lift in map pixels for an airborne altitude in leptons.
-/// Uses the same 15 px per 256-lepton level scale as terrain elevation.
 pub fn altitude_lift(map: &yr_render::RenderedMap, altitude_leptons: i32) -> f32 {
-    if altitude_leptons <= 0 {
-        return 0.0;
-    }
-    altitude_leptons as f32 * 15.0 / 256.0 / map.scale.max(1) as f32
+    yr_render::lift(altitude_leptons.max(0)) / map.scale.max(1) as f32
 }
 
 /// Project an airborne world point (terrain lift plus flight altitude).

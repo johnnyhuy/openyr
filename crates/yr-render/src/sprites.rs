@@ -376,7 +376,8 @@ enum SpriteFrame {
     },
 }
 
-type SpriteKey = (String, SpriteFrame, [u8; 3], Option<u16>);
+/// Without house colours the picture holds only the shadow.
+type SpriteKey = (String, SpriteFrame, Option<[u8; 3]>, Option<u16>);
 
 /// Art available before a map structure becomes a live contact.
 #[derive(Clone, Copy)]
@@ -752,7 +753,7 @@ impl SpriteBank {
             return self.get_effect(&name, age);
         }
         let frame = self.infantry_death_frame(kind, sequence, facing, age)?;
-        self.cached_sheet(kind.to_ascii_uppercase(), frame, remap, None)
+        self.cached_sheet(kind.to_ascii_uppercase(), frame, Some(remap), None)
     }
 
     pub fn effect_alive(&mut self, name: &str, ticks: u64) -> bool {
@@ -886,7 +887,7 @@ impl SpriteBank {
             &key.file,
             key.frame,
             key.shadow,
-            key.remap,
+            Some(key.remap),
             key.offset,
             self.lights.building(key.light_level),
             key.tint,
@@ -1392,6 +1393,30 @@ impl SpriteBank {
         tick: u64,
         cell: Option<(u16, u16)>,
     ) -> Option<SpriteCanvas<'_>> {
+        self.canvas(unit, facing, Some(remap), animation, tick, cell)
+    }
+
+    /// The whole shadow of a unit that is in the air, including what its
+    /// body hides when it stands on the ground.
+    pub fn shadow_canvas(
+        &mut self,
+        unit: UnitAppearance<'_>,
+        facing: u8,
+        animation: InfantryAnimation,
+        tick: u64,
+    ) -> Option<SpriteCanvas<'_>> {
+        self.canvas(unit, facing, None, animation, tick, None)
+    }
+
+    fn canvas(
+        &mut self,
+        unit: UnitAppearance<'_>,
+        facing: u8,
+        remap: Option<[u8; 3]>,
+        animation: InfantryAnimation,
+        tick: u64,
+        cell: Option<(u16, u16)>,
+    ) -> Option<SpriteCanvas<'_>> {
         let id = unit.kind.to_ascii_uppercase();
         let techno = self.rules.techno(&id);
         let level = cell.and_then(|cell| self.lights.vehicle_level(techno?.kind, cell));
@@ -1432,7 +1457,7 @@ impl SpriteBank {
         &mut self,
         model_key: model_cache::ModelKey,
         (heading, tilt, turret): (u8, [i8; 2], Option<u8>),
-        remap: [u8; 3],
+        remap: Option<[u8; 3]>,
         tick: u64,
         level: Option<u16>,
     ) -> Option<&Sprite> {
@@ -1463,8 +1488,13 @@ impl SpriteBank {
             }
             return None;
         };
-        let turret = turret.filter(|&aim| aim != heading && model.has_attachments());
-        let poses = model.frames_at(tick);
+        let turret =
+            turret.filter(|&aim| remap.is_some() && aim != heading && model.has_attachments());
+        let mut poses = model.frames_at(tick);
+        if remap.is_none() {
+            // Attachments cast no shadow.
+            poses.truncate(1);
+        }
         let key = (
             id.clone(),
             SpriteFrame::Voxel {
@@ -1500,16 +1530,17 @@ impl SpriteBank {
         techno: &yr_rules::TechnoType,
         (heading, tilt, turret): (u8, [i8; 2], Option<u8>),
         poses: &[usize],
-        remap: [u8; 3],
+        remap: Option<[u8; 3]>,
         level: Option<u16>,
     ) -> Option<Sprite> {
         let style = crate::voxels::VoxelStyle::for_type(techno, &self.rules_ini, &self.art_ini);
-        let mut paint = crate::voxels::VoxelPaint::plain(&self.unit_pal, Some(remap), style)
+        let mut paint = crate::voxels::VoxelPaint::plain(&self.unit_pal, remap, style)
             .with_lighting(
                 crate::voxels::light_table(&self.vfs),
                 self.lights.at_level(techno.kind, level),
                 &self.houses,
             );
+        paint.shadow_only = remap.is_none();
         paint.tilt = tilt;
         paint.turret = turret.map(crate::voxels::unit_rotation);
         crate::voxels::animated_sprite(model, crate::voxels::unit_rotation(heading), poses, paint)
@@ -1521,7 +1552,7 @@ impl SpriteBank {
         &mut self,
         id: String,
         frame: usize,
-        remap: [u8; 3],
+        remap: Option<[u8; 3]>,
         level: Option<u16>,
     ) -> Option<&Sprite> {
         let key = (id.clone(), SpriteFrame::Shp(frame), remap, level);
@@ -1536,7 +1567,7 @@ impl SpriteBank {
         &self,
         id: &str,
         frame: usize,
-        remap: [u8; 3],
+        remap: Option<[u8; 3]>,
         level: Option<u16>,
     ) -> Option<Sprite> {
         let t = self.rules.techno(id)?;
@@ -1568,7 +1599,7 @@ impl SpriteBank {
         file: &str,
         frame: usize,
         shadow: bool,
-        remap: [u8; 3],
+        remap: Option<[u8; 3]>,
         offset: (i32, i32),
         light: Option<&crate::MapLighting>,
         tint: Option<[u8; 3]>,
@@ -1596,12 +1627,11 @@ impl SpriteBank {
                 }
             }
         }
-        let colours = crate::colours::IndexedColours::new(
-            &self.unit_pal,
-            light,
-            Some(self.houses.shades(remap)),
-        );
-        for (p, &i) in canvas.iter().enumerate() {
+        let shades = remap.map(|remap| self.houses.shades(remap));
+        let colours = crate::colours::IndexedColours::new(&self.unit_pal, light, shades);
+        // Without house colours only the shadow is wanted.
+        let body = canvas.iter().enumerate().filter(|_| remap.is_some());
+        for (p, &i) in body {
             if i != 0 {
                 let mut pixel = colours.rgba(i);
                 if let Some([r, g, b]) = tint {

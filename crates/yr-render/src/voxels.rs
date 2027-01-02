@@ -24,7 +24,7 @@ pub(crate) enum VoxelStyle {
 
 impl VoxelStyle {
     pub(crate) fn for_type(techno: &TechnoType, rules: &IniFile, art: &IniFile) -> Self {
-        if techno.kind != TechnoKind::Vehicle {
+        if !matches!(techno.kind, TechnoKind::Vehicle | TechnoKind::Aircraft) {
             return Self::Filtered;
         }
         let shadow = if rules
@@ -96,6 +96,15 @@ pub fn tilted_firing_offset(facing: u8, offset: [i16; 3], tilt: [i8; 2]) -> (f32
     };
     let [x, y, _] = projection.apply(point);
     (x, y)
+}
+
+/// How many native pixels a point is drawn above the ground it is over, for
+/// its height in leptons. The camera that turns a cell of 256 leptons into a
+/// diamond of 60 by 30 pixels looks down at 30 degrees. A terrain level of 15
+/// pixels is therefore about 104 leptons high.
+pub fn lift(leptons: i32) -> f32 {
+    let scale = crate::HALF_W as f32 * std::f32::consts::SQRT_2 / 256.;
+    leptons as f32 * scale * Projection::vertical_scale()
 }
 
 impl VoxelModel {
@@ -307,6 +316,8 @@ impl VoxelModel {
 pub(crate) struct VoxelPaint<'a> {
     pub(crate) tilt: [i8; 2],
     pub(crate) turret: Option<u16>,
+    /// Leave the body out, so that no part of its shadow is hidden.
+    pub(crate) shadow_only: bool,
     pub(crate) tint: Option<[u8; 3]>,
     palette: &'a Palette,
     remap: Option<[u8; 3]>,
@@ -324,6 +335,7 @@ impl<'a> VoxelPaint<'a> {
             style,
             tilt: [0; 2],
             turret: None,
+            shadow_only: false,
             tint: None,
             table: None,
             indexed: None,
@@ -456,16 +468,18 @@ fn sprite_with_nose(
     };
     let (w, h, ax, ay) = (w as u32, h as u32, -min[0] as i32, -min[1] as i32);
     let mut rgba = vec![0; w as usize * h as usize * 4];
-    raster(
-        &mut rgba,
-        w as usize,
-        h as usize,
-        ax,
-        ay,
-        projected,
-        paint,
-        |_, _, _| {},
-    );
+    if !paint.shadow_only {
+        raster(
+            &mut rgba,
+            w as usize,
+            h as usize,
+            ax,
+            ay,
+            projected,
+            paint,
+            |_, _, _| {},
+        );
+    }
     for [dx, dy] in shadow {
         let (x, y) = ((ax + dx) as u32, (ay + dy) as u32);
         if x < w && y < h {
@@ -1005,6 +1019,40 @@ mod tests {
                 assert_eq!(tilted_firing_offset(facing, offset, tilt), (x, y));
             }
         }
+    }
+
+    #[test]
+    fn planes_are_drawn_and_cast_shadows_as_vehicles_do() {
+        let rules = IniFile::parse(
+            "[VehicleTypes]\n0=TANK\n[AircraftTypes]\n0=PLANE\n1=SPY\n2=ROCKET\n\
+             [BuildingTypes]\n0=GUN\n[TANK]\nStrength=1\n[PLANE]\nStrength=1\n\
+             [SPY]\nStrength=1\n[ROCKET]\nNoShadow=yes\n[GUN]\nStrength=1\n",
+        );
+        let art = IniFile::parse("[SPY]\nVoxel=yes\nShadowIndex=3\n");
+        let types = yr_rules::Rules::load(&rules, &art);
+        let style = |id| VoxelStyle::for_type(types.techno(id).unwrap(), &rules, &art);
+        for (id, limb) in [
+            ("TANK", Some(0)),
+            ("PLANE", Some(0)),
+            ("SPY", Some(3)),
+            ("ROCKET", None),
+        ] {
+            assert!(matches!(style(id), VoxelStyle::Vehicle { shadow } if shadow == limb));
+        }
+        assert!(matches!(style("GUN"), VoxelStyle::Filtered));
+    }
+
+    #[test]
+    fn a_height_is_lifted_as_a_model_part_at_that_height_is() {
+        for leptons in [0_i16, 1, 104, 120, 1500] {
+            for facing in [0, 37, 128, 255] {
+                let (_, y) = firing_offset(facing, [0, 0, leptons]);
+                assert!((lift(leptons.into()) + y).abs() < 0.001);
+            }
+        }
+        // A level of terrain is 15 pixels and a plane flies at 1500 leptons.
+        assert!((15. / lift(1) - 104.5).abs() < 0.1);
+        assert!((lift(1500) - 215.3).abs() < 0.1);
     }
 
     fn limb(name: &str) -> VxlLimb {

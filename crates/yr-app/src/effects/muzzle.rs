@@ -276,6 +276,12 @@ pub(super) fn elevation(grid: Option<&yr_sim::TerrainGrid>, p: Position) -> u32 
     (crate::interaction::ground_height(grid, cell) * 256.) as u32
 }
 
+/// The elevation of something this many leptons above the ground.
+pub(super) fn aloft(grid: Option<&yr_sim::TerrainGrid>, p: Position, altitude: i32) -> u32 {
+    let climb = yr_render::lift(altitude.max(0)) / HEIGHT_SCALE;
+    elevation(grid, p).saturating_add(climb.round() as u32)
+}
+
 pub(super) fn distance(a: Position, b: Position) -> f32 {
     let delta = |x: Fix, y: Fix| (i64::from(x.raw()) - i64::from(y.raw())) as f32;
     delta(a.0, b.0).hypot(delta(a.1, b.1))
@@ -711,7 +717,7 @@ impl Session {
         let height = |p| elevation(self.sim.terrain(), p);
         let travelled = path.length;
         path.length += distance(from, target);
-        path.end = height(target).saturating_add(end_altitude.max(0) as u32);
+        path.end = aloft(self.sim.terrain(), target, end_altitude);
         path.clipped = behind.map(|d| (travelled - d).max(0.));
         // The visible range also controls the muzzle displacement.
         // Interpolate that range to avoid a second jump in screen space.
@@ -845,8 +851,7 @@ impl Session {
             if let Some(to) = target {
                 let grid = self.sim.terrain();
                 let from = elevation(grid, launch.start);
-                let end_alt = shot.course.map_or(0, |c| c.end_altitude.max(0) as u32);
-                let end = elevation(grid, to).saturating_add(end_alt);
+                let end = aloft(grid, to, shot.course.map_or(0, |c| c.end_altitude));
                 offset.1 += grade(from, end, elevation(grid, shot.position), fraction);
                 ground_rise = (end as f32 - from as f32) * HEIGHT_SCALE / lift_per_lepton;
             }
@@ -930,7 +935,7 @@ impl Session {
             if let Some(id) = path {
                 let start = paths[id].length;
                 paths[id].length += distance(t.from, t.to);
-                paths[id].end = height(t.to).saturating_add(t.end_altitude.max(0) as u32);
+                paths[id].end = aloft(self.sim.terrain(), t.to, t.end_altitude);
                 legs.push((i, id, start, paths[id].length));
             }
             // Two shots from the same launcher can still be ambiguous.
@@ -1008,6 +1013,16 @@ mod tests {
             secondary,
             elite: false,
         }
+    }
+
+    #[test]
+    fn a_shot_ends_as_high_as_its_target_is_drawn() {
+        let at = (Fix::from_int(3), Fix::from_int(4));
+        for altitude in [0, 120, 1500] {
+            let pixels = aloft(None, at, altitude) as f32 * HEIGHT_SCALE;
+            assert!((pixels - yr_render::lift(altitude)).abs() < 0.05);
+        }
+        assert_eq!(aloft(None, at, -5), elevation(None, at));
     }
 
     #[test]

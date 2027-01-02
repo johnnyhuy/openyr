@@ -7844,6 +7844,60 @@ target = "yr-app --bin openyr"
 test = "airborne_harrier_separates_shadow_lifts_body_and_clicks_in_the_sky_on_installed_art"
 
 [[scenario]]
+scope = "A plane 1500 leptons up is drawn 215 pixels above its shadow, with the camera that draws the models"
+state = "approximate"
+issue = 1913
+evidence = "docs/formats/vxl.md"
+groups = ["rendering"]
+target = "yr-render --lib"
+test = "a_height_is_lifted_as_a_model_part_at_that_height_is"
+
+[[scenario]]
+scope = "Shots that leave or strike a plane or a hovercraft are drawn as high as it is"
+state = "approximate"
+issue = 1913
+evidence = "docs/formats/vxl.md"
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "a_shot_ends_as_high_as_its_target_is_drawn"
+
+[[scenario]]
+scope = "Planes are lit and cast a shadow as vehicles do, by ShadowIndex and NoShadow"
+state = "implemented"
+issue = 1914
+evidence = "docs/formats/vxl.md"
+groups = ["rendering"]
+target = "yr-render --lib"
+test = "planes_are_drawn_and_cast_shadows_as_vehicles_do"
+
+[[scenario]]
+scope = "A plane in the air halves the light of the ground below it, and a click finds only its body"
+state = "implemented"
+issue = 1914
+evidence = "docs/formats/vxl.md"
+groups = ["rendering", "save-load"]
+target = "yr-app --bin openyr"
+test = "airborne_voxel_aircraft_casts_a_separate_unpickable_shadow"
+
+[[scenario]]
+scope = "A model in the air casts the part of its shadow that its body would hide on the ground"
+state = "implemented"
+issue = 1914
+evidence = "docs/formats/vxl.md"
+groups = ["rendering"]
+target = "yr-render --lib"
+test = "a_model_in_the_air_casts_the_shadow_that_its_body_would_hide"
+
+[[scenario]]
+scope = "A soldier in the air casts the part of its shadow that its body would hide on the ground"
+state = "implemented"
+issue = 1914
+evidence = "docs/formats/vxl.md"
+groups = ["rendering"]
+target = "yr-render --lib"
+test = "a_soldier_in_the_air_casts_the_shadow_that_its_body_would_hide"
+
+[[scenario]]
 scope = "Aircraft sidebar cameos darken and refuse queuing whenever all docks are occupied or queued, including airborne reservations"
 state = "implemented"
 issue = 1851

@@ -1,6 +1,6 @@
 //! A firing pose stays with the visible flight after the vehicle moves,
 //! turns, settles or disappears.
-use super::{elevation, level, valid_tilt, Gun, Muzzles, Point};
+use super::{aloft, level, valid_tilt, Gun, Muzzles, Point};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -36,7 +36,7 @@ impl TrailLaunch {
         position: Point,
         altitude: i32,
     ) -> Self {
-        self.height = elevation(grid, position).saturating_add(altitude.max(0) as u32);
+        self.height = aloft(grid, position, altitude);
         self
     }
 

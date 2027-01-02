@@ -352,8 +352,8 @@ fn airborne_harrier_separates_shadow_lifts_body_and_clicks_in_the_sky_on_install
         )
     };
     assert!(
-        (ground_win.1 - air_win.1 - 1500.0 * 15.0 / 256.0).abs() < 1.5,
-        "airborne body lifted by ~88 px at scale 1"
+        (ground_win.1 - air_win.1 - 215.0).abs() < 1.5,
+        "a plane at 1500 leptons is drawn 215 pixels up"
     );
 
     // Find actual hit pixels for the flying Harrier in object_hits: they lie near air_win, NOT ground_win!
@@ -427,6 +427,32 @@ fn airborne_harrier_separates_shadow_lifts_body_and_clicks_in_the_sky_on_install
         [flyer],
         "box-select over sky selects airborne Harrier"
     );
+
+    // The ground straight below it is dark until it flies on.
+    let (cx, cy) = ground_cell;
+    app.session.as_mut().unwrap().step(&[Command::Move {
+        id: flyer,
+        x: Fix::from_int(cx as i32 + 8),
+        y: Fix::from_int(cy as i32 + 8),
+    }]);
+    for _ in 0..30 {
+        app.session.as_mut().unwrap().step(&[]);
+    }
+    let frame_gone = compose(&mut app);
+    let light = |frame: &[u8], dx: u32, dy: u32| {
+        let (x, y) = (ground_win.0 as u32 + dx - 1, ground_win.1 as u32 + dy - 3);
+        let pixel = (y * size.0 + x) as usize * 4;
+        frame[pixel..pixel + 3]
+            .iter()
+            .map(|&c| u32::from(c))
+            .sum::<u32>()
+    };
+    for (dx, dy) in (0..7).flat_map(|dx| (0..7).map(move |dy| (dx, dy))) {
+        assert!(
+            light(&frame_air, dx, dy) < light(&frame_gone, dx, dy),
+            "no hole in the shadow at {dx}, {dy}"
+        );
+    }
 
     // 3. Also capture a falling wreck frame (returning plane whose last pad is destroyed).
     app.session
@@ -790,7 +816,7 @@ fn airborne_shots_flak_and_ivan_bombs_use_flight_altitude_and_survive_reload() {
         (id, (u.x, u.y))
     };
     let _ = (flak_id, plane_pos);
-    let expected_lift = -1500.0 * 15.0 / 256.0;
+    let expected_lift = -yr_render::lift(1500);
     let mut saw_flak_burst = false;
     for _ in 0..40 {
         app.tick_session();
@@ -1822,4 +1848,144 @@ fn parked_plane_leaves_selection_and_groups_when_airfield_changes_sides() {
         None,
         "reassigned plane must leave its number group"
     );
+}
+
+#[test]
+fn airborne_voxel_aircraft_casts_a_separate_unpickable_shadow() {
+    const SIZE: (u32, u32) = (640, 432);
+    const PLANE: &str = "[AircraftTypes]\n0=ORCA\n[ORCA]\nFlightLevel=1500\nSpeed=14\n";
+    let plane =
+        super::super::map_unit_lifetime::voxel_part([34, 28, 4], [-17., -14., 0.], |x, y, z| {
+            let span = x.abs_diff(16);
+            let cross = y.abs_diff(13);
+            if cross < 3 || (span < 5 && cross + span < 16) || (x < 6 && cross < 7) {
+                if z < 2 || cross < 3 {
+                    24
+                } else {
+                    0
+                }
+            } else {
+                0
+            }
+        });
+    let map = MapFile::parse(&super::super::map_unit_lifetime::map("")).unwrap();
+    let bank = |rule: &str, index: &str| {
+        let mut palette = [0u8; 768];
+        palette[72..75].copy_from_slice(&[55, 35, 18]);
+        let fs = AssetFs::from_files(vec![
+            ("ISOTEM.PAL".into(), palette.to_vec()),
+            ("ORCA.VXL".into(), plane.clone()),
+            (
+                "RULESMD.INI".into(),
+                format!("{PLANE}{rule}\n").into_bytes(),
+            ),
+            (
+                "ARTMD.INI".into(),
+                format!("[ORCA]\nVoxel=yes\nShadowIndex={index}\n").into_bytes(),
+            ),
+        ]);
+        yr_render::sprites::SpriteBank::from_parsed_map_with_cancel(fs, &map, &|| false).unwrap()
+    };
+    let (mut app, _, _) = super::super::scene(SIZE);
+    super::super::boarding::prepare_scene(&mut app);
+    let mut session =
+        super::super::session_with_rules("[Aircraft]\n0=FixtureHouse,ORCA,256,16,16,128\n", PLANE);
+    session.sim.set_ai(None);
+    let kind = session.kinds.iter().position(|id| id == "ORCA").unwrap() as u16;
+    let flyer = session
+        .sim
+        .units()
+        .iter()
+        .find(|u| u.kind == kind)
+        .unwrap()
+        .id;
+    session.step(&[Command::AssignOwner {
+        id: flyer,
+        owner: OWNER_PLAYER,
+    }]);
+    let rules = yr_rules::Rules::load(&yr_formats::IniFile::parse(PLANE), &Default::default());
+    let u = session.sim.units().iter().find(|u| u.id == flyer).unwrap();
+    let raw = (u.x.raw(), u.y.raw());
+    let (px, py) = app
+        .map
+        .as_ref()
+        .unwrap()
+        .cell_to_px(raw.0 as f32 / 256., raw.1 as f32 / 256.);
+    app.install_session(session);
+    app.selected.clear();
+    app.view.zoom = 1.;
+    app.view.cam_x = px - 240.;
+    app.view.cam_y = py - 256.;
+    app.pointer.inside = false;
+    let now = Instant::now();
+    let paint = |app: &mut App, rule, index| {
+        app.sprites = Some(std::cell::RefCell::new(bank(rule, index)));
+        let mut frame = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+        app.compose_at(&mut frame, SIZE.0, SIZE.1, now);
+        (frame, app.object_hits.borrow().ids().to_vec())
+    };
+    let (with, hits) = paint(&mut app, "", "0");
+    let (without, plain_hits) = paint(&mut app, "NoShadow=yes", "0");
+    assert_eq!(hits, plain_hits);
+    assert!(with != without, "a parked plane casts a shadow");
+
+    let session = app.session.as_mut().unwrap();
+    session.sim.configure_air(&session.kinds, &rules);
+    assert_eq!(
+        session
+            .sim
+            .units()
+            .iter()
+            .find(|u| u.id == flyer)
+            .unwrap()
+            .altitude(),
+        1500
+    );
+    let tick = session.sim.tick();
+    let save = snapshot::encode(session).unwrap();
+    let (with, hits) = paint(&mut app, "", "0");
+    let (without, unshadowed_hits) = paint(&mut app, "NoShadow=yes", "0");
+    assert_eq!(hits, unshadowed_hits);
+    assert!(hits.contains(&flyer));
+    assert_eq!(
+        snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+        save
+    );
+    if let Some(dir) = std::env::var_os("OPENYR_AIRCRAFT_SHADOW_PROOF") {
+        write_rgba_png(
+            &std::path::PathBuf::from(dir).join("aircraft.png"),
+            SIZE.0,
+            SIZE.1,
+            &with,
+        );
+    }
+    let mut count = 0;
+    for (i, (shadow, ground)) in with
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(without.as_chunks::<4>().0)
+        .enumerate()
+    {
+        if shadow == ground {
+            continue;
+        }
+        let y = i / SIZE.0 as usize;
+        assert!(
+            (225..287).contains(&y),
+            "shadow pixel is outside the ground anchor region"
+        );
+        assert_eq!(hits[i], 0, "ground shadow claimed a pick pixel");
+        assert_eq!(
+            *shadow,
+            [ground[0] / 2, ground[1] / 2, ground[2] / 2, ground[3]]
+        );
+        count += 1;
+    }
+    assert!(
+        count >= 32,
+        "tick {tick}: found {count} darkened ground pixels below the aircraft"
+    );
+    assert_eq!((without, hits), paint(&mut app, "", "99"));
+    println!("tick {tick}: {count} half-bright, unpickable pixels under the aircraft");
 }
