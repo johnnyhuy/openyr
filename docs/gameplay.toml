@@ -2169,7 +2169,43 @@ target = "yr-app --bin openyr"
 test = "retail_yuri_construction_vehicle_makes_a_second_yard"
 
 [[scenario]]
-scope = "The disguise of the Mirage Tank, and its refusal to follow a target"
+scope = "A Mirage-style guard drops a retreating target, including through a reload, and a direct order can still pursue"
+state = "implemented"
+issue = 1814
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "stationary_guard_fires_then_drops_a_retreating_target"
+
+[[scenario]]
+scope = "A stationary guard resumes attack-move after dropping a target. Earlier saves and types without the restriction keep their pursuit rules"
+state = "approximate"
+issue = 1814
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement", "save-load"]
+target = "yr-sim --lib"
+test = "stationary_guard_resumes_attack_move_and_default_kinds_keep_pursuit"
+
+[[scenario]]
+scope = "An aircraft that spends its last round clears the saved guard attack and continues after loading"
+state = "implemented"
+issue = 1814
+evidence = "docs/formats/save.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_spent_aircraft_clears_its_guard_attack_before_saving"
+
+[[scenario]]
+scope = "A guard with CanApproachTarget=no stays in its cell and lets go when a wall comes between it and its target. An order still moves it to a clear cell"
+state = "approximate"
+issue = 1814
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement"]
+target = "yr-sim --lib"
+test = "a_guard_that_holds_its_ground_lets_go_of_a_target_behind_a_new_wall"
+
+[[scenario]]
+scope = "The disguise of the Mirage Tank"
 state = "missing"
 issue = 1814
 groups = ["combat", "rendering"]

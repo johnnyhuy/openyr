@@ -510,11 +510,11 @@ order of the slots is known to differ. The
 puts the player's own side first, then the lower `TechLevel`, the lower cost
 and the name. OpenYR shows slots in list order.
 
-The Mirage Tank fires and drives, but it has no disguise. It also follows a
-target out of range, although the rules set `CanApproachTarget=no`, and it is
-drawn with its turret model although they set `Turret=no`. The elite
-`EliteSecondary` it names has no ordinary secondary, so an elite one fires
-its usual gun.
+The Mirage Tank [holds position on guard](rules.md#guard-pursuit) in a new
+match and approaches on a direct attack. The tree disguise is still missing.
+It is drawn with its turret model although the rules set `Turret=no`.
+The elite `EliteSecondary` it names has no ordinary secondary, so an elite
+one fires its usual gun.
 
 ## The infantry list (#1814)
 

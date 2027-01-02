@@ -935,6 +935,7 @@ pub struct SetupMode {
     parasites: bool,
     air: bool,
     attack_move_ranges: bool,
+    stationary_guards: bool,
     suicide_rules: bool,
     ground_fire: bool,
     support_buildings: bool,
@@ -982,6 +983,7 @@ impl From<MatchRules> for SetupMode {
             parasites: true,
             air: true,
             attack_move_ranges: true,
+            stationary_guards: true,
             suicide_rules: true,
             ground_fire: true,
             support_buildings: true,
@@ -1089,6 +1091,7 @@ pub(crate) fn load_with_setup(
         parasites: mode.parasites,
         air: mode.air,
         attack_move_ranges: mode.attack_move_ranges,
+        stationary_guards: mode.stationary_guards,
         suicide_rules: mode.suicide_rules,
         ground_fire: mode.ground_fire,
         support_buildings: mode.support_buildings,
@@ -1318,6 +1321,7 @@ pub fn setup(
             parasites: true,
             air: true,
             attack_move_ranges: true,
+            stationary_guards: true,
             suicide_rules: true,
             ground_fire: true,
             support_buildings: true,
@@ -1446,6 +1450,7 @@ struct MatchSetup<'a> {
     parasites: bool,
     air: bool,
     attack_move_ranges: bool,
+    stationary_guards: bool,
     suicide_rules: bool,
     ground_fire: bool,
     support_buildings: bool,
@@ -1505,6 +1510,7 @@ fn setup_profile(
         parasites,
         air,
         attack_move_ranges,
+        stationary_guards,
         suicide_rules,
         ground_fire,
         support_buildings,
@@ -2100,6 +2106,9 @@ fn setup_profile(
         }
         if attack_move_ranges {
             sim.configure_attack_move_ranges(&kinds, rules);
+        }
+        if stationary_guards {
+            sim.configure_stationary_guards(&kinds, rules);
         }
         // Older matches left support buildings standing idle.
         if support_buildings {
@@ -3366,6 +3375,7 @@ impl Session {
                 parasites: self.sim.has_parasites(),
                 air: self.sim.uses_air_rules(),
                 attack_move_ranges: self.sim.uses_attack_move_ranges(),
+                stationary_guards: self.sim.uses_stationary_guards(),
                 suicide_rules: self.sim.has_suicide_rules(),
                 ground_fire: self.sim.uses_ground_fire(),
                 support_buildings: self.sim.has_support(),
@@ -5451,6 +5461,30 @@ pub(crate) mod save_tests {
         .session;
         assert!(!restarted.sim.uses_air_rules());
         assert_eq!(restarted.setup_hash, pre_air.setup_hash);
+    }
+
+    #[test]
+    fn restarting_keeps_stationary_guard_rules() {
+        assert!(SetupMode::from(MatchRules::Current).stationary_guards);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse("[VehicleTypes]\n0=Guard\n[Guard]\nCanApproachTarget=no\n"),
+            &Default::default(),
+        );
+        for enabled in [false, true] {
+            let mut session = fresh("GI", 200, None);
+            session.sim.set_field_timing(vec![5]);
+            session.sim.enable_yard_turns([]);
+            if enabled {
+                session
+                    .sim
+                    .configure_stationary_guards(&["Guard".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.restart_mode().stationary_guards, enabled);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
     }
 
     #[test]

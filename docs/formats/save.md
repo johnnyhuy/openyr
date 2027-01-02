@@ -202,6 +202,13 @@ The table has its own state hash tag and stays outside the setup
 fingerprint. Earlier saves omit it and continue their previous pursuits
 after load or restart.
 
+New matches save the kind indices with `CanApproachTarget=no` in
+`stationary_guards` (#1814). An empty set records that the match uses the
+rule. A unit saves `stationary_attack` while tracking a target it acquired
+on guard. Both fields affect the state hash and are omitted from the
+historical setup fingerprint. Earlier saves omit both fields and keep
+their pursuit behavior on load and restart.
+
 A miner can also carry a pending waypoint while travelling (#1587).
 The route must end at the current target. An outbound route ends at
 the chosen deposit. A returning miner carries cargo and heads to a

@@ -171,6 +171,9 @@ pub(crate) fn unit(h: &mut Hasher, u: &crate::Unit) {
         spin.hash(h);
     }
     h.write_u64(u.attack.map_or(0, u64::from));
+    if u.stationary_attack {
+        h.write_u64(u64::from_be_bytes(*b"GUARDATK"));
+    }
     if let Some((x, y)) = u.attack_ground {
         h.write_u64(u64::from_be_bytes(*b"ATKGRND1"));
         h.write_i64(i64::from(x.raw()));
@@ -451,6 +454,13 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
         for (&kind, &range) in ranges {
             h.write_u64(kind.into());
             h.write_i64(range.raw().into());
+        }
+    }
+    if let Some(kinds) = &sim.stationary_guards {
+        h.write_u64(u64::from_be_bytes(*b"GUARDPOS"));
+        h.write_u64(kinds.len() as u64);
+        for &kind in kinds {
+            h.write_u64(kind.into());
         }
     }
     if sim.uses_reachable_ore() {

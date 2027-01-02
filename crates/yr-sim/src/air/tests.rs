@@ -2067,3 +2067,55 @@ fn non_fighter_waits_to_face_target_while_fighter_fires_off_axis() {
         "Fighter=yes must skip facing check (orca={ot}) while Fighter=no waits to turn (beag={bt})"
     );
 }
+
+#[test]
+fn a_spent_aircraft_clears_its_guard_attack_before_saving() {
+    let rules = air_rules("[ORCA]\nCanApproachTarget=no\nCanPassiveAquire=yes\n", "");
+    let mut sim = flat_sim(&rules);
+    sim.configure_stationary_guards(&kinds(), &rules);
+    place_airfield(&mut sim, 10, 10, OWNER_PLAYER);
+    let plane = build_aircraft(&mut sim, &rules, ORCA, "ORCA");
+    let tank = sim.spawn_owned(
+        TANK,
+        &UnitSpec {
+            loco: Loco::Track,
+            speed: Fix::ZERO,
+            hp: 500,
+            armor: 4,
+            weapon: None,
+            role: Role::Combat,
+        },
+        (14, 10),
+        OWNER_ENEMY,
+    );
+    // Start immediately after acquisition. The shot spends the last round
+    // and the aircraft releases its attack before the save boundary.
+    let u = sim.units.iter_mut().find(|u| u.id == plane).unwrap();
+    let flight = u.flight.as_deref_mut().unwrap();
+    flight.phase = FlightPhase::Airborne;
+    flight.altitude = 1500;
+    u.attack = Some(tank);
+    u.stationary_attack = true;
+    sim = roundtrip(&sim);
+    sim.drain_events();
+    sim.step(&[]);
+    assert!(sim.drain_events().iter().any(|event| matches!(
+        event, Event::Fired { shooter, target, .. } if *shooter == plane && *target == tank
+    )));
+    let u = sim.ground_unit(plane).unwrap();
+    assert_eq!(sim.unit_ammo(u), Some((0, 1)));
+    assert_eq!(u.attack, None);
+    assert!(
+        !u.stationary_attack,
+        "tick {} cleared the target and left the guard attack marker",
+        sim.tick(),
+    );
+    let mut restored = roundtrip(&sim);
+    sim.step(&[]);
+    restored.step(&[]);
+    assert_eq!(sim.state_hash(), restored.state_hash());
+    eprintln!(
+        "tick {}: spent guard attack saves and continues after reload",
+        sim.tick() - 1
+    );
+}

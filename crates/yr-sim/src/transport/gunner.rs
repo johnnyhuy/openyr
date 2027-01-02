@@ -163,7 +163,7 @@ impl Sim {
 
     pub(crate) fn end_repair(&mut self, i: usize) {
         let host = &mut self.units[i];
-        host.attack = None;
+        host.set_attack_target(None);
         super::stop_entry(host);
     }
 }

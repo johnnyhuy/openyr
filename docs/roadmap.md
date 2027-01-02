@@ -1176,10 +1176,12 @@ Johnny on 2026-10-31.
       supply the countries, prerequisites and cost. A match keeps the list
       it started with, through saves and restarts. See
       [the vehicle list](formats/skirmish-setup.md#the-vehicle-list-1814).
-- [ ] Disguise a Mirage Tank as a tree while it stands still, and stop it
-      from chasing a target (`CanApproachTarget=no`). It looks like a tank
-      to everyone today. OpenYR also draws its turret model, although the
-      rules say `Turret=no` (#1814).
+- [x] Keep the Mirage Tank in place while guarding in new matches (#1814).
+      It can fire in range and keeps the normal pursuit of an explicit
+      attack. See [guard pursuit](formats/rules.md#guard-pursuit).
+- [ ] Disguise a Mirage Tank as a tree while it stands still. OpenYR also
+      draws its turret model, although the rules say `Turret=no` (#1814).
+      Original guard and attack-move behavior still need comparison.
 - [x] Split the bolts of an elite Tesla Tank (#1804). The Tank Destroyer,
       the Gattling Tank and the construction vehicles have no known gap of
       their own.

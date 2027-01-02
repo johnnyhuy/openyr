@@ -517,7 +517,7 @@ impl Sim {
 
     fn set_down(&mut self, mut unit: Unit, (x, y): (Fix, Fix)) {
         (unit.x, unit.y) = (x, y);
-        unit.attack = None;
+        unit.set_attack_target(None);
         let at = self.units.partition_point(|u| u.id < unit.id);
         self.units.insert(at, unit);
     }

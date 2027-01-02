@@ -130,6 +130,7 @@ impl Sim {
         setup.ground_fire = false;
         setup.reachable_ore = false;
         setup.attack_move_ranges = None;
+        setup.stationary_guards = None;
         for unit in &mut setup.units {
             // The same goes for ships that the map itself puts down.
             if unit.loco == crate::terrain::Loco::Ship {
@@ -144,6 +145,7 @@ impl Sim {
             unit.drive_turn = None;
             unit.drive_leg = None;
             unit.turret_aim = None;
+            unit.stationary_attack = false;
             unit.kept = None;
             unit.attack_ground = None;
             unit.refinery = None;
@@ -503,6 +505,12 @@ impl Sim {
             for p in [u.target, u.guard].into_iter().flatten() {
                 point(p)?;
             }
+            if u.stationary_attack {
+                require(
+                    self.guard_holds_position(u) && u.attack.is_some(),
+                    "invalid stationary guard attack",
+                )?;
+            }
             if let Some(pos) = u.attack_ground {
                 point(pos)?;
                 require(
@@ -689,6 +697,10 @@ impl Sim {
         self.launchers.validate()?;
         self.minimum_ranges.validate()?;
         self.validate_attack_move_ranges()?;
+        require(
+            !self.uses_stationary_guards() || !self.uses_legacy_kernels(),
+            "legacy match has stationary guards",
+        )?;
         self.bursts.validate()?;
         self.blasts.validate(&self.veterancy)?;
         self.target_rules.validate()?;

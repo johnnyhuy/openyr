@@ -1906,3 +1906,47 @@ fn crusher_tank_standing_on_flattened_fence_fires_and_is_fired_at() {
         "enemy rifle behind intact fence (10, 9) must stay blocked"
     );
 }
+
+/// A kind with `CanApproachTarget=no` does not walk round a wall either
+/// (#1814).
+#[test]
+fn a_guard_that_holds_its_ground_lets_go_of_a_target_behind_a_new_wall() {
+    let stays = Rules::load(
+        &IniFile::parse("[InfantryTypes]\n0=RIFLE\n[RIFLE]\nCanApproachTarget=no\n"),
+        &Default::default(),
+    );
+    for holds in [true, false] {
+        let (mut sim, rules) = arena(20, true);
+        if holds {
+            sim.configure_stationary_guards(&arena_kinds(), &stays);
+        }
+        let gun = Some("RifleGun");
+        let guard = spawn(&mut sim, &rules, RIFLE, gun, (8, 10), OWNER_PLAYER);
+        let enemy = spawn(&mut sim, &rules, MINER, None, (12, 10), OWNER_ENEMY);
+        sim.step(&[]);
+        assert_eq!(sim.ground_unit(guard).unwrap().attack, Some(enemy));
+        sim.place_map_wall(10, 10, STONE, 0);
+        let hp = sim.ground_unit(enemy).unwrap().hp;
+        for _ in 0..60 {
+            sim.step(&[]);
+            let unit = sim.ground_unit(guard).unwrap();
+            if holds {
+                assert_eq!((unit.x, unit.y), centre((8, 10)), "tick {}", sim.tick());
+                assert_eq!(unit.attack, None, "tick {}", sim.tick());
+            }
+        }
+        // The ordinary guard found a place to fire from.
+        let hurt = sim.ground_unit(enemy).unwrap().hp < hp;
+        assert_eq!(hurt, !holds);
+        if holds {
+            sim.step(&[Command::Attack {
+                id: guard,
+                target: enemy,
+            }]);
+            for _ in 0..60 {
+                sim.step(&[]);
+            }
+            assert!(sim.ground_unit(enemy).unwrap().hp < hp, "an order moves it");
+        }
+    }
+}

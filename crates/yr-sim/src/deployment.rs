@@ -68,7 +68,7 @@ impl Unit {
     pub(super) fn begin_deployment(&mut self, order: YardOrder) {
         self.target = None;
         self.guard = None;
-        self.attack = None;
+        self.set_attack_target(None);
         self.attack_ground = None;
         self.path.clear();
         self.blocked = 0;

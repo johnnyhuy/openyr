@@ -510,7 +510,7 @@ impl SkirmishAi {
                         <= 6 * 256;
                 let u = sim.units.iter_mut().find(|u| u.id == id).unwrap();
                 if close {
-                    u.attack = nearest.map(|(id, ..)| *id);
+                    u.set_attack_target(nearest.map(|(id, ..)| *id));
                 } else {
                     u.guard = Some((x, y));
                     u.target = Some((x, y));
@@ -1423,7 +1423,7 @@ fn issue_posts(sim: &mut Sim, ids: &[u32], posts: &[(u16, u16)]) {
         if unit.target == Some(centre) && unit.attack.is_none() && unit.guard.is_none() {
             continue;
         }
-        unit.attack = None;
+        unit.set_attack_target(None);
         unit.guard = None;
         unit.target = Some(centre);
         unit.path.clear();
@@ -1492,7 +1492,7 @@ pub(crate) fn attack_quarry(
     if argument == 0 {
         for id in ids {
             if let Some(unit) = sim.units.iter_mut().find(|unit| unit.id == *id) {
-                unit.attack = None;
+                unit.set_attack_target(None);
             }
         }
         return true;
@@ -1552,11 +1552,11 @@ pub(crate) fn attack_quarry(
         let unit = &mut sim.units[index];
         // A vehicle that has just changed sides can find itself here.
         unit.kept = turns.then_some(target).filter(|&t| t != unit.id);
-        if unit.attack == Some(target) {
+        if unit.attack == Some(target) && !unit.stationary_attack {
             continue;
         }
         unit.burst = None;
-        unit.attack = Some(target);
+        unit.set_attack_target(Some(target));
         unit.guard = None;
         unit.target = None;
         unit.path.clear();

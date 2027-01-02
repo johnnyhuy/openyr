@@ -1052,6 +1052,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             parasites: false,
             air: false,
             attack_move_ranges: false,
+            stationary_guards: false,
             suicide_rules: false,
             ground_fire: false,
             support_buildings: false,

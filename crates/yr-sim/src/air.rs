@@ -639,7 +639,6 @@ impl Unit {
             return false;
         }
         self.hp = 0;
-        self.attack = None;
         self.attack_ground = None;
         self.target = None;
         self.guard = None;
@@ -650,6 +649,7 @@ impl Unit {
         f.reload_left = 0;
         f.repair_left = 0;
         f.phase = FlightPhase::Falling { killer, curve: 1 };
+        self.set_attack_target(None);
         true
     }
 }
@@ -1073,7 +1073,7 @@ impl Sim {
         };
         let dest = pad_point(&b, pad_spec, slot);
         let u = &mut self.units[i];
-        u.attack = None;
+        u.set_attack_target(None);
         u.attack_ground = None;
         u.guard = None;
         u.path.clear();
@@ -1232,7 +1232,7 @@ impl Sim {
         }
         if has_max_ammo && ammo_left == 0 {
             let u = &mut self.units[i];
-            u.attack = None;
+            u.set_attack_target(None);
             u.attack_ground = None;
             if fighter {
                 if let Some(over) = target_pos {
@@ -1606,7 +1606,7 @@ impl Sim {
             if docked_here {
                 let u = &mut self.units[i];
                 u.owner = new_owner;
-                u.attack = None;
+                u.set_attack_target(None);
                 u.attack_ground = None;
                 u.target = None;
                 u.guard = None;
@@ -1713,7 +1713,7 @@ impl Sim {
                             .pad_is_valid(old_owner, &flyer, new_pad, new_slot)
                             .unwrap();
                         let u = &mut self.units[i];
-                        u.attack = None;
+                        u.set_attack_target(None);
                         u.attack_ground = None;
                         u.target = Some(dest);
                         if let Some(fl) = u.flight.as_deref_mut() {
@@ -1727,7 +1727,7 @@ impl Sim {
                         }
                     } else {
                         let u = &mut self.units[i];
-                        u.attack = None;
+                        u.set_attack_target(None);
                         u.attack_ground = None;
                         u.target = None;
                         if let Some(fl) = u.flight.as_deref_mut() {
@@ -1824,7 +1824,7 @@ impl Sim {
                 let dest = self.pad_is_valid(owner, &flyer, new_pad, new_slot).unwrap();
                 let (x, y) = (self.units[i].x, self.units[i].y);
                 let u = &mut self.units[i];
-                u.attack = None;
+                u.set_attack_target(None);
                 u.attack_ground = None;
                 u.target = Some(dest);
                 if let Some(fl) = u.flight.as_deref_mut() {
@@ -1978,7 +1978,7 @@ impl Sim {
                     let u = &mut units[i];
                     (u.x, u.y) = dock_pos;
                     if u.attack.is_some() && !live_target {
-                        u.attack = None;
+                        u.set_attack_target(None);
                     }
                     let wants_takeoff = ((live_target || u.attack_ground.is_some())
                         && (flyer.max_ammo.is_none() || flight.ammo > 0))
@@ -2118,7 +2118,7 @@ impl Sim {
                         .is_some_and(|t| target_is_alive(units, buildings, t))
                         && !empty;
                     if units[i].attack.is_some() && !has_attack {
-                        units[i].attack = None;
+                        units[i].set_attack_target(None);
                         units[i].target = None;
                         if flyer.airport_bound && flight.pad_bound {
                             let outcome = begin_return_indexed(
