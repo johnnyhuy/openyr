@@ -4939,6 +4939,77 @@ pub(crate) mod save_tests {
     }
 
     #[test]
+    fn installed_crushers_flatten_fences_and_only_the_fortress_takes_walls() {
+        use yr_sim::terrain::Loco;
+        let directory = crate::retail_directory();
+        if !directory.is_dir() {
+            eprintln!("skip: retail install not present");
+            return;
+        }
+        let fs = AssetFs::open(&directory).unwrap();
+        let ini = fs.read_ini("RULESMD.INI").unwrap();
+        let rules = Rules::load(&ini, &fs.read_ini("ARTMD.INI").unwrap());
+        let fences = ["GASAND", "CAFNCB", "CAFNCW", "CAFNCP"];
+        let walls = ["GAWALL", "NAWALL", "GAFWLL", "CAKRMW"];
+        let tanks = ["MTNK", "HTNK", "LTNK", "CMIN", "HARV", "AMCV"];
+        let kinds: Vec<String> = (fences.iter().chain(&walls).chain(&tanks))
+            .chain(&["BFRT", "FV", "E1"])
+            .map(|id| id.to_string())
+            .collect();
+        let kind_of = |id: &str| kinds.iter().position(|k| k == id).unwrap() as u16;
+        let centre = |c: u16| Fix::from_int(c.into()) + Fix::from_raw(128);
+        // A closed line across the map, so nobody can drive around it.
+        let gets_through = |wall: &str, unit: &str| {
+            let mut sim = yr_sim::Sim::new(3);
+            sim.set_terrain(yr_sim::TerrainGrid::new(0, 0, 8, 3));
+            sim.set_field_timing(vec![10; kinds.len()]);
+            sim.configure_walls(&kinds, &rules);
+            (0..3).for_each(|y| sim.place_map_wall(3, y, kind_of(wall), 0));
+            assert_eq!(sim.walls().len(), 3, "{wall}");
+            sim.step(&[Command::Spawn {
+                kind: kind_of(unit),
+                x: centre(1),
+                y: centre(1),
+                loco: if unit == "E1" {
+                    Loco::Foot
+                } else {
+                    Loco::Track
+                },
+                speed: Fix::from_raw(64),
+                hp: 100,
+                armor: 0,
+                weapon: None,
+            }]);
+            sim.step(&[Command::Move {
+                id: 1,
+                x: centre(6),
+                y: centre(1),
+            }]);
+            (0..300).for_each(|_| sim.step(&[]));
+            let through = sim.units()[0].x == centre(6);
+            assert_eq!(sim.wall_at((3, 1)).is_none(), through, "{unit} over {wall}");
+            through
+        };
+        for wall in fences.iter().chain(&walls) {
+            let fence = fences.contains(wall);
+            for unit in tanks {
+                assert_eq!(gets_through(wall, unit), fence, "{unit} over {wall}");
+            }
+            assert!(gets_through(wall, "BFRT"), "{wall}");
+            assert!(
+                !gets_through(wall, "FV") && !gets_through(wall, "E1"),
+                "{wall}"
+            );
+            let sound = ini.value(wall, "CrushSound").unwrap_or_default();
+            assert_eq!(
+                sound.starts_with("WallCrush"),
+                fence || *wall == "CAKRMW",
+                "{wall}"
+            );
+        }
+    }
+
+    #[test]
     fn restarting_keeps_the_saved_tesla_charge() {
         assert!(SetupMode::from(MatchRules::Current).tesla_charge);
         let rules = Rules::load(

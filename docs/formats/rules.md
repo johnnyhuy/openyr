@@ -296,8 +296,8 @@ keep their previous routes, hashes and save bytes, including ordinary
 infantry crushing if it was enabled. Restarting a match carries both
 profile switches independently.
 
-These parts are still tracked in #1792.
-- Crushable walls and fences.
+[Fences and walls](#driving-over-fences-and-walls-1792) have their own
+section. These parts are still tracked in #1792.
 - Computer players choosing to crush (`AutoCrush` and `Crush=1.8`). Their
   vehicles only crush infantry on a route they already follow.
 - Infantry moving out of the way. `PlayerScatter=no` suggests that a
@@ -3413,8 +3413,7 @@ the price of a new one. Yuri's wall cannot
 rules key tells them apart, so the code names `GAWALL` and `NAWALL`. A unit
 on the wall's cell prevents it, as it does for any building.
 
-When a wall breaks it vanishes, clears `Overlay::Wall` to clear passable
-ground, plays its destruction effect and sound when visible, updates
+When a wall breaks it vanishes, leaves clear passable ground, plays its destruction effect and sound when visible, updates
 neighbouring masks, and clears cached paths on moving ground units so routes
 change mid-drive both when walls go up and when they come down.
 
@@ -3423,6 +3422,47 @@ put on one. A starting building takes the place of the walls under it. In
 matches from before this change only walls with a telling name (`WALL`,
 `FENCE`, `SAND`, `BARB` or `CYCL`) blocked the way, and units could start on
 and drive through the others. Those matches keep that.
+
+### Driving over fences and walls (#1792)
+
+Four installed walls set `Crushable=yes`. They are the sandbags (`GASAND`)
+and the black, white and prison camp fences (`CAFNCB`, `CAFNCW`, `CAFNCP`).
+The Kremlin wall says no and the three that players build have no entry.
+Every vehicle on the ground with `Crusher=yes` drives through the four and
+flattens the piece under it. That covers the tanks, ore miners and
+construction vehicles. Infantry and the IFV go around or stop.
+
+ModEnc disagrees with itself on the Grizzly. Its page
+[Who crushes whom](https://modenc.renegadeprojects.com/Who_crushes_whom) asks
+for the two keys alone. [Crushable](https://modenc.renegadeprojects.com/Crushable)
+adds a movement zone that lets the vehicle onto the object, and on
+[MovementZone](https://modenc.renegadeprojects.com/MovementZone) only the
+Battle Fortress's zone counts on walls. Players settle it. A
+[modding guide](https://steamcommunity.com/sharedfiles/filedetails/?id=3522715777)
+gives fences as what `Crusher=yes` flattens, one
+[forum thread](https://bbs.ra2diy.com/forum.php?mod=viewthread&tid=11218)
+complains that tanks drive straight through sandbags that stop infantry, and
+[another](https://forums.cncnet.org/topic/9941-final-alert-2-help-sandbags/)
+recommends `Crushable=no` against just that.
+
+The Battle Fortress (`OmniCrusher=yes`) flattens every wall, concrete
+included. The [C&C Wiki](https://cnc.fandom.com/wiki/Battle_Fortress) quotes
+the official description, which has it crush walls as easily as infantry, and
+a [players' guide](https://gamefaqs.gamespot.com/pc/476890-command-and-conquer-red-alert-2-yuris-revenge/faqs/18220)
+agrees.
+
+A route treats such a wall as the ground under it, at the same speed. The
+piece falls on the tick that the centre of the hull enters its cell. It
+plays its own `CrushSound` there and no explosion. The pieces beside it
+close up, and any shot aimed at it is called off. Nobody plans a new route,
+since none got longer. A new tank rolls over a fence right in front of the
+factory door, while other vehicles wait inside for room. The rally point of a
+War Factory may sit on a fence. A construction yard that packs up to move
+plans its first route around fences.
+
+Nothing here has been compared with the original. Walls have no owner in
+OpenYR, so a Fortress also drives through those of its own side. Whether the
+original tilts the hull or slows it down is not known.
 
 ### What OpenYR chose
 
@@ -3438,7 +3478,7 @@ and drive through the others. Those matches keep that.
 ### Still missing
 
 - Walls that stop shots with `SubjectToWalls=yes` (#1888).
-- Gates and crushing walls or fences (#1792).
+- Gates.
 - Computer opponents planning or placing walls (`ConcreteWalls`, `AIBuildsWalls`) (#1889).
 - Side-by-side comparison with a running copy of the original game.
 

@@ -173,6 +173,7 @@ impl Sim {
                     | crate::Event::DefenceWindUp { .. }
                     | crate::Event::WallPlaced { .. }
                     | crate::Event::WallDestroyed { .. }
+                    | crate::Event::WallFlattened { .. }
             )
         });
         let mut bytes = setup.save_bytes()?;
@@ -465,7 +466,7 @@ impl Sim {
                                 && self.terrain.as_ref().is_some_and(|g| {
                                     g.rolls_from_factory()
                                         && g.cell(dx, dy).is_some()
-                                        && g.passable(u.loco, cell.0, cell.1)
+                                        && g.passable(self.mover(u), cell.0, cell.1)
                                 })
                         }),
                     "invalid factory rollout",
@@ -617,7 +618,7 @@ impl Sim {
                 )?;
             }
             if let Some(cell) = b.rally {
-                require(self.can_rally_to(b, cell), "invalid rally point")?;
+                require(self.keeps_rally_at(b, cell), "invalid rally point")?;
             }
             if let Some(order) = &b.packing {
                 require(

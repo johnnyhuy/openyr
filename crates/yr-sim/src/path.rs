@@ -8,7 +8,7 @@
 mod detour;
 mod preview;
 
-use crate::terrain::{Loco, TerrainGrid};
+use crate::terrain::{Mover, TerrainGrid};
 pub(crate) use detour::MoveRoutes;
 pub(crate) use preview::MovePreviews;
 use std::cmp::Reverse;
@@ -56,24 +56,29 @@ impl<'a> Grid<'a> {
         }
     }
 
-    fn speed_factor(self, loco: Loco, x: u16, y: u16) -> Option<crate::Fix> {
+    fn speed_factor(self, mover: impl Into<Mover>, x: u16, y: u16) -> Option<crate::Fix> {
         self.terrain
-            .route_speed(loco, x, y, || match self.buildings {
+            .route_speed(mover, x, y, || match self.buildings {
                 Buildings::All => false,
                 Buildings::Visible(r) => r.hidden(x, y),
                 Buildings::Ignore => true,
             })
     }
 
-    pub fn passable(self, loco: Loco, x: u16, y: u16) -> bool {
-        self.speed_factor(loco, x, y).is_some()
+    pub fn passable(self, mover: impl Into<Mover>, x: u16, y: u16) -> bool {
+        self.speed_factor(mover, x, y).is_some()
     }
 
-    pub(crate) fn may_reach(self, loco: Loco, from: (u16, u16), to: (u16, u16)) -> bool {
+    pub(crate) fn may_reach(
+        self,
+        mover: impl Into<Mover>,
+        from: (u16, u16),
+        to: (u16, u16),
+    ) -> bool {
         match self.buildings {
-            Buildings::All => self.terrain.can_reach(loco, false, from, to),
+            Buildings::All => self.terrain.can_reach(mover, false, from, to),
             Buildings::Ignore | Buildings::Visible(_) => {
-                self.terrain.can_reach(loco, true, from, to)
+                self.terrain.can_reach(mover, true, from, to)
             }
         }
     }
@@ -82,23 +87,28 @@ impl<'a> Grid<'a> {
 // Reuse the destination speed for the cost calculation after checking the step.
 fn step_speed(
     grid: Grid<'_>,
-    loco: Loco,
+    mover: Mover,
     (x, y): (u16, u16),
     (nx, ny): (u16, u16),
 ) -> Option<crate::Fix> {
-    let speed = grid.speed_factor(loco, nx, ny)?;
-    clear_edge(grid, loco, (x, y), (nx, ny)).then_some(speed)
+    let speed = grid.speed_factor(mover, nx, ny)?;
+    clear_edge(grid, mover, (x, y), (nx, ny)).then_some(speed)
 }
 
 // The caller checks the destination surface. Several incoming steps
 // can share that check when working backwards from the destination.
-fn clear_edge(grid: Grid<'_>, loco: Loco, (x, y): (u16, u16), (nx, ny): (u16, u16)) -> bool {
-    grid.terrain.height_allows_step(loco, x, y, nx, ny)
-        && (x == nx || y == ny || (grid.passable(loco, nx, y) && grid.passable(loco, x, ny)))
+fn clear_edge(grid: Grid<'_>, mover: Mover, (x, y): (u16, u16), (nx, ny): (u16, u16)) -> bool {
+    grid.terrain.height_allows_step(mover.loco, x, y, nx, ny)
+        && (x == nx || y == ny || (grid.passable(mover, nx, y) && grid.passable(mover, x, ny)))
 }
 
-pub(crate) fn legal_step(grid: Grid<'_>, loco: Loco, from: (u16, u16), to: (u16, u16)) -> bool {
-    step_speed(grid, loco, from, to).is_some()
+pub(crate) fn legal_step(
+    grid: Grid<'_>,
+    mover: impl Into<Mover>,
+    from: (u16, u16),
+    to: (u16, u16),
+) -> bool {
+    step_speed(grid, mover.into(), from, to).is_some()
 }
 
 fn enter_cost(speed: crate::Fix, diagonal: bool) -> i64 {
@@ -115,30 +125,31 @@ fn enter_cost(speed: crate::Fix, diagonal: bool) -> i64 {
 /// including `to`. `None` when unreachable or an endpoint is impassable.
 pub fn find_path(
     grid: &TerrainGrid,
-    loco: Loco,
+    mover: impl Into<Mover>,
     from: (u16, u16),
     to: (u16, u16),
 ) -> Option<Vec<(u16, u16)>> {
-    find_path_avoiding(grid, loco, from, to, &[])
+    find_path_avoiding(grid, mover, from, to, &[])
 }
 
-/// Nearest cell to `to` that `loco` may stand on, searching square rings
+/// Nearest cell to `to` that `mover` may stand on, searching square rings
 /// out to `max_r` in fixed (y, x) order; `to` itself when passable.
 pub fn nearest_passable(
     grid: &TerrainGrid,
-    loco: Loco,
+    mover: impl Into<Mover>,
     to: (u16, u16),
     max_r: i32,
 ) -> Option<(u16, u16)> {
-    nearest(grid.into(), loco, to, max_r)
+    nearest(grid.into(), mover, to, max_r)
 }
 
 pub(crate) fn nearest(
     grid: Grid<'_>,
-    loco: Loco,
+    mover: impl Into<Mover>,
     to: (u16, u16),
     max_r: i32,
 ) -> Option<(u16, u16)> {
+    let mover = mover.into();
     for r in 0..=max_r {
         for dy in -r..=r {
             for dx in -r..=r {
@@ -149,7 +160,7 @@ pub(crate) fn nearest(
                 let (Ok(x), Ok(y)) = (u16::try_from(x), u16::try_from(y)) else {
                     continue;
                 };
-                if grid.passable(loco, x, y) {
+                if grid.passable(mover, x, y) {
                     return Some((x, y));
                 }
             }
@@ -162,24 +173,25 @@ pub(crate) fn nearest(
 /// other units stand on) as blocked, except the goal itself.
 pub fn find_path_avoiding(
     grid: &TerrainGrid,
-    loco: Loco,
+    mover: impl Into<Mover>,
     from: (u16, u16),
     to: (u16, u16),
     avoid: &[(u16, u16)],
 ) -> Option<Vec<(u16, u16)>> {
+    let mover = mover.into();
     if grid.cell(from.0, from.1).is_none() || grid.cell(to.0, to.1).is_none() {
         return None;
     }
     if from == to {
         return Some(Vec::new());
     }
-    if !grid.passable(loco, to.0, to.1) {
+    if !grid.passable(mover, to.0, to.1) {
         return None;
     }
-    if !grid.can_reach(loco, false, from, to) {
+    if !grid.can_reach(mover, false, from, to) {
         return None;
     }
-    search(grid.into(), loco, from, to, avoid, Target::Exact).map(|route| route.path)
+    search(grid.into(), mover, from, to, avoid, Target::Exact).map(|route| route.path)
 }
 
 #[cfg(test)]
@@ -245,7 +257,7 @@ impl SearchCells {
     fn goal_is_isolated(
         &mut self,
         view: Grid<'_>,
-        loco: Loco,
+        mover: Mover,
         pending: &mut VecDeque<usize>,
     ) -> bool {
         let Some(next) = pending.pop_front() else {
@@ -272,7 +284,8 @@ impl SearchCells {
                 continue;
             }
             let previous = grid.cell_at_local(x, y);
-            if view.passable(loco, previous.0, previous.1) && legal_step(view, loco, previous, cell)
+            if view.passable(mover, previous.0, previous.1)
+                && legal_step(view, mover, previous, cell)
             {
                 visit.reaches_goal = true;
                 pending.push_back(y * w + x);
@@ -286,13 +299,13 @@ impl SearchCells {
 /// A refinery centre can guide the search even though its footprint is blocked.
 pub(crate) fn find_path_until(
     view: Grid<'_>,
-    loco: Loco,
+    mover: impl Into<Mover>,
     from: (u16, u16),
     to: (u16, u16),
     avoid: &[(u16, u16)],
     arrived: impl Fn((u16, u16)) -> bool,
 ) -> Option<Vec<(u16, u16)>> {
-    search(view, loco, from, to, avoid, Target::Stand(&arrived)).map(|route| route.path)
+    search(view, mover.into(), from, to, avoid, Target::Stand(&arrived)).map(|route| route.path)
 }
 
 struct Route {
@@ -315,7 +328,7 @@ fn estimate(i: usize, goal: usize, width: usize) -> i64 {
 
 fn search(
     view: Grid<'_>,
-    loco: Loco,
+    mover: Mover,
     from: (u16, u16),
     to: (u16, u16),
     avoid: &[(u16, u16)],
@@ -376,7 +389,7 @@ fn search(
             cells.at(goal % w, goal / w).reaches_goal = true;
             pending.push_back(goal);
         }
-        if expanded.is_multiple_of(8) && cells.goal_is_isolated(view, loco, &mut pending) {
+        if expanded.is_multiple_of(8) && cells.goal_is_isolated(view, mover, &mut pending) {
             return None;
         }
         let (cx, cy) = ((cur % w) as i32, (cur / w) as i32);
@@ -386,7 +399,7 @@ fn search(
                 continue;
             }
             let to_cell = grid.cell_at_local(nx as usize, ny as usize);
-            let Some(speed) = step_speed(view, loco, from_cell, to_cell) else {
+            let Some(speed) = step_speed(view, mover, from_cell, to_cell) else {
                 continue;
             };
             let ni = ny as usize * w + nx as usize;
@@ -414,7 +427,7 @@ fn search(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::terrain::TerrainGrid;
+    use crate::terrain::{Loco, TerrainGrid};
 
     fn grid_with_wall() -> TerrainGrid {
         // 5x5 clear, wall column x=2 except a gap at y=4 (raw 15 = cliff).

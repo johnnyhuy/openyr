@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use crate::{
     aim::{heading_step, turn_step},
     native,
-    terrain::Loco,
+    terrain::{Loco, Mover},
     Fix, Sim, TerrainGrid, Unit,
 };
 
@@ -80,15 +80,16 @@ impl Unit {
 /// Use the same destination for the order cursor and the simulation.
 pub(super) fn move_goal(
     grid: crate::path::Grid<'_>,
-    loco: Loco,
+    mover: impl Into<Mover>,
     cell: (u16, u16),
 ) -> Option<(u16, u16)> {
-    if grid.passable(loco, cell.0, cell.1) {
+    let mover = mover.into();
+    if grid.passable(mover, cell.0, cell.1) {
         Some(cell)
-    } else if grid.terrain.blocked_destination(loco, cell) {
+    } else if grid.terrain.blocked_destination(mover.loco, cell) {
         None
     } else {
-        crate::path::nearest(grid, loco, cell, crate::GOAL_SEARCH_CELLS)
+        crate::path::nearest(grid, mover, cell, crate::GOAL_SEARCH_CELLS)
     }
 }
 
@@ -98,6 +99,7 @@ impl Unit {
     pub(super) fn approach_obstruction(
         &mut self,
         grid: &TerrainGrid,
+        mover: Mover,
         start: (u16, u16),
         goal: (u16, u16),
     ) -> Option<(u16, u16)> {
@@ -105,17 +107,17 @@ impl Unit {
         if self.owner != crate::OWNER_PLAYER
             || self.attack.is_some()
             || self.harvest != crate::Harvest::Idle
-            || !grid.can_reach(self.loco, true, start, goal)
+            || !grid.can_reach(mover, true, start, goal)
         {
             return None;
         }
         let route =
-            path::find_path_until(path::Grid::ground(grid), self.loco, start, goal, &[], |p| {
+            path::find_path_until(path::Grid::ground(grid), mover, start, goal, &[], |p| {
                 p == goal
             })?;
         let mut stop = start;
         for next in route {
-            if !path::legal_step(grid.into(), self.loco, stop, next) {
+            if !path::legal_step(grid.into(), mover, stop, next) {
                 break;
             }
             self.path.push_back(next);
@@ -511,8 +513,9 @@ impl Sim {
         terrain: Option<&TerrainGrid>,
     ) {
         // Use the open cell's rate for both vehicle exits and barracks doors.
+        let mover = self.mover(&self.units[i]);
         let factor = terrain
-            .and_then(|grid| grid.speed_factor(self.units[i].loco, landing.0, landing.1))
+            .and_then(|grid| grid.speed_factor(mover, landing.0, landing.1))
             .unwrap_or(Fix::ONE);
         let (rate, speed) = self.exit_motion(i);
         let u = &mut self.units[i];
@@ -612,6 +615,7 @@ impl Sim {
         let (rate, mut remaining) = self.drive_step(i);
         let field = self.uses_field_timing();
         let centre = |c: u16| Fix::from_int(i32::from(c)) + Fix::from_raw(128);
+        let mover = self.mover(&self.units[i]);
         let mut factor = Fix::ONE;
         let mut moved = false;
         let mut axis_left = None;
@@ -623,7 +627,7 @@ impl Sim {
             // after planning. Keep the order and replan on the next tick.
             if field
                 && !u.path.is_empty()
-                && !crate::path::legal_step(grid.into(), u.loco, start, waypoint)
+                && !crate::path::legal_step(grid.into(), mover, start, waypoint)
             {
                 self.units[i].path.clear();
                 self.units[i].blocked = 0;
@@ -662,7 +666,7 @@ impl Sim {
             let previous = (u.x, u.y);
             // Convert the unused part of this tick at the new ground speed.
             let next = grid
-                .speed_factor(u.loco, start.0, start.1)
+                .speed_factor(mover, start.0, start.1)
                 .unwrap_or(Fix::ONE);
             let diagonal = field && !corner && dx != 0 && dx.unsigned_abs() == dy.unsigned_abs();
             if !diagonal || (moved && next != factor) {
@@ -724,6 +728,7 @@ impl Sim {
             }
             // The rest of this step can carry the hull into another tile.
             self.crush_underneath(i);
+            self.flatten_underneath(i);
             remaining = remaining - stride_length(dx, dy);
             if remaining <= Fix::ZERO {
                 return;

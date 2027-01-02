@@ -1213,6 +1213,21 @@ impl AudioScene {
                         self.effect(tick, &name);
                     }
                 }
+                Event::WallFlattened { x, y, kind, by } => {
+                    if !session.sight().cell(i32::from(x), i32::from(y)) {
+                        continue;
+                    }
+                    let sound = session
+                        .kinds
+                        .get(usize::from(kind))
+                        .and_then(|id| self.bank.rules.value(id, "CrushSound"))
+                        .filter(|name| !name.is_empty())
+                        .map(str::to_owned);
+                    if let Some(name) = sound {
+                        let centre = |n: u16| yr_sim::Fix::from_raw(i32::from(n) * 256 + 128);
+                        self.spatial_effect(tick, &name, impact_pan(by, centre(x), centre(y)));
+                    }
+                }
                 Event::YardMoveOrdered { vehicle_kind } => {
                     if let Some(name) = session
                         .kinds

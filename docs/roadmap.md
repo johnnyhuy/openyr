@@ -1144,8 +1144,11 @@ Johnny on 2026-10-31.
 - [x] Let the Battle Fortress cross and crush non-resistant enemy ground
       units and play its `CrushSound` for vehicles (#1792). Compare the exact
       contact distance, passenger escape and sound with the original.
-- [ ] Crush walls and fences, let the computer choose to crush and check
-      infantry scattering (#1792).
+- [x] Flatten fences and sandbags under any crusher and every wall under a
+      Battle Fortress, with the wall's own `CrushSound` (#1792). Infantry
+      and the IFV go around.
+- [ ] Let the computer choose to crush and check infantry scattering
+      (#1792).
 - [x] Count kills and promote units to veteran and elite in new matches,
       with a marker on the unit (#1785). Older saves never promote. The
       thresholds come from the installed rules and have not been compared
@@ -1245,9 +1248,8 @@ Johnny on 2026-10-31.
       `Wood=` / `WallAbsoluteDestroyer=` damage stages, 200 damage to the
       walls beside one that loses a stage, damaged walls that can be built
       over, passable breaches and mid-drive rerouting, while leaving older
-      saves unchanged. Walls that stop shots (#1888), gates, crushing walls
-      (#1792), computer wall building and original-game comparisons remain
-      open.
+      saves unchanged. Walls that stop shots (#1888), gates, computer wall
+      building and original-game comparisons remain open.
 - [ ] Drop crates (#1860).
 - [ ] Offer Easy, Medium and Brutal computer opponents (#1861).
 - [ ] Plan several orders and start them together (#1862).

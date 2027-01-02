@@ -1,6 +1,6 @@
 //! Buildable and map-placed wall overlays: connection bitmasks, straight-line
-//! placement up to `GuardRange=`, warhead-gated damage stages and mid-drive
-//! route updates (#1858).
+//! placement up to `GuardRange=`, warhead-gated damage stages, vehicles that
+//! flatten fences and mid-drive route updates (#1858, #1792).
 
 use crate::{
     blast::Profile,
@@ -8,12 +8,12 @@ use crate::{
     garrison,
     hash::Hasher,
     save::{require, SaveError, MAX_PROJECTILE_DAMAGE, MAX_STAT},
-    terrain::{Loco, Overlay},
-    Event, Fix, ShotOrigin, Sim,
+    terrain::{Flattens, Loco, Mover, Overlay},
+    Event, Fix, ShotOrigin, Sim, Unit,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use yr_rules::{Armor, Decimal, Rules};
+use yr_rules::{Armor, Decimal, Rules, TechnoKind};
 
 pub(crate) const MAX_WALL_GUARD_RANGE: i64 = 64;
 pub(crate) const MAX_WALL_DAMAGE_LEVELS: i64 = 8;
@@ -72,6 +72,9 @@ pub(crate) struct WallType {
     /// A new wall can go on top of a damaged one.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) patch: bool,
+    /// `Crushable=`: a fence or sandbags, flattened by any crusher.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) crushable: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -164,12 +167,18 @@ pub(crate) struct Walls {
     pub(crate) deaths: BTreeMap<u16, (WallHit, i64)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) bomb: Option<(WallHit, i64)>,
+    /// Vehicles that drive through walls.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) crushers: BTreeMap<u16, Flattens>,
     #[serde(
         default,
         skip_serializing_if = "BTreeMap::is_empty",
         with = "cell_list"
     )]
     pub(crate) cells: BTreeMap<(u16, u16), WallCell>,
+    /// Under a hull since the last movement phase, which borrows the ground.
+    #[serde(skip)]
+    flattened: Vec<(u32, (u16, u16))>,
 }
 
 /// An explosion that heals, or is out of all proportion, leaves walls alone.
@@ -183,6 +192,7 @@ impl Walls {
             && self.warheads.is_empty()
             && self.deaths.is_empty()
             && self.bomb.is_none()
+            && self.crushers.is_empty()
             && self.cells.is_empty()
     }
 
@@ -204,6 +214,7 @@ impl Walls {
             h.write_u64(wt.guard_range.into());
             h.write_u64(wt.damage_levels.into());
             h.write_u64(wt.patch.into());
+            h.write_u64(wt.crushable.into());
         }
         h.write_u64(self.warheads.len() as u64);
         for (&source, &hit) in &self.warheads {
@@ -218,6 +229,11 @@ impl Walls {
         }
         h.write_u64(self.bomb.map_or(0, |(hit, _)| hit as u64));
         h.write_i64(self.bomb.map_or(0, |(_, damage)| damage));
+        h.write_u64(self.crushers.len() as u64);
+        for (&kind, &flattens) in &self.crushers {
+            h.write_u64(kind.into());
+            h.write_u64(flattens as u64);
+        }
         h.write_u64(self.cells.len() as u64);
         for (&(x, y), cell) in &self.cells {
             h.write_u64(x.into());
@@ -229,6 +245,14 @@ impl Walls {
 }
 
 impl WallType {
+    fn overlay_kind(&self) -> Overlay {
+        if self.crushable {
+            Overlay::Fence
+        } else {
+            Overlay::Wall
+        }
+    }
+
     /// Health of a new wall. Each damage level takes the whole `Strength=`.
     pub(crate) fn max_hp(&self) -> i64 {
         self.strength * i64::from(self.damage_levels)
@@ -296,6 +320,7 @@ impl Sim {
                     guard_range,
                     damage_levels,
                     patch: PATCHABLE.iter().any(|w| w.eq_ignore_ascii_case(name)),
+                    crushable: t.crushable == Some(true),
                 },
             );
         }
@@ -339,10 +364,19 @@ impl Sim {
         }
         let g = &rules.globals;
         let mut deaths = BTreeMap::new();
+        let mut crushers = BTreeMap::new();
         for (i, name) in kinds.iter().enumerate() {
             let (Ok(kind), Some(t)) = (u16::try_from(i), rules.techno(name)) else {
                 continue;
             };
+            if t.kind == TechnoKind::Vehicle && t.crusher == Some(true) {
+                let flattens = if t.omni_crusher == Some(true) {
+                    Flattens::Walls
+                } else {
+                    Flattens::Fences
+                };
+                crushers.insert(kind, flattens);
+            }
             if t.explodes != Some(true) {
                 continue;
             }
@@ -371,7 +405,9 @@ impl Sim {
             warheads,
             deaths,
             bomb,
+            crushers,
             cells: BTreeMap::new(),
+            flattened: Vec::new(),
         };
     }
 
@@ -390,6 +426,7 @@ impl Sim {
                 .walls
                 .deaths
                 .keys()
+                .chain(self.walls.crushers.keys())
                 .all(|&kind| usize::from(kind) < kinds_len)
             && self
                 .walls
@@ -417,7 +454,8 @@ impl Sim {
         if cell.building {
             return;
         }
-        grid.set_overlay(x, y, Overlay::Wall);
+        let overlay = self.walls.types.get(&wt.overlay).unwrap_or(&wt);
+        grid.set_overlay(x, y, overlay.overlay_kind());
         let wall = self.new_wall(wt.overlay, overlay_data / 16);
         self.walls.cells.insert((x, y), wall);
         self.reroute_around_walls(&[(x, y)]);
@@ -559,11 +597,13 @@ impl Sim {
             return;
         }
         let wall = self.new_wall(wt.overlay, 0);
+        let overlay =
+            (self.walls.types.get(&wt.overlay)).map_or(Overlay::Wall, WallType::overlay_kind);
         let Some(grid) = self.terrain.as_mut() else {
             return;
         };
         for &(cx, cy) in &placed {
-            grid.set_overlay(cx, cy, Overlay::Wall);
+            grid.set_overlay(cx, cy, overlay);
             self.walls.cells.insert((cx, cy), wall);
             self.events.push(Event::WallPlaced {
                 x: cx,
@@ -622,22 +662,87 @@ impl Sim {
             self.walls.cells.insert(cell, WallCell { hp, ..state });
             return wt.stage(hp) > wt.stage(state.hp);
         }
-        self.walls.cells.remove(&cell);
-        if let Some(grid) = self.terrain.as_mut() {
-            grid.set_overlay(cell.0, cell.1, Overlay::None);
-        }
+        self.remove_wall(cell);
         self.events.push(Event::WallDestroyed {
             x: cell.0,
             y: cell.1,
             kind: state.kind,
         });
+        self.reroute_after_wall_breach();
+        true
+    }
+
+    fn remove_wall(&mut self, cell: (u16, u16)) {
+        self.walls.cells.remove(&cell);
+        if let Some(grid) = self.terrain.as_mut() {
+            grid.set_overlay(cell.0, cell.1, Overlay::None);
+        }
         for u in &mut self.units {
             if u.attack_ground.and_then(point_cell) == Some(cell) {
                 u.abandon_target();
             }
         }
-        self.reroute_after_wall_breach();
-        true
+    }
+
+    /// How the ground treats this unit, and which walls it drives through.
+    /// ModEnc asks for `Crusher=yes` and a wall with `Crushable=yes`. The
+    /// Battle Fortress also takes concrete.
+    pub(crate) fn mover(&self, unit: &Unit) -> Mover {
+        self.kind_mover(unit.kind, unit.loco)
+    }
+
+    pub(crate) fn has_crushers(&self) -> bool {
+        !self.walls.crushers.is_empty()
+    }
+
+    pub(crate) fn kind_mover(&self, kind: u16, loco: Loco) -> Mover {
+        let flattens = match loco {
+            Loco::Track => self.walls.crushers.get(&kind).copied(),
+            _ => None,
+        };
+        Mover {
+            loco,
+            flattens: flattens.unwrap_or_default(),
+        }
+    }
+
+    /// Note the wall under a hull. It falls once the movement phase gives
+    /// the ground back.
+    pub(crate) fn flatten_underneath(&mut self, i: usize) {
+        if self.walls.crushers.is_empty() {
+            return;
+        }
+        let unit = &self.units[i];
+        // Where the hull is. One that leaves a factory already holds the
+        // tile before the door.
+        let Some(cell) = point_cell((unit.x, unit.y)) else {
+            return;
+        };
+        let wall = self.walls.cells.get(&cell);
+        let Some(wt) = wall.and_then(|wall| self.walls.types.get(&wall.kind)) else {
+            return;
+        };
+        // Nothing on the ground stops a plane either, but it flattens nothing.
+        let mover = self.mover(unit);
+        if mover.flattens != Flattens::Nothing && !mover.stopped_by(wt.overlay_kind()) {
+            self.walls.flattened.push((unit.id, cell));
+        }
+    }
+
+    /// Nobody else's route gets longer, so they all keep theirs.
+    pub(crate) fn clear_flattened_walls(&mut self) {
+        for (by, cell) in std::mem::take(&mut self.walls.flattened) {
+            let Some(wall) = self.walls.cells.get(&cell).copied() else {
+                continue;
+            };
+            self.remove_wall(cell);
+            self.events.push(Event::WallFlattened {
+                x: cell.0,
+                y: cell.1,
+                kind: wall.kind,
+                by,
+            });
+        }
     }
 
     /// An explosion reaches the walls around it. `damage` is the warhead's
@@ -709,6 +814,12 @@ impl Sim {
 
     pub(crate) fn validate_walls(&self) -> Result<(), SaveError> {
         let w = &self.walls;
+        let crushable = |kind| w.types.get(&kind).is_some_and(|wt: &WallType| wt.crushable);
+        let fences = w.cells.values().filter(|c| crushable(c.kind)).count();
+        require(
+            (self.terrain.as_ref()).map_or(0, |g| g.count_overlay(Overlay::Fence)) == fences,
+            "fence on the ground without its wall",
+        )?;
         if w.empty() {
             return Ok(());
         }
@@ -727,6 +838,10 @@ impl Sim {
         require(
             w.deaths.values().chain(&w.bomb).all(can_hurt),
             "invalid wall damage",
+        )?;
+        require(
+            w.crushers.values().all(|&f| f > Flattens::Nothing),
+            "crusher that flattens nothing",
         )?;
         if !w.cells.is_empty() {
             let grid = self
@@ -747,7 +862,7 @@ impl Sim {
                     .cell(x, y)
                     .ok_or_else(|| SaveError("invalid save: wall outside terrain".into()))?;
                 require(
-                    tile.overlay == Overlay::Wall && !tile.building,
+                    tile.overlay == wt.overlay_kind() && !tile.building,
                     "wall cell disagrees with terrain",
                 )?;
             }

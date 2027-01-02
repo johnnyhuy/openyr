@@ -507,8 +507,8 @@ impl Sim {
             })
             .filter(|&c| {
                 gap(b, c) == STEP_AWAY
-                    && grid.passable(u.loco, c.0, c.1)
-                    && grid.can_reach(u.loco, false, from, c)
+                    && grid.passable(self.mover(u), c.0, c.1)
+                    && grid.can_reach(self.mover(u), false, from, c)
             })
             .min_by_key(|&(x, y)| {
                 let (dx, dy) = (x.abs_diff(from.0), y.abs_diff(from.1));

@@ -811,7 +811,151 @@ issue = 1795
 groups = ["combat"]
 
 [[scenario]]
-scope = "Crushable walls and computer players choosing to crush"
+scope = "A crusher drives straight through a fence and flattens the piece under it, and the IFV and infantry stop. Original game not compared"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "a_crusher_drives_straight_through_a_fence_and_nobody_else_does"
+
+[[scenario]]
+scope = "A plane flies over fences and walls and leaves them standing"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "a_plane_flies_over_a_fence_and_leaves_it_alone"
+
+[[scenario]]
+scope = "A new tank leaves the factory over a fence in front of the door, and an IFV waits inside. Original game not compared"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "a_tank_leaves_the_factory_over_a_fence_before_the_door"
+
+[[scenario]]
+scope = "A tank crosses a fence to reach a Grinder and to wait beside a garrisoned house"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "a_tank_crosses_a_fence_to_a_grinder_or_to_wait_beside_a_house"
+
+[[scenario]]
+scope = "Reachability learns at once of a wall, a fence or a building in the only gap, for every sort of vehicle"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "crushers_learn_at_once_what_fills_or_frees_the_only_gap"
+
+[[scenario]]
+scope = "A miner on the far side of a fence brings its ore home through it"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "a_miner_brings_ore_home_through_a_fence"
+
+[[scenario]]
+scope = "A War Factory can rally onto a fence, and a save loads after a wall went up on a rally point"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "a_rally_point_may_sit_on_a_fence_and_survives_a_wall"
+
+[[scenario]]
+scope = "Concrete and Kremlin walls stop every crusher except a Battle Fortress. Original game not compared"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "only_a_fortress_drives_through_solid_walls"
+
+[[scenario]]
+scope = "Other units use the gap that a tank leaves in a fence, and a shot aimed at that fence is called off"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "others_follow_through_the_gap_and_a_shot_at_the_fence_is_called_off"
+
+[[scenario]]
+scope = "The move cursor and group orders treat a fence as open ground for a tank and closed for a soldier"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "the_order_cursor_and_group_orders_know_what_a_tank_flattens"
+
+[[scenario]]
+scope = "An ore miner finds ore behind a fence and none behind concrete"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_miner_finds_ore_behind_a_fence_but_not_behind_concrete"
+
+[[scenario]]
+scope = "A hull that crosses three fences in one tick flattens all three"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_fast_hull_flattens_everything_it_crosses_in_one_tick"
+
+[[scenario]]
+scope = "Crossing a fence resumes identically from a save on every tick"
+state = "implemented"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "crossing_a_fence_survives_a_save_on_every_tick"
+
+[[scenario]]
+scope = "A save that mixes up fences and walls, or has a crusher that flattens nothing, is refused"
+state = "implemented"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_save_cannot_mix_up_fences_and_walls"
+
+[[scenario]]
+scope = "With the installed rules tanks, miners and construction vehicles flatten the four fence types, a Battle Fortress flattens all eight walls and the IFV and a GI flatten none. Original game not compared"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat"]
+target = "yr-app --lib"
+test = "installed_crushers_flatten_fences_and_only_the_fortress_takes_walls"
+
+[[scenario]]
+scope = "A flattened fence plays its own CrushSound where it stood, only in sight, and no explosion"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["audio"]
+target = "yr-app --lib"
+test = "a_flattened_fence_plays_its_own_sound_where_it_stood"
+
+[[scenario]]
+scope = "Computer players choosing to crush"
 state = "missing"
 issue = 1792
 groups = ["movement", "combat"]

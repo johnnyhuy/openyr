@@ -62,6 +62,63 @@ pub enum Overlay {
     Gem,
     Wall,
     Other,
+    /// A wall that gives way under a crusher. Only matches with
+    /// configured walls tell it apart.
+    Fence,
+}
+
+impl Overlay {
+    pub(crate) fn is_wall(self) -> bool {
+        matches!(self, Self::Wall | Self::Fence)
+    }
+}
+
+/// The walls a vehicle drives through, each step including the one before.
+#[derive(
+    serde::Serialize,
+    serde::Deserialize,
+    Debug,
+    Default,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+)]
+pub enum Flattens {
+    #[default]
+    Nothing,
+    Fences,
+    Walls,
+}
+
+/// A unit as the ground sees it. Anything that only names a way to move
+/// stops at every wall.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Mover {
+    pub(crate) loco: Loco,
+    pub(crate) flattens: Flattens,
+}
+
+impl From<Loco> for Mover {
+    fn from(loco: Loco) -> Self {
+        Self {
+            loco,
+            flattens: Flattens::Nothing,
+        }
+    }
+}
+
+impl Mover {
+    pub(crate) fn stopped_by(self, overlay: Overlay) -> bool {
+        let needed = match overlay {
+            Overlay::Wall => Flattens::Walls,
+            Overlay::Fence => Flattens::Fences,
+            _ => return false,
+        };
+        self.loco != Loco::Fly && self.flattens < needed
+    }
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -267,7 +324,7 @@ impl TerrainGrid {
             return;
         }
         self.cells[i].overlay = overlay;
-        if previous == Overlay::Wall || overlay == Overlay::Wall {
+        if previous.is_wall() || overlay.is_wall() {
             self.cache.invalidate_all();
         } else {
             self.cache.invalidate_resource_only();
@@ -285,7 +342,7 @@ impl TerrainGrid {
         }
         self.cells[i].overlay = kind;
         self.cells[i].resource = bails;
-        if previous == Overlay::Wall || kind == Overlay::Wall {
+        if previous.is_wall() || kind.is_wall() {
             self.cache.invalidate_all();
         } else {
             self.cache.invalidate_resource_only();
@@ -441,25 +498,28 @@ impl TerrainGrid {
         hash
     }
 
-    /// Speed factor for `loco` entering this cell (`None` = cannot enter).
-    /// Walls and buildings block all ground movement; flying ignores
-    /// everything except buildings' airspace (allowed in this model).
-    pub fn speed_factor(&self, loco: Loco, x: u16, y: u16) -> Option<Fix> {
-        self.route_speed(loco, x, y, || false)
+    /// Speed factor for a unit entering this cell (`None` = cannot enter).
+    /// Buildings block all ground movement, and so do walls that the unit
+    /// does not flatten. Flying ignores everything except buildings'
+    /// airspace (allowed in this model).
+    pub fn speed_factor(&self, mover: impl Into<Mover>, x: u16, y: u16) -> Option<Fix> {
+        self.route_speed(mover, x, y, || false)
     }
 
     pub(crate) fn route_speed(
         &self,
-        loco: Loco,
+        mover: impl Into<Mover>,
         x: u16,
         y: u16,
         ignore_building: impl FnOnce() -> bool,
     ) -> Option<Fix> {
+        let mover = mover.into();
+        let loco = mover.loco;
         let c = self.cell(x, y)?;
         if c.building && loco != Loco::Fly && !ignore_building() {
             return None;
         }
-        if c.overlay == Overlay::Wall && loco != Loco::Fly {
+        if mover.stopped_by(c.overlay) {
             return None;
         }
         self.ground_speed(c.ground, loco)
@@ -485,8 +545,8 @@ impl TerrainGrid {
         speed_pct(ground, loco).map(|pct| Fix::from_raw(pct * 256 / 100))
     }
 
-    pub fn passable(&self, loco: Loco, x: u16, y: u16) -> bool {
-        self.speed_factor(loco, x, y).is_some()
+    pub fn passable(&self, mover: impl Into<Mover>, x: u16, y: u16) -> bool {
+        self.speed_factor(mover, x, y).is_some()
     }
 
     /// Check the terrain under a planned structure, before checking mobile occupants.
@@ -543,10 +603,10 @@ impl TerrainGrid {
             })
     }
 
-    /// Whether `loco` could stand on `(x, y)` once structure occupancy is gone.
+    /// Whether a unit could stand on `(x, y)` once structure occupancy is gone.
     /// Walls and ground class still apply. Used when a building packs into a vehicle.
-    pub fn passable_ignoring_buildings(&self, loco: Loco, x: u16, y: u16) -> bool {
-        self.route_speed(loco, x, y, || true).is_some()
+    pub fn passable_ignoring_buildings(&self, mover: impl Into<Mover>, x: u16, y: u16) -> bool {
+        self.route_speed(mover, x, y, || true).is_some()
     }
 
     /// Can a ground unit step from `(x0, y0)` to adjacent `(x1, y1)`?
@@ -571,6 +631,10 @@ impl TerrainGrid {
         }
         let dh = (i16::from(a.height) - i16::from(b.height)).abs();
         dh <= 1 || a.ramp != 0 || b.ramp != 0
+    }
+
+    pub(crate) fn count_overlay(&self, overlay: Overlay) -> usize {
+        self.cells.iter().filter(|c| c.overlay == overlay).count()
     }
 
     /// Count cells per ground class (debug/tests).

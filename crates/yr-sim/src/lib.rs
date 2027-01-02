@@ -641,6 +641,13 @@ pub enum Event {
         y: u16,
         kind: u16,
     },
+    /// A vehicle drove over a fence or a wall and left nothing of it.
+    WallFlattened {
+        x: u16,
+        y: u16,
+        kind: u16,
+        by: u32,
+    },
     /// A structure was placed from the production queue or deployed from a vehicle.
     Placed {
         id: u32,
@@ -1772,6 +1779,7 @@ impl Sim {
         let terrain = self.terrain.take();
         self.movement_phase(terrain.as_ref(), first_new_id, legacy);
         self.terrain = terrain;
+        self.clear_flattened_walls();
         self.release_passengers();
         self.admit_infantry();
         self.admit_support();
@@ -1809,6 +1817,9 @@ impl Sim {
             let moved = (self.units[i].x, self.units[i].y) != from;
             if moved && self.can_crush(&self.units[i]) {
                 self.crush_underneath(i);
+            }
+            if moved {
+                self.flatten_underneath(i);
             }
             // Remove the dead now. They cannot act later in this tick or
             // hold the tile against the next unit to move.
@@ -2341,7 +2352,7 @@ impl Sim {
             let dock = Self::building_cell(b.cell, b.size);
             grid.cell(dock.0, dock.1).is_some()
                 && footprint_perimeter(b.cell, b.size)
-                    .any(|p| grid.can_reach(u.loco, false, start, p))
+                    .any(|p| grid.can_reach(self.mover(u), false, start, p))
         });
         if let Some(id) = open.map(|b| b.id).filter(|&id| id != chosen) {
             self.units[i].refinery = Some(id);
@@ -2376,17 +2387,18 @@ impl Sim {
 
     fn route_to_dock(&mut self, i: usize, grid: &TerrainGrid, start: (u16, u16), dock: (u16, u16)) {
         let u = &self.units[i];
+        let mover = self.mover(u);
         if u.path.back().is_none_or(|&cell| !self.at_dock(i, cell)) {
             if u.path.is_empty() && u.blocked != 0 {
                 self.units[i].blocked -= 1;
                 return;
             }
             let reachable = self.dock_bounds(i).is_some_and(|(origin, size)| {
-                footprint_perimeter(origin, size).any(|p| grid.can_reach(u.loco, false, start, p))
+                footprint_perimeter(origin, size).any(|p| grid.can_reach(mover, false, start, p))
             });
             let route = if reachable {
                 let avoid = self.occupied_cells_except(i);
-                path::find_path_until(grid.into(), u.loco, start, dock, &avoid, |cell| {
+                path::find_path_until(grid.into(), mover, start, dock, &avoid, |cell| {
                     self.at_dock(i, cell)
                 })
             } else {
@@ -3692,10 +3704,15 @@ impl Sim {
         (!blocked).then_some((x1, y1))
     }
 
-    fn standable_exit(&self, loco: terrain::Loco, x: i32, y: i32) -> Option<(u16, u16)> {
+    fn standable_exit(
+        &self,
+        mover: impl Into<terrain::Mover>,
+        x: i32,
+        y: i32,
+    ) -> Option<(u16, u16)> {
         let (x, y) = (u16::try_from(x).ok()?, u16::try_from(y).ok()?);
         let standable = match &self.terrain {
-            Some(g) => g.passable(loco, x, y),
+            Some(g) => g.passable(mover, x, y),
             None => true,
         };
         let taken = self
@@ -3796,14 +3813,14 @@ impl Sim {
         drive: movement::Drive,
     ) {
         let grid = routes.terrain();
-        let (ux, uy, loco) = {
+        let (ux, uy, mover) = {
             let u = &self.units[i];
-            (u.x.to_int_floor(), u.y.to_int_floor(), u.loco)
+            (u.x.to_int_floor(), u.y.to_int_floor(), self.mover(u))
         };
         let centre = |c: u16| Fix::from_int(i32::from(c)) + Fix::from_raw(128);
         let start = (ux as u16, uy as u16);
         let requested = (tx.to_int_floor() as u16, ty.to_int_floor() as u16);
-        let Some(mut goal) = movement::move_goal(grid.into(), loco, requested) else {
+        let Some(mut goal) = movement::move_goal(grid.into(), mover, requested) else {
             self.units[i].target = None;
             return;
         };
@@ -3814,10 +3831,10 @@ impl Sim {
             u.blocked = 0;
         }
         if u.path.is_empty() && start != goal {
-            if let Some(route) = routes.route(loco, start, goal) {
+            if let Some(route) = routes.route(mover, start, goal) {
                 u.path = route.into();
             } else if !self.rng.is_legacy() && requested == goal {
-                let Some(stop) = u.approach_obstruction(grid, start, goal) else {
+                let Some(stop) = u.approach_obstruction(grid, mover, start, goal) else {
                     u.target = None;
                     return;
                 };
@@ -3845,7 +3862,7 @@ impl Sim {
         }
         let (px, py) = (centre(wx), centre(wy));
         let factor = grid
-            .speed_factor(loco, start.0, start.1)
+            .speed_factor(mover, start.0, start.1)
             .unwrap_or(Fix::ONE);
         let legacy = self.rng.is_legacy();
         let approach = if legacy {
@@ -3903,7 +3920,8 @@ impl Sim {
         (wx, wy): (u16, u16),
         goal: (u16, u16),
     ) -> bool {
-        let loco = self.units[i].loco;
+        let mover = self.mover(&self.units[i]);
+        let loco = mover.loco;
         // Check every holder, including other walkers sharing a destination.
         if loco != terrain::Loco::Fly {
             let walker = &self.units[i];
@@ -3982,7 +4000,7 @@ impl Sim {
                 if u.blocked >= BLOCKED_REPLAN_TICKS {
                     u.blocked = 0;
                     let avoid = self.occupied_cells_except(i);
-                    if let Some(p) = path::find_path_avoiding(grid, loco, start, goal, &avoid) {
+                    if let Some(p) = path::find_path_avoiding(grid, mover, start, goal, &avoid) {
                         if !p.is_empty() {
                             self.units[i].path = p.into();
                         }

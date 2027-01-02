@@ -1,6 +1,7 @@
 //! Share the cost of a long detour during one movement phase. Only terrain
 //! is fixed for the phase. Replans around mobile units still search afresh.
-use super::{clear_edge, enter_cost, search, Loco, Target, TerrainGrid, DIRS};
+use super::{clear_edge, enter_cost, search, Mover, Target, TerrainGrid, DIRS};
+use crate::terrain::Loco;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
@@ -8,7 +9,7 @@ type Cell = (u16, u16);
 
 #[derive(Default)]
 struct Detour {
-    candidate: Option<(Loco, Cell)>,
+    candidate: Option<(Mover, Cell)>,
     costs: Option<Costs>,
     retried_anchor: bool,
 }
@@ -37,25 +38,31 @@ impl<'a> MoveRoutes<'a> {
     // A failed route can still approach a building. Only reject another
     // start if it cannot reach the goal even with all foundations removed.
     #[cfg(test)]
-    pub(crate) fn disconnected(&self, loco: Loco, from: Cell, to: Cell) -> bool {
-        !self.grid.can_reach(loco, true, from, to)
+    pub(crate) fn disconnected(&self, mover: Mover, from: Cell, to: Cell) -> bool {
+        !self.grid.can_reach(mover, true, from, to)
     }
 
-    pub(crate) fn route(&mut self, loco: Loco, from: Cell, to: Cell) -> Option<Vec<Cell>> {
+    pub(crate) fn route(
+        &mut self,
+        mover: impl Into<Mover>,
+        from: Cell,
+        to: Cell,
+    ) -> Option<Vec<Cell>> {
+        let mover = mover.into();
         let grid = self.grid;
-        if !grid.can_reach(loco, false, from, to) {
+        if !grid.can_reach(mover, false, from, to) {
             return None;
         }
-        let detour = if loco == Loco::Foot {
+        let detour = if mover.loco == Loco::Foot {
             &mut self.walkers
         } else {
             &mut self.others
         };
         let nearby = detour.candidate.filter(|&(kind, anchor)| {
-            kind == loco
+            kind == mover
                 && anchor.0.abs_diff(to.0).max(anchor.1.abs_diff(to.1))
                     <= crate::GOAL_SEARCH_CELLS as u16
-                && grid.passable(loco, from.0, from.1)
+                && grid.passable(mover, from.0, from.1)
         });
         if let Some((_, anchor)) = nearby {
             let start = grid.local_index(from.0, from.1)?;
@@ -64,9 +71,10 @@ impl<'a> MoveRoutes<'a> {
             let costs = detour
                 .costs
                 .get_or_insert_with(|| Costs::new(grid, reference));
-            if let Some(guide) = costs.guide(grid, loco, start, goal) {
+            if let Some(guide) = costs.guide(grid, mover, start, goal) {
                 let widened = guide.limit > guide.base;
-                if let Some(route) = search(grid.into(), loco, from, to, &[], Target::Guided(guide))
+                if let Some(route) =
+                    search(grid.into(), mover, from, to, &[], Target::Guided(guide))
                 {
                     detour.retried_anchor = false;
                     return Some(route.path);
@@ -86,14 +94,14 @@ impl<'a> MoveRoutes<'a> {
                 return None;
             }
         }
-        let route = search(grid.into(), loco, from, to, &[], Target::Exact)?;
+        let route = search(grid.into(), mover, from, to, &[], Target::Exact)?;
         // Only allocate distances after one route has already
         // explored a substantial part of the map.
         if detour.costs.is_none()
             && detour.candidate.is_none()
             && route.expanded >= 1024.max(grid.width() * grid.height() / 8)
         {
-            detour.candidate = Some((loco, to));
+            detour.candidate = Some((mover, to));
         }
         Some(route.path)
     }
@@ -125,7 +133,7 @@ impl Costs {
     fn guide(
         &mut self,
         grid: &TerrainGrid,
-        loco: Loco,
+        mover: Mover,
         start: usize,
         goal: usize,
     ) -> Option<Guide<'_>> {
@@ -140,7 +148,7 @@ impl Costs {
             }
             let (x, y) = (cur % w, cur / w);
             let to = grid.cell_at_local(x, y);
-            let speed = grid.speed_factor(loco, to.0, to.1)?;
+            let speed = grid.speed_factor(mover, to.0, to.1)?;
             // A route crossing a fast road can start on ordinary ground.
             // Wait for a speed bonus before measuring settled cells so
             // diagonal rounding alone never widens a search.
@@ -167,7 +175,8 @@ impl Costs {
                     continue;
                 }
                 let from = grid.cell_at_local(px, py);
-                if grid.passable(loco, from.0, from.1) && clear_edge(grid.into(), loco, from, to) {
+                if grid.passable(mover, from.0, from.1) && clear_edge(grid.into(), mover, from, to)
+                {
                     self.distance[prev] = next;
                     self.open.push(Reverse((next, prev)));
                 }
@@ -322,7 +331,7 @@ mod tests {
         let mut routes = MoveRoutes::new(&grid);
         let anchor = (15, 16);
         let goal = (17, 16);
-        routes.walkers.candidate = Some((Loco::Foot, anchor));
+        routes.walkers.candidate = Some((Loco::Foot.into(), anchor));
         for (from, to) in [((4, 16), goal), ((29, 16), goal), ((4, 16), anchor)] {
             let path = routes.route(Loco::Foot, from, to);
             assert_eq!(path, find_path(&grid, Loco::Foot, from, to));
@@ -336,7 +345,7 @@ mod tests {
         let goal = (12, 6);
         let mut routes = MoveRoutes::new(&grid);
         assert!(routes.route(Loco::Track, (3, 6), goal).is_none());
-        assert!(!routes.disconnected(Loco::Track, (4, 6), goal));
+        assert!(!routes.disconnected(Loco::Track.into(), (4, 6), goal));
         assert!(routes.route(Loco::Track, (4, 6), goal).is_none());
         assert!(routes.route(Loco::Track, (10, 6), goal).is_some());
     }
@@ -351,7 +360,7 @@ mod tests {
         let goal = grid.local_index(10, 8).unwrap();
         let start = grid.local_index(6, 8).unwrap();
         let mut costs = Costs::new(&grid, goal);
-        let guide = costs.guide(&grid, Loco::Foot, start, goal).unwrap();
+        let guide = costs.guide(&grid, Loco::Foot.into(), start, goal).unwrap();
         assert_eq!(guide.limit, guide.base);
     }
 
@@ -419,7 +428,7 @@ mod tests {
         let expected = find_path(&grid, Loco::Track, start, goal).unwrap();
         assert!(expected.iter().all(|&(_, y)| y == 2));
         let mut routes = MoveRoutes::new(&grid);
-        routes.others.candidate = Some((Loco::Track, goal));
+        routes.others.candidate = Some((Loco::Track.into(), goal));
         let before = SEARCHES.get();
         assert_eq!(routes.route(Loco::Track, start, goal), Some(expected));
         assert_eq!(SEARCHES.get() - before, 2, "retry with the original queue");

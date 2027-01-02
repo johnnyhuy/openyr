@@ -611,3 +611,73 @@ fn promotion_cues_play_once_for_each_rank_gain_and_stay_quiet_on_reload() {
         }
     }
 }
+
+#[test]
+fn a_flattened_fence_plays_its_own_sound_where_it_stood() {
+    use yr_sim::Fix;
+    let rules = "[BuildingTypes]\n0=Fence\n1=Hedge\n[VehicleTypes]\n0=Tank\n[Tank]\nCrusher=yes\n\
+        [Fence]\nWall=yes\nCrushable=yes\nStrength=100\nCrushSound=Crunch\nDieSound=Bang\n\
+        [Hedge]\nWall=yes\nCrushable=yes\nStrength=100\nDieSound=Bang\n";
+    let table = yr_rules::Rules::load(&yr_formats::IniFile::parse(rules), &Default::default());
+    for (kind, seen, cue) in [(1, true, 1), (1, false, 0), (2, true, 0)] {
+        let fs = AssetFs::from_files(vec![
+            ("RULESMD.INI".into(), rules.as_bytes().to_vec()),
+            (
+                "SOUNDMD.INI".into(),
+                b"[Crunch]\nSounds=crunch\n[Bang]\nSounds=bang".to_vec(),
+            ),
+            ("crunch.wav".into(), constant(8000)),
+            ("bang.wav".into(), constant(8000)),
+        ]);
+        let mut session = drive_session("Tank");
+        session.kinds = ["Tank", "Fence", "Hedge"].map(String::from).to_vec();
+        session.sim.set_field_timing(vec![5, 0, 0]);
+        session
+            .sim
+            .set_terrain(yr_sim::TerrainGrid::new(0, 0, 8, 4));
+        session.sim.configure_walls(&session.kinds, &table);
+        session.sim.place_map_wall(2, 0, kind, 0);
+        if !seen {
+            session.sim.enable_exploration(vec![0; 3]);
+            session.sim.step(&[Command::AssignOwner {
+                id: 1,
+                owner: yr_sim::OWNER_ENEMY,
+            }]);
+        }
+        session.sim.drain_events();
+        let dir = CaptureDir::new();
+        let mut scene = AudioScene::for_match(
+            SoundBank::new(fs, "", Side::Allied),
+            &session,
+            Output::Capture(Recorder::new(&dir.0).unwrap()),
+        );
+        let mut flat = 0;
+        for step in 0..120 {
+            let drive = [Command::Move {
+                id: 1,
+                x: Fix::from_int(6),
+                y: Fix::ZERO,
+            }];
+            session.sim.step(if step == 0 { &drive } else { &[] });
+            let events = session.sim.drain_events();
+            flat += (events.iter())
+                .filter(|e| matches!(e, Event::WallFlattened { .. }))
+                .count();
+            scene.update_spatial(
+                &session,
+                &events,
+                |_, _| 0.0,
+                |by, x, y| {
+                    let half = Fix::from_raw(128);
+                    assert_eq!((by, x, y), (1, Fix::from_int(2) + half, half));
+                    -0.5
+                },
+            );
+        }
+        scene.finish().unwrap();
+        assert_eq!(flat, 1);
+        let log = std::fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+        assert_eq!(log.matches("Crunch\tcrunch").count(), cue, "{log}");
+        assert!(!log.contains("Bang"), "{log}");
+    }
+}

@@ -1356,7 +1356,9 @@ New matches add buildable `Wall=yes` structures to the defence catalog and
 intern their `ToOverlay=` targets plus any pre-placed map wall overlay kinds
 before computing `setup_hash`. An optional `walls` table in `Sim` stores
 configured `types` (`overlay`, `strength`, `armor`, `guard_range`,
-`damage_levels`, and `patch` for walls that can be built over), the
+`damage_levels`, `patch` for walls that can be built over and `crushable`
+for fences and sandbags), the vehicles that drive through walls (`crushers`,
+each with `Fences` or `Walls`), the
 `WallHit` (`Wood`, `Wall` or `Absolute`) of each weapon that hurts walls,
 the `WallHit` and damage of death weapons and of Crazy Ivan's bomb, and live
 wall `cells` (`x`, `y`, `kind`, `hp`) in strict `(x, y)` order. Shells on
@@ -1373,6 +1375,7 @@ simulation knowing them. When present,
 `setup_fingerprint_bytes`. Loading rejects walls on legacy-kernel saves,
 unsorted or duplicate cell entries, cells of a type that turns into another
 overlay, out-of-range health, armor, guard range, damage levels or explosion
-damage, missing terrain, wall cells whose terrain tile lacks
-`Overlay::Wall` or carries a building, and wall kinds outside the session
+damage, missing terrain, wall cells whose terrain tile lacks the matching
+`Overlay::Wall` or `Overlay::Fence` or carries a building, fence tiles
+without their wall cell, crushers that flatten nothing, and wall kinds outside the session
 roster.
