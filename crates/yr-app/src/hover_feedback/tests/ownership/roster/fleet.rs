@@ -1,14 +1,17 @@
 //! The Aegis Cruiser, Sea Scorpion and Dreadnought that roster 9 adds (#1850),
 //! with the installed rules, art and sounds.
 use super::super::*;
-use super::naval::{build_yard_and_ship, save_and_reload, spawn_kind, WATER_MAP};
+use super::naval::{
+    build_yard_and_ship, find_shore_pair, save_and_reload, spawn_kind, water_match, WATER_MAP,
+};
 use super::{slot, unit};
 use yr_app::{audio::AudioScene, match_config::Country};
 use yr_assets::AssetFs;
 use yr_formats::IniFile;
 use yr_render::sprites::{SpriteBank, UnitAppearance};
 use yr_sim::{
-    terrain::Ground, terrain::Loco, Command, Event, Fix, Role, OWNER_ENEMY, OWNER_PLAYER,
+    terrain::Ground, terrain::Loco, Command, Event, Fix, Role, WeaponSpec, OWNER_ENEMY,
+    OWNER_PLAYER,
 };
 
 fn cell_of(s: &Session, id: u32) -> (u16, u16) {
@@ -355,4 +358,85 @@ fn retail_dreadnought_lobs_two_missiles_and_waits_for_its_orders() {
     }
     assert!(!s.sim.missile_rack_empty(unit(&s, dred)));
     sounds(root, &mut s, dred, tank, &rules, "SinkingSound");
+}
+
+/// The rocket of a V3 and the cruise missile of a Boomer come down where
+/// their target stood, and a tank that drove off gets away (#1900).
+#[test]
+fn retail_rockets_come_down_where_their_target_stood() {
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let root = dir.to_str().unwrap();
+    let rules = yr_rules::Rules::load(
+        &AssetFs::open(&dir)
+            .unwrap()
+            .read_ini("RULESMD.INI")
+            .unwrap(),
+        &IniFile::default(),
+    );
+    for (country, id) in [(Country::Russia, "V3"), (Country::Yuri, "BSUB")] {
+        let mut s = water_match(root, country);
+        assert!(s.sim.aims_rockets_at_cells());
+        let (water, land) = find_shore_pair(&s);
+        let (from, loco) = if id == "V3" {
+            (land, Loco::Track)
+        } else {
+            (water, Loco::Ship)
+        };
+        let primary = rules.techno(id).unwrap().primary.clone().unwrap();
+        let weapon = WeaponSpec::trigger(&rules, &primary);
+        let launcher = spawn_kind(&mut s, id, from, loco, OWNER_PLAYER, weapon);
+        let at = site(&s, from, (11, 15), false);
+        let tank = s.sim.next_id_peek();
+        let (x, y) = centre(at);
+        let kind = s.kinds.iter().position(|k| k == "MTNK").unwrap() as u16;
+        s.step(&[
+            Command::Spawn {
+                kind,
+                x,
+                y,
+                loco: Loco::Track,
+                speed: Fix::from_raw(40),
+                hp: 400,
+                armor: 5,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id: tank,
+                owner: OWNER_ENEMY,
+            },
+        ]);
+        s.step(&[Command::Attack {
+            id: launcher,
+            target: tank,
+        }]);
+        for _ in 0..60 {
+            if s.sim.projectiles().is_empty() {
+                s.step(&[]);
+            }
+        }
+        assert_eq!(s.sim.projectiles().len(), 1, "{id}");
+        let (x, y) = centre(site(&s, at, (5, 9), false));
+        s.step(&[
+            Command::Stop { id: launcher },
+            Command::Move { id: tank, x, y },
+        ]);
+        s.sim.drain_events();
+        let mut s = save_and_reload(root, WATER_MAP, &s);
+        let mut hits = Vec::new();
+        for _ in 0..600 {
+            s.step(&[]);
+            hits.extend(s.sim.drain_events().into_iter().filter_map(|e| match e {
+                Event::Impact { x, y, .. } => Some((x, y)),
+                _ => None,
+            }));
+            if s.sim.projectiles().is_empty() {
+                break;
+            }
+        }
+        assert_eq!(hits, [centre(at)], "{id}");
+        assert_ne!(cell_of(&s, tank), at, "{id}");
+        assert_eq!(hp(&s, tank), Some(400), "{id}");
+    }
 }

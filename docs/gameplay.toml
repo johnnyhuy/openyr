@@ -8183,13 +8183,85 @@ target = "yr-sim --lib"
 test = "a_burst_fired_under_way_saves_and_loads_on_every_tick"
 
 [[scenario]]
-scope = "A ship launcher's missile flies to the cell its unit target stood in and a land launcher's still follows. Original game not compared"
+scope = "A ship launcher's missile flies to the cell its unit target stood in. Every other launcher's follows in a match that only knows the ships. Original game not compared"
 state = "approximate"
 issue = 1850
 evidence = "docs/formats/rules.md"
 groups = ["combat", "determinism"]
 target = "yr-sim --lib"
 test = "a_spawned_missile_flies_to_where_its_target_stood"
+
+[[scenario]]
+scope = "The rockets of a truck, a ship with a second weapon for them and a ship with a first one fly to the cell their target stood in. It is missed when it drives off, hit when it stays, and its death leaves the rocket to burst there. Original game not compared"
+state = "approximate"
+issue = 1900
+evidence = "docs/formats/rules.md"
+groups = ["combat", "determinism"]
+target = "yr-sim --lib"
+test = "a_rocket_flies_to_where_its_target_stood_too"
+
+[[scenario]]
+scope = "Where rockets aim is stored, hashed and left out of the setup key. Older saves do not have it and damaged ones are refused"
+state = "implemented"
+issue = 1900
+evidence = "docs/formats/save.md"
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "where_rockets_aim_is_saved_hashed_and_checked"
+
+[[scenario]]
+scope = "The rocket of a V3 and the cruise missile of a Boomer miss a target that drives clear, with a reload on every tick of the flight. Earlier matches still home. Original game not compared"
+state = "approximate"
+issue = 1900
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "v3_and_boomer_keep_the_cell_the_target_occupied_on_release"
+
+[[scenario]]
+scope = "Both launchers hurt a target that stays and hit the middle cell of a building that is sold in the meantime. The choice of that cell has not been compared with the original"
+state = "approximate"
+issue = 1900
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "v3_and_boomer_missiles_damage_stationary_units_and_outlast_building_sales"
+
+[[scenario]]
+scope = "The two cruise missiles of a Boomer each go to where the target stands when they leave. Original game not compared"
+state = "approximate"
+issue = 1900
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement"]
+target = "yr-sim --lib"
+test = "each_boomer_cruise_missile_uses_its_own_release_cell"
+
+[[scenario]]
+scope = "Restarting a match keeps whether rockets go to a cell or follow their target"
+state = "implemented"
+issue = 1900
+evidence = "docs/formats/save.md"
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_where_rockets_aim"
+
+[[scenario]]
+scope = "The installed V3 and Boomer miss a tank that drives off, with a save in flight. Original game not compared"
+state = "approximate"
+issue = 1900
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_rockets_come_down_where_their_target_stood"
+
+[[scenario]]
+scope = "A missile of a new match is drawn to the cell its target has left and bursts there, also from a save in flight. Original game not compared"
+state = "approximate"
+issue = 1900
+evidence = "docs/formats/rules.md"
+groups = ["rendering", "save-load"]
+target = "yr-app --bin openyr"
+test = "a_missile_is_drawn_to_the_cell_its_target_has_left"
 
 [[scenario]]
 scope = "Aegis, Sea Scorpion and Dreadnought stand-ins take and refuse infantry, tanks, buildings, ships, submarines and planes in the air and parked. Original game not compared"

@@ -19,6 +19,7 @@ const RULES: &str = "
 6=MARK
 7=TRUCK
 8=ROVER
+9=PROWLER
 [AircraftTypes]
 0=JET
 1=ARROW
@@ -72,6 +73,16 @@ SpawnReloadRate=0
 Primary=Lobber
 Naval=yes
 OpportunityFire=yes
+Spawns=ARROW
+SpawnsNumber=2
+SpawnRegenRate=80
+SpawnReloadRate=0
+SpeedType=Float
+[PROWLER]
+Primary=Cannon
+Secondary=Lobber
+Naval=yes
+CanPassiveAquire=no
 Spawns=ARROW
 SpawnsNumber=2
 SpawnRegenRate=80
@@ -139,9 +150,9 @@ PercentAtMax=.25
 Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%
 ";
 
-const KINDS: [&str; 12] = [
+const KINDS: [&str; 13] = [
     "CRUISER", "GUNBOAT", "BARGE", "QUIET", "SALVO", "BOMBARD", "MARK", "JET", "HUT", "ARROW",
-    "TRUCK", "ROVER",
+    "TRUCK", "ROVER", "PROWLER",
 ];
 const CRUISER: u16 = 0;
 const GUNBOAT: u16 = 1;
@@ -154,6 +165,7 @@ const JET: u16 = 7;
 const HUT: u16 = 8;
 const TRUCK: u16 = 10;
 const ROVER: u16 = 11;
+const PROWLER: u16 = 12;
 
 fn rules() -> Rules {
     Rules::load(&IniFile::parse(RULES), &IniFile::default())
@@ -196,6 +208,12 @@ fn spawn(sim: &mut Sim, kind: u16, at: (i32, i32), owner: u8) -> u32 {
     let rules = rules();
     let (x, y) = cell(at);
     let id = sim.next_id_peek();
+    let ground = sim.terrain().unwrap().cell(at.0 as u16, at.1 as u16);
+    let loco = match ground.unwrap().ground {
+        _ if kind == JET => Loco::Fly,
+        Ground::Water => Loco::Ship,
+        _ => Loco::Track,
+    };
     let primary = rules
         .techno(KINDS[usize::from(kind)])
         .and_then(|t| t.primary.clone());
@@ -204,7 +222,7 @@ fn spawn(sim: &mut Sim, kind: u16, at: (i32, i32), owner: u8) -> u32 {
             kind,
             x,
             y,
-            loco: if kind == JET { Loco::Fly } else { Loco::Ship },
+            loco,
             speed: Fix::from_raw(40),
             hp: 1000,
             armor: 0,
@@ -473,11 +491,18 @@ fn the_second_missile_of_a_volley_leaves_twenty_ticks_later() {
 /// left and stop after the second. Returns the sim once nothing is in the air.
 fn shell_from(
     kind: u16,
-    fleet: bool,
+    mut sim: Sim,
     target: (i32, i32),
     at_launch: &dyn Fn(u32, u32) -> Vec<Command>,
 ) -> Sim {
-    let mut sim = new_sim(fleet);
+    if kind == PROWLER {
+        // A second weapon that launches missiles is for what stands ashore.
+        let mut grid = sim.terrain().unwrap().clone();
+        for (x, y) in (12..40).flat_map(|x| (0..14).map(move |y| (x, y))) {
+            grid.cell_mut(x, y).unwrap().ground = Ground::Clear;
+        }
+        sim.set_terrain(grid);
+    }
     let ship = spawn(&mut sim, kind, (4, 5), OWNER_PLAYER);
     let mark = spawn(&mut sim, MARK, target, OWNER_ENEMY);
     sim.drain_events();
@@ -485,7 +510,13 @@ fn shell_from(
         id: ship,
         target: mark,
     }]);
-    assert_eq!(sim.projectiles().len(), 1);
+    // A Boomer turns to its target first.
+    for _ in 0..40 {
+        if sim.projectiles().is_empty() {
+            sim.step(&[]);
+        }
+    }
+    assert_eq!(sim.projectiles().len(), 1, "{}", KINDS[usize::from(kind)]);
     sim.step(&at_launch(ship, mark));
     while hp(&sim, ship).is_some() && unit(&sim, ship).mid_salvo() {
         sim.step(&[]);
@@ -502,7 +533,7 @@ fn shell_from(
 }
 
 fn shell(fleet: bool, target: (i32, i32), at_launch: &dyn Fn(u32, u32) -> Vec<Command>) -> Sim {
-    shell_from(BOMBARD, fleet, target, at_launch)
+    shell_from(BOMBARD, new_sim(fleet), target, at_launch)
 }
 
 fn impacts(sim: &mut Sim) -> Vec<(Fix, Fix)> {
@@ -534,9 +565,78 @@ fn a_spawned_missile_flies_to_where_its_target_stood() {
     // An older match has its missiles follow.
     let old = shell(false, (20, 5), &away);
     assert!(hp(&old, 2).unwrap() < 1000);
-    // So does a launcher on land, as it did before.
-    let truck = shell_from(TRUCK, true, (20, 5), &away);
-    assert!(hp(&truck, 2).unwrap() < 1000);
+    // So does any other launcher of a match that only knows the ships.
+    for kind in [TRUCK, PROWLER] {
+        let follows = shell_from(kind, new_sim(true), (20, 5), &away);
+        assert!(hp(&follows, 2).unwrap() < 1000);
+    }
+}
+
+fn with_rockets() -> Sim {
+    let mut sim = new_sim(true);
+    sim.configure_rocket_aim(&KINDS.map(String::from), &rules());
+    sim
+}
+
+/// The V3 is such a truck, and a Boomer launches from its second weapon.
+#[test]
+fn a_rocket_flies_to_where_its_target_stood_too() {
+    let away = |_: u32, mark| {
+        let (x, y) = cell((20, 12));
+        vec![Command::Move { id: mark, x, y }]
+    };
+    for kind in [TRUCK, PROWLER, BOMBARD] {
+        let mut moved = shell_from(kind, with_rockets(), (20, 5), &away);
+        let hits = impacts(&mut moved);
+        assert_eq!((hits.len(), hits[0]), (2, cell((20, 5))));
+        // A tank takes longer to turn away, so the edge of a blast may reach it.
+        let least = if kind == PROWLER { 950 } else { 1000 };
+        assert!(
+            hp(&moved, 2).unwrap() >= least,
+            "{}",
+            KINDS[usize::from(kind)]
+        );
+        let stayed = shell_from(kind, with_rockets(), (20, 5), &|_, _| vec![]);
+        assert_eq!(hp(&stayed, 2), Some(800), "{}", KINDS[usize::from(kind)]);
+        let die = |_, mark| vec![Command::Destroy { id: mark }];
+        let mut died = shell_from(kind, with_rockets(), (20, 5), &die);
+        assert_eq!(impacts(&mut died), [cell((20, 5))]);
+    }
+}
+
+/// A save refuses a ground target off the map, so such a rocket follows.
+#[test]
+fn a_rocket_does_not_aim_at_ground_off_the_map() {
+    let mut sim = with_rockets();
+    let mark = spawn(&mut sim, MARK, (9, 5), OWNER_ENEMY);
+    assert!(sim.launch_point(TRUCK, mark).is_some());
+    let i = sim.units.iter().position(|u| u.id == mark).unwrap();
+    sim.units[i].x = Fix::from_int(-1);
+    assert_eq!(sim.launch_point(TRUCK, mark), None);
+}
+
+#[test]
+fn where_rockets_aim_is_saved_hashed_and_checked() {
+    let (new, old) = (with_rockets(), new_sim(true));
+    assert!(new.aims_rockets_at_cells() && !old.aims_rockets_at_cells());
+    assert!(reload(&new).aims_rockets_at_cells());
+    // A match can have such launchers and no ships.
+    let mut alone = new_sim(false);
+    alone.configure_rocket_aim(&KINDS.map(String::from), &rules());
+    assert!(reload(&alone).aims_rockets_at_cells());
+    assert_ne!(new.state_hash(), old.state_hash());
+    assert_eq!(
+        new.setup_fingerprint_bytes().unwrap(),
+        old.setup_fingerprint_bytes().unwrap()
+    );
+    let text = String::from_utf8(old.save_bytes().unwrap()).unwrap();
+    assert!(!text.contains("rockets"));
+    for (kind, ship) in [(GUNBOAT, false), (BOMBARD, true)] {
+        let mut wrong = new.clone();
+        assert_eq!(wrong.fleet.lobs(kind), ship);
+        wrong.fleet.rockets.insert(kind);
+        assert!(wrong.save_bytes().is_err());
+    }
 }
 
 #[test]

@@ -1205,6 +1205,8 @@ Johnny on 2026-10-31.
       `CRTerrorBomb`). Older saves with rosters 0, 1 and 2 keep their lists,
       keys, bytes and behaviour. See
       [the rockets and bombers](formats/skirmish-setup.md#the-rockets-and-bombers-1814).
+- [x] Send the rocket of a V3 and the cruise missiles of a Boomer to where
+      their target stood, so that what drives off gets away (#1900).
 - [ ] Let anti-air weapons shoot down V3 rockets and ship missiles (#1868).
 - [ ] Turn a unit that is hit on its attacker, unless its type sets
       `CanRetaliate=no` (#1866).

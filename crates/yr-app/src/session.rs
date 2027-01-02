@@ -932,6 +932,7 @@ pub struct SetupMode {
     defence_wind_up: bool,
     naval: bool,
     fleet: bool,
+    rocket_aim: bool,
     parasites: bool,
     air: bool,
     attack_move_ranges: bool,
@@ -981,6 +982,7 @@ impl From<MatchRules> for SetupMode {
             defence_wind_up: true,
             naval: true,
             fleet: true,
+            rocket_aim: true,
             parasites: true,
             air: true,
             attack_move_ranges: true,
@@ -1090,6 +1092,7 @@ pub(crate) fn load_with_setup(
         defence_wind_up: mode.defence_wind_up,
         naval: mode.naval,
         fleet: mode.fleet,
+        rocket_aim: mode.rocket_aim,
         parasites: mode.parasites,
         air: mode.air,
         attack_move_ranges: mode.attack_move_ranges,
@@ -1321,6 +1324,7 @@ pub fn setup(
             defence_wind_up: true,
             naval: true,
             fleet: true,
+            rocket_aim: true,
             parasites: true,
             air: true,
             attack_move_ranges: true,
@@ -1451,6 +1455,7 @@ struct MatchSetup<'a> {
     defence_wind_up: bool,
     naval: bool,
     fleet: bool,
+    rocket_aim: bool,
     parasites: bool,
     air: bool,
     attack_move_ranges: bool,
@@ -1512,6 +1517,7 @@ fn setup_profile(
         defence_wind_up,
         naval,
         fleet,
+        rocket_aim,
         parasites,
         air,
         attack_move_ranges,
@@ -2101,6 +2107,10 @@ fn setup_profile(
         // their target.
         if fleet {
             sim.configure_fleet(&kinds, rules);
+        }
+        // Older matches had the rocket of a V3 follow its target.
+        if rocket_aim {
+            sim.configure_rocket_aim(&kinds, rules);
         }
         // Older matches had dogs and drones firing ordinary shots.
         if parasites {
@@ -3381,6 +3391,7 @@ impl Session {
                 defence_wind_up: self.sim.winds_up_defences(),
                 naval: self.sim.uses_naval_rules(),
                 fleet: self.sim.uses_fleet_rules(),
+                rocket_aim: self.sim.aims_rockets_at_cells(),
                 parasites: self.sim.has_parasites(),
                 air: self.sim.uses_air_rules(),
                 attack_move_ranges: self.sim.uses_attack_move_ranges(),
@@ -5272,6 +5283,39 @@ pub(crate) mod save_tests {
             crate::snapshot::restore(&mut restored, &saved).unwrap();
             assert_eq!(restored.sim.uses_fleet_rules(), current);
             assert_eq!(restored.restart_mode().fleet, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn restarting_keeps_where_rockets_aim() {
+        assert!(SetupMode::from(MatchRules::Current).rocket_aim);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[VehicleTypes]\n0=Truck\n[AircraftTypes]\n0=Package\n\
+                 [Truck]\nPrimary=Launch\nSpawns=Package\nSpawnsNumber=1\nSpawnRegenRate=25\n\
+                 SpawnReloadRate=4\n[Launch]\nDamage=1\nROF=60\nRange=8\nProjectile=Shot\n\
+                 Spawner=yes\nWarhead=Hit\n[Package]\nMissileSpawn=yes\nSpeed=32\n\
+                 [Shot]\nInviso=yes\n[General]\nTestType=Package\nTestDamage=70\n\
+                 TestPauseFrames=2\nTestTiltFrames=3\n[CombatDamage]\nTestWarhead=Hit\n\
+                 [Hit]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n",
+            ),
+            &Default::default(),
+        );
+        let kinds = ["Truck".to_string()];
+        for current in [false, true] {
+            let mut session = fresh("Truck", 600, None);
+            session.sim.set_field_timing(vec![2]);
+            session.sim.enable_yard_turns([]);
+            session.sim.configure_launchers(&kinds, &rules);
+            if current {
+                session.sim.configure_rocket_aim(&kinds, &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("Truck", 600, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.restart_mode().rocket_aim, current);
+            assert!(!restored.restart_mode().fleet);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }

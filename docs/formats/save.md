@@ -1358,8 +1358,14 @@ keep their bytes, state hash, setup key and behaviour. It is hashed under tag
 a launcher and cannot be in `under_way`. A burst of a sailing ship has no
 order that names its target, so loading accepts one only for the kinds in
 `under_way` and only while the ship is going somewhere. Restart keeps whether
-the loaded save had
-the table.
+the loaded save had these three fields.
+
+The same table lists under `rockets` every other launcher whose missiles go to
+the cell of their target, such as the V3 and the Boomer (#1900). It is omitted
+when empty, so matches from before keep their bytes, hash and behaviour. It is
+hashed under tag `ROCKETAT` and cleared with the table. A kind in it needs a
+launcher and cannot be in `at_cell`. Restart keeps whether the loaded save had
+it.
 
 ## Attack dogs and Terror Drones (#1852)
 

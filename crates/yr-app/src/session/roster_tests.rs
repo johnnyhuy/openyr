@@ -1049,6 +1049,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             defence_wind_up: false,
             naval: older.naval,
             fleet: false,
+            rocket_aim: false,
             parasites: false,
             air: false,
             attack_move_ranges: false,
