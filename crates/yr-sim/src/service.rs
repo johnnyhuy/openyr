@@ -87,11 +87,11 @@ impl Sim {
                 * i128::from(healed)
                 + i128::from(job.remainder);
             let due = (numerator / denominator) as i64;
-            let credits = self.economies.entry(OWNER_PLAYER).or_default();
-            if due > credits.credits {
+            if due > self.credits_of(OWNER_PLAYER) {
                 continue;
             }
-            credits.credits -= due;
+            self.spend(OWNER_PLAYER, due);
+            let job = self.repairs.get_mut(&id).unwrap();
             job.remainder = (numerator % denominator) as i64;
             job.remaining = job.spec.interval;
             self.buildings[index].hp += healed;
@@ -119,13 +119,9 @@ impl Sim {
         };
         let building = self.buildings.remove(index);
         let value = (i128::from(cost) * i128::from(percent.units()) / 1_000_000) as i64;
-        let economy = self.economies.entry(OWNER_PLAYER).or_default();
-        // Keep the same bounded credit domain accepted by snapshots.
-        economy.credits = economy
-            .credits
-            .saturating_add(value)
-            .min(i64::from(i32::MAX));
-        let total = economy.credits;
+        self.earn(OWNER_PLAYER, value);
+        self.remember_side(building.id, building.owner);
+        let total = self.credits_of(OWNER_PLAYER);
         self.release_structure(&building);
         self.events.push(Event::Sold { id, value, total });
     }

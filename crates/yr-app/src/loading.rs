@@ -285,7 +285,7 @@ pub(crate) fn name_label(face: Typeface<'_>, source: &str, width: i32) -> Option
     face.fit_suffix(&name, width)
 }
 
-fn decode_flag(image: PcxImage) -> Option<Image> {
+pub(crate) fn decode_flag(image: PcxImage) -> Option<Image> {
     if (image.width, image.height) != (47, 23) {
         return None;
     }

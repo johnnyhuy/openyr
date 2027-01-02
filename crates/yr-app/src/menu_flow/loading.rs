@@ -66,7 +66,11 @@ impl App {
         }
         let back = match (&kind, self.menu.front, &self.menu.page) {
             (LoadKind::Preview, _, _) => Page::SinglePlayer,
-            (LoadKind::Match(None), false, page @ (Page::Abort | Page::Result(_))) => page.clone(),
+            (
+                LoadKind::Match(None),
+                false,
+                page @ (Page::Abort | Page::Result(_) | Page::Score),
+            ) => page.clone(),
             (LoadKind::Match(Some(_)), false, Page::Confirm(Intent::QuickLoad(_))) => Page::Closed,
             (LoadKind::Match(Some(_)), _, Page::Confirm(Intent::Load(_))) => Page::Load,
             (LoadKind::Match(_), false, _) => Page::Pause,

@@ -4813,3 +4813,93 @@ each key does from its ModEnc page.
 cargo test -p yr-sim --lib transport::
 cargo test -p yr-app --bin openyr roster::transports
 ```
+
+## Match score (#1923)
+
+New matches count what each side builds, loses, destroys, earns and spends.
+The numbers appear on the [screen after a match](front-menu.md#screen-after-a-match-1923).
+Matches from before the counts existed keep their saves, hashes and result
+card.
+
+### What public sources settle
+
+- [Insignificant](https://modenc.renegadeprojects.com/Insignificant) objects
+  are ignored for scoring and killing. The installed rules set it on walls,
+  civilians and most tech buildings.
+- [DontScore](https://modenc.renegadeprojects.com/DontScore) objects do not
+  count towards the score when they are destroyed. The installed rules set it
+  on slaves and on the V3, Dreadnought and Boomer missiles.
+- [Points](https://modenc.renegadeprojects.com/Points) is obsolete since
+  Tiberian Sun, which uses `Cost`. For Red Alert 2 and Yuri's Revenge the page
+  says kill or loss counts are used in skirmish and multiplayer. The
+  [ModEnc2 page](https://www.modenc2.markjfox.net/Points) says the same and
+  adds the economy. The value is still in the installed rules, and OpenYR does
+  not read it.
+- Two player guides
+  ([GameFAQs](https://gamefaqs.gamespot.com/pc/476890-command-and-conquer-red-alert-2-yuris-revenge/faqs/14539),
+  [DLH](https://www.dlh.net/ru/cheats/6343/command-conquer---red-alert-2.html))
+  disagree and list the `Points=` values as the score for a kill. OpenYR
+  follows ModEnc, because both wikis name what replaced the key.
+- [Cost](https://modenc.renegadeprojects.com/Cost) is the price before
+  country and factory discounts, and zero when a type has none.
+- The [OpenTS manual](https://opents-developers.github.io/OpenTS/systems/leaving-a-match/)
+  describes the Tiberian Sun screen. Captured buildings count as a kill for
+  the taker and a loss for the owner. Units of the own side count as kills.
+  Sold buildings count as neither. The score is the `Cost` of what was
+  destroyed or captured plus five points for each bail of ore. Players who are
+  still in the match come first, then the score decides.
+- A [CnCNet forum test](https://forums.cncnet.org/topic/11651-what-are-the-values-used-to-calcualte-final-score-on-ts/) of Tiberian
+  Sun found the same for a soldier shot by its own side, one kill worth its
+  price.
+
+### What counts
+
+| Event | Count |
+| --- | --- |
+| A factory finishes a unit, or a finished building is placed | built |
+| Starting units, free miners, clones, slaves, spawned planes, deployed and packed objects | nothing |
+| A unit or building is destroyed | a loss for the side that holds it at that moment |
+| A passenger, occupant or parasite dies inside something | a loss for its own side |
+| The crew of a carrier that changes sides is lost | a loss for the crew's side |
+| Sold, ground up, deployed, packed or used up by an engineer's job | nothing |
+| A building is captured | a loss for the owner, a kill for the taker |
+| The planes and the vehicle parked on it change sides with it | the same for each |
+| A lethal hit, a crushed soldier or a parasite's victim | a kill for the side of whoever did it |
+| A plane is shot down | one kill and one loss when it hits the ground |
+| Soldiers under an Iron Curtain, and a drone inside a vehicle there or under a sonic wave | kills for the side that fired it |
+
+A kind with `Insignificant=yes` or `DontScore=yes` is never built, lost or
+killed. Neutral objects count for whoever destroys them, and the neutral side
+has no record.
+
+The side of a shooter is the one it has when the hit lands. If it is gone by
+then, the side it had when it left counts. That covers shells in the air,
+sonic waves, C4 charges, Ivan bombs and planes that are still falling.
+
+Income is ore, the allowance of a computer without miners, oil derricks and
+the bonus for capturing one, sales and the Grinder. Spending is what
+production drew, minus refunds for cancelled orders, and repairs. Starting
+credits are in neither, so they plus income minus spending give the balance.
+
+### Choices and gaps
+
+- The score adds the `Cost` of what was destroyed or captured and five points
+  for each delivered bail. Both rules come from Tiberian Sun. No public source
+  gives the sum for Yuri's Revenge.
+- Tiberian Sun gives survivors half the average of the others, at least 100.
+  OpenYR leaves this out, as nothing says that Yuri's Revenge kept it.
+- Deaths with nobody behind them are losses without a kill. These are the
+  blast of a wreck or a falling plane, radiation on the ground, planes that
+  lose their airfield, passengers who go down with a carrier and Robot Tanks
+  that sink without power.
+- A spawned plane that is shot down is a loss and a kill, although it was
+  never built.
+- Starting units that are lost can make losses exceed what was built.
+- Nothing in this section has been compared with a running copy of the
+  original game.
+
+```sh
+cargo test -p yr-sim --lib tally::
+cargo test -p yr-app --lib frontend::score::
+cargo test -p yr-app --bin openyr score_screen
+```

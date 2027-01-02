@@ -376,6 +376,7 @@ impl Sim {
         }
         self.reap_dead();
         for (parasite, kind, owner) in kills {
+            self.count_kill(parasite, kind);
             self.credit_kill(parasite, kind, owner);
         }
     }
@@ -399,20 +400,21 @@ impl Sim {
             }
             None => {
                 let altitude = self.ground_unit(host).map_or(0, Unit::altitude);
-                self.die_inside_at_altitude(rider.unit.id, at.0, at.1, altitude);
+                self.die_inside_at_altitude(&rider.unit, at.0, at.1, altitude);
             }
         }
     }
 
-    /// Remove and destroy whatever is inside `host`.
-    pub(crate) fn cure(&mut self, host: u32) {
-        let Some(rider) = self.parasites.riders.remove(&host) else {
-            return;
-        };
+    /// Remove and destroy whatever is inside `host`, and say what it was.
+    pub(crate) fn cure(&mut self, host: u32) -> Option<u16> {
+        let rider = self.parasites.riders.remove(&host)?;
         let id = rider.unit.id;
         match self.ground_unit(host).map(|u| (u.x, u.y, u.altitude())) {
-            Some((x, y, altitude)) => self.die_inside_at_altitude(id, x, y, altitude),
-            None => self.events.push(Event::Died { id }),
+            Some((x, y, altitude)) => self.die_inside_at_altitude(&rider.unit, x, y, altitude),
+            None => {
+                self.count_lost(id, rider.unit.owner, rider.unit.kind);
+                self.events.push(Event::Died { id });
+            }
         }
         // A depot that only takes the rider off has nothing left to do.
         let done = (self.support.orders.get(&host))
@@ -426,6 +428,7 @@ impl Sim {
         if done {
             self.cancel_entry(host);
         }
+        Some(rider.unit.kind)
     }
 
     /// The end of a tick. Hosts that left the map some other way took their

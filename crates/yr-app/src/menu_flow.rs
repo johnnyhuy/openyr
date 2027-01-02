@@ -182,7 +182,7 @@ impl App {
         let mut stepped = false;
         while let Some(session) = &self.session {
             if session.outcome != Outcome::Ongoing {
-                self.open_menu(Page::Result(session.outcome == Outcome::Won));
+                self.open_result();
                 break;
             }
             if self.accum < ONE_TICK {
@@ -197,6 +197,30 @@ impl App {
         }
         stepped
     }
+    /// The match is over. The shell art left with the menu, so read it again.
+    fn open_result(&mut self) {
+        let Some(session) = &self.session else {
+            return;
+        };
+        let Some(screen) = yr_app::frontend::score::Screen::of(session) else {
+            self.open_menu(Page::Result(session.outcome == Outcome::Won));
+            return;
+        };
+        let side = session.match_config.players[0].country.side();
+        let tick = session.sim.tick();
+        match yr_assets::AssetFs::open(std::path::Path::new(&self.gamedir)) {
+            Ok(assets) => {
+                self.front_art = yr_app::frontend::Art::load_with_score(&assets, side);
+            }
+            Err(error) => eprintln!("OpenYR: score screen art unavailable ({error})"),
+        }
+        if let Some(audio) = &mut self.audio {
+            audio.score_theme(tick);
+        }
+        self.menu.score = screen;
+        self.open_menu(Page::Score);
+    }
+
     fn activate_menu_button(&mut self, button: yr_app::menu::Button) {
         let previous = self
             .menu
@@ -350,6 +374,12 @@ impl App {
                             }
                         }
                         self.poll_map_chooser();
+                    }
+                    if self.menu.page == Page::Score {
+                        let point = layout.local(self.cursor);
+                        if let Some(row) = point.and_then(|p| self.menu.score.row_at(p)) {
+                            self.menu.score.selected = row;
+                        }
                     }
                     if let Some(index) = layout.slot(&self.menu, self.cursor) {
                         self.menu.select_slot(index);
@@ -601,6 +631,10 @@ impl App {
                     self.menu.select_slot(0);
                 }
                 self.menu.navigate_slot(delta);
+            }
+            KeyCode::ArrowLeft | KeyCode::ArrowRight if self.menu.page == Page::Score => {
+                let delta = if code == KeyCode::ArrowLeft { -1 } else { 1 };
+                self.menu.score.select(delta);
             }
             KeyCode::Tab => self.menu.navigate(if self.shift { -1 } else { 1 }),
             KeyCode::ArrowDown => self.menu.navigate(1),

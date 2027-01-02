@@ -646,7 +646,7 @@ impl Sim {
                 self.units.insert(at, u);
             } else {
                 let (x, y) = b.centre();
-                self.die_inside(u.id, x, y);
+                self.die_inside(&u, x, y);
             }
         }
     }

@@ -541,6 +541,14 @@ impl Air {
 }
 
 impl Flight {
+    /// Who shot it down, until it hits the ground.
+    pub(crate) fn killer(&self) -> Option<u32> {
+        match self.phase {
+            FlightPhase::Falling { killer, .. } => killer,
+            _ => None,
+        }
+    }
+
     pub(crate) fn hash(&self, h: &mut Hasher) {
         h.write_u64(u64::from_be_bytes(*b"AIRFLT01"));
         h.write_u64(self.ammo.into());
@@ -2356,6 +2364,7 @@ impl Sim {
                 // A weapon that does not spread still hurts what it falls on.
                 self.damage_wall_cell(cell, hit, damage);
             }
+            self.count_lost(id, owner, kind);
             self.events.push(Event::Died { id });
             self.reap_dead();
         }

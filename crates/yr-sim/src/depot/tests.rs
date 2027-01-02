@@ -576,6 +576,7 @@ fn a_captured_depot_takes_the_vehicle_on_its_dock_along() {
     let mut w = World::new();
     w.sim.configure_build_limits(&kinds(), &w.rules);
     w.sim.configure_veterancy(&kinds(), &w.rules);
+    w.sim.configure_scores(&kinds(), &w.rules);
     let depot = w.building(DEPOT, E, 20, 20);
     let tank = w.damaged(TANK, E, 14, 21, 100);
     w.sim
@@ -596,6 +597,10 @@ fn a_captured_depot_takes_the_vehicle_on_its_dock_along() {
     assert!(w.sim.within_build_limit(P, TANK));
     w.capture(depot, 23, 21);
     assert_eq!(w.owner(tank), P);
+    // Both are captured, so the score has both.
+    let (taker, loser) = (w.sim.tally(P).unwrap(), w.sim.tally(E).unwrap());
+    assert_eq!((taker.killed.units, taker.killed.buildings), (1, 1));
+    assert_eq!((loser.lost.units, loser.lost.buildings), (1, 1));
     assert_eq!(w.get(tank).experience, 700);
     assert_eq!(w.get(hunter).attack, None);
     assert_eq!(w.get(friend).attack, None);

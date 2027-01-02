@@ -530,6 +530,9 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     sim.open_topped.hash(&mut h);
     sim.bunkers.hash(&mut h);
     sim.docks.hash(&mut h);
+    if let Some(s) = &sim.scores {
+        s.hash(&mut h);
+    }
     h.finish()
 }
 

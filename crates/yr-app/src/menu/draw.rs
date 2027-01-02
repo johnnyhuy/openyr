@@ -138,6 +138,7 @@ pub fn draw_for_session(
         Page::Result(false) => (art.label("TXT_SCENARIO_LOST", "Defeat"), String::new()),
         Page::Message { .. } => ("OpenYR", String::new()),
         Page::Closed
+        | Page::Score
         | Page::Main
         | Page::SinglePlayer
         | Page::Skirmish
@@ -259,6 +260,7 @@ pub fn draw_for_session(
             | Button::NewKey
             | Button::AssignKey
             | Button::ResetKeys
+            | Button::Continue
             | Button::Folder => "",
             Button::Controls => art.label("GUI:GameControls", "Controls"),
             Button::Load => art.label("GUI:LoadGame", "Restore"),

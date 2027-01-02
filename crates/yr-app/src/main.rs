@@ -1373,7 +1373,7 @@ impl App {
             self.draw_cursor(frame, (fw, fh));
             return;
         }
-        if self.menu.front {
+        if self.menu.front || self.menu.page == yr_app::menu::Page::Score {
             yr_app::frontend::draw(
                 frame,
                 fw,

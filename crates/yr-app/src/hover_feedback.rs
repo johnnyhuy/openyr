@@ -255,7 +255,7 @@ pub(crate) fn scout_contacts_for_fixture(session: &mut Session, targets: &[u32])
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-pub(crate) use tests::radar_order_scene;
+pub(crate) use tests::{authored_match, radar_order_scene};
 
 #[cfg(test)]
 mod current_tests;

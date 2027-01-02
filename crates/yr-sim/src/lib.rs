@@ -75,6 +75,8 @@ mod sonic;
 mod split;
 mod suicide;
 mod support;
+mod tally;
+pub use tally::{Count, Tally};
 mod targets;
 mod walls;
 pub use routes::Routes;
@@ -1132,6 +1134,11 @@ pub struct Projectile {
 }
 
 impl Projectile {
+    /// Who earns what it destroys.
+    pub(crate) fn shooter(&self) -> u32 {
+        self.origin.map_or(self.owner, |o| o.shooter)
+    }
+
     /// Resolve through the viewer's sight policy before displaying a target.
     pub fn target_id(&self) -> u32 {
         self.target
@@ -1292,6 +1299,9 @@ pub struct Sim {
     /// Saves without this table keep Tank Bunkers inert.
     #[serde(default, skip_serializing_if = "bunker::TankBunkers::empty")]
     bunkers: bunker::TankBunkers,
+    /// Saves without this table count nothing for the score screen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    scores: Option<tally::Scores>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default)]
@@ -1385,6 +1395,7 @@ impl Sim {
             powers: None,
             build_limits: Default::default(),
             splits: Default::default(),
+            scores: None,
             suicides: Default::default(),
             ground_fire: false,
             support: Default::default(),
@@ -1954,7 +1965,7 @@ impl Sim {
                     let economy = self.economies.entry(OWNER_PLAYER).or_default();
                     if let Some(event) = production::apply(&mut economy.production, *cmd) {
                         if let Event::ProductionCancelled { refund } = event {
-                            economy.add_credits(refund);
+                            self.refund(OWNER_PLAYER, refund);
                         }
                         self.events.push(event);
                     }
@@ -2221,6 +2232,7 @@ impl Sim {
         self.tick += 1;
         self.dive_phase();
         self.build_limits.invalidate();
+        self.forget_gone();
     }
 
     /// Move in ID order, following A* waypoints when terrain is available.
@@ -2554,16 +2566,17 @@ impl Sim {
                         left -= 1;
                         self.units[i].harvest = Harvest::Unloading(left);
                     } else {
-                        let value = self.ore_value(self.units[i].owner, self.units[i].cargo);
-                        let economy = self.economies.entry(self.units[i].owner).or_default();
-                        economy.add_credits(value);
+                        let owner = self.units[i].owner;
+                        let value = self.ore_value(owner, self.units[i].cargo);
+                        self.earn(owner, value);
+                        self.count_bails(owner, self.units[i].bails);
                         self.units[i].cargo = 0;
                         self.units[i].bails = 0;
                         self.units[i].refinery = None;
                         self.events.push(Event::Unloaded {
                             id: self.units[i].id,
                             value,
-                            total: economy.credits,
+                            total: self.credits_of(owner),
                         });
                         let (x, y) = self.units[i]
                             .resume_ore
@@ -3470,7 +3483,7 @@ impl Sim {
         let seen = self.events.len();
         if self.is_leap(&p) {
             self.strike(&p, from);
-            self.credit_kills(seen, p.origin.map_or(p.owner, |o| o.shooter));
+            self.credit_kills(seen, p.shooter());
             return;
         }
         let centre = self.apply_impact_at_with(
@@ -3507,7 +3520,7 @@ impl Sim {
                 split_budget,
             );
         }
-        self.credit_kills(seen, p.origin.map_or(p.owner, |o| o.shooter));
+        self.credit_kills(seen, p.shooter());
     }
 
     fn projectile_phase(&mut self, split_budget: &mut split::Budget) {
@@ -3856,6 +3869,7 @@ impl Sim {
                 self.queue_death_explosion(b.id, b.kind, x, y);
                 self.demolition_death(b.id, b.kind, x, y);
                 self.release_structure(b);
+                self.count_lost(b.id, b.owner, b.kind);
                 self.events.push(Event::Died { id: b.id });
             }
         }
@@ -3884,13 +3898,17 @@ impl Sim {
             .units
             .iter()
             .filter(|u| u.hp <= 0 && !u.is_falling())
-            .map(|u| (u.id, u.kind, u.x, u.y, garrison::cell(u), u.facing))
+            .map(|u| {
+                let at = (u.x, u.y, garrison::cell(u), u.facing);
+                (u.id, u.owner, u.kind, at)
+            })
             .collect();
         if dead.is_empty() {
             return;
         }
         self.units.retain(|u| u.hp > 0 || u.is_falling());
-        for (id, kind, x, y, origin, facing) in dead {
+        for (id, owner, kind, (x, y, origin, facing)) in dead {
+            self.count_lost(id, owner, kind);
             self.forget_refinery(id);
             self.forget_powered_unit(id);
             let suicide = suicides.contains(&id);
@@ -3960,7 +3978,7 @@ impl Sim {
         if let Some(Event::ProductionCancelled { refund }) =
             production::apply(&mut economy.production, cancel)
         {
-            economy.add_credits(refund);
+            self.refund(owner, refund);
         }
     }
 
@@ -4039,12 +4057,13 @@ impl Sim {
                 }
                 let economy = self.economies.get_mut(&owner).unwrap();
                 let was_done = economy.production[i].done();
-                if let Some(drawn) = economy.production[i].advance(factor, economy.credits) {
-                    economy.credits -= drawn;
+                let drawn = economy.production[i].advance(factor, economy.credits);
+                let order = economy.production[i];
+                if let Some(drawn) = drawn {
+                    self.spend(owner, drawn);
                 } else if owner == OWNER_PLAYER {
                     player_shortfall = true;
                 }
-                let order = economy.production[i];
                 if !order.done() {
                     continue;
                 }
@@ -4269,6 +4288,7 @@ impl Sim {
         let vehicle_id = vehicle.id;
         let id = self.place_structure(building_kind, x, y, &building, owner);
         self.move_bomb(vehicle_id, id);
+        self.remember_side(vehicle_id, owner);
         let placed = self.buildings.last_mut().unwrap();
         placed.hp = (hp as i64).max(1);
         placed.experience = vehicle.experience;

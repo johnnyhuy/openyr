@@ -728,3 +728,76 @@ The optional `OPENYR_BACKDROP_PROOF`, `OPENYR_TITLE_PROOF`,
 `OPENYR_PREVIEW_PROOF`, `OPENYR_FRONT_CALIBRATION_PROOF`, `OPENYR_MARKER_PROOF`,
 `OPENYR_CHOOSER_PROOF` and `OPENYR_SETUP_PROOF` directories export composed
 comparison frames outside the source tree.
+
+## Screen after a match (#1923)
+
+A match that kept [counts](rules.md#match-score-1923) ends on a score screen
+in the shell of the front menu. An older match ends on the card described in
+[menus.md](menus.md#match-flow).
+
+### Art, words and music
+
+The [Ares documentation](https://ares-docs.readthedocs.io/zh-cn/latest/new/sidescountries/scorescreens.html)
+names the files. Each was found in the installed archives.
+
+| Part | File |
+| --- | --- |
+| Picture, 632x568 | `MPASCRNL.SHP`, `MPSSCRNL.SHP`, `MPYSCRNL.SHP` with `MPASCRN.PAL`, `MPSSCRN.PAL`, `MPYSCRN.PAL` |
+| Ten bars, 440x36 | `MPASCRNLBAR01.PCX` to `10`, and the same for `S` and `Y` |
+| Flags, 47x23 | the PCX files of the loading screen |
+| Music | `[SCORE]` in `THEMEMD.INI`, for a victory and a defeat |
+
+The page says that two bars hold captions and up to eight hold players. Side
+letters follow the player's country.
+
+No public source gives the place of the bars. Each bar is a tinted copy of the
+picture behind it, so matching the edges of both finds where it was cut. The
+Allied and Yuri bars fit best at x=96 and y=116, with a step of 36. The Soviet
+bars fit one row higher. OpenYR draws all three at y=116.
+
+The words come from the installed string table. `GUI:SkirmishScore` is the
+title. `GUI:Player`, `GUI:Kills`, `GUI:Losses`, `GUI:Built` and `GUI:Score`
+name the columns, which are also the only ones with a description
+(`STT:MPScoreLabel...`). The table also has `GUI:Economy`, a column of the
+Tiberian Sun screen, but no description for it, so OpenYR leaves it out. `TXT_TIME_FORMAT_HOURS` and
+`TXT_TIME_FORMAT_NO_HOURS` format the length. `GUI:Continue` and
+`STT:MPScoreButtonContinue` belong to the button.
+
+The kills description speaks of units, and the built one of buildings and
+units. OpenYR counts both in every column.
+
+The length is the number of ticks at the speed of the match, so pauses do not
+count.
+
+[Repeat](https://modenc.renegadeprojects.com/Repeat) makes a theme start over.
+The installed theme sets it. Without it the music ends after one pass.
+
+### Input
+
+Continue has the focus, so Enter returns to the main menu, as does a click.
+Restart plays the same match again, and cancelling or a failed load returns to
+the score. Quit leaves OpenYR. Escape and a right click do nothing, as on the
+older card, because a key pressed in the last second of a match must not throw
+the screen away. Saved matches load from the main menu. A save made with a
+recorded outcome opens the score again.
+
+### Choices
+
+- No public picture of the screen with readable positions was found. The
+  columns, the flags, the player's colour for a whole row and the order of the
+  captions are OpenYR's own arrangement inside the measured bars.
+- The first bar shows the result. The string table has a label for a game
+  number there, which a local match does not have.
+- Bars without a player are not drawn.
+- Restart and Quit are additions. Continue is the only button that the string
+  table describes for this screen.
+- The status line splits the counts of one row into units and buildings and
+  adds money. It follows the pointer. Left, Right or a click choose the row,
+  and a line in the player's colour marks it.
+- Missing art leaves the ordinary shell with darkened bars.
+
+Nothing here has been compared with a running copy of the original game.
+
+`OPENYR_SCORE_PROOF=<file>` makes the test `painted_screen` write a picture
+with art painted by the test. `OPENYR_SCORE_PRIVATE=<directory>` makes the
+installed-art test write the three real screens, which must stay private.

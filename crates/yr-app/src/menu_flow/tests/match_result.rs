@@ -11,6 +11,7 @@ fn retail_cancelled_or_failed_restart_returns_to_its_match_dialog() {
     for (page, outcome, label) in [
         (Page::Result(true), Outcome::Won, "won"),
         (Page::Result(false), Outcome::Lost, "lost"),
+        (Page::Score, Outcome::Won, "score"),
         (Page::Abort, Outcome::Ongoing, "abort"),
     ] {
         let mut app = new_app(dir.to_string_lossy().into(), "EB1.MMX".into(), 1);
@@ -120,7 +121,8 @@ fn retail_result_stops_the_window_clock_on_the_decisive_tick() {
             yr_app::snapshot::encode(actual).unwrap() == expected,
             "{label}: the window must preserve the decisive snapshot"
         );
-        assert_eq!(app.menu.page, Page::Result(outcome == Outcome::Won));
+        assert_eq!(app.menu.page, Page::Score);
+        assert_eq!(app.menu.score.won, outcome == Outcome::Won);
         assert_eq!(app.accum, Duration::ZERO);
         assert!(app.pending.is_empty());
         proof(&app, &format!("{label}-decisive-tick"));
@@ -135,7 +137,8 @@ fn retail_result_stops_the_window_clock_on_the_decisive_tick() {
         app.session = Some(yr_app::snapshot::load(&app.gamedir, &app.map_name, &path).unwrap());
         app.menu.set(Page::Closed);
         assert!(!app.advance_clock(app.last_tick + tick * 8));
-        assert_eq!(app.menu.page, Page::Result(outcome == Outcome::Won));
+        assert_eq!(app.menu.page, Page::Score);
+        assert_eq!(app.menu.score.won, outcome == Outcome::Won);
         assert_eq!(app.accum, Duration::ZERO);
         assert!(
             yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap() == expected,

@@ -77,7 +77,7 @@ impl Sim {
         let Some(door) = self.opening(b) else {
             let (x, y) = b.centre();
             for u in group {
-                self.die_inside(u.id, x, y);
+                self.die_inside(&u, x, y);
             }
             return;
         };

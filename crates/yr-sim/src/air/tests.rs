@@ -2119,3 +2119,53 @@ fn a_spent_aircraft_clears_its_guard_attack_before_saving() {
         sim.tick() - 1
     );
 }
+
+#[test]
+fn capturing_an_airfield_counts_the_docked_plane_as_captured() {
+    let rules = air_rules("", "");
+    let mut sim = flat_sim(&rules);
+    sim.configure_scores(&kinds(), &rules);
+    let pad = place_airfield(&mut sim, 10, 10, OWNER_ENEMY);
+    let plane = sim
+        .spawn_docked(OWNER_ENEMY, ORCA, &orca_spec(&rules, "ORCA"), pad)
+        .unwrap();
+    let engi = sim.next_id_peek();
+    sim.step(&[
+        Command::Spawn {
+            kind: ENGI,
+            x: Fix::from_int(9) + Fix::from_raw(128),
+            y: Fix::from_int(10) + Fix::from_raw(128),
+            loco: Loco::Foot,
+            speed: Fix::from_raw(128),
+            hp: 75,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: engi,
+            owner: OWNER_PLAYER,
+        },
+    ]);
+    sim.step(&[Command::Engineer {
+        id: engi,
+        building: pad,
+        action: crate::EngineerAction::Capture,
+    }]);
+    for _ in 0..10 {
+        sim.step(&[]);
+        if sim.buildings().iter().find(|b| b.id == pad).unwrap().owner == OWNER_PLAYER {
+            break;
+        }
+    }
+    assert_eq!(sim.ground_unit(plane).unwrap().owner, OWNER_PLAYER);
+    let old = sim.tally(OWNER_ENEMY).unwrap();
+    let taker = sim.tally(OWNER_PLAYER).unwrap();
+    assert_eq!(
+        old.lost.units, 1,
+        "the docked plane changed sides; its old owner lost it"
+    );
+    assert_eq!(
+        taker.killed.units, 1,
+        "the docked plane was captured and counts as a kill"
+    );
+}

@@ -317,8 +317,7 @@ impl Sim {
     }
 
     fn add_income(&mut self, value: i64) {
-        let credits = &mut self.economies.entry(OWNER_PLAYER).or_default().credits;
-        *credits = credits.saturating_add(value).min(i64::from(i32::MAX));
+        self.earn(OWNER_PLAYER, value);
     }
 
     pub(crate) fn resolve_engineers(&mut self, sight: PlayerSight) {
@@ -375,13 +374,16 @@ impl Sim {
                     self.settle_mind(building);
                     self.prepare_factory_capture(role, building);
                     self.defences.capture(building, kind);
+                    self.count_capture(order.owner, OWNER_PLAYER, kind);
                     self.buildings[j].owner = OWNER_PLAYER;
                     self.buildings[j].rally = None;
                     self.buildings[j].role = role;
                     self.forget_factory(order.owner, old_role, building);
                     self.forget_refinery(building);
+                    let theirs = self.held_by(order.owner);
                     self.transfer_airfield(building, order.owner, OWNER_PLAYER);
                     self.transfer_dock(building, order.owner, OWNER_PLAYER);
+                    self.count_taken(&theirs, order.owner, OWNER_PLAYER);
                     if order.owner == OWNER_NEUTRAL && site.startup != 0 {
                         self.add_income(i64::from(site.startup));
                     }

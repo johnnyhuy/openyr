@@ -1155,13 +1155,14 @@ impl Sim {
         for nested in self.take_passengers(guest.id) {
             self.die_inside_carrier(nested, x, y);
         }
-        self.die_inside(guest.id, x, y);
+        self.die_inside(&guest, x, y);
     }
 
     // Removing or reassigning a host does not leave a wreck.
     pub(crate) fn lose_transport(&mut self, id: u32) {
         for guest in self.take_passengers(id) {
             self.lose_transport(guest.id);
+            self.count_lost(guest.id, guest.owner, guest.kind);
             self.events.push(Event::Died { id: guest.id });
         }
     }
@@ -1249,7 +1250,7 @@ impl Sim {
         for guest in soldiers {
             match stops.next() {
                 Some(stop) => self.land_survivor(guest, (x, y), stop),
-                None => self.die_inside(guest.id, x, y),
+                None => self.die_inside(&guest, x, y),
             }
         }
     }

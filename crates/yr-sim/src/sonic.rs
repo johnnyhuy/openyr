@@ -278,7 +278,9 @@ impl Sim {
             if self.curtain_ticks(id) == 0 {
                 self.hit(id, Blow::new(taken(armor), origin));
                 if song.cures {
-                    self.cure(id);
+                    if let Some(hidden) = self.cure(id) {
+                        self.count_kill(wave.shooter, hidden);
+                    }
                 }
             }
         }

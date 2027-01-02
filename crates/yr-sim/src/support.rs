@@ -389,7 +389,7 @@ impl Sim {
                 }
             } else {
                 let (x, y) = host.centre();
-                self.die_inside(u.id, x, y);
+                self.die_inside(&u, x, y);
             }
         }
     }
@@ -523,9 +523,11 @@ impl Sim {
                     .chain(&riders)
                     .filter_map(|u| self.support.soylent.get(&u.kind))
                     .sum();
-                let economy = self.economies.entry(unit.owner).or_default();
-                economy.add_credits(value);
-                let total = economy.credits;
+                self.earn(unit.owner, value);
+                for u in std::iter::once(&unit).chain(&riders) {
+                    self.remember_side(u.id, u.owner);
+                }
+                let total = self.credits_of(unit.owner);
                 self.events.push(crate::Event::Ground {
                     id: unit.id,
                     kind: unit.kind,

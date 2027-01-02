@@ -242,6 +242,7 @@ impl Sim {
     }
 
     pub(crate) fn record_built(&mut self, owner: u8, kind: u16) {
+        self.count_built(owner, kind);
         if owner != OWNER_PLAYER {
             return;
         }

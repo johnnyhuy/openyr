@@ -252,6 +252,7 @@ impl Sim {
         self.release_structure(&building);
         let id = self.spawn_owned(vehicle_kind, &vehicle, exit.cell, owner);
         self.move_bomb(building.id, id);
+        self.remember_side(building.id, owner);
         let unit = self.units.last_mut().expect("undeployed vehicle");
         unit.hp = hp.max(1);
         unit.experience = building.experience.min(self.veterancy.limit(vehicle_kind));

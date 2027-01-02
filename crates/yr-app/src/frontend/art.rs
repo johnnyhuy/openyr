@@ -22,6 +22,7 @@ pub struct Art {
     pub(super) checked_box: Option<Image>,
     pub(super) setup_checkbox: Option<Image>,
     pub(super) setup_well: Option<Image>,
+    pub(super) score: super::score::Art,
 }
 impl Art {
     pub fn load(fs: &AssetFs) -> Self {
@@ -162,6 +163,13 @@ impl Art {
         art.buttons = read("SDBTNANM.SHP", 156, 42, 17, button.as_ref());
         art.button_back = read("SDBTNBKGD.SHP", 168, 42, 1, shell2.as_ref()).pop();
         art
+    }
+    /// The shell of the screen after a match.
+    pub fn load_with_score(fs: &AssetFs, side: crate::match_config::Side) -> Self {
+        Self {
+            score: super::score::Art::load(fs, side),
+            ..Self::load(fs)
+        }
     }
     pub(super) fn label<'a>(&'a self, key: &str, fallback: &'a str) -> &'a str {
         self.strings

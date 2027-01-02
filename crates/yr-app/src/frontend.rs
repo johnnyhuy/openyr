@@ -3,6 +3,7 @@ mod art;
 mod draw;
 mod message;
 mod options;
+pub mod score;
 mod setup;
 pub use art::Art;
 pub use draw::{draw, Scene};

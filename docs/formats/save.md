@@ -1667,3 +1667,24 @@ for every older save.
 - A tracked or hover vehicle disembarking from a transport keeps its
   `landing` cell during the exit step; `validate_units` permits `landing`
   for tracked and hover vehicles when `vehicle_transports` is active.
+
+## Match score (#1923)
+
+New matches store an optional `scores` table on `Sim`. It is absent from older
+matches, and then it is omitted from JSON and from the state hash. It is
+cleared in `setup_fingerprint_bytes` and kept on restart through
+`SetupMode::scores` in `restart_mode()`.
+
+- `worth` maps every kind that counts to its `Cost`, and `structures` lists
+  the buildings among them.
+- `sides` maps a side to its `built`, `lost` and `killed` counts, each split
+  into `units` and `buildings`, and to `earned`, `spent` and `points`. A side
+  without an event yet has no entry.
+- `gone` maps the ID of a shooter that left the match to its side. It is
+  present only while a projectile, sonic wave, charge, bomb, queued blast or
+  falling plane still names that shooter.
+
+The table is hashed under the tag `SCORES01`. Loading refuses a price outside
+the range of a stat, a building kind without a price, an entry for the neutral
+side, a negative or oversized total, and a `gone` shooter that still exists or
+that nothing refers to. A match with the legacy kernels cannot have the table.
