@@ -60,6 +60,8 @@ mod powers;
 mod primary;
 mod prism;
 pub mod production;
+mod radiation;
+pub use radiation::{RadDisplay, RadSiteView};
 mod reach;
 mod rng;
 mod routes;
@@ -360,7 +362,8 @@ struct InstantHit {
     damage: i64,
     blast: Option<blast::Key>,
     impact_at: Option<(Fix, Fix)>,
-    suicide_blast: Option<(blast::Profile, Option<u8>)>,
+    /// A blast around the shooter and a house that it spares.
+    own_blast: Option<(blast::Profile, Option<u8>)>,
 }
 
 #[derive(Clone, Copy)]
@@ -404,7 +407,7 @@ impl Shots {
                 damage,
                 blast,
                 impact_at: ground,
-                suicide_blast: None,
+                own_blast: None,
             });
         } else {
             self.spawned.push(Projectile {
@@ -1085,6 +1088,10 @@ pub struct Sim {
     /// Saves without this table have no live wall overlay table.
     #[serde(default, skip_serializing_if = "walls::Walls::empty")]
     walls: walls::Walls,
+    /// Saves without this table have no radiation fields, radiation immunity,
+    /// repeating area-fire deployment or unconditional self-healing.
+    #[serde(default, skip_serializing_if = "radiation::Radiation::empty")]
+    pub(crate) radiation: radiation::Radiation,
     events: Vec<Event>,
     economies: std::collections::BTreeMap<u8, Economy>,
     ai: Option<ai::ComputerPlayers>,
@@ -1207,6 +1214,7 @@ impl Sim {
             overpower: Default::default(),
             mind: Default::default(),
             walls: Default::default(),
+            radiation: Default::default(),
             gattlings: Default::default(),
             force_shield: Default::default(),
             powers: None,
@@ -1965,6 +1973,7 @@ impl Sim {
         self.evacuate_damaged_garrisons();
         self.mind_overload_phase();
         self.resolve_death_explosions();
+        self.radiation_phase();
         self.mind_release_phase();
         self.force_shield_phase();
         self.powers_phase();
@@ -2732,6 +2741,38 @@ impl Sim {
             if u.hp <= 0 || u.walking_out() || !self.air_can_fire(u) {
                 continue;
             }
+            if let Some(base_w) = u.deployed_area_repeat() {
+                if release.is_some() {
+                    let w = self.veterancy.armed(u, base_w);
+                    self.events.push(Event::Fired {
+                        follow_up: false,
+                        secondary: true,
+                        shooter: u.id,
+                        target: u.id,
+                        mode: None,
+                        elite: false,
+                    });
+                    // It goes off in the cell of the soldier, who is not
+                    // spared, and leaves its radiation there.
+                    shots.instant.push(InstantHit {
+                        origin: ShotOrigin {
+                            shooter: u.id,
+                            weapon: w.source,
+                            damage: w.damage,
+                        },
+                        house: u.owner,
+                        target: 0,
+                        damage: 0,
+                        blast: None,
+                        impact_at: Some((u.x, u.y)),
+                        own_blast: self.radiation.pulse(u.kind, w).map(|p| (p, None)),
+                    });
+                    let u = &mut self.units[i];
+                    u.shots += 1;
+                    u.cooldown = w.rof_ticks;
+                }
+                continue;
+            }
             if let Some((pos, (mode, secondary, base_w, slot, in_range))) = u
                 .attack_ground
                 .and_then(|pos| self.suicide_ground_reach(u, pos).map(|reach| (pos, reach)))
@@ -2755,7 +2796,7 @@ impl Sim {
                 let u = &self.units[i];
                 let w = self.veterancy.armed(u, base_w);
                 let elite = self.tables_for(u).elite;
-                let suicide_blast = slot.profile(w, u.owner);
+                let own_blast = slot.profile(w, u.owner);
                 self.events.push(Event::Fired {
                     follow_up: false,
                     secondary,
@@ -2775,7 +2816,7 @@ impl Sim {
                     damage: 0,
                     blast: None,
                     impact_at: Some(pos),
-                    suicide_blast,
+                    own_blast,
                 });
                 let u = &mut self.units[i];
                 u.drive_leg = None;
@@ -2967,7 +3008,7 @@ impl Sim {
                         damage,
                         blast: None,
                         impact_at: suicide_bldg.map(|(ax, ay, _)| (ax, ay)),
-                        suicide_blast: slot.profile(w, u.owner),
+                        own_blast: slot.profile(w, u.owner),
                     });
                 } else {
                     shots.fire(
@@ -3040,7 +3081,7 @@ impl Sim {
                         origin,
                         flight_from: None,
                     });
-                    if hit.blast.is_none() && hit.suicide_blast.is_none() {
+                    if hit.blast.is_none() && hit.own_blast.is_none() {
                         self.hit_wall_at_point((x, y), origin, hit.origin.damage);
                     }
                 }
@@ -3048,13 +3089,14 @@ impl Sim {
             } else {
                 self.apply_impact_at(hit.target, hit.damage, origin, None, hit.impact_at)
             };
-            if let (Some((profile, skip_owner)), Some(pos)) = (hit.suicide_blast, centre) {
+            if let (Some((profile, skip_owner)), Some(pos)) = (hit.own_blast, centre) {
                 let spares = |_, owner| skip_owner == Some(owner);
                 self.apply_profile_filtered(profile, hit.target, pos, origin, spares);
             } else if let (Some(key), Some(pos)) = (hit.blast, centre) {
                 self.apply_blast(key, hit.target, pos, origin);
             }
             if let Some(pos) = centre {
+                self.radiate_from_weapon(hit.origin.weapon, pos);
                 self.apply_splits(
                     hit.origin.shooter,
                     hit.house,
@@ -3134,6 +3176,9 @@ impl Sim {
             self.apply_blast(key, p.target, (p.x, p.y), p.origin);
         } else if let Some((at, origin)) = p.ground.zip(p.origin) {
             self.hit_wall_at_point(at, p.origin, origin.damage);
+        }
+        if let Some(pos) = centre {
+            self.radiate_from_weapon(p.origin.and_then(|o| o.weapon), pos);
         }
         if let (Some(pos), Some(house)) = (centre, p.house) {
             self.apply_splits(
@@ -3254,7 +3299,8 @@ impl Sim {
             self.hit(target, Blow::new(damage, origin));
         } else if !self.force_shield.blocks(target) {
             if let Some(b) = self.buildings.iter_mut().find(|b| b.id == target) {
-                Self::hit_building(&mut self.events, b, damage, origin);
+                self.radiation
+                    .hit_building(&mut self.events, b, damage, origin);
             }
         }
         centre
@@ -3269,6 +3315,12 @@ impl Sim {
     fn hit_nth(&mut self, i: usize, blow: Blow) {
         let u = &mut self.units[i];
         if u.hp > 0 && blow.damage > 0 {
+            if self
+                .radiation
+                .blocks_weapon(u.kind, blow.origin.and_then(|o| o.weapon))
+            {
+                return;
+            }
             self.parasites.shake(self.tick, u.id, blow);
             let damage = self.veterancy.absorbed(u, blow.damage);
             Self::damage_unit(&mut self.events, u, damage, blow.origin);

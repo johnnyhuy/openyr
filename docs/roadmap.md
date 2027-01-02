@@ -1228,7 +1228,15 @@ Johnny on 2026-10-31.
         counters. The Giant Squid, the computer's use of either and depot
         vehicle repair (#1885) remain open. See
         [attack dogs and Terror Drones](formats/rules.md#attack-dogs-and-terror-drones-1852).
-  - [ ] Radiation from the Desolator and the Demolition Truck (#1853).
+  - [x] Radiation from the Desolator and the Demolition Truck (#1853). Roster
+        10 offers Iraq's Desolator (`DESO`) with `RadBeamWeapon` /
+        `RadBeamWeaponE`, repeating deployed `RadEruptionWeapon` pulses,
+        `DesoSequence` art, `IFVMode=9`, `ImmuneToRadiation`, and glowing,
+        decaying ground radiation fields shared with `Demobomb` in new
+        matches while leaving older saves unchanged. Nuclear missile launch,
+        computer Desolator use (#1889) and original-game comparisons remain
+        open. See
+        [radiation and the Desolator](formats/rules.md#radiation-and-the-desolator-1853).
   - [ ] The Chrono Legionnaire (#1854), spies (#1855) and the Robot Tank
         (#1857).
   - [ ] Passengers that fire from the Battle Fortress (#1856) and vehicles
@@ -1287,8 +1295,12 @@ Johnny on 2026-10-31.
       elite damage and warhead that `[General]` and `[CombatDamage]` give
       them (#1803). Older saves keep ordinary missiles. The rank is taken
       when the shot leaves, and the original game has not been compared.
-- [ ] Heal the 19 installed types that set `SelfHealing=yes` whatever their
-      rank (#1799).
+- [x] Heal the 19 installed types that set `SelfHealing=yes` whatever their
+      rank (#1799). New matches heal field units with `SelfHealing=yes` by
+      1 HP every `RepairRate` minutes (15 ticks) without double-healing
+      elites, while leaving units inside transports and garrisons unhealed
+      like rank healing and keeping older saves unchanged. Original-game
+      comparison of half vs full health cap and contained units remains open.
 - [x] Send a loaded harvester to the nearest refinery it can reach in new
       matches (#1789). Older saves keep the refinery built first. Nearest
       first has not been compared with the original.

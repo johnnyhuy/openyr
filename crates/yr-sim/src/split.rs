@@ -526,7 +526,8 @@ impl Sim {
             self.hit(target, crate::Blow::new(damage, Some(origin)));
         } else if !self.force_shield.blocks(target) {
             if let Some(b) = self.buildings.iter_mut().find(|b| b.id == target) {
-                Self::hit_building(&mut self.events, b, damage, Some(origin));
+                self.radiation
+                    .hit_building(&mut self.events, b, damage, Some(origin));
             }
         }
     }

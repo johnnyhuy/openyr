@@ -94,6 +94,7 @@ impl Sim {
         setup.support = Default::default();
         setup.parasites = Default::default();
         setup.walls = Default::default();
+        setup.radiation = Default::default();
         setup.garrisons = Default::default();
         setup.engineers = Default::default();
         setup.demolitions = Default::default();
@@ -701,6 +702,7 @@ impl Sim {
         self.validate_support()?;
         self.validate_parasites()?;
         self.validate_walls()?;
+        self.validate_radiation()?;
         self.validate_garrisons()?;
         self.validate_engineers()?;
         self.validate_demolitions()?;

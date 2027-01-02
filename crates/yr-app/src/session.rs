@@ -16,8 +16,8 @@ mod roster_tests;
 
 use crate::match_config::{
     Country, MatchConfig, Side, COLOR_NAMES, ROSTER_AIRCRAFT, ROSTER_BOMBERS, ROSTER_FLEET,
-    ROSTER_INFANTRY, ROSTER_MINDS, ROSTER_NAVAL, ROSTER_PARASITES, ROSTER_ROCKETS_AND_BOMBERS,
-    ROSTER_VEHICLES, SECOND_COMPUTER,
+    ROSTER_INFANTRY, ROSTER_MINDS, ROSTER_NAVAL, ROSTER_PARASITES, ROSTER_RADIATION,
+    ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES, SECOND_COMPUTER,
 };
 use std::collections::{HashMap, HashSet};
 use yr_assets::{AssetFs, Theater};
@@ -946,6 +946,7 @@ pub struct SetupMode {
     demolitions: bool,
     walls: bool,
     wall_shots: bool,
+    radiation: bool,
     force_shield: bool,
     powers: Option<bool>,
     walk_out: bool,
@@ -996,6 +997,7 @@ impl From<MatchRules> for SetupMode {
             demolitions: true,
             walls: true,
             wall_shots: true,
+            radiation: true,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -1013,6 +1015,11 @@ impl SetupMode {
 
     pub fn superweapons_enabled(&self) -> bool {
         self.powers.unwrap_or(self.force_shield)
+    }
+
+    pub fn without_radiation(mut self) -> Self {
+        self.radiation = false;
+        self
     }
 
     /// The setup of a saved match. Its walls decide the list of kinds and
@@ -1106,6 +1113,7 @@ pub(crate) fn load_with_setup(
         demolitions: mode.demolitions,
         walls: mode.walls,
         wall_shots: mode.wall_shots,
+        radiation: mode.radiation,
         force_shield: mode.force_shield,
         powers: mode.powers,
         walk_out: mode.walk_out,
@@ -1338,6 +1346,7 @@ pub fn setup(
             demolitions: true,
             walls: true,
             wall_shots: true,
+            radiation: true,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -1469,6 +1478,7 @@ struct MatchSetup<'a> {
     demolitions: bool,
     walls: bool,
     wall_shots: bool,
+    radiation: bool,
     force_shield: bool,
     powers: Option<bool>,
     walk_out: bool,
@@ -1531,6 +1541,7 @@ fn setup_profile(
         demolitions,
         walls,
         wall_shots,
+        radiation,
         force_shield,
         powers,
         walk_out,
@@ -2155,6 +2166,11 @@ fn setup_profile(
         }
         if ground_fire {
             sim.enable_ground_fire();
+        }
+        // Older matches had no radiation sites, radiation immunity, repeating
+        // area-fire deployment or unconditional self-healing.
+        if radiation {
+            sim.configure_radiation(&kinds, rules);
         }
     }
     let sight: Vec<_> = kinds
@@ -3004,6 +3020,11 @@ fn catalog_buildables(
             let eligible = t.naval == Some(true) && !in_pack(t) && open_vehicle(t) && yard_open(t);
             (t.id.as_str(), Factory::Naval, eligible)
         });
+    let added_radiation = ROSTER_RADIATION
+        .iter()
+        .filter(|_| roster >= 10)
+        .filter_map(|id| rules.techno(id))
+        .map(|t| (t.id.as_str(), Factory::Infantry, open_infantry(t)));
     let specialists = rules
         .infantry
         .iter()
@@ -3030,6 +3051,7 @@ fn catalog_buildables(
         .chain(added_parasites)
         .chain(added_aircraft)
         .chain(added_fleet)
+        .chain(added_radiation)
         .enumerate()
     {
         check_batch(index)?;
@@ -3404,6 +3426,7 @@ impl Session {
                 vision: self.sim.has_vision(),
                 demolitions: self.sim.has_demolitions(),
                 wall_shots: self.sim.walls_stop_shots(),
+                radiation: self.sim.uses_radiation(),
                 force_shield: self.sim.force_shield_enabled(),
                 powers: self.sim.power_profile(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
@@ -5202,6 +5225,44 @@ pub(crate) mod save_tests {
         // where setup_profile never configures walls or wall shots.
         let older = fresh("GI", 200, None);
         assert!(!older.sim.walls_stop_shots());
+        assert!(older.restart_mode().rules != MatchRules::Current);
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_radiation() {
+        assert!(SetupMode::from(MatchRules::Current).radiation);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[Radiation]\n\
+                 RadDurationMultiple=1\nRadApplicationDelay=16\nRadLevelMax=500\n\
+                 RadLevelDelay=90\nRadLightDelay=90\nRadLevelFactor=0.2\n\
+                 RadLightFactor=0.1\nRadTintFactor=1.0\nRadColor=0,255,0\n\
+                 RadSiteWarhead=RadSite\n\
+                 [Warheads]\n0=RadSite\n\
+                 [RadSite]\nRadiation=yes\nVerses=100%,100%,100%,50%,10%,10%,0%,0%,0%,100%,100%\n\
+                 [InfantryTypes]\n0=DESO\n\
+                 [DESO]\nImmuneToRadiation=yes\nSelfHealing=yes\n",
+            ),
+            &yr_formats::IniFile::default(),
+        );
+        let mut session = fresh("DESO", 150, None);
+        session.kinds = vec!["DESO".into()];
+        session.sim.set_field_timing(vec![0]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session.sim.configure_radiation(&session.kinds, &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("DESO", 150, None);
+            restored.kinds = session.kinds.clone();
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.uses_radiation(), current);
+            assert_eq!(restored.restart_mode().radiation, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+        let older = fresh("DESO", 150, None);
+        assert!(!older.sim.uses_radiation());
         assert!(older.restart_mode().rules != MatchRules::Current);
     }
 

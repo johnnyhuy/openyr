@@ -589,8 +589,10 @@ game.
 - The poison gas cloud spawned by Virus victims (`VIRUSD`
   `SpawnsParticle=VirusCloud1`, `NumParticles=3`) is missing. Lethal shots
   play the `VIRUSD` death clip (`InfDeath=8`), without spawning clouds.
-- Unconditional `SelfHealing=yes` (#1799) on Tanya and Boris is missing,
-  though elite `SELF_HEAL` works once promoted.
+- Unconditional `SelfHealing=yes` (#1799) on Tanya, Boris and other field
+  units is active in new matches (roster 10 / `SetupMode::radiation`),
+  healing 1 HP every 15 ticks on the field without double-healing elites.
+  Older saves keep rank-only `SELF_HEAL`.
 
 Tanya and Boris set `ImmuneToPsionics=yes`, so nobody can take their minds.
 Boris also sets `ImmuneToPsionicWeapons=no`, so a psychic wave hurts him.
@@ -677,9 +679,9 @@ with a running copy of the original game.
   `Category=AirPower`) is missing. OpenYR represents the launched rocket as a
   `Projectile` rather than a targetable aircraft unit, so anti-air weapons
   cannot target or destroy it in flight.
-- Radiation from `Demobomb` `RadLevel=100` is missing. The field is parsed in
-  `yr-rules`, but OpenYR has no radiation ground-field simulation or visual
-  effect yet.
+- Radiation from `Demobomb` `RadLevel=100` is active in new matches
+  (#1853); older saves before this change omit the `radiation` table and keep
+  Demolition Trucks without radiation.
 - Retaliation when hit (`CanRetaliate` default yes on `V3`) is missing; idle
   units with `CanPassiveAquire=no` never fire back without an explicit order.
 - Open-topped transports are missing, so `FireInTransport=no` has no open-top
@@ -792,6 +794,29 @@ keeps its list after the add-on arrives.
 ```sh
 cargo test -p yr-app --lib roster
 cargo test -p yr-app --bin openyr ownership::roster::fleet
+```
+
+## The Desolator and radiation (#1853)
+
+Roster 10 appends Iraq's Desolator after the ships of roster 9, so every
+earlier slot keeps its number.
+
+| Type | Countries | Needs | TechLevel | Cost |
+| --- | --- | --- | ---: | ---: |
+| Desolator `DESO` | Iraq (`RequiredHouses=Arabs`) | `NAHAND`, `RADAR` | 8 | 600 |
+
+The values come from the installed `rulesmd.ini` and `artmd.ini`, read on
+2 January 2027. The computer does not train or deploy the Desolator, so its
+offered builds, produced units and random draws stay identical across rosters
+0 through 10. Radiation fields, repeating deployment, `SelfHealing=yes`
+(#1799), `IFVMode=9` (`CRRadBeamWeapon`, `FVTUR3`) and Demolition Truck
+radiation in new matches are described in
+[radiation and the Desolator](rules.md#radiation-and-the-desolator-1853).
+
+```sh
+cargo test -p yr-app --lib radiation
+cargo test -p yr-app --lib roster
+cargo test -p yr-app --bin openyr ownership::roster::radiation
 ```
 
 ## Demonstration sessions

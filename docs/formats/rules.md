@@ -362,7 +362,8 @@ These parts are not modelled.
 
 - `Explodes=yes` without a `DeathWeapon`, other than on a Crazy Ivan.
 - `DeathWeapon` without `Explodes`.
-- Radiation from `RadLevel`.
+- Radiation from `RadLevel` is handled in new matches; see
+  [radiation and the Desolator](#radiation-and-the-desolator-1853).
 
 ## Attack-move pursuit (#1886)
 
@@ -400,9 +401,10 @@ drives a suicide unit into range of a ground point and detonates there.
 `CanPassiveAquire=no` prevents idle and attack-move target acquisition in new
 matches, and a unit currently armed with a `Suicide=yes` weapon (including an
 Allied IFV carrying a Terrorist) also suppresses passive acquisition.
-`CanRetaliate`, `FireInTransport=no` and `RadLevel` are parsed in `yr-rules`
-and have no effect yet, because no unit retaliates when hit and there are no
-open-topped transports or radiation.
+`CanRetaliate` and `FireInTransport=no` are parsed in `yr-rules` and have no
+effect yet, because no unit retaliates when hit and there are no open-topped
+transports. `RadLevel` creates radiation sites in new matches; see
+[radiation and the Desolator](#radiation-and-the-desolator-1853).
 None of these interactions have been compared with a running copy of the
 original game.
 
@@ -529,9 +531,12 @@ game.
   [`SelfHealing=yes`](https://modenc.renegadeprojects.com/SelfHealing),
   one hit point each time `RepairRate` minutes pass, up to full health in
   Yuri's Revenge. The installed comment on `SelfHealing` stops at half
-  strength instead. `SelfHealUnitAmount=5` every 75 frames and
-  `SelfHealInfantryAmount=20` every 50 are commented as belonging to the
-  tech buildings, and `RepairStep=8` to structures and repair bays.
+  strength instead. New matches for #1853 and #1799 also heal field units
+  whose type sets `SelfHealing=yes` regardless of rank on the same
+  `RepairRate` clock without double-healing elites. `SelfHealUnitAmount=5`
+  every 75 frames and `SelfHealInfantryAmount=20` every 50 are commented as
+  belonging to the tech buildings, and `RepairStep=8` to structures and
+  repair bays.
 - `RepairRate` is 14.4 ticks and rounds up to 15, as it does for repairing
   a structure. All elite units heal on the same tick. A unit inside a
   building or transport does not heal.
@@ -3941,3 +3946,159 @@ Harrier settle these rules:
   an airfield is sold, lost or changes sides.
   A computer neither builds planes nor sends the ones it has to attack
   (#1889). Rocketeers (`JUMPJET`) and other jumpjets remain later slices.
+
+## Radiation and the Desolator (#1853)
+
+New matches enable ground radiation fields, repeating `AreaFire` deployment,
+`ImmuneToRadiation` checks, and unconditional `SelfHealing=yes` (#1799).
+Roster 10 appends Iraq's Desolator (`DESO`) after roster 9 so earlier rosters,
+saves and restarts keep their previous slots, bytes, state hashes and events.
+
+### Sources
+
+Public references consulted alongside the installed `rulesmd.ini` and
+`artmd.ini` (read on 2 January 2027):
+
+- [ModEnc on Radiation](https://modenc.renegadeprojects.com/Radiation),
+  [RadLevel](https://modenc.renegadeprojects.com/RadLevel),
+  [RadDurationMultiple](https://modenc.renegadeprojects.com/RadDurationMultiple),
+  [RadApplicationDelay](https://modenc.renegadeprojects.com/RadApplicationDelay),
+  [RadLevelMax](https://modenc.renegadeprojects.com/RadLevelMax),
+  [RadLevelDelay](https://modenc.renegadeprojects.com/RadLevelDelay),
+  [RadLightDelay](https://modenc.renegadeprojects.com/RadLightDelay),
+  [RadLevelFactor](https://modenc.renegadeprojects.com/RadLevelFactor),
+  [RadLightFactor](https://modenc.renegadeprojects.com/RadLightFactor),
+  [RadTintFactor](https://modenc.renegadeprojects.com/RadTintFactor),
+  [RadColor](https://modenc.renegadeprojects.com/RadColor),
+  [RadSiteWarhead](https://modenc.renegadeprojects.com/RadSiteWarhead),
+  [ImmuneToRadiation](https://modenc.renegadeprojects.com/ImmuneToRadiation),
+  [IsRadBeam](https://modenc.renegadeprojects.com/IsRadBeam),
+  [Deployer](https://modenc.renegadeprojects.com/Deployer),
+  [DeployFire](https://modenc.renegadeprojects.com/DeployFire),
+  [AreaFire](https://modenc.renegadeprojects.com/AreaFire),
+  [FireOnce](https://modenc.renegadeprojects.com/FireOnce),
+  [Fearless](https://modenc.renegadeprojects.com/Fearless),
+  [SelfHealing](https://modenc.renegadeprojects.com/SelfHealing),
+  [CellInset](https://modenc.renegadeprojects.com/CellInset). The live host
+  first answered with HTTP 502, so archived copies were read, and the pages
+  on `AreaFire`, `SelfHealing`, `RadTintFactor`, `RadColor` and
+  `ImmuneToRadiation` were read again on the live site.
+- Second-source guides cross-checked against ModEnc: C&C Wiki pages on the
+  [Desolator](https://cnc.fandom.com/wiki/Desolator_(Red_Alert_2)) and
+  [Demolition Truck](https://cnc.fandom.com/wiki/Demolition_truck_(Red_Alert_2)),
+  and the Project Perfect Modding
+  [radiation rules overview](https://www.ppmsite.com/forum/viewtopic.php?t=29563).
+
+### `[Radiation]` parameters, overlap and decay
+
+Any weapon carrying a positive `RadLevel=` (`RadEruptionWeapon`, `Demobomb`,
+`NukePayload`, `CRNuke` in the installed rules) creates or refreshes a
+radiation site centred on the impact cell when it fires, hits via a moving
+projectile, or detonates as a `DeathWeapon` (`Explodes=yes`). Radius comes
+from the weapon warhead's `CellSpread=`.
+
+- Lifetime is `RadLevel * RadDurationMultiple` ticks. Every `RadLevelDelay`
+  ticks the site's active `level` steps down in a staircase from remaining
+  lifetime (`ceil(remaining / RadDurationMultiple)`). Every `RadLightDelay`
+  ticks the visible `light_level` catches up to `level`, so the ground glow
+  fades on its own visual cadence.
+- Every `RadApplicationDelay` ticks, each eligible unit standing on an
+  irradiated cell takes `floor(effective_level * RadLevelFactor * verse)`
+  damage using `[Radiation] RadSiteWarhead=` (`RadSite` in installed rules),
+  where `effective_level = min(sum_of_sites_at_cell, RadLevelMax)`.
+- Distinct sites stand beside each other, sum in cells where they overlap,
+  cap effective damage and glow at `RadLevelMax`, and decay independently on
+  their own timers. A second hit at the exact same `(cell, spread)` merges
+  into that site. Their levels add up to `RadLevelMax`, and a site that is
+  stronger than that already keeps its level and its lifetime.
+
+### Target matrix, immunity and kill credit
+
+- Ground infantry, vehicles, ships and docked pad aircraft standing on the
+  ground take radiation site damage according to `RadSiteWarhead` `Verses=`.
+- Buildings, airborne aircraft, passengers inside transports, soldiers inside
+  garrisoned buildings, Iron Curtain units and types with
+  `ImmuneToRadiation=yes` take 0 damage from radiation sites.
+- Warheads with `Radiation=yes` (`RadBeamWarhead`, `RadEruptionWarhead` and
+  `RadSite` in the installed rules) deal 0 damage to units and buildings with
+  `ImmuneToRadiation=yes`. Their weapons can still target and fire at them,
+  as ModEnc describes.
+- Radiation sites hold no owner or shooter (`ShotOrigin.shooter = 0`). Kills
+  from radiation sites grant no kill credit and no veterancy or ranks, and
+  still carry `RadSiteWarhead`'s synthetic source identity so human infantry
+  deaths play `InfDeath=7` (`NUKEDIE`).
+
+### Desolator (`DESO`), repeating deployment and `SelfHealing=yes` (#1799)
+
+- `DESO` fires `RadBeamWeapon` (and `RadBeamWeaponE` when elite) with
+  `IsRadBeam=yes` sine-wave beams and `InfDeath=7` melt deaths, and boards
+  the Allied IFV (`FV`) with `IFVMode=9` (`Weapon10=CRRadBeamWeapon`,
+  `RadCannonTurretIndex=3` / `FVTUR3`).
+- `DESO` sets `Deployer=yes`, `DeployFire=yes`, `Secondary=RadEruptionWeapon`
+  with `AreaFire=yes` and `FireOnce=no`. Deploying plays `DesoSequence`
+  `Deploy` (15 frames), then pulses `RadEruptionWeapon` every `ROF=60` ticks
+  playing `DeployedFire` (7 frames) and `DesolatorDeploy` while holding
+  `Deployed` between pulses until ordered to undeploy (`Undeploy`, 1 frame).
+  Weapons with `AreaFire=yes` and `FireOnce=yes` pulse once and auto-pack
+  after `UndeployDelay`.
+- Each pulse also sets off the weapon's warhead in the soldier's own cell, as
+  ModEnc describes for `AreaFire`. `RadEruptionWeapon` has `Damage=1`, and
+  `RadEruptionWarhead` has `CellSpread=10` without `PercentAtMax`, so the
+  blast takes one hit point from what stands beside the Desolator and
+  rounds to nothing farther out. The radiation does the work.
+- `SelfHealing=yes` (#1799) heals units on the field and buildings by 1 HP
+  every `RepairRate` minutes (15 ticks in installed rules) regardless of
+  rank, sharing the same field clock as elite `SELF_HEAL` so elites never
+  double-heal. Consistent with existing rank healing, units inside
+  transports or garrisoned buildings do not heal until they return to the
+  field. ModEnc says `SelfHealing=yes` heals to full strength in Yuri's
+  Revenge while the `rulesmd.ini` comment says half strength. OpenYR follows
+  ModEnc and elite `SELF_HEAL` (up to full health).
+- `Fearless=yes` is parsed in `yr-rules`; infantry fear and prone crawling
+  are not simulated yet, so `DESO` never goes prone. `Crushable=no` and
+  `ImmuneToPsionics=no` follow the existing crushing and mind-control tables.
+- `CellInset=` on `RadEruptionWarhead` is parsed in `yr-rules` and unused,
+  matching ModEnc's note that stock Yuri's Revenge does not use it.
+
+### Ground glow rendering
+
+Irradiated visible cells are rasterised over terrain diamonds before rubble,
+shadows, objects and shroud edges in `crates/yr-app/src/radiation.rs`. Cells
+from overlapping sites are summed before clamping to `RadLevelMax`, tinted by
+`RadColor` (inverted when `RadTintFactor < 0`), brightened by
+`RadLightFactor`, adjusted by map lighting, and clipped to player sight, the
+shroud mask and the playfield width left of the sidebar. The height of each
+of the four corners of a cell is read just inside that cell. The glow lies on
+slopes, level neighbours touch with no gaps or double-blended seams, and the
+glow of a cell on top of a cliff does not hang down over its edge.
+
+### Clean-room choices and original-game gaps
+
+None of these interactions have been compared with a running copy of the
+original game. The following details are clean-room choices pending
+original-game measurement:
+
+- Spatial falloff across `CellSpread` uses linear integer fixed-point decay
+  `level * (span - dist) / span` where `span = spread_leptons + 256` and
+  `dist = isqrt(dx^2 + dy^2)` for `dist <= spread_leptons`.
+- Same-cell, same-spread merging refreshes `remaining`, `level_timer` and
+  `light_timer` and stops adding at `RadLevelMax`. No source says how the
+  pulses of one Desolator add up. Without the limit each of them would
+  lengthen the site by 500 ticks, and the ground would stay deadly for hours
+  after the soldier packed up. A test on the original can settle it by timing
+  how long the glow lasts after ten pulses.
+- The global `next_apply` cadence starts at `RadApplicationDelay` ticks when
+  the first radiation site appears (first tick of damage arrives after
+  `RadApplicationDelay` ticks, preventing same-tick double damage with a
+  Demolition Truck detonation).
+- Ground glow tint and brightness formulas
+  (`tint = clamp(intensity * |RadTintFactor| * 0.5, 0, 0.85)` and
+  `bright = clamp(1 + intensity * RadLightFactor, 0.25, 2.0)`) are uncalibrated.
+- Docked aircraft standing on an airfield pad take radiation damage; whether
+  the original game damages docked planes and whether `SelfHealing=yes`
+  heals units inside transports or garrisons or stops at half health remain
+  to be measured against the original game.
+- Nuclear missile superweapon launch and flight (`NukePayload`) remain a
+  later slice, though `yr-sim` already creates radiation on projectile impact
+  for any weapon carrying `RadLevel`.
+- Computer opponents do not train or deploy the Desolator (#1889).

@@ -1,7 +1,7 @@
 //! The longer vehicle list of a new match, and the lists older saves keep (#1814).
 use super::*;
 use crate::match_config::{
-    CURRENT_ROSTER, ROSTER_AIRCRAFT, ROSTER_FLEET, ROSTER_INFANTRY, ROSTER_NAVAL,
+    CURRENT_ROSTER, ROSTER_AIRCRAFT, ROSTER_FLEET, ROSTER_INFANTRY, ROSTER_NAVAL, ROSTER_RADIATION,
     ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES,
 };
 use crate::snapshot;
@@ -52,7 +52,7 @@ fn ids(slots: &[Buildable]) -> Vec<&str> {
 fn authored(changes: &str) -> Rules {
     let mut ini = IniFile::parse(
         "[VehicleTypes]\n0=MTNK\n1=YTNK\n2=TNKD\n3=TTNK\n4=MGTK\n5=AMCV\n6=SMCV\n7=PCV\n8=SREF\n9=PACK\n10=V3\n11=DTRUCK\n12=MIND\n13=DEST\n14=SUB\n15=BSUB\n16=DRON\n17=AEGIS\n18=HYD\n19=DRED\n\
-         [InfantryTypes]\n0=ENGINEER\n1=TANY\n2=GHOST\n3=BORIS\n4=VIRUS\n5=TERROR\n6=YURI\n7=IVAN\n8=ADOG\n9=DOG\n10=YADOG\n11=YDOG\n\
+         [InfantryTypes]\n0=ENGINEER\n1=TANY\n2=GHOST\n3=BORIS\n4=VIRUS\n5=TERROR\n6=YURI\n7=IVAN\n8=ADOG\n9=DOG\n10=YADOG\n11=YDOG\n12=DESO\n\
          [AircraftTypes]\n0=ORCA\n1=BEAG\n\
          [BuildingTypes]\n0=GAPOWR\n1=GAYARD\n2=NAYARD\n3=YAYARD\n\
          [ENGINEER]\nEngineer=yes\nOwner=Americans,Germans\nTechLevel=1\nCost=500\n\
@@ -91,7 +91,8 @@ fn authored(changes: &str) -> Rules {
          [YDOG]\nOwner=Russians,YuriCountry\nRequiredHouses=YuriCountry\nPrerequisite=NAHAND\nTechLevel=2\nCost=200\n\
          [DRON]\nOwner=Russians,Confederation,Africans,Arabs\nPrerequisite=NAWEAP\nTechLevel=4\nCost=500\n\
          [ORCA]\nOwner=Americans,Germans,British,French\nForbiddenHouses=Alliance\nPrerequisite=RADAR\nTechLevel=3\nCost=1200\n\
-         [BEAG]\nOwner=Americans,Germans,British,French,Alliance\nRequiredHouses=Alliance\nPrerequisite=RADAR\nTechLevel=3\nCost=1200\n",
+         [BEAG]\nOwner=Americans,Germans,British,French,Alliance\nRequiredHouses=Alliance\nPrerequisite=RADAR\nTechLevel=3\nCost=1200\n\
+         [DESO]\nOwner=Russians,Confederation,Africans,Arabs\nRequiredHouses=Arabs\nPrerequisite=NAHAND,RADAR\nTechLevel=8\nCost=600\n",
     );
     ini.merge_from(&IniFile::parse(changes));
     Rules::load(
@@ -270,6 +271,21 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
             assert_eq!(
                 (slot.factory, slot.category),
                 (Factory::Naval, BuildCategory::Vehicles)
+            );
+        }
+        assert!(ids(&r9).iter().all(|id| !ROSTER_RADIATION.contains(id)));
+        let r10 = catalog(&fs, &rules, country, 10, &["PACK"]);
+        let rad: &[&str] = if country == Country::Iraq {
+            &["DESO"]
+        } else {
+            &[]
+        };
+        assert_eq!(ids(&r10)[..r9.len()], ids(&r9), "{country:?}");
+        assert_eq!(ids(&r10)[r9.len()..], *rad, "{country:?}");
+        for slot in &r10[r9.len()..] {
+            assert_eq!(
+                (slot.factory, slot.category),
+                (Factory::Infantry, BuildCategory::Infantry)
             );
         }
     }
@@ -1063,6 +1079,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             demolitions: false,
             walls: false,
             wall_shots: false,
+            radiation: false,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -1345,6 +1362,8 @@ fn a_new_match_keeps_the_longer_list_through_saves_and_restarts() {
         (Country::Cuba, 2, true),
         (Country::Cuba, CURRENT_ROSTER, true),
         (Country::Libya, CURRENT_ROSTER, false),
+        (Country::Iraq, 9, true),
+        (Country::Iraq, CURRENT_ROSTER, true),
         (Country::Korea, 7, true),
         (Country::Korea, 8, true),
         (Country::Korea, CURRENT_ROSTER, true),
@@ -1375,6 +1394,11 @@ fn a_new_match_keeps_the_longer_list_through_saves_and_restarts() {
         } else if country == Country::Korea {
             assert_eq!(ids(&start.buildables).contains(&"BEAG"), roster >= 8);
             assert!(!ids(&start.buildables).contains(&"ORCA"));
+        } else if country == Country::Iraq {
+            assert_eq!(ids(&start.buildables).contains(&"DESO"), roster >= 10);
+            assert_eq!(ids(&start.buildables).contains(&"V3"), roster >= 3);
+            assert_eq!(ids(&start.buildables).contains(&"IVAN"), roster >= 6);
+            assert_eq!(ids(&start.buildables).contains(&"DRON"), roster >= 7);
         } else {
             assert_eq!(ids(&start.buildables).contains(&"V3"), roster >= 3);
             assert_eq!(ids(&start.buildables).contains(&"DRON"), roster >= 7);
@@ -1430,6 +1454,7 @@ fn each_missing_building_closes_the_slot_and_each_present_one_opens_it() {
         (Country::Russia, "V3", "NARADR"),
         (Country::Cuba, "TERROR", "NARADR"),
         (Country::Libya, "DTRUCK", "NARADR"),
+        (Country::Iraq, "DESO", "NARADR"),
         (Country::Yuri, "PCV", "YAGRND"),
         (Country::Yuri, "YTNK", "YAWEAP"),
         (Country::Yuri, "VIRUS", "NAPSIS"),

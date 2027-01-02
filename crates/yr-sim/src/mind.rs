@@ -340,7 +340,11 @@ impl Sim {
 
     /// The stance in which this type uses a weapon that goes off around it.
     pub fn area_stance(&self, kind: u16) -> Option<FiringStance> {
-        self.mind.waves.get(&kind).map(|w| w.stance)
+        self.mind
+            .waves
+            .get(&kind)
+            .map(|w| w.stance)
+            .or_else(|| self.radiation.deployer_stance(kind))
     }
 
     /// Every soldier who has just finished deploying. The dead are removed
@@ -375,6 +379,7 @@ impl Sim {
             });
             self.credit_kills(seen, id);
         }
+        self.fire_one_shot_rad_deployers();
     }
 
     /// Resolve the shots of this tick in order. An earlier one can use the

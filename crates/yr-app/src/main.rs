@@ -1500,6 +1500,25 @@ impl App {
         };
         if let Some(session) = &self.session {
             let sim = &session.sim;
+            if let Some(display) = sim.radiation_display() {
+                let sites = sim.radiation_sites();
+                if !sites.is_empty() {
+                    yr_app::radiation::draw(
+                        frame,
+                        display,
+                        &sites,
+                        yr_app::radiation::View {
+                            size: (fw, fh),
+                            viewport_width: fw.saturating_sub(SIDEBAR_W),
+                            cell_half,
+                            map,
+                            shroud,
+                        },
+                        project,
+                        |cx, cy| session.sight().cell(cx, cy),
+                    );
+                }
+            }
             let to_win = |cx, cy| {
                 let (x, y) = project(cx, cy);
                 (x as f32, y as f32)

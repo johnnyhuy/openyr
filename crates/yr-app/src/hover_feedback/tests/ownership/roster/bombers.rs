@@ -692,7 +692,7 @@ fn retail_demo_truck_suicide_death_explosion_voices_and_rad_gap() {
     let rules_ini = fs.read_ini("RULESMD.INI").unwrap();
     let art_ini = fs.read_ini("ARTMD.INI").unwrap();
     let rules = yr_rules::Rules::load(&rules_ini, &art_ini);
-    // RadLevel=100 is read from Demobomb; radiation fields remain unimplemented.
+    // RadLevel=100 is read from Demobomb; radiation fields are verified in roster::radiation.
     assert_eq!(rules.weapons.get("Demobomb").unwrap().rad_level, Some(100));
     let mut bank = load_bank(root);
 

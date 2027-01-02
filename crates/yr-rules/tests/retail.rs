@@ -1101,3 +1101,71 @@ fn retail_airfields_and_pad_aircraft_match_rules_and_art() {
         assert!(a.immune_to_psionics, "{id}");
     }
 }
+
+#[test]
+fn retail_radiation_and_desolator_rules_match_installed_data() {
+    let Some(r) = retail() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let g = &r.globals;
+    assert_eq!(g.rad_duration_multiple, Some(1));
+    assert_eq!(g.rad_application_delay, Some(16));
+    assert_eq!(g.rad_level_max, Some(500));
+    assert_eq!(g.rad_level_delay, Some(90));
+    assert_eq!(g.rad_light_delay, Some(90));
+    assert_eq!(g.rad_level_factor, yr_rules::Decimal::parse("0.2"));
+    assert_eq!(g.rad_light_factor, yr_rules::Decimal::parse("0.1"));
+    assert_eq!(g.rad_tint_factor, yr_rules::Decimal::parse("1.0"));
+    assert_eq!(g.rad_color, Some([0, 255, 0]));
+    assert_eq!(g.rad_site_warhead.as_deref(), Some("RadSite"));
+    assert!(r.rad_site_source_id().is_some());
+
+    let site_wh = r.warheads.get("RadSite").unwrap();
+    assert!(site_wh.radiation);
+    assert!(r.warheads.get("RadBeamWarhead").unwrap().radiation);
+    let erupt_wh = r.warheads.get("RadEruptionWarhead").unwrap();
+    assert!(erupt_wh.radiation);
+    assert_eq!(erupt_wh.cell_spread, yr_rules::Decimal::parse("10"));
+    assert_eq!(erupt_wh.cell_inset, Some(3));
+
+    for (weapon, level) in [
+        ("RadEruptionWeapon", 500),
+        ("NukePayload", 500),
+        ("CRNuke", 500),
+        ("Demobomb", 100),
+    ] {
+        assert_eq!(
+            r.weapons.get(weapon).unwrap().rad_level,
+            Some(level),
+            "{weapon}"
+        );
+    }
+    let erupt = r.weapons.get("RadEruptionWeapon").unwrap();
+    assert!(erupt.area_fire);
+    assert_eq!(erupt.fire_once, Some(false));
+
+    for id in [
+        "DESO", "CMON", "CMIN", "ROBO", "DRON", "HORV", "HARV", "CAOS", "SMON", "SMIN",
+    ] {
+        assert!(r.techno(id).unwrap().immune_to_radiation, "{id}");
+    }
+    assert!(!r.techno("E1").unwrap().immune_to_radiation);
+    assert!(!r.techno("MTNK").unwrap().immune_to_radiation);
+
+    let deso = r.techno("DESO").unwrap();
+    assert_eq!(deso.primary.as_deref(), Some("RadBeamWeapon"));
+    assert_eq!(deso.secondary.as_deref(), Some("RadEruptionWeapon"));
+    assert_eq!(deso.elite_primary.as_deref(), Some("RadBeamWeaponE"));
+    assert_eq!(deso.required_houses, ["Arabs"]);
+    assert_eq!(deso.tech_level, Some(8));
+    assert_eq!(deso.strength, Some(150));
+    assert_eq!(deso.cost, Some(600));
+    assert_eq!(deso.ifv_mode, Some(9));
+    assert!(deso.fearless);
+    assert!(deso.self_healing);
+    assert_eq!(deso.crushable, Some(false));
+    assert!(!deso.immune_to_psionics);
+    assert_eq!(deso.firing_stance, None);
+    assert_eq!(deso.area_stance, Some((15, 1)));
+}

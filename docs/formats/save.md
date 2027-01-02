@@ -1478,3 +1478,35 @@ live or leaping hunter with an active attack target, and rejects
 in `subject_to_walls`, or on a shot targeting a flying unit.
 `SetupMode::wall_shots` and `restart_mode()` keep whether a loaded save had
 wall-blocked shots enabled.
+
+## Radiation and the Desolator (#1853, #1799)
+
+New matches store an optional `radiation` table in `Sim` after the setup
+fingerprint, holding `[Radiation]` parameters
+(`RadDurationMultiple`, `RadApplicationDelay`, `RadLevelMax`,
+`RadLevelDelay`, `RadLightDelay`, `RadLevelFactor`, `RadLightFactor`,
+`RadTintFactor`, `RadColor`, `RadSiteWarhead` verses and synthetic source
+id), `RadLevel` weapon and `DeathWeapon` source maps, `Radiation=yes` warhead
+weapon sources, `ImmuneToRadiation=yes` kinds, `AreaFire` radiation
+`deployers` with their stance and the `radius` and `edge` of their blast,
+`SelfHealing=yes` unit and building kinds and `heal_ticks`, active `sites` in
+sorted `(cell.0, cell.1, spread_leptons)` order (`cell`, `spread_leptons`,
+`level`, `light_level`, `remaining`, `level_timer`, `light_timer`), and
+`next_apply`. A deployed repeating `AreaFire` soldier (`FireOnce=no`) stores
+`area_repeat: true` on its `FiringStance` (omitted when false and hashed
+under `AREARAD1`).
+
+When `radiation` is empty it is omitted from JSON and from the state hash, so
+older saves keep identical bytes, state hashes, setup keys and events, and a
+match restarted from an older save keeps `SetupMode::radiation = false`
+(including keeping Demolition Trucks without radiation). When present,
+`radiation` is hashed under tag `RADSITE1` and cleared in
+`setup_fingerprint_bytes`.
+
+`validate_radiation` rejects `radiation` on legacy-kernel saves, rejects
+`area_repeat` stances without matching deployer rules, rejects invalid
+`[Radiation]` parameters, out-of-range timers or `heal_ticks`, `next_apply`
+above `application_delay` or non-zero with no active sites, more than 256
+active sites, unsorted or duplicate `(cell, spread_leptons)` sites, sites
+with zero or excessive `level`/`remaining` or placed outside the map, and
+radiation weapon or deployer entries without `[Radiation]` parameters.

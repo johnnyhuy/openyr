@@ -1479,14 +1479,19 @@ fn retail_infantry_tab_lists_the_added_types_last() {
             },
         };
         assert_eq!(added, expected_added, "{country:?}");
+        // Roster 10 puts Iraq's Desolator after the dogs of roster 7.
+        let end = listed.len() - usize::from(country == Country::Iraq);
+        if country == Country::Iraq {
+            assert_eq!(listed[end], "DESO", "{country:?}");
+        }
         // The dogs of roster 7 follow everything that came before.
         let dogs: &[&str] = match country.side() {
             Side::Allied => &["ADOG"],
             Side::Soviet => &["DOG"],
             Side::Yuri => &["YADOG", "YDOG"],
         };
-        let end = listed.len() - dogs.len();
-        assert_eq!(listed[end..], *dogs, "{country:?}");
+        let end = end - dogs.len();
+        assert_eq!(listed[end..end + dogs.len()], *dogs, "{country:?}");
         // Roster 6 puts the Crazy Ivan after the Yuri Clone.
         let end = end - usize::from(country.side() == Side::Soviet);
         if country.side() == Side::Soviet {

@@ -6816,10 +6816,13 @@ issue = 1814
 groups = ["combat"]
 
 [[scenario]]
-scope = "Radiation fields left by Demolition Truck Demobomb (RadLevel=100)"
-state = "missing"
-issue = 1814
-groups = ["combat", "rendering"]
+scope = "Installed Demolition Truck leaves RadLevel=100 radiation on suicide and death-weapon explosions in new matches and none in older saves. Original game not compared"
+state = "approximate"
+issue = 1853
+evidence = "docs/formats/rules.md"
+groups = ["combat", "rendering", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_demo_truck_leaves_radiation_in_new_matches_and_not_in_older_saves"
 
 [[scenario]]
 scope = "An ore purifier adds PurifierBonus to each delivery of its owner in new matches"
@@ -8501,3 +8504,176 @@ evidence = "docs/formats/rules.md"
 groups = ["combat", "movement", "save-load"]
 target = "yr-sim --lib"
 test = "crusher_tank_standing_on_flattened_fence_fires_and_is_fired_at"
+
+[[scenario]]
+scope = "Radiation sites follow [Radiation] radius, duration, staircase decay, light delay, application cadence, damage factor and RadLevelMax cap with every-tick save/load. Original game not compared"
+state = "approximate"
+issue = 1853
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "rad_site_parameters_radius_decay_and_cap_with_save_every_tick"
+
+[[scenario]]
+scope = "Overlapping radiation sites stack in shared cells, cap effective damage at RadLevelMax, decay independently and merge cleanly on same-cell same-spread hits. Original game not compared"
+state = "approximate"
+issue = 1853
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "overlapping_sites_stack_cap_and_decay_independently"
+
+[[scenario]]
+scope = "Radiation sites damage soldiers, vehicles and ships while sparing buildings, airborne aircraft, transport passengers, garrison occupants and ImmuneToRadiation types, and grant no kill credit or ranks. Original game not compared"
+state = "approximate"
+issue = 1853
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "who_takes_damage_immunity_kills_and_ranks"
+
+[[scenario]]
+scope = "Radiation damages docked aircraft standing on an airfield pad and frees the pad on death. Original game not compared"
+state = "approximate"
+issue = 1853
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "docked_aircraft_takes_radiation_damage_and_frees_pad_on_death"
+
+[[scenario]]
+scope = "Desolator deploys to pulse repeating AreaFire FireOnce=no radiation until undeployed while FireOnce=yes deployers pulse once and pack up, with every-tick save/load. Original game not compared"
+state = "approximate"
+issue = 1853
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "desolator_deploy_repeat_fire_once_and_undeploy_with_save_every_tick"
+
+[[scenario]]
+scope = "SelfHealing=yes heals field units and buildings regardless of rank without double-healing elites and without healing transport passengers or garrison occupants. Original game not compared"
+state = "approximate"
+issue = 1799
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "self_healing_heals_regardless_of_rank_without_double_healing_elites"
+
+[[scenario]]
+scope = "Demolition Truck suicide, death-weapon and projectile RadLevel create radiation only in new matches while older saves omit the table"
+state = "implemented"
+issue = 1853
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "demo_truck_and_projectile_radiation_only_in_new_matches"
+
+[[scenario]]
+scope = "Radiation snapshot validation rejects corrupted sites, sites out of order, timers, legacy-kernel tables and repeating area stances without their rule"
+state = "implemented"
+issue = 1853
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "radiation_save_validation_rejects_corrupted_states"
+
+[[scenario]]
+scope = "Each pulse of a deployed soldier sets off its warhead in his own cell, hurts neighbours of either side and credits him with kills. Original game not compared"
+state = "approximate"
+issue = 1853
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_pulse_also_sets_off_its_warhead"
+
+[[scenario]]
+scope = "A building with ImmuneToRadiation takes no damage from a Radiation warhead by a direct hit or a blast, and one without the key does"
+state = "approximate"
+issue = 1853
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "an_immune_building_takes_no_radiation_from_shots"
+
+[[scenario]]
+scope = "A damaged building with SelfHealing gains one point each interval up to full health in new matches. Original game not compared"
+state = "approximate"
+issue = 1799
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_building_with_the_key_heals_itself_too"
+
+[[scenario]]
+scope = "Radiation on the ground does not hurt a tank under the Iron Curtain. Original game not compared"
+state = "approximate"
+issue = 1853
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "radiation_does_not_reach_a_tank_under_the_iron_curtain"
+
+[[scenario]]
+scope = "The warhead that radiation sites use is part of the state hash"
+state = "implemented"
+issue = 1853
+groups = ["determinism"]
+target = "yr-sim --lib"
+test = "the_warhead_of_a_site_is_in_the_hash"
+
+[[scenario]]
+scope = "Ten radiation sites among 400 tanks end in the same state on a second run"
+state = "implemented"
+issue = 1853
+groups = ["combat", "determinism"]
+target = "yr-sim --lib"
+test = "ten_sites_among_400_tanks_run_the_same_twice"
+
+[[scenario]]
+scope = "The glow of a ramp cell beside a cliff fills the slope up to its four corners and stays inside them. Original game not compared"
+state = "approximate"
+issue = 1853
+evidence = "docs/formats/rules.md"
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "the_glow_lies_on_the_slope_of_its_cell"
+
+[[scenario]]
+scope = "Ground radiation glow tints terrain in RadColor, inverts on negative RadTintFactor, fades with light_level and respects sight, shroud and sidebar clipping. Original game not compared"
+state = "approximate"
+issue = 1853
+evidence = "docs/formats/rules.md"
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "ground_glows_in_rad_color_fades_and_respects_sight_shroud_and_sidebar"
+
+[[scenario]]
+scope = "Adjacent irradiated terrain cells rasterise cleanly without gaps or double-blended seams"
+state = "implemented"
+issue = 1853
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "adjacent_cells_tile_without_gaps_or_double_blended_seams"
+
+[[scenario]]
+scope = "Restarting a saved match preserves whether radiation rules are enabled"
+state = "implemented"
+issue = 1853
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_the_saved_radiation"
+
+[[scenario]]
+scope = "RadSiteWarhead synthetic source resolves InfDeath=7 melt death selector for human infantry"
+state = "implemented"
+issue = 1853
+groups = ["rendering"]
+target = "yr-render --lib"
+test = "rad_site_warhead_source_resolves_melt_death_for_humans_only"
+
+[[scenario]]
+scope = "Installed Desolator is trained by Iraq in roster 10, fires RadBeamWeapon and elite RadBeamWeaponE, deploys DesoSequence with repeating ground glow, heals on field, resists crushing, is mind-controllable, boards Allied FV mode 9 and plays all voice cues. Original game not compared"
+state = "approximate"
+issue = 1853
+evidence = "docs/formats/rules.md"
+groups = ["combat", "rendering", "audio", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_desolator_is_trained_by_iraq_fires_beam_deploys_radiates_heals_and_boards_ifv"
