@@ -1426,3 +1426,64 @@ fn initial_ammo_is_one_less_than_what_a_new_plane_carries() {
         assert_eq!(ammo(&sim, orca), carried, "InitialAmmo={initial}");
     }
 }
+
+#[test]
+fn a_shell_sent_at_a_parked_plane_that_takes_off_saves_on_every_tick() {
+    let rules = air_rules(
+        "[BuildingTypes]\n2=STONE\n[STONE]\nWall=yes\nStrength=300\nArmor=concrete\n\
+         [Cannon]\nSpeed=10\n[Shell]\nSubjectToWalls=yes\n",
+        "[STONE]\nToOverlay=STONE\nDamageLevels=3\n",
+    );
+    let mut kinds = kinds();
+    let stone = kinds.len() as u16;
+    kinds.push("STONE".into());
+    let mut sim = flat_sim(&rules);
+    sim.configure_walls(&kinds, &rules);
+    sim.configure_wall_shots(&rules);
+    place_airfield(&mut sim, 10, 10, OWNER_PLAYER);
+    let orca = build_aircraft(&mut sim, &rules, ORCA, "ORCA");
+    let tank = sim.spawn_owned(
+        TANK,
+        &UnitSpec {
+            loco: Loco::Track,
+            speed: Fix::ZERO,
+            hp: 300,
+            armor: 4,
+            weapon: WeaponSpec::from_rules(&rules, "Cannon"),
+            role: Role::Combat,
+        },
+        (15, 10),
+        OWNER_ENEMY,
+    );
+    let attack = Command::Attack {
+        id: tank,
+        target: orca,
+    };
+
+    // The wall covers a plane that stands on its dock.
+    for y in 6..=14 {
+        sim.place_map_wall(14, y, stone, 0);
+    }
+    step(&mut sim, &[attack]);
+    for _ in 0..40 {
+        step(&mut sim, &[]);
+    }
+    assert_eq!(plane(&sim, tank).shots, 0);
+
+    for y in 6..=14 {
+        sim.damage_wall_cell((14, y), crate::walls::WallHit::Absolute, 1);
+    }
+    step(&mut sim, &[attack]);
+    while sim.projectiles().is_empty() {
+        assert!(sim.tick() < 300, "the tank never fired");
+        step(&mut sim, &[]);
+    }
+    step(&mut sim, &[to(orca, (28, 10))]);
+    while !plane(&sim, orca).is_airborne() {
+        step(&mut sim, &[]);
+    }
+    assert!(!sim.projectiles().is_empty(), "the shell landed too early");
+    for _ in 0..60 {
+        step(&mut sim, &[]);
+    }
+}

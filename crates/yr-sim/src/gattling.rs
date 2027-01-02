@@ -354,11 +354,16 @@ impl Sim {
         !u.walking_out()
             && (|| {
                 if let Some(pos) = u.attack_ground {
-                    return self.ground_reach(u, pos).map(|(_, near)| near);
+                    let (w, near) = self.ground_reach(u, pos)?;
+                    return Some(near && !self.wall_blocks_aim(u, pos, false, w));
                 }
                 let target = self.target_info(u.attack?)?;
                 let (mode, w) = self.armament(u)?;
-                Some(self.targeting(u, mode, &w)(target.pos, target.class)?.in_range)
+                let reach = self.targeting(u, mode, &w)(target.pos, target.class)?;
+                Some(
+                    reach.in_range
+                        && !self.wall_blocks_aim(u, target.pos, target.class.air, *reach.weapon),
+                )
             })() == Some(true)
     }
 

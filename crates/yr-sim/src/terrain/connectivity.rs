@@ -8,6 +8,17 @@
 
 use super::{Cell, Flattens, Ground, Loco, Mover, Overlay, TerrainGrid};
 use std::cell::{Cell as StdCell, RefCell};
+use std::collections::BTreeMap;
+
+/// Derived cache key for reachable clear-line firing stands around a target.
+type StandKey = (usize, u32, (i32, i32), i32, i32, u8);
+pub(crate) const MAX_CACHED_STANDS: usize = 256;
+
+#[derive(Debug, Default)]
+struct StandCache {
+    clock: u64,
+    entries: BTreeMap<StandKey, (u64, Vec<(u16, u16)>)>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(usize)]
@@ -65,6 +76,8 @@ pub(super) struct TerrainCache {
     present: RefCell<Option<Vec<u64>>>,
     /// Whether any fence and any other wall stands on the map.
     walls: StdCell<Option<(bool, bool)>>,
+    /// Derived reachable firing stands, cleared whenever walls or buildings change.
+    stands: RefCell<StandCache>,
 }
 
 impl Clone for TerrainCache {
@@ -87,6 +100,9 @@ impl TerrainCache {
         self.layers.get_mut().fill(None);
         *self.present.get_mut() = None;
         self.walls.set(None);
+        let stands = self.stands.get_mut();
+        stands.entries.clear();
+        stands.clock = 0;
     }
 
     pub(super) fn copy_present(&self, cells: &[Cell], out: &mut [u64]) {
@@ -111,6 +127,9 @@ impl TerrainCache {
         layers[Layer::ShipBuildings as usize] = None;
         layers[Layer::FenceBuildings as usize] = None;
         layers[Layer::WallBuildings as usize] = None;
+        let stands = self.stands.get_mut();
+        stands.entries.clear();
+        stands.clock = 0;
     }
 
     pub(super) fn invalidate_resource_only(&mut self) {
@@ -334,5 +353,57 @@ impl TerrainGrid {
             }
         }
         false
+    }
+
+    /// Look up or compute the reachable clear-line firing stands for a shooter
+    /// in `start`'s connected component, without allocating on cache hits.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn pick_cached_stand<R>(
+        &self,
+        mover: impl Into<Mover>,
+        start: (u16, u16),
+        target: (i32, i32),
+        min_range: i32,
+        max_range: i32,
+        wall_tag: u8,
+        compute: impl FnOnce(&[u32], u32) -> Vec<(u16, u16)>,
+        pick: impl FnOnce(&[(u16, u16)]) -> R,
+    ) -> Option<R> {
+        let mover = mover.into();
+        let start_idx = self.local_index(start.0, start.1)?;
+        let slot = self.layer_for(mover, false) as usize;
+        let mut layers = self.cache.layers.borrow_mut();
+        let labels = layers[slot].get_or_insert_with(|| self.build_labels(mover, false));
+        let start_label = labels[start_idx];
+        if start_label == 0 {
+            return None;
+        }
+        let key = (slot, start_label, target, min_range, max_range, wall_tag);
+        let mut stands = self.cache.stands.borrow_mut();
+        stands.clock = stands.clock.wrapping_add(1);
+        let tick = stands.clock;
+        if let Some((used, cached)) = stands.entries.get_mut(&key) {
+            *used = tick;
+            return Some(pick(cached));
+        }
+        let computed = compute(labels, start_label);
+        let result = pick(&computed);
+        if stands.entries.len() >= MAX_CACHED_STANDS {
+            if let Some(evict) = stands
+                .entries
+                .iter()
+                .min_by_key(|(_, (used, _))| *used)
+                .map(|(k, _)| *k)
+            {
+                stands.entries.remove(&evict);
+            }
+        }
+        stands.entries.insert(key, (tick, computed));
+        Some(result)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn cached_stand_count(&self) -> usize {
+        self.cache.stands.borrow().entries.len()
     }
 }

@@ -325,9 +325,9 @@ impl Sim {
         })
     }
 
-    fn candidates(&self, from: (Fix, Fix), range: Fix, house: u8) -> Vec<Candidate> {
+    fn candidates(&self, from: (Fix, Fix), weapon: WeaponSpec, house: u8) -> Vec<Candidate> {
         let centre_cell = (from.0.to_int_floor(), from.1.to_int_floor());
-        let radius = i64::from(range.raw());
+        let radius = i64::from(weapon.range.raw());
         let within = |pos: (Fix, Fix)| {
             let dx = i128::from(i64::from(pos.0.raw()) - i64::from(from.0.raw()));
             let dy = i128::from(i64::from(pos.1.raw()) - i64::from(from.1.raw()));
@@ -340,7 +340,7 @@ impl Sim {
                 continue;
             }
             let pos = (u.x, u.y);
-            if !within(pos) {
+            if !within(pos) || self.wall_blocks_from(from, pos, weapon) {
                 continue;
             }
             let cell = (pos.0.to_int_floor(), pos.1.to_int_floor());
@@ -363,7 +363,7 @@ impl Sim {
                 continue;
             }
             let pos = nearest_cell(b, from);
-            if !within(pos) {
+            if !within(pos) || self.wall_blocks_from(from, pos, weapon) {
                 continue;
             }
             let cell = (pos.0.to_int_floor(), pos.1.to_int_floor());
@@ -426,7 +426,7 @@ impl Sim {
             };
             let targeted_ok = weapon.range > Fix::from_int(1);
             let found = if targeted_ok {
-                self.candidates(volley.from, weapon.range, house)
+                self.candidates(volley.from, weapon, house)
             } else {
                 Vec::new()
             };

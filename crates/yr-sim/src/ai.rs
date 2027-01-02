@@ -484,7 +484,11 @@ impl SkirmishAi {
                         && reach.is_none_or(|check| {
                             check(*pos, *class).is_some_and(|r| {
                                 let afloat = !r.in_range && sim.ground_unit(*target).is_some();
-                                !r.too_close && !(afloat && sim.out_of_depth(u, *pos, *class))
+                                let wall_ok = !sim.wall_blocks_aim(u, *pos, class.air, *r.weapon)
+                                    || sim.has_firing_stand(u, *pos, r.min_range, *r.weapon);
+                                !r.too_close
+                                    && wall_ok
+                                    && !(afloat && sim.out_of_depth(u, *pos, *class))
                             })
                         })
                         && sim.weapon_accepts(u, *target, false)
@@ -1526,15 +1530,21 @@ pub(crate) fn attack_quarry(
             .target_rules
             .get(shooter.kind)
             .is_some()
-            || !sim.naval.empty())
+            || !sim.naval.empty()
+            || sim.walls_stop_shots())
         .then(|| sim.armament(shooter))
         .flatten();
         let reach = armament
             .as_ref()
             .map(|(mode, w)| sim.targeting(shooter, *mode, w));
         let Some(target) = nearest_quarry(sim, origin, argument, defense_kinds, &is_rival, |q| {
-            reach.is_none_or(|check| check(q.aim, q.class).is_some_and(|r| !r.too_close))
-                && sim.weapon_accepts(shooter, q.id, false)
+            reach.is_none_or(|check| {
+                check(q.aim, q.class).is_some_and(|r| {
+                    !r.too_close
+                        && (!sim.wall_blocks_aim(shooter, q.aim, q.class.air, *r.weapon)
+                            || sim.has_firing_stand(shooter, q.aim, r.min_range, *r.weapon))
+                })
+            }) && sim.weapon_accepts(shooter, q.id, false)
         }) else {
             continue;
         };

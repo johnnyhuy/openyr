@@ -1258,8 +1258,16 @@ Johnny on 2026-10-31.
       `Wood=` / `WallAbsoluteDestroyer=` damage stages, 200 damage to the
       walls beside one that loses a stage, damaged walls that can be built
       over, passable breaches and mid-drive rerouting, while leaving older
-      saves unchanged. Walls that stop shots (#1888), gates, computer wall
-      building and original-game comparisons remain open.
+      saves unchanged. Gates, computer wall building (#1889) and original-game
+      comparisons remain open.
+- [x] Let walls stop shots with `SubjectToWalls=yes` (#1888). Read the flag for
+      ordinary, elite, IFV, gattling, garrison and defence weapons; block shots
+      that cannot hurt the wall with a symmetric fixed-point cell traversal and
+      cached reachable firing stands; let `Wall=yes` moving shells hit the
+      first wall on their way and instant invisible shots pass it; handle
+      dynamic walls mid-flight, dog and Terror Drone leaps, force-fire and air
+      units while leaving older saves unchanged. `SubjectToCliffs`,
+      `SubjectToElevation`, `Level` and original-game comparisons remain open.
 - [ ] Drop crates (#1860).
 - [ ] Offer Easy, Medium and Brutal computer opponents (#1861).
 - [ ] Plan several orders and start them together (#1862).

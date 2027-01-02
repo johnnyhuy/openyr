@@ -118,17 +118,23 @@ impl Overpower {
 /// still on its way out of a barracks fires nothing and does not count. The
 /// charge lasts only while they hold that order in reach, so a trooper
 /// who stops, dies or walks away stops counting on the next tick.
-pub(crate) fn donors(units: &[Unit], table: &Overpower, coil: &Building) -> u32 {
-    units
+pub(crate) fn donors(sim: &Sim, coil: &Building) -> u32 {
+    sim.units
         .iter()
         .filter(|u| {
             u.hp > 0
                 && !u.walking_out()
                 && u.owner == coil.owner
                 && u.attack == Some(coil.id)
-                && table.assault(u.kind).is_some_and(|w| {
+                && sim.overpower.assault(u.kind).is_some_and(|w| {
                     let (dx, dy) = edge_distance(u, coil);
                     crate::weapon_reaches(dx, dy, w.range, false)
+                        && !sim.wall_blocks_aim(
+                            u,
+                            crate::blast::nearest_cell(coil, (u.x, u.y)),
+                            false,
+                            w,
+                        )
                 })
         })
         .count() as u32
@@ -146,20 +152,19 @@ pub(crate) struct Supply {
 /// charges a powered coil, two keep an unpowered coil working with its
 /// ordinary bolt, and three charge it even without power.
 pub(crate) fn effective(
-    units: &[Unit],
-    table: &Overpower,
+    sim: &Sim,
     coil: &Building,
     primary: WeaponSpec,
     grid_online: bool,
 ) -> Supply {
-    let Some(op) = table.charged(coil.kind) else {
+    let Some(op) = sim.overpower.charged(coil.kind) else {
         return Supply {
             weapon: primary,
             online: grid_online,
             charged: false,
         };
     };
-    let n = donors(units, table, coil);
+    let n = donors(sim, coil);
     let online = grid_online || n >= ONLINE_DONORS;
     let charged = (grid_online && n >= 1) || n >= CHARGED_DONORS_OFFLINE;
     Supply {
@@ -210,7 +215,9 @@ impl Sim {
             return None;
         }
         let (dx, dy) = edge_distance(u, b);
-        crate::weapon_reaches(dx, dy, weapon.range, false).then_some(weapon)
+        let clear =
+            !self.wall_blocks_aim(u, crate::blast::nearest_cell(b, (u.x, u.y)), false, weapon);
+        (crate::weapon_reaches(dx, dy, weapon.range, false) && clear).then_some(weapon)
     }
 
     /// Whether this unit is ordered at its own coil, in reach or not.

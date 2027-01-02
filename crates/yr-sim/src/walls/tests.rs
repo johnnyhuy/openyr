@@ -8,6 +8,7 @@ use crate::{
 use yr_formats::IniFile;
 use yr_rules::{Armor, Rules};
 
+mod blocked;
 mod crushed;
 mod damage;
 mod shots;

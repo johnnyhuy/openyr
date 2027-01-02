@@ -1059,6 +1059,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             vision: false,
             demolitions: false,
             walls: false,
+            wall_shots: false,
             force_shield: true,
             powers: Some(true),
             walk_out: true,

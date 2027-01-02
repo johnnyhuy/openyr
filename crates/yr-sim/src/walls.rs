@@ -15,6 +15,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use yr_rules::{Armor, Decimal, Rules, TechnoKind};
 
+mod shots;
+#[cfg(test)]
+pub(crate) use shots::{visit_line_cells, STAND_SEARCHES};
+
 pub(crate) const MAX_WALL_GUARD_RANGE: i64 = 64;
 pub(crate) const MAX_WALL_DAMAGE_LEVELS: i64 = 8;
 /// What a wall passes on to each neighbour when it loses a damage level.
@@ -173,6 +177,12 @@ pub(crate) struct Walls {
     /// Vehicles that drive through walls.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) crushers: BTreeMap<u16, Flattens>,
+    /// Weapons whose projectile sets `SubjectToWalls=yes`. Absent in older saves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) subject_to_walls: Option<BTreeSet<u64>>,
+    /// Leaping hunters holding an explicit attack order. Absent when empty.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) ordered_hunters: BTreeSet<u32>,
     #[serde(
         default,
         skip_serializing_if = "BTreeMap::is_empty",
@@ -197,6 +207,8 @@ impl Walls {
             && self.elite_crashes.is_empty()
             && self.bomb.is_none()
             && self.crushers.is_empty()
+            && self.subject_to_walls.is_none()
+            && self.ordered_hunters.is_empty()
             && self.cells.is_empty()
     }
 
@@ -263,6 +275,20 @@ impl Walls {
             h.write_u64(y.into());
             h.write_u64(cell.kind.into());
             h.write_i64(cell.hp);
+        }
+        if let Some(weapons) = &self.subject_to_walls {
+            h.write_u64(u64::from_be_bytes(*b"WALLSHOT"));
+            h.write_u64(weapons.len() as u64);
+            for &source in weapons {
+                h.write_u64(source);
+            }
+        }
+        if !self.ordered_hunters.is_empty() {
+            h.write_u64(u64::from_be_bytes(*b"WALLHUNT"));
+            h.write_u64(self.ordered_hunters.len() as u64);
+            for &id in &self.ordered_hunters {
+                h.write_u64(id.into());
+            }
         }
     }
 }
@@ -437,6 +463,8 @@ impl Sim {
             elite_crashes,
             bomb,
             crushers,
+            subject_to_walls: None,
+            ordered_hunters: BTreeSet::new(),
             cells: BTreeMap::new(),
             flattened: Vec::new(),
         };
@@ -885,6 +913,15 @@ impl Sim {
             w.crushers.values().all(|&f| f > Flattens::Nothing),
             "crusher that flattens nothing",
         )?;
+        if !w.ordered_hunters.is_empty() {
+            require(
+                self.walls_stop_shots()
+                    && w.ordered_hunters
+                        .iter()
+                        .all(|&id| self.is_ordered_hunter_live(id)),
+                "invalid ordered hunter",
+            )?;
+        }
         if !w.cells.is_empty() {
             let grid = self
                 .terrain

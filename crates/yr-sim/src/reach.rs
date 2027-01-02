@@ -123,6 +123,7 @@ pub(crate) struct Reach<'a> {
     pub mode: Option<u8>,
     pub weapon: &'a WeaponSpec,
     pub secondary: bool,
+    pub min_range: i32,
     pub too_close: bool,
     pub in_range: bool,
 }
@@ -179,6 +180,15 @@ impl Sim {
     }
 
     pub(crate) fn ground_reach(&self, u: &Unit, pos: (Fix, Fix)) -> Option<(WeaponSpec, bool)> {
+        self.ground_reach_limits(u, pos)
+            .map(|(w, _, in_range)| (w, in_range))
+    }
+
+    pub(crate) fn ground_reach_limits(
+        &self,
+        u: &Unit,
+        pos: (Fix, Fix),
+    ) -> Option<(WeaponSpec, i32, bool)> {
         if (self.suicides.empty() && !self.ground_fire)
             || u.hp <= 0
             || self.is_repair_carrier(u.id)
@@ -198,8 +208,9 @@ impl Sim {
                 // A plane flies over the point it fires at.
                 && (u.is_airborne() || pos != (u.x, u.y))
                 && reach.weapon.hurts());
-        (permitted && !reach.too_close && (u.stance.is_none() || reach.in_range))
-            .then_some((*reach.weapon, reach.in_range))
+        let clear = u.stance.is_none() || !self.wall_blocks_aim(u, pos, false, *reach.weapon);
+        (permitted && !reach.too_close && (u.stance.is_none() || (reach.in_range && clear)))
+            .then_some((*reach.weapon, reach.min_range, reach.in_range))
     }
 
     /// Resolve the range-only second weapon of dogs and drones for attack-move.
@@ -256,6 +267,7 @@ impl Sim {
         self.targeting(u, mode, &w)(target.pos, target.class).is_some_and(|reach| {
             let delta = (target.pos.0 - u.x, target.pos.1 - u.y);
             self.in_attack_move_range(u, &reach, delta)
+                && !self.wall_blocks_aim(u, target.pos, target.class.air, *reach.weapon)
         })
     }
 
@@ -315,6 +327,7 @@ impl Sim {
                 mode,
                 weapon,
                 secondary,
+                min_range: minimum,
                 too_close,
                 in_range: !too_close && weapon_reaches(dx, dy, weapon.range, self.rng.is_legacy()),
             })
@@ -350,8 +363,10 @@ impl Sim {
             || !self.weapon_accepts(u, id, true)
         {
             let u = &mut self.units[index];
+            let uid = u.id;
             u.abandon_target();
             u.drive_turn = None;
+            self.walls.ordered_hunters.remove(&uid);
         }
     }
 }

@@ -13,7 +13,7 @@ mod connectivity;
 mod land;
 
 #[cfg(test)]
-pub(crate) use connectivity::RELABELS;
+pub(crate) use connectivity::{MAX_CACHED_STANDS, RELABELS};
 
 use crate::Fix;
 

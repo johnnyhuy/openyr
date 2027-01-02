@@ -710,6 +710,8 @@ pub struct ProjectileType {
     pub flak_scatter: Option<bool>,
     pub anti_air: Option<bool>,
     pub anti_ground: Option<bool>,
+    /// `SubjectToWalls=`: whether wall overlays block or intercept this projectile.
+    pub subject_to_walls: Option<bool>,
     pub image: Option<String>,
     /// `ShrapnelWeapon=`: weapon fired from the point of impact (#1804).
     pub shrapnel_weapon: Option<String>,
@@ -1843,6 +1845,7 @@ fn load_projectile(rules: &IniFile, id: &str) -> ProjectileType {
         flak_scatter: flag("FlakScatter"),
         anti_air: flag("AA"),
         anti_ground: flag("AG"),
+        subject_to_walls: flag("SubjectToWalls"),
         image: reference(sec, "Image"),
         shrapnel_weapon: reference(sec, "ShrapnelWeapon"),
         shrapnel_count: int(sec, "ShrapnelCount"),
@@ -3322,5 +3325,32 @@ BuildLimit=99999999999999999999999999
             (sa.wall, sa.wood, sa.wall_absolute_destroyer),
             (None, None, None)
         );
+    }
+
+    #[test]
+    fn subject_to_walls_parses_as_written() {
+        let rules = Rules::load(
+            &IniFile::parse(
+                "[VehicleTypes]\n0=A\n1=B\n2=C\n\
+                 [A]\nPrimary=W1\n[B]\nPrimary=W2\n[C]\nPrimary=W3\n\
+                 [W1]\nProjectile=P1\nWarhead=WH\n\
+                 [W2]\nProjectile=P2\nWarhead=WH\n\
+                 [W3]\nProjectile=P3\nWarhead=WH\n\
+                 [P1]\nInviso=yes\nSubjectToWalls=yes\n\
+                 [P2]\nInviso=no\nSubjectToWalls=no\n\
+                 [P3]\nInviso=yes\n\
+                 [WH]\n",
+            ),
+            &IniFile::parse(""),
+        );
+        assert_eq!(
+            rules.projectiles.get("P1").unwrap().subject_to_walls,
+            Some(true)
+        );
+        assert_eq!(
+            rules.projectiles.get("P2").unwrap().subject_to_walls,
+            Some(false)
+        );
+        assert_eq!(rules.projectiles.get("P3").unwrap().subject_to_walls, None);
     }
 }

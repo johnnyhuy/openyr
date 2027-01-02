@@ -942,6 +942,7 @@ pub struct SetupMode {
     vision: bool,
     demolitions: bool,
     walls: bool,
+    wall_shots: bool,
     force_shield: bool,
     powers: Option<bool>,
     walk_out: bool,
@@ -988,6 +989,7 @@ impl From<MatchRules> for SetupMode {
             vision: true,
             demolitions: true,
             walls: true,
+            wall_shots: true,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -1094,6 +1096,7 @@ pub(crate) fn load_with_setup(
         vision: mode.vision,
         demolitions: mode.demolitions,
         walls: mode.walls,
+        wall_shots: mode.wall_shots,
         force_shield: mode.force_shield,
         powers: mode.powers,
         walk_out: mode.walk_out,
@@ -1322,6 +1325,7 @@ pub fn setup(
             vision: true,
             demolitions: true,
             walls: true,
+            wall_shots: true,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -1449,6 +1453,7 @@ struct MatchSetup<'a> {
     vision: bool,
     demolitions: bool,
     walls: bool,
+    wall_shots: bool,
     force_shield: bool,
     powers: Option<bool>,
     walk_out: bool,
@@ -1507,6 +1512,7 @@ fn setup_profile(
         vision,
         demolitions,
         walls,
+        wall_shots,
         force_shield,
         powers,
         walk_out,
@@ -2057,6 +2063,9 @@ fn setup_profile(
         // Older matches had no buildable or destructible wall overlay table.
         if walls {
             sim.configure_walls(&kinds, rules);
+            if wall_shots {
+                sim.configure_wall_shots(rules);
+            }
             for ((x, y), name, data) in map_walls.drain(..) {
                 let kind = kinds.iter().position(|k| k.eq_ignore_ascii_case(&name));
                 if let Some(kind) = kind.and_then(|i| u16::try_from(i).ok()) {
@@ -3363,6 +3372,7 @@ impl Session {
                 mind_control: self.sim.controls_minds(),
                 vision: self.sim.has_vision(),
                 demolitions: self.sim.has_demolitions(),
+                wall_shots: self.sim.walls_stop_shots(),
                 force_shield: self.sim.force_shield_enabled(),
                 powers: self.sim.power_profile(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
@@ -5125,6 +5135,43 @@ pub(crate) mod save_tests {
             assert_eq!(restored.restart_mode().tesla_charge, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_wall_shots() {
+        assert!(SetupMode::from(MatchRules::Current).wall_shots);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[BuildingTypes]\n0=GAWALL\n[InfantryTypes]\n0=GI\n\
+                 [GAWALL]\nWall=yes\nStrength=300\nArmor=concrete\n\
+                 [GI]\nPrimary=M60\n[M60]\nDamage=15\nROF=10\nRange=4\nSpeed=100\nProjectile=InvisoLow\nWarhead=SA\n\
+                 [InvisoLow]\nInviso=yes\nSubjectToWalls=yes\n\
+                 [SA]\nBullets=yes\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n",
+            ),
+            &yr_formats::IniFile::parse("[GAWALL]\nToOverlay=GAWALL\nDamageLevels=3\n"),
+        );
+        let mut session = fresh("GI", 200, None);
+        session.kinds = vec!["GAWALL".into(), "GI".into()];
+        session.sim.set_field_timing(vec![5, 0]);
+        session.sim.enable_yard_turns([]);
+        session.sim.configure_walls(&session.kinds, &rules);
+        for current in [false, true] {
+            if current {
+                session.sim.configure_wall_shots(&rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            restored.kinds = session.kinds.clone();
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.walls_stop_shots(), current);
+            assert_eq!(restored.restart_mode().wall_shots, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+        // Older match rules without yard turns restart outside MatchRules::Current,
+        // where setup_profile never configures walls or wall shots.
+        let older = fresh("GI", 200, None);
+        assert!(!older.sim.walls_stop_shots());
+        assert!(older.restart_mode().rules != MatchRules::Current);
     }
 
     #[test]

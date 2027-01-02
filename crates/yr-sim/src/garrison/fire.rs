@@ -324,7 +324,8 @@ impl Sim {
             }
             let distance = dx * dx + dy * dy;
             ((minimum.pow(2)..=i64::from(w.range.raw()).pow(2)).contains(&distance)
-                && permits(id, air))
+                && permits(id, air)
+                && (air || !self.wall_blocks_from(b.centre(), (x, y), *w)))
             .then_some((distance, id, armor))
         };
         if let Some(id) = order {
@@ -382,6 +383,7 @@ impl Sim {
             dx <= range
                 && dy <= range
                 && (minimum.pow(2)..=range.pow(2)).contains(&(dx * dx + dy * dy))
+                && (u.is_airborne() || !self.wall_blocks_from(b.centre(), (u.x, u.y), *w))
         })
     }
 
@@ -450,6 +452,8 @@ impl Sim {
                     slot: slot as u8,
                     target,
                 });
+                let target_air = self.ground_unit(target).is_some_and(|t| t.is_airborne());
+                let stops_at_walls = !target_air && self.weapon_subject_to_walls(w.source);
                 shots.fire(
                     (u.id, u.owner),
                     b.centre(),
@@ -457,6 +461,7 @@ impl Sim {
                     crate::ShotTarget::Object(target, armor),
                     None,
                     blast,
+                    stops_at_walls,
                 );
                 fired.push((host, slot));
                 v.next = ((slot + 1) % group.len()) as u8;

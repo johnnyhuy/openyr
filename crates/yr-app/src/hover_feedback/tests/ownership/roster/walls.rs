@@ -421,3 +421,176 @@ fn authored_wall_interaction_refuses_sell_repair_and_allows_force_fire() {
         }]
     );
 }
+
+#[test]
+fn retail_infantry_and_tank_shots_obey_walls() {
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let root = dir.to_str().unwrap();
+    let mut s = start(root, Country::America);
+    assert!(s.sim.walls_stop_shots());
+    let wall_slot = slot(&s, "GAWALL");
+    own(&mut s, "GAPILE");
+
+    let capture = crate::menu_flow::Scratch::new();
+    let mut audio = AudioScene::capture(root, MAP, &s, capture.0.to_str().unwrap()).unwrap();
+    let mut bank = SpriteBank::open(root, MAP).unwrap();
+    let mut effects = EffectScene::default();
+
+    // Find a clear 5x5 patch near the player's yard where we can place a short wall
+    // with unobstructed flanking room around it.
+    let yard = s
+        .sim
+        .buildings()
+        .iter()
+        .find(|b| b.owner == OWNER_PLAYER && b.role == Role::ConstructionYard)
+        .expect("player yard");
+    let (yx, yy) = yard.cell;
+    let mut patch = None;
+    'search: for y in yy.saturating_sub(8)..=yy.saturating_add(10) {
+        for x in yx.saturating_sub(8)..=yx.saturating_add(10) {
+            let clear = (0..5u16).all(|dy| {
+                (0..5u16).all(|dx| {
+                    let c = (x + dx, y + dy);
+                    s.sim.terrain().unwrap().passable(Loco::Track, c.0, c.1)
+                        && s.sight().cell(i32::from(c.0), i32::from(c.1))
+                        && !s.sim.units().iter().any(|u| {
+                            (u.x.to_int_floor(), u.y.to_int_floor())
+                                == (i32::from(c.0), i32::from(c.1))
+                        })
+                })
+            });
+            let wall_ok = (1..=3u16).all(|dy| s.can_place(wall_slot, (x + 2, y + dy)));
+            if clear && wall_ok {
+                patch = Some((x, y));
+                break 'search;
+            }
+        }
+    }
+    let (px, py) = patch.expect("clear 5x5 patch near yard");
+    let wall_kind = s.kinds.iter().position(|k| k == "GAWALL").unwrap() as u16;
+    for dy in 1..=3u16 {
+        s.sim.place_map_wall(px + 2, py + dy, wall_kind, 0);
+    }
+
+    // Spawn an enemy GI on the far side of the wall (unarmed so it stands still).
+    let gi_kind = s.kinds.iter().position(|k| k == "E1").unwrap() as u16;
+    let enemy = s.sim.next_id_peek();
+    s.step(&[
+        Command::Spawn {
+            kind: gi_kind,
+            x: Fix::from_int(i32::from(px + 4)) + Fix::from_raw(128),
+            y: Fix::from_int(i32::from(py + 2)) + Fix::from_raw(128),
+            loco: Loco::Foot,
+            speed: Fix::ZERO,
+            hp: 400,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: enemy,
+            owner: yr_sim::OWNER_ENEMY,
+        },
+    ]);
+
+    // 1. Allied GI (M60 -> InvisibleLow, SubjectToWalls=yes, Wall=no) behind GAWALL:
+    // idle auto-acquire leaves the walled enemy alone; explicit Attack moves around the wall.
+    let gi = spawn_armed(&mut s, root, "E1", "M60", (px, py + 2), Loco::Foot);
+    for _ in 0..20 {
+        s.step(&[]);
+        let ev = s.sim.drain_events();
+        audio.update(&s, &ev);
+        effects.update(&s, &ev, &mut bank);
+    }
+    assert_eq!(
+        s.sim.units().iter().find(|u| u.id == gi).unwrap().shots,
+        0,
+        "idle GI must not fire through GAWALL"
+    );
+    assert_eq!(
+        s.sim.units().iter().find(|u| u.id == enemy).unwrap().hp,
+        400
+    );
+
+    s.step(&[Command::Attack {
+        id: gi,
+        target: enemy,
+    }]);
+    let mut gi_fired = false;
+    for _ in 0..250 {
+        s.step(&[]);
+        let ev = s.sim.drain_events();
+        audio.update(&s, &ev);
+        effects.update(&s, &ev, &mut bank);
+        if s.sim.units().iter().find(|u| u.id == gi).unwrap().shots > 0 {
+            gi_fired = true;
+            break;
+        }
+    }
+    assert!(gi_fired, "GI should flank GAWALL and shoot the enemy");
+    assert!(
+        s.sim.units().iter().find(|u| u.id == enemy).unwrap().hp < 400,
+        "enemy should take damage once GI clears GAWALL"
+    );
+    s.step(&[Command::Destroy { id: gi }]);
+
+    // 2. Allied Grizzly (105mm -> Cannon, SubjectToWalls=yes, Wall=yes) behind GAWALL:
+    // aims over GAWALL, shell hits GAWALL first with impact effect/audio and breaks it
+    // before hitting the enemy behind it.
+    let hp_before_tank = s.sim.units().iter().find(|u| u.id == enemy).unwrap().hp;
+    let tank = spawn_armed(&mut s, root, "MTNK", "105mm", (px, py + 2), Loco::Track);
+    s.step(&[Command::Attack {
+        id: tank,
+        target: enemy,
+    }]);
+    let wall_cell = (px + 2, py + 2);
+    let mut hit_wall = false;
+    let mut saved_mid_flight = false;
+    for _ in 0..200 {
+        if !saved_mid_flight && !s.sim.projectiles().is_empty() {
+            resume(root, Country::America, &mut s);
+            saved_mid_flight = true;
+        }
+        s.step(&[]);
+        let ev = s.sim.drain_events();
+        audio.update(&s, &ev);
+        effects.update(&s, &ev, &mut bank);
+        if s.sim.wall_at(wall_cell).is_some_and(|w| w.hp < 900) {
+            hit_wall = true;
+            break;
+        }
+    }
+    assert!(saved_mid_flight, "Grizzly shell should be saved mid-flight");
+    assert!(hit_wall, "Grizzly 105mm shell must hit GAWALL first");
+    assert_eq!(
+        s.sim.units().iter().find(|u| u.id == enemy).unwrap().hp,
+        hp_before_tank,
+        "enemy behind GAWALL must not be hurt by first intercepted shell"
+    );
+
+    // Keep firing until GAWALL breaks and a subsequent shell hits the enemy.
+    let mut broke_and_hit = false;
+    for _ in 0..2000 {
+        s.step(&[]);
+        let ev = s.sim.drain_events();
+        audio.update(&s, &ev);
+        effects.update(&s, &ev, &mut bank);
+        if s.sim.wall_at(wall_cell).is_none()
+            && s.sim.units().iter().find(|u| u.id == enemy).unwrap().hp < hp_before_tank
+        {
+            broke_and_hit = true;
+            break;
+        }
+    }
+    assert!(
+        broke_and_hit,
+        "Grizzly must break GAWALL and then hit enemy behind it"
+    );
+    audio.finish().unwrap();
+    let log = std::fs::read_to_string(capture.0.join("audio-cues.tsv")).unwrap();
+    assert!(
+        log.contains("\tBuildingGenericDie\t"),
+        "missing wall destruction cue:\n{log}"
+    );
+}
