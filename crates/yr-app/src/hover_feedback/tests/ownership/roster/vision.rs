@@ -548,7 +548,7 @@ fn selected_building_ranges_project_the_rules_and_leave_picking_unchanged() {
         let bytes = snapshot::encode(app.session.as_ref().unwrap()).unwrap();
         app.selected.insert(id);
         let selected = draw(&app);
-        if let Some(dir) = std::env::var_os("OPENYR_RANGE_PROOF") {
+        if let Some(dir) = std::env::var_os("OPENYR_RADIAL_INDICATOR_PROOF") {
             let png = yr_render::png::encode_rgba(SIZE.0, SIZE.1, &selected);
             std::fs::write(
                 std::path::PathBuf::from(dir).join(format!("{name}.png")),
