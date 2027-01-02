@@ -299,7 +299,7 @@ impl Sim {
             Block::Vehicles => {
                 if self
                     .ground_unit(target)
-                    .is_some_and(|u| matches!(u.loco, Loco::Track | Loco::Ship))
+                    .is_some_and(|u| matches!(u.loco, Loco::Track | Loco::Ship | Loco::Hover))
                 {
                     return false;
                 }

@@ -1608,3 +1608,30 @@ The table also lets its docks take a rally point, which is the building's
 load.
 
 Restart keeps whether the loaded save had the table.
+
+## Hover movement and powered units (#1857)
+
+New matches add four tables. Older saves have none of them and keep their
+bytes, hashes, setup key and behaviour. The setup fingerprint clears
+them all.
+
+- `terrain.hover` has the `Hover=` rate of the clear, rough, road, water,
+  beach, ore and rock land types, hashed under `HOVRLAND`. Each rate is
+  between 0 and 1.
+- `hover` has `HoverBoost`, the ticks of `HoverAcceleration` and `HoverBrake`,
+  and the vehicle kinds with `Accelerates=no`, hashed under `HOVER001`. A
+  moving hovercraft also has `hover_motion` with its pace in 1/256 and its last
+  heading, hashed under `HOVRMOVE`. A standing one has none.
+- `docks.hovercraft` has the hovercraft that a shipyard takes, and whether a
+  Service Depot takes them too, hashed under `DEPOTHOV`.
+- `powered` has the vehicle kinds with `PoweredUnit=yes` (`units`), the
+  buildings with `PowersUnit=` and whether low power stops them (`centres`),
+  and the vehicles that stand still (`off`, left out when empty), hashed under
+  `PWRUNT01`.
+
+A save does not load when a rate, a boost or a tick count is out of range, a
+unit other than a hovercraft has `hover_motion`, its pace is above the boost, a
+centre powers a kind that needs none, or a stopped vehicle is missing, dead,
+over water or still has an order.
+
+Restart keeps whether the loaded save had these tables.

@@ -119,7 +119,7 @@ impl Rock {
     }
 
     pub(super) fn visible(self, sight: Sight<'_>) -> bool {
-        matches!(sight.contact(self.id), Some(Contact::Unit(u)) if u.loco == Loco::Track)
+        matches!(sight.contact(self.id), Some(Contact::Unit(u)) if matches!(u.loco, Loco::Track | Loco::Hover))
     }
 
     pub(super) fn restore(self, sources: &Sources, sight: Sight<'_>) -> Result<bool, String> {
@@ -136,7 +136,7 @@ impl Rock {
         }
         Ok(tick - self.born < SETTLE
             && sources.rockers.contains_key(&self.weapon)
-            && matches!(sight.contact(self.id), Some(Contact::Unit(u)) if u.loco==Loco::Track && sources.weights.contains_key(&u.kind)))
+            && matches!(sight.contact(self.id), Some(Contact::Unit(u)) if matches!(u.loco, Loco::Track | Loco::Hover) && sources.weights.contains_key(&u.kind)))
     }
 }
 
@@ -215,7 +215,7 @@ impl Particles {
                 _ => sight.target_position(shooter),
             });
             for u in sight.sim.units() {
-                if u.loco != Loco::Track || u.hp <= 0 {
+                if !matches!(u.loco, Loco::Track | Loco::Hover) || u.hp <= 0 {
                     continue;
                 }
                 let Some(&weight) = sources.weights.get(&u.kind) else {

@@ -96,6 +96,9 @@ impl Sim {
     pub(crate) fn aim_vehicles(&mut self, before: &[(u32, u8)]) {
         for i in 0..self.units.len() {
             let u = &self.units[i];
+            if self.is_deactivated(u.id) {
+                continue;
+            }
             let Some(step) = self.vehicle_gun_step(u) else {
                 continue;
             };

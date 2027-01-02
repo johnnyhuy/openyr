@@ -288,7 +288,8 @@ impl Sim {
     /// Whether the weapon of this unit may be aimed at that target. Only
     /// mind controllers, bombers, Engineers and hunters are particular.
     pub(crate) fn weapon_accepts(&self, u: &Unit, target: u32, ordered: bool) -> bool {
-        !self.hidden_from(u.owner, u.kind, target)
+        !self.is_deactivated(u.id)
+            && !self.hidden_from(u.owner, u.kind, target)
             && self.parasite_accepts(u, target)
             && self.bunker_accepts(u, target)
             && (!self.takes_minds(u) || self.can_control(u.id, target, ordered))

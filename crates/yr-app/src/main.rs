@@ -1714,9 +1714,10 @@ impl App {
                 let (facing, turret) = session.animations.drawn_headings(u);
                 let falling = u.is_falling();
                 let altitude = u.altitude();
+                let draw_lift = session.drawn_altitude(u);
                 let (ax, ay) = sprite_anchor(fx, fy);
-                let (body_ax, body_ay) = if altitude > 0 {
-                    let (x, y) = yr_app::interaction::air_point(map, grid, (fx, fy), altitude);
+                let (body_ax, body_ay) = if draw_lift > 0 {
+                    let (x, y) = yr_app::interaction::air_point(map, grid, (fx, fy), draw_lift);
                     (
                         sprite_pixel(cam_x.project(x)) as f32,
                         sprite_pixel(cam_y.project(y)) as f32,
@@ -2302,13 +2303,17 @@ impl App {
                         if let Some(s) = sprite {
                             let down = (self.session.as_ref())
                                 .is_some_and(|s| s.sim.submerged(m.object_id));
+                            let offline = (self.session.as_ref())
+                                .is_some_and(|s| s.sim.is_deactivated(m.object_id));
                             let pass = if m.death.is_some_and(|(sequence, _)| sequence > 2) {
                                 SpritePass::Effect(map.lighting.as_deref())
                             } else if down {
                                 SpritePass::Faint(ids, m.object_id)
                             } else {
                                 // Live units claim their pixels. Death poses clear them.
-                                SpritePass::Object(ids, m.object_id, curtain(m.object_id))
+                                let tint =
+                                    curtain(m.object_id).or_else(|| offline.then_some([0; 3]));
+                                SpritePass::Object(ids, m.object_id, tint)
                             };
                             blit_sprite(frame, fw, fh, s, m.body_ax, m.body_ay, k, pass);
                             true
@@ -2394,7 +2399,7 @@ impl App {
                     };
                     let point = contact.displayed_position(&session.animations);
                     let altitude = match contact {
-                        yr_app::visibility::Contact::Unit(u) => u.altitude(),
+                        yr_app::visibility::Contact::Unit(u) => session.drawn_altitude(u),
                         yr_app::visibility::Contact::Building(_) => 0,
                     };
                     let at =
@@ -2475,7 +2480,12 @@ impl App {
             let to = (target.0.raw() as f32 / 256.0, target.1.raw() as f32 / 256.0);
             let from = self.camera.screen_point(
                 &self.view,
-                yr_app::interaction::air_point(map, session.sim.terrain(), from, unit.altitude()),
+                yr_app::interaction::air_point(
+                    map,
+                    session.sim.terrain(),
+                    from,
+                    session.drawn_altitude(unit),
+                ),
             );
             let to = self.camera.screen_point(
                 &self.view,

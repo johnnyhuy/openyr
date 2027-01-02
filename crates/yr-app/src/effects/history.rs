@@ -154,24 +154,26 @@ fn building(sim: &Sim, id: u32) -> Option<&Building> {
 }
 
 /// The muzzle, trail and untrailed body share one firing pose, including flight altitude.
-fn firing_pose(sim: &Sim, id: u32) -> Option<(u16, u8, (Fix, Fix), i32)> {
+fn firing_pose(sight: Sight<'_>, id: u32) -> Option<(u16, u8, (Fix, Fix), i32)> {
+    let sim = sight.sim;
     let units = sim.units();
     let unit = units.binary_search_by_key(&id, |u| u.id);
     // A dog that leaps has left the map by the time its shot is seen.
     if let Some(u) = unit.ok().map(|i| &units[i]).or_else(|| sim.leaper(id)) {
-        return Some((u.kind, u.weapon_facing(), (u.x, u.y), u.altitude()));
+        let altitude = sight.altitude(u);
+        return Some((u.kind, u.weapon_facing(), (u.x, u.y), altitude));
     }
     let b = building(sim, id)?;
     Some((b.kind, sim.defence_facing(id)?, b.centre(), 0))
 }
 
-fn target_altitude(sim: &Sim, previous: &UnitAnimations, target: u32) -> i32 {
+fn target_altitude(sight: Sight<'_>, previous: &UnitAnimations, target: u32) -> i32 {
     if target == 0 {
         return 0;
     }
-    let units = sim.units();
+    let units = sight.sim.units();
     if let Ok(i) = units.binary_search_by_key(&target, |u| u.id) {
-        return units[i].altitude();
+        return sight.altitude(&units[i]);
     }
     previous.last_altitude(target)
 }
@@ -234,7 +236,7 @@ impl Cue {
                 if sight.concealed(shooter) {
                     return None;
                 }
-                let (kind, facing, (x, y), altitude) = firing_pose(sim, shooter)?;
+                let (kind, facing, (x, y), altitude) = firing_pose(sight, shooter)?;
                 (
                     x,
                     y,
@@ -294,7 +296,7 @@ impl Cue {
                     target,
                     weapon: origin.weapon?,
                     damage: origin.damage,
-                    altitude: target_altitude(sim, previous, target),
+                    altitude: target_altitude(sight, previous, target),
                 },
             ),
             _ => return None,
@@ -488,13 +490,12 @@ impl Cue {
 }
 
 impl History {
-    pub(crate) fn remember(&mut self, sim: &Sim, ui: &crate::selection::BuildingUi, fog: bool) {
-        self.aims.observe(Sight::new(sim, fog).with_buildings(ui));
+    pub(crate) fn remember(&mut self, sight: Sight<'_>) {
+        self.aims.observe(sight);
         self.previous.clear();
         self.previous.extend(
-            sim.buildings()
-                .iter()
-                .filter(|b| !ui.hidden(b.kind))
+            (sight.sim.buildings().iter())
+                .filter(|b| !sight.hidden_building(b))
                 .map(Site::from),
         );
     }

@@ -373,6 +373,10 @@ impl UnitAnimations {
         self.update_with_sight(crate::visibility::Sight::new(sim, true));
     }
 
+    pub(crate) fn phase(&self) -> f32 {
+        self.phase.unwrap_or(0.0)
+    }
+
     pub fn update_with_sight(&mut self, sight: crate::visibility::Sight<'_>) {
         let sim = sight.sim;
         let tick = sim.tick();
@@ -394,6 +398,7 @@ impl UnitAnimations {
                     yr_sim::terrain::Loco::Track
                         | yr_sim::terrain::Loco::Ship
                         | yr_sim::terrain::Loco::Fly
+                        | yr_sim::terrain::Loco::Hover
                 )
                 .then_some(u.kind),
                 prior: [position; 2],
@@ -403,7 +408,7 @@ impl UnitAnimations {
                 facing: u.facing,
                 visible,
                 position,
-                altitude: u.altitude(),
+                altitude: sight.altitude(u),
                 shots: u.shots,
                 stance: u.infantry_phase(),
                 moving: false,
@@ -460,7 +465,7 @@ impl UnitAnimations {
                 previous.fired_at = Some(tick);
             }
             previous.position = position;
-            previous.altitude = u.altitude();
+            previous.altitude = sight.altitude(u);
             previous.shots = u.shots;
         }
         // Prune once after observing live IDs, without rescanning the army

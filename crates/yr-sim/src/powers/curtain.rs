@@ -65,12 +65,11 @@ impl Powers {
 }
 
 fn eligible(units: &[Unit], buildings: &[Building], id: u32) -> bool {
-    units
-        .binary_search_by_key(&id, |u| u.id)
-        .is_ok_and(|i| units[i].hp > 0 && matches!(units[i].loco, Loco::Track | Loco::Ship))
-        || buildings
-            .binary_search_by_key(&id, |b| b.id)
-            .is_ok_and(|i| buildings[i].hp > 0)
+    units.binary_search_by_key(&id, |u| u.id).is_ok_and(|i| {
+        units[i].hp > 0 && matches!(units[i].loco, Loco::Track | Loco::Ship | Loco::Hover)
+    }) || buildings
+        .binary_search_by_key(&id, |b| b.id)
+        .is_ok_and(|i| buildings[i].hp > 0)
 }
 
 impl Sim {
@@ -99,7 +98,7 @@ impl Sim {
             }
             match u.loco {
                 Loco::Foot => Self::damage_unit(&mut self.events, u, u.hp, None),
-                Loco::Track | Loco::Ship => {
+                Loco::Track | Loco::Ship | Loco::Hover => {
                     p.cover.insert(u.id, rule.duration);
                     covered.push(u.id);
                 }

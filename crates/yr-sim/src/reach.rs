@@ -170,7 +170,9 @@ impl Sim {
 
     /// Whether a ground point can be targeted by a force-fire order on this unit.
     pub fn can_attack_ground(&self, u: &Unit, pos: (Fix, Fix)) -> bool {
-        self.ground_point_valid(pos) && self.ground_reach(u, pos).is_some()
+        !self.is_deactivated(u.id)
+            && self.ground_point_valid(pos)
+            && self.ground_reach(u, pos).is_some()
     }
 
     pub(crate) fn ground_point_valid(&self, pos: (Fix, Fix)) -> bool {

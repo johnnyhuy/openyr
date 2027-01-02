@@ -321,6 +321,7 @@ impl Sim {
             || u.owner != b.owner
             || u.master().is_some()
             || u.stance.is_some()
+            || self.is_deactivated(u.id)
         {
             return false;
         }
@@ -330,7 +331,9 @@ impl Sim {
         if self.support.grinders.contains(&b.kind) {
             return matches!(
                 u.loco,
-                crate::terrain::Loco::Foot | crate::terrain::Loco::Track
+                crate::terrain::Loco::Foot
+                    | crate::terrain::Loco::Track
+                    | crate::terrain::Loco::Hover
             ) && (keeping || !u.walking_out());
         }
         if let Some(r) = self.support.reactors.get(&b.kind) {

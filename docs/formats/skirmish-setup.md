@@ -858,6 +858,26 @@ cargo test -p yr-app --lib roster
 cargo test -p yr-app --bin openyr ownership::roster::divers
 ```
 
+## The Robot Tank (#1857)
+
+Roster 13 appends the Robot Tank after the Dolphin of roster 12, so every
+earlier slot keeps its number.
+
+| Type | Countries | Needs | TechLevel | Cost |
+| --- | --- | --- | ---: | ---: |
+| Robot Tank `ROBO` | the five Allied countries | `GAWEAP`, `GAROBO` | 2 | 600 |
+
+The values come from the installed `rulesmd.ini`. The Robot Control Centre
+`GAROBO` was already in the Allied building catalog. Amphibious hover
+transports (`LCRF`, `SAPC`, `YHVR`) share the hover movement code and wait
+for their own roster step. What hovering and the Robot Tank do is described
+in [hover movement and the Robot Tank](rules.md#hover-movement-and-the-robot-tank-1857).
+
+```sh
+cargo test -p yr-app --lib roster
+cargo test -p yr-app --bin openyr ownership::roster::robot
+```
+
 ## Demonstration sessions
 
 On EB1.MMX with seed 7 and Yuri at start 1, the buildings around the

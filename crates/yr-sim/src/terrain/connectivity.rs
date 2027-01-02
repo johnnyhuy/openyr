@@ -36,9 +36,15 @@ enum Layer {
     /// Vehicles that flatten every wall.
     WallBuildings = 9,
     WallGround = 10,
+    HoverBuildings = 11,
+    HoverGround = 12,
+    HoverFenceBuildings = 13,
+    HoverFenceGround = 14,
+    HoverWallBuildings = 15,
+    HoverWallGround = 16,
 }
 
-const LAYER_COUNT: usize = 11;
+const LAYER_COUNT: usize = 17;
 
 const ALL_GROUNDS: [Ground; 8] = [
     Ground::Clear,
@@ -127,6 +133,9 @@ impl TerrainCache {
         layers[Layer::ShipBuildings as usize] = None;
         layers[Layer::FenceBuildings as usize] = None;
         layers[Layer::WallBuildings as usize] = None;
+        layers[Layer::HoverBuildings as usize] = None;
+        layers[Layer::HoverFenceBuildings as usize] = None;
+        layers[Layer::HoverWallBuildings as usize] = None;
         let stands = self.stands.get_mut();
         stands.entries.clear();
         stands.clock = 0;
@@ -195,6 +204,16 @@ impl TerrainGrid {
     }
 
     fn layer_for(&self, mover: Mover, ignore_buildings: bool) -> Layer {
+        if mover.loco == Loco::Hover {
+            return match (self.flattens_here(mover), ignore_buildings) {
+                (Flattens::Nothing, false) => Layer::HoverBuildings,
+                (Flattens::Nothing, true) => Layer::HoverGround,
+                (Flattens::Fences, false) => Layer::HoverFenceBuildings,
+                (Flattens::Fences, true) => Layer::HoverFenceGround,
+                (Flattens::Walls, false) => Layer::HoverWallBuildings,
+                (Flattens::Walls, true) => Layer::HoverWallGround,
+            };
+        }
         match (self.flattens_here(mover), ignore_buildings) {
             (Flattens::Nothing, _) => {}
             (Flattens::Fences, false) => return Layer::FenceBuildings,
@@ -204,6 +223,7 @@ impl TerrainGrid {
         }
         match mover.loco {
             Loco::Fly => Layer::Fly,
+            Loco::Hover => unreachable!(),
             Loco::Ship => {
                 if ignore_buildings {
                     Layer::ShipGround
@@ -245,10 +265,16 @@ impl TerrainGrid {
             ground_ok[ground_index(g)] = self.ground_speed(g, loco).is_some();
         }
         let is_fly = loco == Loco::Fly;
+        let hover_tiberium = (loco == Loco::Hover)
+            .then(|| self.hover.map(|h| h.tiberium > crate::Fix::ZERO))
+            .flatten();
         let cell_passable = |c: &Cell| -> bool {
-            ground_ok[ground_index(c.ground)]
-                && !mover.stopped_by(c.overlay)
-                && (is_fly || ignore_buildings || !c.building)
+            let ground = if matches!(c.overlay, Overlay::Ore | Overlay::Gem) {
+                hover_tiberium.unwrap_or(ground_ok[ground_index(c.ground)])
+            } else {
+                ground_ok[ground_index(c.ground)]
+            };
+            ground && !mover.stopped_by(c.overlay) && (is_fly || ignore_buildings || !c.building)
         };
         let mut parent = Vec::with_capacity((w + h).max(64));
         parent.push(0);

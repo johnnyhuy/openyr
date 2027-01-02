@@ -138,10 +138,16 @@ impl Sim {
         setup.attack_move_ranges = None;
         setup.stationary_guards = None;
         setup.passing_fire = None;
+        setup.hover = Default::default();
+        setup.powered = Default::default();
         for unit in &mut setup.units {
             unit.dive = None;
-            // The same goes for ships that the map itself puts down.
-            if unit.loco == crate::terrain::Loco::Ship {
+            unit.hover_motion = None;
+            // The same goes for ships and hover vehicles that the map itself puts down.
+            if matches!(
+                unit.loco,
+                crate::terrain::Loco::Ship | crate::terrain::Loco::Hover
+            ) {
                 unit.loco = crate::terrain::Loco::Track;
             }
             unit.rack = None;
@@ -193,6 +199,7 @@ impl Sim {
                     | crate::Event::WallFlattened { .. }
                     | crate::Event::OpenToppedFired { .. }
                     | crate::Event::BunkerWalls { .. }
+                    | crate::Event::UnitPowerChanged { .. }
             )
         });
         let mut bytes = setup.save_bytes()?;
@@ -386,7 +393,10 @@ impl Sim {
             if u.drive_turn.is_some() || u.drive_leg.is_some() {
                 require(
                     self.uses_field_timing()
-                        && u.loco == crate::terrain::Loco::Track
+                        && matches!(
+                            u.loco,
+                            crate::terrain::Loco::Track | crate::terrain::Loco::Hover
+                        )
                         && self
                             .vehicle_turn_rates()
                             .and_then(|rates| rates.get(usize::from(u.kind)))
@@ -462,7 +472,10 @@ impl Sim {
                         && u.exit_from.is_none()
                         && u.enslaver.is_none()
                         && !u.deploying()
-                        && u.loco == crate::terrain::Loco::Track
+                        && matches!(
+                            u.loco,
+                            crate::terrain::Loco::Track | crate::terrain::Loco::Hover
+                        )
                         && u.speed > crate::Fix::ZERO
                         && matches!(u.role, crate::Role::Combat | crate::Role::Harvester)
                         && dx >= 4
@@ -847,6 +860,8 @@ impl Sim {
         if let Some(ai) = &self.ai {
             ai.validate_save(self)?;
         }
+        self.validate_hover()?;
+        self.validate_powered()?;
         Ok(())
     }
 }

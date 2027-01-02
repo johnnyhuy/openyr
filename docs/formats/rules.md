@@ -3180,7 +3180,7 @@ fires on its way if it has a turret, or if its first weapon is `OmniFire`. In
 the installed rules these are `MTNK`, `HTNK`, `LTNK`, `YTNK`, `HARV`, `SMIN`
 and `MIND`. `TELE` has the key and a turret, but also `CanPassiveAquire=no`, so
 it waits for an order. `APOC`, `FV` and `MGTK` do not have the key and fire
-only at a standstill. `ROBO` hovers and waits for #1857.
+only at a standstill. `ROBO` hovers and fires on the move under #1857.
 
 - The hull keeps its course, speed and heading, also while it lines up with
   the next cell. The turret turns to the target at its `ROT`, fires when it
@@ -3260,9 +3260,8 @@ ShipSinkingWeight`. The comment in the installed rules says "of this or
 greater weight", and the Destroyer, which weighs exactly that, has a
 `SinkingSound` and an empty `DieSound`. OpenYR follows the installed rules, so
 the Destroyer sinks like the Aegis and the Dreadnought. The Sea
-Scorpion (`Weight=2`) dies to its `DieSound`. The slow sinking picture and the
-[wake](https://modenc.renegadeprojects.com/Wake) of a moving ship are not
-drawn for any ship, so a sunk ship still explodes.
+Scorpion (`Weight=2`) dies to its `DieSound`. The slow sinking picture is not
+drawn for any ship, so a sunk ship still explodes (#1899).
 
 There is no guard order yet. The Dreadnought's `CanPassiveAquire=no` means it
 fires only when told what to fire at, also on an attack move. Fire timing,
@@ -3334,8 +3333,8 @@ boat under mind control belongs to the house that holds it. The simulation has
 no alliances, so no house shares what it finds.
 
 [CloakStop](https://modenc.renegadeprojects.com/CloakStop) does nothing in
-Yuri's Revenge. `Underwater=yes` also stops the sinking death and the wake,
-which are not drawn here.
+Yuri's Revenge. `Underwater=yes` also stops the sinking death, which is not
+drawn here, and the wake.
 [CloakSound](https://modenc.renegadeprojects.com/CloakSound) plays when a boat
 begins to go down or to come up where the player is looking.
 
@@ -4593,4 +4592,81 @@ the original plays that frame is not known.
 ```sh
 cargo test -p yr-sim --lib depot::
 cargo test -p yr-app --bin openyr roster::depots
+```
+
+## Hover movement and the Robot Tank (#1857)
+
+New matches move a vehicle with `SpeedType=Hover` or the hover `Locomotor=`
+as a hovercraft. That covers the four in the installed rules (`ROBO`, `LCRF`,
+`SAPC`, `YHVR`). Roster 13 offers only `ROBO`, to Allied countries, after the
+Robot Control Center (`GAROBO`). The three transports wait for #1850.
+
+### What public sources settle
+
+These rules come from the installed `rulesmd.ini` and `artmd.ini`, the ModEnc
+pages of the keys they name, and the Command & Conquer Wiki articles on the
+Robot Tank and the Robot Control Center.
+
+- Hover vehicles cross land, shores, ore and water at the `Hover=` rate of the
+  land type: 50% on clear, rough and ore cells, 75% on roads and shores, 100%
+  on water, 0% on rock. Walls and cliffs stop them.
+- On a straight line the pace rises to `HoverBoost` (150%). It takes
+  `HoverAcceleration` minutes to reach full speed and `HoverBrake` minutes to
+  slow down for the stop, at 900 ticks a minute. `Accelerates=no`, which the
+  Robot Tank has, skips both.
+- Vehicles with `PoweredUnit=yes` need a standing building of their own side
+  whose `PowersUnit=` names them. The Robot Control Center also stops while
+  its side is short of power, because it is `Powered=yes` and `TogglePower=`
+  is not `no`. ModEnc says that no player can switch a building off by hand in
+  Red Alert 2, so there is no such order.
+- Without one, a Robot Tank over water sinks at once. One on land stands
+  still, goes dark, holds its fire and takes no orders until a centre works
+  again. The rule is the same for the computer and for neutral sides.
+- `DeactivateSound`, `ActivateSound` and `VoiceSelectDeactivated` play at
+  those moments for units the player can see or select.
+- Submarines torpedo a hovercraft over water, and Destroyers and tanks shoot
+  it with their guns. Commandos use their gun rather than C4. Terror Drones
+  reach it on land only. Those answers come from `NavalTargeting=` as for
+  boats.
+- A Robot Tank cannot be mind controlled and takes no radiation
+  (`ImmuneToPsionics`, `ImmuneToRadiation`). It crushes infantry, a Battle
+  Fortress crushes it, a Tank Bunker refuses it, and a Service Depot repairs
+  it. The transports are `Naval=yes` and use the shipyard. They also use a
+  Service Depot, because `MovementZone=Amphibious` opens every dock.
+- Ships and hovercraft that move over water leave the `[General] Wake=`
+  animation. Submarines and Dolphins do not.
+
+`IsTilter=` is left alone. ModEnc says the game does nothing with it, and that
+only the drive, tunnel and ship locomotors tilt on slopes.
+
+### Choices and gaps
+
+- The pace changes along straight steps and falls back to full speed on a
+  turn. The brake works on the last cell of a route. The original's drift and
+  turning circle have not been measured.
+- A stopped Robot Tank rests on the ground and has forgotten its orders when
+  it starts again.
+- Shots leave and strike a hovercraft at `HoverHeight`, without the bob.
+- The height of the bob is a visual choice made from `HoverHeight`, `HoverBob`
+  and `HoverDampen`. Lift, bob and wakes are drawing only. They never reach the
+  simulation or its hash.
+- A Robot Tank on its way out of a factory, or onto or off a dock, finishes
+  that before it stops. One already standing on a dock stays there.
+- A land type without `Hover=` counts as 100%, as it does here for `Foot=` and
+  `Track=`. ModEnc gives 0% for a missing value. The installed rules name all
+  of them.
+- How often a wake appears (every fourth tick) is an OpenYR choice. ModEnc
+  speaks of objects on or over water. Aircraft leave none here. Wakes are
+  drawing only, so a match from an older save shows them too.
+- A War Factory takes no rally point on water, although a Robot Tank could
+  reach one.
+- OpenYR does not keep the water under a bridge apart from the bridge itself,
+  so `TooBigToFitUnderBridge=` does nothing yet.
+- Water mines do not exist here yet, and neither does the Giant Squid (#1852).
+- The computer does not build `GAROBO` or `ROBO` (#1889).
+- Nothing here has been compared with a running copy of the original.
+
+```sh
+cargo test -p yr-sim --lib hover::
+cargo test -p yr-app --bin openyr robot
 ```

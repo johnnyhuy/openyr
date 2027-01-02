@@ -358,6 +358,7 @@ pub struct EffectScene {
 
 impl EffectScene {
     pub fn remember(&mut self, session: &Session) {
+        let sight = session.sight();
         self.entities = session
             .sim
             .units()
@@ -368,7 +369,7 @@ impl EffectScene {
                     u.kind,
                     u.x,
                     u.y,
-                    u.altitude(),
+                    sight.altitude(u),
                     u.weapon_facing(),
                     u.owner,
                     None,
@@ -436,6 +437,12 @@ impl EffectScene {
         // Current poses win for survivors; previous poses preserve entities
         // which fire and die in the same tick. Refresh the table afterwards.
         let mut entities = self.entities.clone();
+        // Ships and hovercraft that moved leave a wake.
+        let sailing: Vec<u32> = (session.sim.units().iter())
+            .filter(|u| session.shows_wake(u))
+            .filter(|u| (entities.get(&u.id)).is_some_and(|e| (e.x, e.y) != (u.x, u.y)))
+            .map(|u| u.id)
+            .collect();
         self.remember(session);
         entities.extend(self.entities.iter().map(|(&id, e)| (id, e.clone())));
         // An aircraft crash impacts at its final ground coordinates rather than
@@ -885,6 +892,39 @@ impl EffectScene {
             }
         }
         if self.last_force_shield_tick.replace(tick) != Some(tick) {
+            if let (Some(wake), Some(grid)) = (session.wake_anim(), session.sim.terrain()) {
+                let sight = session.sight();
+                for u in (session.sim.units().iter())
+                    .filter(|u| sailing.contains(&u.id) && sight.unit(u))
+                    .filter(|u| (tick + u64::from(u.id)).is_multiple_of(4))
+                {
+                    let (Ok(cx), Ok(cy)) = (
+                        u16::try_from(u.x.to_int_floor()),
+                        u16::try_from(u.y.to_int_floor()),
+                    ) else {
+                        continue;
+                    };
+                    if grid
+                        .cell(cx, cy)
+                        .is_some_and(|c| c.ground == yr_sim::terrain::Ground::Water)
+                    {
+                        self.push(
+                            bank,
+                            Effect {
+                                shooter: None,
+                                impact_target: None,
+                                offset: (0.0, 0.0),
+                                window: None,
+                                name: wake.to_owned(),
+                                x: u.x,
+                                y: u.y,
+                                born: tick,
+                                foundation: None,
+                            },
+                        );
+                    }
+                }
+            }
             if let Some(fx) = &session.particle_sources.curtain {
                 for shot in session
                     .sim

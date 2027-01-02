@@ -1734,3 +1734,173 @@ fn split_targets_explode_with_the_split_weapons_art() {
         "the explosion sits on the split target, not the parent impact"
     );
 }
+
+#[test]
+fn hover_wake_spawns_only_when_moving_over_water_and_honours_wake_key() {
+    use yr_sim::terrain::{Ground, Loco, TerrainGrid};
+
+    let dir = std::env::temp_dir().join(format!("openyr-wake-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let rules_text = "[General]\nWake=WAKE1\nHoverHeight=120\nHoverBoost=150%\n\
+        [Clear]\nHover=50%\n[Water]\nHover=100%\n[Beach]\nHover=75%\n\
+        [VehicleTypes]\n0=ROBO\n[ROBO]\nSpeedType=Hover\n\
+        Locomotor={4A582742-9839-11d1-B709-00A024DDAFD1}\nSpeed=10\n";
+    let art_text = "[WAKE1]\nRate=120\nFlat=yes\nLayer=ground\n";
+    std::fs::write(dir.join("RULESMD.INI"), rules_text).unwrap();
+    std::fs::write(dir.join("ARTMD.INI"), art_text).unwrap();
+    let pal: Vec<u8> = (0..768).map(|i| (i % 64) as u8).collect();
+    std::fs::write(dir.join("ANIM.PAL"), &pal).unwrap();
+    std::fs::write(dir.join("UNITTEM.PAL"), &pal).unwrap();
+    std::fs::write(dir.join("ISOTEM.PAL"), &pal).unwrap();
+    // Minimal 4-frame SHP for WAKE1.
+    let mut shp = Vec::new();
+    for n in [0u16, 2, 2, 4] {
+        shp.extend(n.to_le_bytes());
+    }
+    for i in 0..4u32 {
+        for n in [0u16, 0, 2, 2] {
+            shp.extend(n.to_le_bytes());
+        }
+        for n in [1u32, 0, 0, 8 + 4 * 24 + i * 4] {
+            shp.extend(n.to_le_bytes());
+        }
+    }
+    for _ in 0..4 {
+        shp.extend([1u8, 2, 3, 4]);
+    }
+    std::fs::write(dir.join("WAKE1.SHP"), &shp).unwrap();
+    std::fs::write(
+        dir.join("M.MAP"),
+        "[Basic]\nName=WakeTest\n[Map]\nTheater=TEMPERATE\nSize=0,0,20,10\nLocalSize=0,0,20,10\n[IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n",
+    )
+    .unwrap();
+
+    let mut bank = SpriteBank::open(dir.to_str().unwrap(), "M.MAP").unwrap();
+    let rules = yr_rules::Rules::load(
+        &yr_formats::IniFile::parse(rules_text),
+        &yr_formats::IniFile::parse(art_text),
+    );
+    let mut grid = TerrainGrid::new(0, 0, 20, 10);
+    for y in 0..10u16 {
+        for x in 10..20u16 {
+            grid.cell_mut(x, y).unwrap().ground = Ground::Water;
+        }
+    }
+    let mut s = crate::session::save_tests::fresh("ROBO", 600, None);
+    s.kinds = vec!["ROBO".into(), "SHIP".into(), "BOAT".into()];
+    s.hover_visuals.wake = Some("WAKE1".into());
+    s.sim.set_terrain(grid);
+    s.sim.configure_hover(&s.kinds, &rules);
+    s.sim.step(&[Command::Spawn {
+        kind: 0,
+        x: Fix::from_int(2) + Fix::from_raw(128),
+        y: Fix::from_int(5) + Fix::from_raw(128),
+        loco: Loco::Hover,
+        speed: Fix::from_raw(256),
+        hp: 180,
+        armor: 4,
+        weapon: None,
+    }]);
+    let robo = s.sim.units()[0].id;
+    s.step(&[Command::AssignOwner {
+        id: robo,
+        owner: OWNER_PLAYER,
+    }]);
+    let mut scene = EffectScene::default();
+    scene.remember(&s);
+
+    // Moving on land produces no wake.
+    s.step(&[Command::Move {
+        id: robo,
+        x: Fix::from_int(8) + Fix::from_raw(128),
+        y: Fix::from_int(5) + Fix::from_raw(128),
+    }]);
+    for _ in 0..15 {
+        let evs = s.sim.drain_events();
+        scene.update(&s, &evs, &mut bank);
+        assert!(
+            scene.active.iter().all(|e| e.name != "WAKE1"),
+            "no wake on dry land"
+        );
+        s.step(&[]);
+    }
+
+    // Moving across water spawns WAKE1.
+    s.step(&[Command::Move {
+        id: robo,
+        x: Fix::from_int(17) + Fix::from_raw(128),
+        y: Fix::from_int(5) + Fix::from_raw(128),
+    }]);
+    let mut saw_wake = false;
+    for _ in 0..40 {
+        let evs = s.sim.drain_events();
+        scene.update(&s, &evs, &mut bank);
+        if scene.active.iter().any(|e| e.name == "WAKE1") {
+            saw_wake = true;
+        }
+        s.step(&[]);
+    }
+    assert!(saw_wake, "moving hover unit over water must spawn WAKE1");
+
+    // Without Wake= in rules, no wake spawns.
+    s.hover_visuals.wake = None;
+    scene.active.clear();
+    s.step(&[Command::Move {
+        id: robo,
+        x: Fix::from_int(12) + Fix::from_raw(128),
+        y: Fix::from_int(5) + Fix::from_raw(128),
+    }]);
+    for _ in 0..15 {
+        let evs = s.sim.drain_events();
+        scene.update(&s, &evs, &mut bank);
+        assert!(scene.active.is_empty(), "absent Wake= emits nothing");
+        s.step(&[]);
+    }
+
+    // A ship leaves one, unless it dives or the player cannot see it.
+    s.hover_visuals.wake = Some("WAKE1".into());
+    s.hover_visuals.underwater.insert(2);
+    s.sim.step(&[Command::Destroy { id: robo }]);
+    for (kind, owner, leaves) in [
+        (1, OWNER_PLAYER, true),
+        (2, OWNER_PLAYER, false),
+        (1, yr_sim::OWNER_ENEMY, false),
+    ] {
+        if owner != OWNER_PLAYER {
+            s.sim.enable_exploration(vec![0; 3]);
+        }
+        let ship = s.sim.next_id_peek();
+        s.sim.step(&[
+            Command::Spawn {
+                kind,
+                x: Fix::from_int(12) + Fix::from_raw(128),
+                y: Fix::from_int(3) + Fix::from_raw(128),
+                loco: Loco::Ship,
+                speed: Fix::from_raw(64),
+                hp: 180,
+                armor: 4,
+                weapon: None,
+            },
+            Command::AssignOwner { id: ship, owner },
+        ]);
+        scene.active.clear();
+        scene.remember(&s);
+        s.step(&[Command::Move {
+            id: ship,
+            x: Fix::from_int(17) + Fix::from_raw(128),
+            y: Fix::from_int(3) + Fix::from_raw(128),
+        }]);
+        let mut saw = false;
+        for _ in 0..15 {
+            let evs = s.sim.drain_events();
+            scene.update(&s, &evs, &mut bank);
+            saw |= scene.active.iter().any(|e| e.name == "WAKE1");
+            s.step(&[]);
+        }
+        assert!(s.sim.units()[0].x > Fix::from_int(13));
+        assert_eq!(saw, leaves, "{kind} of {owner}");
+        s.sim.step(&[Command::Destroy { id: ship }]);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

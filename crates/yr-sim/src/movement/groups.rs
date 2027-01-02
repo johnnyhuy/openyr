@@ -45,7 +45,7 @@ impl Unit {
 // arrives. An unrelated route to a cell centre is not an infantry place.
 fn source(u: &Unit) -> Position {
     u.target
-        .filter(|&p| u.loco == Loco::Track || slot(p).is_some())
+        .filter(|&p| matches!(u.loco, Loco::Track | Loco::Hover) || slot(p).is_some())
         .unwrap_or((u.x, u.y))
 }
 
@@ -174,7 +174,7 @@ impl Sim {
             return false;
         }
         match other.loco {
-            Loco::Track => {
+            Loco::Track | Loco::Hover => {
                 other.owner == mover.owner
                     && other.role == Role::Combat
                     && other.target.is_none()
@@ -215,7 +215,11 @@ impl Sim {
         }
         let walker = match u.loco {
             Loco::Foot if u.heading_for_place(goal) && u.master().is_none() => true,
-            Loco::Track if u.target == Some(centre(goal)) && occupied.contains(&goal) => false,
+            Loco::Track | Loco::Hover
+                if u.target == Some(centre(goal)) && occupied.contains(&goal) =>
+            {
+                false
+            }
             _ => return,
         };
         let parked: BTreeSet<_> = self
@@ -340,7 +344,8 @@ impl Sim {
                 && u.stance.is_none()
                 && u.hp > 0
                 && u.speed > Fix::ZERO
-                && (u.loco == Loco::Track
+                && !self.is_deactivated(u.id)
+                && (matches!(u.loco, Loco::Track | Loco::Hover)
                     || (u.loco == Loco::Foot && u.role == Role::Combat && u.master().is_none()))
             {
                 orders.entry(p).or_default().insert(id);
@@ -370,10 +375,11 @@ impl Sim {
             let ys = offsets(&members, |p| p.1);
             let mut assigned = BTreeSet::new();
             for ((u, dx), dy) in members.into_iter().zip(xs).zip(ys) {
-                let vehicle = u.loco == Loco::Track;
+                let vehicle = matches!(u.loco, Loco::Track | Loco::Hover);
                 let cells = if vehicle {
                     let mover = self.mover(u);
-                    (tracks.entry(mover.flattens)).or_insert_with(|| stops(grid, goal, mover))
+                    (tracks.entry((mover.loco as u8, mover.flattens)))
+                        .or_insert_with(|| stops(grid, goal, mover))
                 } else {
                     &foot
                 };

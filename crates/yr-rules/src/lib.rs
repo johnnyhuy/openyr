@@ -25,6 +25,9 @@ use yr_formats::{IniFile, IniSection};
 pub use ai::AiData;
 pub use value::{Armor, Decimal};
 
+/// Hover vehicle locomotor CLSID from `rulesmd.ini` (`ROBO`, `LCRF`, `SAPC`, `YHVR`).
+pub const HOVER_LOCOMOTOR: &str = "{4A582742-9839-11d1-B709-00A024DDAFD1}";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TechnoKind {
     Infantry,
@@ -301,6 +304,26 @@ pub struct TechnoType {
     pub naval: Option<bool>,
     /// `SpeedType=`: terrain movement class (`Foot`, `Track`, `Wheel`, `Float`, `Hover`).
     pub speed_type: Option<String>,
+    /// `Locomotor=`: movement CLSID (e.g. hover locomotor).
+    pub locomotor: Option<String>,
+    /// `MovementZone=`: pathfinding domain (`Normal`, `Amphibious`, `AmphibiousDestroyer`, etc.).
+    pub movement_zone: Option<String>,
+    /// `PoweredUnit=`: requires an operational `PowersUnit=` structure of the same owner.
+    pub powered_unit: Option<bool>,
+    /// `PowersUnit=`: vehicle type ID kept online by this structure.
+    pub powers_unit: Option<String>,
+    /// `TogglePower=`: with `no`, low power does not stop the structure.
+    pub toggle_power: Option<bool>,
+    /// `Accelerates=`: accelerates up to full speed instead of starting at full speed.
+    pub accelerates: Option<bool>,
+    /// `BalloonHover=`: high-altitude hovering aircraft/jumpjet (`DISK`, `ZEP`, `JUMPJET`, `LUNR`).
+    pub balloon_hover: Option<bool>,
+    /// `ActivateSound=`: sound played when a powered unit comes back online.
+    pub activate_sound: Option<String>,
+    /// `DeactivateSound=`: sound played when a powered unit shuts down.
+    pub deactivate_sound: Option<String>,
+    /// `VoiceSelectDeactivated=`: selection voice while a powered unit is offline.
+    pub voice_select_deactivated: Option<String>,
     /// `NavalTargeting=`: what it may shoot on water, and with which weapon.
     pub naval_targeting: Option<u8>,
     /// `LandTargeting=`: land target policy (0..=2).
@@ -417,6 +440,26 @@ pub struct TechnoType {
 }
 
 impl TechnoType {
+    /// Hover vehicle using the hover locomotor or `SpeedType=Hover` with an
+    /// amphibious movement zone (excludes aircraft and balloon-hover types).
+    pub fn is_hover_vehicle(&self) -> bool {
+        self.kind == TechnoKind::Vehicle
+            && self.considered_aircraft != Some(true)
+            && self.balloon_hover != Some(true)
+            && (self
+                .locomotor
+                .as_deref()
+                .is_some_and(|l| l.eq_ignore_ascii_case(HOVER_LOCOMOTOR))
+                || (self
+                    .speed_type
+                    .as_deref()
+                    .is_some_and(|s| s.eq_ignore_ascii_case("Hover"))
+                    && self.movement_zone.as_deref().is_some_and(|z| {
+                        z.eq_ignore_ascii_case("Amphibious")
+                            || z.eq_ignore_ascii_case("AmphibiousDestroyer")
+                    })))
+    }
+
     /// The weapon this type uses in place of `Primary`. A charge turret
     /// uses only its first numbered weapon, so a missing `WeaponCount`,
     /// `Weapon1` or slot leaves it unarmed.
@@ -838,6 +881,7 @@ impl<T> Registry<T> {
 pub struct LandRule {
     pub foot: Option<Decimal>,
     pub track: Option<Decimal>,
+    pub hover: Option<Decimal>,
     pub buildable: Option<bool>,
 }
 
@@ -846,6 +890,10 @@ pub struct LandRules {
     pub clear: LandRule,
     pub rough: LandRule,
     pub road: LandRule,
+    pub water: LandRule,
+    pub beach: LandRule,
+    pub tiberium: LandRule,
+    pub rock: LandRule,
 }
 
 impl LandRules {
@@ -862,6 +910,7 @@ impl LandRules {
             LandRule {
                 foot: speed("Foot"),
                 track: speed("Track"),
+                hover: speed("Hover"),
                 buildable: section.and_then(|s| s.get_bool("Buildable")),
             }
         };
@@ -869,6 +918,10 @@ impl LandRules {
             clear: land("Clear"),
             rough: land("Rough"),
             road: land("Road"),
+            water: land("Water"),
+            beach: land("Beach"),
+            tiberium: land("Tiberium"),
+            rock: land("Rock"),
         }
     }
 }
@@ -920,6 +973,20 @@ pub struct Globals {
     pub unload_rate: Option<Decimal>,
     /// `[General] FlightLevel`: default cruising altitude for aircraft in leptons.
     pub flight_level: Option<i64>,
+    /// `[General] HoverHeight`: hover elevation above ground in leptons.
+    pub hover_height: Option<i64>,
+    /// `[General] HoverDampen`: damping factor on hover vertical bob.
+    pub hover_dampen: Option<Decimal>,
+    /// `[General] HoverBob`: minutes per vertical hover bob cycle.
+    pub hover_bob: Option<Decimal>,
+    /// `[General] HoverBoost`: speed multiplier on straightaway stretches.
+    pub hover_boost: Option<Decimal>,
+    /// `[General] HoverAcceleration`: minutes to accelerate to full speed.
+    pub hover_acceleration: Option<Decimal>,
+    /// `[General] HoverBrake`: minutes to decelerate to a stop.
+    pub hover_brake: Option<Decimal>,
+    /// `[General] Wake`: animation played behind non-infantry non-underwater movers on water.
+    pub wake: Option<String>,
     /// `[General] ReloadRate`: game minutes per ammo round on a reloading pad.
     pub reload_rate: Option<Decimal>,
     /// `[General] PadAircraft`: aircraft types that dock at helipads.
@@ -1730,6 +1797,16 @@ fn load_techno(
         water_bound: sec.and_then(|x| x.get_bool("WaterBound")),
         naval: sec.and_then(|x| x.get_bool("Naval")),
         speed_type: reference(sec, "SpeedType"),
+        locomotor: reference(sec, "Locomotor"),
+        movement_zone: reference(sec, "MovementZone"),
+        powered_unit: sec.and_then(|x| x.get_bool("PoweredUnit")),
+        powers_unit: reference(sec, "PowersUnit"),
+        toggle_power: sec.and_then(|x| x.get_bool("TogglePower")),
+        accelerates: sec.and_then(|x| x.get_bool("Accelerates")),
+        balloon_hover: sec.and_then(|x| x.get_bool("BalloonHover")),
+        activate_sound: reference(sec, "ActivateSound"),
+        deactivate_sound: reference(sec, "DeactivateSound"),
+        voice_select_deactivated: reference(sec, "VoiceSelectDeactivated"),
         // ModEnc: every value without a meaning of its own acts like 5.
         naval_targeting: int(sec, "NavalTargeting").map(|v| u8::try_from(v).unwrap_or(5)),
         land_targeting: int(sec, "LandTargeting").and_then(|v| u8::try_from(v).ok()),
@@ -2118,6 +2195,13 @@ fn load_globals(rules: &IniFile) -> Globals {
         cloaking_stages: int(g, "CloakingStages"),
         unload_rate: dec(rules.section("Unload"), "Rate"),
         flight_level: int(g, "FlightLevel"),
+        hover_height: int(g, "HoverHeight"),
+        hover_dampen: dec(g, "HoverDampen"),
+        hover_bob: dec(g, "HoverBob"),
+        hover_boost: dec(g, "HoverBoost"),
+        hover_acceleration: dec(g, "HoverAcceleration"),
+        hover_brake: dec(g, "HoverBrake"),
+        wake: reference(g, "Wake"),
         reload_rate: dec(g, "ReloadRate"),
         pad_aircraft: list(g, "PadAircraft"),
         separate_aircraft: boolean(g, "SeparateAircraft"),
@@ -3646,5 +3730,77 @@ BuildLimit=99999999999999999999999999
             Some(true)
         );
         assert_eq!(rules.warheads.get("WH2").unwrap().penetrates_bunker, None);
+    }
+
+    #[test]
+    fn hover_and_powered_unit_keys_parse_as_written() {
+        let rules = Rules::load(
+            &IniFile::parse(
+                "[General]\n\
+                 HoverHeight=120\n\
+                 HoverDampen=40%\n\
+                 HoverBob=.04\n\
+                 HoverBoost=150%\n\
+                 HoverAcceleration=.02\n\
+                 HoverBrake=.03\n\
+                 Wake=WAKE1\n\
+                 [Clear]\nFoot=100%\nTrack=100%\nHover=50%\n\
+                 [Road]\nFoot=100%\nTrack=100%\nHover=75%\n\
+                 [Water]\nHover=100%\n\
+                 [Beach]\nHover=75%\n\
+                 [Tiberium]\nHover=50%\n\
+                 [Rock]\nHover=0%\n\
+                 [BuildingTypes]\n0=CTRL\n\
+                 [VehicleTypes]\n0=BOT\n1=RAFT\n2=UFO\n\
+                 [CTRL]\nPowersUnit=BOT\nPowered=true\nTogglePower=yes\n\
+                 [BOT]\nSpeedType=Hover\nLocomotor={4A582742-9839-11d1-B709-00A024DDAFD1}\n\
+                 MovementZone=AmphibiousDestroyer\n\
+                 PoweredUnit=yes\nAccelerates=false\n\
+                 ActivateSound= BotOnline\nDeactivateSound= BotOffline\n\
+                 VoiceSelectDeactivated=BotOffSelect\n\
+                 [RAFT]\nSpeedType=Hover\nNaval=yes\nMovementZone=Amphibious\n\
+                 [UFO]\nSpeedType=Hover\nBalloonHover=yes\nConsideredAircraft=yes\n",
+            ),
+            &IniFile::parse(""),
+        );
+        let g = &rules.globals;
+        assert_eq!(g.hover_height, Some(120));
+        assert_eq!(g.hover_dampen, Decimal::parse("40%"));
+        assert_eq!(g.hover_bob, Decimal::parse(".04"));
+        assert_eq!(g.hover_boost, Decimal::parse("150%"));
+        assert_eq!(g.hover_acceleration, Decimal::parse(".02"));
+        assert_eq!(g.hover_brake, Decimal::parse(".03"));
+        assert_eq!(g.wake.as_deref(), Some("WAKE1"));
+        assert_eq!(g.land.clear.hover, Decimal::parse("50%"));
+        assert_eq!(g.land.road.hover, Decimal::parse("75%"));
+        assert_eq!(g.land.water.hover, Decimal::parse("100%"));
+        assert_eq!(g.land.beach.hover, Decimal::parse("75%"));
+        assert_eq!(g.land.tiberium.hover, Decimal::parse("50%"));
+        assert_eq!(g.land.rock.hover, Decimal::parse("0%"));
+
+        let ctrl = rules.techno("CTRL").unwrap();
+        assert_eq!(ctrl.powers_unit.as_deref(), Some("BOT"));
+        assert_eq!(ctrl.powered, Some(true));
+        assert_eq!(ctrl.toggle_power, Some(true));
+
+        let bot = rules.techno("BOT").unwrap();
+        assert!(bot.is_hover_vehicle());
+        assert_eq!(bot.locomotor.as_deref(), Some(HOVER_LOCOMOTOR));
+        assert_eq!(bot.movement_zone.as_deref(), Some("AmphibiousDestroyer"));
+        assert_eq!(bot.powered_unit, Some(true));
+        assert_eq!(bot.accelerates, Some(false));
+        assert_eq!(bot.activate_sound.as_deref(), Some("BotOnline"));
+        assert_eq!(bot.deactivate_sound.as_deref(), Some("BotOffline"));
+        assert_eq!(
+            bot.voice_select_deactivated.as_deref(),
+            Some("BotOffSelect")
+        );
+
+        let raft = rules.techno("RAFT").unwrap();
+        assert!(raft.is_hover_vehicle());
+        assert_eq!(raft.naval, Some(true));
+
+        let ufo = rules.techno("UFO").unwrap();
+        assert!(!ufo.is_hover_vehicle());
     }
 }

@@ -52,6 +52,7 @@ pub enum Loco {
     Track,
     Ship,
     Fly,
+    Hover,
 }
 
 /// What sits on the cell from the overlay packs.
@@ -155,8 +156,9 @@ fn speed_pct(ground: Ground, loco: Loco) -> Option<i32> {
         (Absent, _) => return None,
         (_, Fly) => 100,
         (Water, Ship) => 100,
-        (Water, _) => return None,
         (Cliff, _) => return None,
+        (_, Hover) => 100,
+        (Water, _) => return None,
         (_, Ship) => return None,
         (Clear, _) => 100,
         (Rough, Foot) => 80,
@@ -185,6 +187,8 @@ pub struct TerrainGrid {
     infantry: Option<InfantryMovement>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     land: Option<land::LandMovement>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hover: Option<land::HoverSurfaces>,
     #[serde(skip)]
     cache: connectivity::TerrainCache,
 }
@@ -207,6 +211,7 @@ impl TerrainGrid {
     pub(crate) fn reset_movement(&mut self) {
         self.infantry = None;
         self.land = None;
+        self.hover = None;
         self.cache.invalidate_all();
     }
 
@@ -235,6 +240,10 @@ impl TerrainGrid {
                 .as_ref()
                 .is_none_or(|land| self.infantry.is_none() && land.valid()),
             "invalid land movement profile",
+        )?;
+        require(
+            self.hover.is_none_or(land::HoverSurfaces::valid),
+            "invalid hover terrain profile",
         )?;
         let valid_axis = |origin: i32, size: usize| {
             origin >= 0 && size > 0 && size <= 65536 && i64::from(origin) + size as i64 <= 65536
@@ -267,6 +276,7 @@ impl TerrainGrid {
             cells: vec![Cell::default(); width * height],
             infantry: None,
             land: None,
+            hover: None,
             cache: connectivity::TerrainCache::default(),
         }
     }
@@ -493,6 +503,9 @@ impl TerrainGrid {
         if let Some(land) = &self.land {
             land.hash(&mut h);
         }
+        if let Some(hover) = &self.hover {
+            hover.hash(&mut h);
+        }
         let hash = h.finish();
         self.cache.set_fingerprint(hash);
         hash
@@ -522,14 +535,27 @@ impl TerrainGrid {
         if mover.stopped_by(c.overlay) {
             return None;
         }
+        if loco == Loco::Hover && matches!(c.overlay, Overlay::Ore | Overlay::Gem) {
+            if let Some(hover) = self.hover {
+                return (hover.tiberium > Fix::ZERO).then_some(hover.tiberium);
+            }
+        }
         self.ground_speed(c.ground, loco)
     }
 
     fn ground_speed(&self, ground: Ground, loco: Loco) -> Option<Fix> {
         // A shoreline stays outside the land movement zone even with
-        // positive beach rates on the map.
-        if self.land.is_some() && ground == Ground::Beach && loco != Loco::Fly {
+        // positive beach rates on the map. Hovercraft cross beaches.
+        if self.land.is_some()
+            && ground == Ground::Beach
+            && !matches!(loco, Loco::Fly | Loco::Hover)
+        {
             return None;
+        }
+        if loco == Loco::Hover {
+            if let Some(speed) = self.hover.and_then(|h| h.speed(ground)) {
+                return (speed > Fix::ZERO).then_some(speed);
+            }
         }
         if let Some(speed) = self
             .land

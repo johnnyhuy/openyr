@@ -46,7 +46,80 @@ impl Surface {
         match loco {
             Loco::Foot => Some(self.foot),
             Loco::Track => Some(self.track),
-            Loco::Ship | Loco::Fly => None,
+            Loco::Ship | Loco::Fly | Loco::Hover => None,
+        }
+    }
+}
+
+/// Fixed-point hover speed factors from the `[Clear]`, `[Rough]`, `[Road]`,
+/// `[Water]`, `[Beach]`, `[Tiberium]` and `[Rock]` land sections.
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(super) struct HoverSurfaces {
+    pub(super) clear: Fix,
+    pub(super) rough: Fix,
+    pub(super) road: Fix,
+    pub(super) water: Fix,
+    pub(super) beach: Fix,
+    pub(super) tiberium: Fix,
+    pub(super) rock: Fix,
+}
+
+impl HoverSurfaces {
+    pub(super) fn new(rules: &LandRules) -> Self {
+        let rate = |value: Option<Decimal>, default: Decimal| {
+            let units = value
+                .unwrap_or(default)
+                .units()
+                .clamp(0, Decimal::ONE.units());
+            let raw = (units * 256 / Decimal::ONE.units()).max(i64::from(units > 0));
+            Fix::from_raw(raw as i32)
+        };
+        Self {
+            clear: rate(rules.clear.hover, Decimal::ONE),
+            rough: rate(rules.rough.hover, Decimal::ONE),
+            road: rate(rules.road.hover, Decimal::ONE),
+            water: rate(rules.water.hover, Decimal::ONE),
+            beach: rate(rules.beach.hover, Decimal::ONE),
+            tiberium: rate(rules.tiberium.hover, Decimal::ONE),
+            rock: rate(rules.rock.hover, Decimal::ZERO),
+        }
+    }
+
+    pub(super) fn speed(self, ground: Ground) -> Option<Fix> {
+        match ground {
+            Ground::Clear => Some(self.clear),
+            Ground::Rough => Some(self.rough),
+            Ground::Road | Ground::Paved => Some(self.road),
+            Ground::Water => Some(self.water),
+            Ground::Beach => Some(self.beach),
+            Ground::Cliff => Some(self.rock),
+            Ground::Absent => None,
+        }
+    }
+
+    fn all(self) -> [Fix; 7] {
+        [
+            self.clear,
+            self.rough,
+            self.road,
+            self.water,
+            self.beach,
+            self.tiberium,
+            self.rock,
+        ]
+    }
+
+    pub(super) fn valid(self) -> bool {
+        self.all()
+            .into_iter()
+            .all(|v| (Fix::ZERO..=Fix::ONE).contains(&v))
+    }
+
+    pub(super) fn hash(&self, h: &mut crate::hash::Hasher) {
+        h.write_u64(u64::from_be_bytes(*b"HOVRLAND"));
+        for v in self.all() {
+            h.write_i64(i64::from(v.raw()));
         }
     }
 }
@@ -110,9 +183,26 @@ impl TerrainGrid {
         self.cache.invalidate_all();
     }
 
+    /// Apply hover speed multipliers from the merged land sections.
+    pub fn configure_hover_land(&mut self, rules: &LandRules) {
+        self.hover = Some(HoverSurfaces::new(rules));
+        self.cache.invalidate_all();
+    }
+
     /// A zero rate on dry ground rejects the order. Water and shore clicks
     /// still allow the unit to approach the closest accessible bank.
     pub(crate) fn blocked_destination(&self, loco: Loco, (x, y): (u16, u16)) -> bool {
+        if loco == Loco::Hover {
+            let Some(hover) = self.hover else {
+                return false;
+            };
+            return self.cell(x, y).is_some_and(|c| {
+                matches!(
+                    c.ground,
+                    Ground::Clear | Ground::Rough | Ground::Road | Ground::Paved
+                ) && hover.speed(c.ground) == Some(Fix::ZERO)
+            });
+        }
         let Some(land) = &self.land else { return false };
         self.cell(x, y)
             .is_some_and(|c| land.surface(c.ground).and_then(|s| s.speed(loco)) == Some(Fix::ZERO))

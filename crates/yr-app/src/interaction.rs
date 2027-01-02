@@ -790,7 +790,11 @@ fn frame_orders(
                     .filter(|u| {
                         selected.contains(&u.id)
                             && u.owner == OWNER_PLAYER
-                            && u.loco == yr_sim::terrain::Loco::Track
+                            && !sim.is_deactivated(u.id)
+                            && matches!(
+                                u.loco,
+                                yr_sim::terrain::Loco::Track | yr_sim::terrain::Loco::Hover
+                            )
                     })
                     .collect();
                 if !vehicles.is_empty() {
@@ -1723,5 +1727,98 @@ mod tests {
             mixed.commands.as_slice(),
             [Command::AttackMove { id, .. }] if *id == tank
         ));
+    }
+
+    #[test]
+    fn hover_vehicle_is_refused_by_tank_bunker_and_deactivated_unit_takes_no_orders() {
+        let rules = yr_rules::Rules::load(
+            &yr_formats::IniFile::parse(
+                "[BuildingTypes]\n0=NATBNK\n1=GAROBO\n2=GAPOWR\n\
+                 [VehicleTypes]\n0=ROBO\n\
+                 [NATBNK]\nBunker=yes\nStrength=600\n\
+                 [GAROBO]\nPowered=true\nTogglePower=yes\nPowersUnit=ROBO\nPower=-100\n\
+                 [GAPOWR]\nPower=200\n\
+                 [ROBO]\nSpeedType=Hover\nLocomotor={4A582742-9839-11d1-B709-00A024DDAFD1}\n\
+                 PoweredUnit=yes\nSpeed=10\n",
+            ),
+            &yr_formats::IniFile::parse(
+                "[NATBNK]\nFoundation=2x2\n[GAROBO]\nFoundation=2x2\n[GAPOWR]\nFoundation=2x2\n",
+            ),
+        );
+        let kinds: Vec<String> = ["NATBNK", "GAROBO", "GAPOWR", "ROBO"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let mut sim = yr_sim::Sim::new(7);
+        sim.set_terrain(yr_sim::TerrainGrid::new(0, 0, 20, 20));
+        sim.configure_tank_bunkers(&kinds, &rules);
+        sim.configure_powered(&kinds, &rules);
+        sim.step(&[
+            Command::PlaceBuilding {
+                kind: 0,
+                x: 6,
+                y: 6,
+                w: 2,
+                h: 2,
+                hp: 600,
+                armor: 0,
+                power: 0,
+                owner: OWNER_PLAYER,
+                role: Role::Combat,
+            },
+            Command::PlaceBuilding {
+                kind: 1,
+                x: 1,
+                y: 1,
+                w: 2,
+                h: 2,
+                hp: 500,
+                armor: 0,
+                power: -100,
+                owner: OWNER_PLAYER,
+                role: Role::Combat,
+            },
+            Command::PlaceBuilding {
+                kind: 2,
+                x: 4,
+                y: 1,
+                w: 2,
+                h: 2,
+                hp: 500,
+                armor: 0,
+                power: 200,
+                owner: OWNER_PLAYER,
+                role: Role::Combat,
+            },
+            Command::Spawn {
+                kind: 3,
+                x: Fix::from_int(3) + Fix::from_raw(128),
+                y: Fix::from_int(7) + Fix::from_raw(128),
+                loco: yr_sim::terrain::Loco::Hover,
+                speed: Fix::from_raw(256),
+                hp: 180,
+                armor: 4,
+                weapon: None,
+            },
+        ]);
+        let robo = sim.units()[0].id;
+        let ctrl = sim.buildings().iter().find(|b| b.kind == 1).unwrap().id;
+        sim.step(&[Command::AssignOwner {
+            id: robo,
+            owner: OWNER_PLAYER,
+        }]);
+        let hover_bunker = orders(&sim, &[robo].into(), (6, 6), false, false);
+        assert_eq!(hover_bunker.cursor, Kind::NoEnter);
+        assert!(hover_bunker.commands.is_empty());
+
+        let online_move = orders(&sim, &[robo].into(), (12, 7), false, false);
+        assert_eq!(online_move.cursor, Kind::Move);
+        assert_eq!(online_move.commands.len(), 1);
+
+        sim.step(&[Command::Destroy { id: ctrl }]);
+        assert!(sim.is_deactivated(robo));
+        let offline_move = orders(&sim, &[robo].into(), (12, 7), false, false);
+        assert_eq!(offline_move.cursor, Kind::Blocked);
+        assert!(offline_move.commands.is_empty());
     }
 }

@@ -152,7 +152,7 @@ impl Sim {
         id != target
             && self.ground_unit(target).is_some_and(|u| {
                 u.owner == OWNER_PLAYER
-                    && u.loco == Loco::Track
+                    && matches!(u.loco, Loco::Track | Loco::Hover)
                     && u.hp > 0
                     && u.hp < u.max_hp
                     && self

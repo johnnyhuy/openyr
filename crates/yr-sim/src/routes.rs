@@ -143,7 +143,7 @@ impl Routes<'_> {
         let Some(unit) = self.sim.units.iter().find(|u| u.id == id && u.hp > 0) else {
             return false;
         };
-        if unit.stance.is_some() {
+        if unit.stance.is_some() || self.sim.is_deactivated(id) {
             return false;
         }
         let Some(grid) = self.sim.terrain() else {

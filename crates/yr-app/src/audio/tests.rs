@@ -2306,3 +2306,172 @@ fn satellite_activation_and_deactivation_sounds_follow_owner_uplink() {
     assert_eq!(cues.matches("\tSatOn\t").count(), 1, "{cues}");
     assert_eq!(cues.matches("\tSatOff\t").count(), 1, "{cues}");
 }
+
+#[test]
+fn robot_tank_power_audio_cues_and_deactivated_select_voice_respect_sight() {
+    use yr_formats::{
+        audio::{encode_wav, Pcm},
+        IniFile,
+    };
+    use yr_sim::{terrain::Loco, Fix, Role};
+
+    let dir = CaptureDir::new();
+    let ini = "[BuildingTypes]\n0=Plant\n1=Ctrl\n\
+         [VehicleTypes]\n0=ROBO\n\
+         [Plant]\nPower=200\nSight=4\n\
+         [Ctrl]\nPowered=true\nTogglePower=yes\nPowersUnit=ROBO\nPower=-100\nSight=4\n\
+         [ROBO]\nSpeedType=Hover\nLocomotor={4A582742-9839-11d1-B709-00A024DDAFD1}\n\
+         PoweredUnit=yes\nSight=4\n\
+         ActivateSound=RoboOn\nDeactivateSound=RoboOff\n\
+         VoiceSelect=RoboSel\nVoiceSelectDeactivated=RoboSelOff\nVoiceMove=RoboMove";
+    let rules = yr_rules::Rules::load(&IniFile::parse(ini), &IniFile::default());
+    std::fs::write(dir.0.join("RULESMD.INI"), ini).unwrap();
+    std::fs::write(
+        dir.0.join("SOUNDMD.INI"),
+        "[RoboOn]\nSounds=ron\n[RoboOff]\nSounds=roff\n\
+         [RoboSel]\nSounds=rsel\n[RoboSelOff]\nSounds=rseloff\n[RoboMove]\nSounds=rmove",
+    )
+    .unwrap();
+    for stem in ["ron", "roff", "rsel", "rseloff", "rmove"] {
+        let wav = encode_wav(&Pcm {
+            sample_rate: 22050,
+            channels: 1,
+            samples: vec![500; 16],
+        })
+        .unwrap();
+        std::fs::write(dir.0.join(format!("{stem}.WAV")), wav).unwrap();
+    }
+    let mut s = crate::session::save_tests::fresh("ROBO", 600, None);
+    s.kinds = vec!["Plant".into(), "Ctrl".into(), "ROBO".into()];
+    s.sim.set_terrain(yr_sim::TerrainGrid::new(0, 0, 24, 24));
+    s.sim.enable_exploration(vec![4, 4, 4]);
+    s.sim.configure_powered(&s.kinds, &rules);
+    s.step(&[
+        Command::PlaceBuilding {
+            kind: 0,
+            x: 1,
+            y: 1,
+            w: 2,
+            h: 2,
+            hp: 500,
+            armor: 0,
+            power: 200,
+            owner: OWNER_PLAYER,
+            role: Role::Combat,
+        },
+        Command::PlaceBuilding {
+            kind: 1,
+            x: 4,
+            y: 1,
+            w: 2,
+            h: 2,
+            hp: 500,
+            armor: 0,
+            power: -100,
+            owner: OWNER_PLAYER,
+            role: Role::Combat,
+        },
+        Command::Spawn {
+            kind: 2,
+            x: Fix::from_int(3) + Fix::from_raw(128),
+            y: Fix::from_int(5) + Fix::from_raw(128),
+            loco: Loco::Hover,
+            speed: Fix::from_raw(256),
+            hp: 180,
+            armor: 4,
+            weapon: None,
+        },
+        // Hidden enemy ROBO in shroud must stay silent when power changes.
+        Command::Spawn {
+            kind: 2,
+            x: Fix::from_int(20) + Fix::from_raw(128),
+            y: Fix::from_int(20) + Fix::from_raw(128),
+            loco: Loco::Hover,
+            speed: Fix::from_raw(256),
+            hp: 180,
+            armor: 4,
+            weapon: None,
+        },
+    ]);
+    let enemy_robo = s.sim.units()[1].id;
+    let player_robo = s.sim.units()[0].id;
+    s.step(&[
+        Command::AssignOwner {
+            id: player_robo,
+            owner: OWNER_PLAYER,
+        },
+        Command::AssignOwner {
+            id: enemy_robo,
+            owner: yr_sim::OWNER_ENEMY,
+        },
+    ]);
+    let _ = s.sim.drain_events();
+
+    let out = dir.0.join("robo-audio");
+    std::fs::create_dir(&out).unwrap();
+    let mut scene =
+        AudioScene::capture(dir.0.to_str().unwrap(), "", &s, out.to_str().unwrap()).unwrap();
+
+    // Selecting online ROBO plays VoiceSelect.
+    scene.select(&s, [player_robo]);
+    // A building that needs more power than there is stops the centre.
+    let drain = s.sim.next_id_peek();
+    s.step(&[Command::PlaceBuilding {
+        kind: 0,
+        x: 8,
+        y: 1,
+        w: 1,
+        h: 1,
+        hp: 500,
+        armor: 0,
+        power: -9000,
+        owner: OWNER_PLAYER,
+        role: Role::Combat,
+    }]);
+    let evs = s.sim.drain_events();
+    scene.update(&s, &evs);
+    assert!(s.sim.is_deactivated(player_robo));
+    // Selecting deactivated ROBO plays VoiceSelectDeactivated; move order is silent.
+    scene.select(&s, [player_robo]);
+    scene.commands(
+        &s,
+        &[Command::Move {
+            id: player_robo,
+            x: Fix::from_int(6),
+            y: Fix::from_int(6),
+        }],
+    );
+    // Without it the centre works again.
+    s.step(&[Command::Destroy { id: drain }]);
+    let evs = s.sim.drain_events();
+    scene.update(&s, &evs);
+    assert!(!s.sim.is_deactivated(player_robo));
+    // One that the player cannot see starts without a sound.
+    let site = |kind, x, power| Command::PlaceBuilding {
+        kind,
+        x,
+        y: 16,
+        w: 2,
+        h: 2,
+        hp: 500,
+        armor: 0,
+        power,
+        owner: yr_sim::OWNER_ENEMY,
+        role: Role::Combat,
+    };
+    assert!(s.sim.is_deactivated(enemy_robo));
+    s.step(&[site(0, 16, 200), site(1, 20, -100)]);
+    let evs = s.sim.drain_events();
+    assert!(evs.iter().any(
+        |e| matches!(e, yr_sim::Event::UnitPowerChanged { id, active: true, .. } if *id == enemy_robo)
+    ));
+    scene.update(&s, &evs);
+    scene.finish().unwrap();
+
+    let cues = std::fs::read_to_string(out.join("audio-cues.tsv")).unwrap();
+    assert_eq!(cues.matches("\tRoboSel\t").count(), 1, "{cues}");
+    assert_eq!(cues.matches("\tRoboSelOff\t").count(), 1, "{cues}");
+    assert_eq!(cues.matches("\tRoboOff\t").count(), 1, "{cues}");
+    assert_eq!(cues.matches("\tRoboOn\t").count(), 1, "{cues}");
+    assert_eq!(cues.matches("\tRoboMove\t").count(), 0, "{cues}");
+}
