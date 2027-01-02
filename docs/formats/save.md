@@ -56,8 +56,10 @@ The optional number `roster` says which list of units the match offers
 (#1814). List 1 adds seven vehicles, 2 four infantry types, 3 the V3
 Launcher, Terrorist and Demolition Truck, 4 the Yuri Clone and Master Mind
 (#964), 5 three shipyards (`GAYARD`, `NAYARD`, `YAYARD`) and the first ship
-per side (`DEST`, `SUB`, `BSUB`, #1850), 6 the Crazy Ivan (#1849), and 7 the
-dogs and the Terror Drone (#1852). Each one keeps everything before it. New
+per side (`DEST`, `SUB`, `BSUB`, #1850), 6 the Crazy Ivan (#1849), 7 the
+dogs and the Terror Drone (#1852), and 8 the Intruder and the Black Eagle
+(`ORCA`, `BEAG`, #1851). Lists before 8 keep `GAAIRC` and `AMRADR` on
+`Role::Combat`, so their setup keys stay the same. Each one keeps everything before it. New
 matches write the last one. An earlier one keeps its number when the save is
 written again. Without `roster` the match has the list from before #1814,
 and it stays absent when the save is written again. The list sets the kind
@@ -1360,7 +1362,9 @@ configured `types` (`overlay`, `strength`, `armor`, `guard_range`,
 for fences and sandbags), the vehicles that drive through walls (`crushers`,
 each with `Fences` or `Walls`), the
 `WallHit` (`Wood`, `Wall` or `Absolute`) of each weapon that hurts walls,
-the `WallHit` and damage of death weapons and of Crazy Ivan's bomb, and live
+the `WallHit` and damage of death weapons, of crashing planes (with an
+optional `elite_crashes` for those with another elite gun, hashed under
+`WALLELIT` when it is not empty) and of Crazy Ivan's bomb, and live
 wall `cells` (`x`, `y`, `kind`, `hp`) in strict `(x, y)` order. Shells on
 their way to a wall use the ground target of #1867.
 
@@ -1379,3 +1383,46 @@ damage, missing terrain, wall cells whose terrain tile lacks the matching
 `Overlay::Wall` or `Overlay::Fence` or carries a building, fence tiles
 without their wall cell, crushers that flatten nothing, and wall kinds outside the session
 roster.
+
+## Airfields and aircraft (#1851)
+
+`Role::Airfield` and `Factory::Aircraft` are appended after prior enum
+variants so existing ordinals stay unchanged. `Factory::Aircraft` orders must
+carry `Product::Unit`. `Support` adds an optional `aircraft_plants` map
+omitted when empty (only populated when a `FactoryPlant` defines
+`AircraftCostBonus` other than 1) and hashed under tag `SUPAIR01` only when
+non-empty.
+
+New matches store an optional `air` table (`Air`, holding `pads`, `flyers`,
+`pad_aircraft`, and optional `repair_step` / `repair_ticks`) after the setup
+fingerprint, and each aircraft unit carries an optional `flight` state
+(`ammo`, `reload_left`, optional `repair_left`, `altitude`, `home`,
+`pad_bound`, `phase`). `pad_bound` persists whether an aircraft is bound to an
+airfield or was placed on the map with no free dock. Both tables are omitted
+when unused, preserving bytes, state hash, setup key and flat movement on
+older saves. When present, `air` is hashed under tag `AIRRUL01` (with optional
+`AIRREP01` when dock repair is configured) and each `flight` under tag
+`AIRFLT01` (with optional `AIRREP02` when `repair_left > 0`), and both are
+cleared in `setup_fingerprint_bytes`. Queued demolition blasts and
+`Event::BombExploded` carry an optional `altitude` field (`0..=10000`, omitted
+when zero and hashed under tag `DEMALT01` only when non-zero, rejected when
+air rules are absent) so ground bomb saves keep identical bytes and hashes.
+
+In presentation histories, `TrailLaunch.height` stores terrain elevation plus
+shooter flight altitude in leptons (`<= 65536`), `Source::Unit` and
+`Source::Impact` carry an optional `altitude` field (`0..=10000`, omitted
+when zero), `WithFlights` adds an optional `aim_altitudes` list sharing the
+`MAX_AIMS` budget with `aims` (omitted when empty), and line trails ending at
+an airborne target use `Emission::AirEnd(delta, shooter, altitude)` (omitted
+for ground trails so existing save bytes are unchanged).
+
+Loading accepts `hp == 0` on a unit only while its flight phase is `Falling`.
+`validate_air` rejects `air` on legacy-kernel saves, `flight` without `air`
+or on contained units, out-of-range dock counts or offsets, unknown flyer or
+pad kinds, invalid ammo/reload/repair/altitude/ROT limits, `guard` on a
+`PreventAttackMove` aircraft, duplicate or invalid `(pad, slot)`
+reservations, and inconsistent phase invariants. `snapshot::restore` checks
+`air_kinds_fit` against the session roster, `restore_engineers` accepts
+`Role::Combat` for `Factory=AircraftType` sites in pre-airfield saves, and
+`SetupMode.air` / `restart_mode().air` preserve whether the loaded save used
+airfield rules.

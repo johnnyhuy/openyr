@@ -748,6 +748,28 @@ described in
 cargo test -p yr-app --bin openyr ownership::roster::parasites
 ```
 
+## Harriers and Black Eagles (#1851)
+
+Roster 8 appends the two fixed-wing pad aircraft after the dogs and
+the Terror Drone of roster 7, so every earlier slot keeps its number.
+
+| Type | Countries | Needs | TechLevel | Cost |
+| --- | --- | --- | ---: | ---: |
+| Harrier / Intruder `ORCA` | Allied except Korea | `RADAR` (`GAAIRC` or `AMRADR`) | 3 | 1200 |
+| Black Eagle `BEAG` | Korea | `RADAR` (`GAAIRC`) | 3 | 1200 |
+
+The values come from the installed `rulesmd.ini`, read on 2 January 2027.
+`GAAIRC` (`ForbiddenHouses=Americans`) and `AMRADR`
+(`RequiredHouses=Americans`) become `Role::Airfield` in roster 8 and host the
+four-slot aircraft queue. Older rosters keep them as `Role::Combat`. Airfield
+docking, flight, reload, crash and visual lifting rules are in
+[airfields and aircraft](rules.md#airfields-harriers-and-black-eagles-1851).
+
+```sh
+cargo test -p yr-app --lib roster -- --nocapture
+cargo test -p yr-app --bin openyr ownership::roster::air -- --nocapture
+```
+
 ## Demonstration sessions
 
 On EB1.MMX with seed 7 and Yuri at start 1, the buildings around the

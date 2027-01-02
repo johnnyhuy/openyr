@@ -160,17 +160,36 @@ impl Sim {
         if self.engineers.empty() {
             self.engineers.rules = expected.cloned();
         }
-        if let (Some(saved), Some(current)) = (&mut self.engineers.rules, expected) {
-            // Saves from before site recovery have the engineer table without
-            // either benefit. Preserve every previously checked rule.
-            if saved.recovery.is_empty()
-                && saved.sites == current.sites
-                && saved.infantry == current.infantry
-            {
-                saved.recovery.clone_from(&current.recovery);
-            }
+        let Some(current) = expected else {
+            return self.engineer_rules().is_none();
+        };
+        let uses_air = self.uses_air_rules();
+        let Some(saved) = &mut self.engineers.rules else {
+            return false;
+        };
+        // Pre-airfield saves recorded `Role::Combat` for `Factory=AircraftType` sites.
+        let sites_match = saved.sites.len() == current.sites.len()
+            && saved
+                .sites
+                .iter()
+                .zip(&current.sites)
+                .all(|((sk, sv), (ck, cv))| {
+                    sk == ck
+                        && (sv == cv
+                            || (!uses_air
+                                && sv.role == Role::Combat
+                                && cv.role == Role::Airfield
+                                && Site {
+                                    role: Role::Airfield,
+                                    ..*sv
+                                } == *cv))
+                });
+        // Saves from before site recovery have the engineer table without
+        // either benefit. Preserve every previously checked rule.
+        if saved.recovery.is_empty() && sites_match && saved.infantry == current.infantry {
+            saved.recovery.clone_from(&current.recovery);
         }
-        self.engineer_rules() == expected
+        sites_match && saved.infantry == current.infantry && saved.recovery == current.recovery
     }
 
     pub fn is_engineer(&self, u: &Unit) -> bool {
@@ -361,6 +380,7 @@ impl Sim {
                     self.buildings[j].role = role;
                     self.forget_factory(order.owner, old_role, building);
                     self.forget_refinery(building);
+                    self.transfer_airfield(building, order.owner, OWNER_PLAYER);
                     if order.owner == OWNER_NEUTRAL && site.startup != 0 {
                         self.add_income(i64::from(site.startup));
                     }

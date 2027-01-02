@@ -35,6 +35,26 @@ pub fn ground_point(
     (x, y - height * 15.0 / map.scale.max(1) as f32)
 }
 
+/// Vertical lift in map pixels for an airborne altitude in leptons.
+/// Uses the same 15 px per 256-lepton level scale as terrain elevation.
+pub fn altitude_lift(map: &yr_render::RenderedMap, altitude_leptons: i32) -> f32 {
+    if altitude_leptons <= 0 {
+        return 0.0;
+    }
+    altitude_leptons as f32 * 15.0 / 256.0 / map.scale.max(1) as f32
+}
+
+/// Project an airborne world point (terrain lift plus flight altitude).
+pub fn air_point(
+    map: &yr_render::RenderedMap,
+    grid: Option<&yr_sim::TerrainGrid>,
+    cell: (f32, f32),
+    altitude_leptons: i32,
+) -> (f32, f32) {
+    let (x, y) = ground_point(map, grid, cell);
+    (x, y - altitude_lift(map, altitude_leptons))
+}
+
 /// Terrain levels at a subcell position, including the fractional ramp.
 pub(crate) fn ground_height(grid: Option<&yr_sim::TerrainGrid>, cell: (f32, f32)) -> f32 {
     u16::try_from(cell.0.floor() as i32)

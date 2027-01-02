@@ -476,6 +476,9 @@ fn restore_with_cancel(
     if !sim.vision_kinds_fit(session.kinds.len()) {
         return Err("save vision buildings do not match this setup".into());
     }
+    if !sim.air_kinds_fit(session.kinds.len()) {
+        return Err("save aircraft rules do not match this setup".into());
+    }
     if !sim.wall_kinds_fit(session.kinds.len()) {
         return Err("save walls do not match this setup".into());
     }

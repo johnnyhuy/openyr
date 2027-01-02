@@ -179,7 +179,10 @@ impl Sim {
     }
 
     pub(crate) fn ground_reach(&self, u: &Unit, pos: (Fix, Fix)) -> Option<(WeaponSpec, bool)> {
-        if (self.suicides.empty() && !self.ground_fire) || u.hp <= 0 || self.is_repair_carrier(u.id)
+        if (self.suicides.empty() && !self.ground_fire)
+            || u.hp <= 0
+            || self.is_repair_carrier(u.id)
+            || !self.air_has_ammo(u)
         {
             return None;
         }
@@ -192,7 +195,8 @@ impl Sim {
                 // leap at.
                 && !self.handles_bombs(u)
                 && !self.hunts(u.kind)
-                && pos != (u.x, u.y)
+                // A plane flies over the point it fires at.
+                && (u.is_airborne() || pos != (u.x, u.y))
                 && reach.weapon.hurts());
         (permitted && !reach.too_close && (u.stance.is_none() || reach.in_range))
             .then_some((*reach.weapon, reach.in_range))

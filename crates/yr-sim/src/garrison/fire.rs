@@ -3,7 +3,6 @@ use super::GarrisonType;
 use crate::{
     combat::OCCUPANT,
     save::{require, SaveError},
-    terrain::Loco,
     Building, CellKnowledge, Event, Fix, Shots, Sim, WeaponSpec, OWNER_NEUTRAL, OWNER_PLAYER,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -345,7 +344,7 @@ impl Sim {
         self.units
             .iter()
             .filter(|u| u.hp > 0)
-            .filter_map(|u| candidate(u.id, u.owner, u.x, u.y, u.armor, u.loco == Loco::Fly))
+            .filter_map(|u| candidate(u.id, u.owner, u.x, u.y, u.armor, u.is_airborne()))
             .min()
     }
 
@@ -365,7 +364,7 @@ impl Sim {
             (p - p.clamp(start, end)).abs()
         };
         self.units.iter().filter(|u| u.hp > 0).any(|u| {
-            let Some((w, minimum)) = weapons[usize::from(u.loco == Loco::Fly)] else {
+            let Some((w, minimum)) = weapons[usize::from(u.is_airborne())] else {
                 return false;
             };
             if u.owner == owner || u.owner == OWNER_NEUTRAL {

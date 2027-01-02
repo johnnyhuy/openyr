@@ -381,3 +381,121 @@ fn retail_rank_frames_are_one_and_three_gold_chevrons() {
         }
     }
 }
+
+#[test]
+fn ammo_pips_draw_one_mark_per_round_above_five_and_none_when_empty() {
+    use yr_rules::Rules;
+    use yr_sim::{terrain::Loco, Command, Fix, Role, WeaponSpec, OWNER_ENEMY, OWNER_PLAYER};
+
+    let rules = Rules::load(
+        &yr_formats::IniFile::parse(
+            "[General]\nFlightLevel=1500\nReloadRate=.3\n\
+             [BuildingTypes]\n0=Pad\n\
+             [AircraftTypes]\n0=Bomber\n\
+             [VehicleTypes]\n0=Tank\n\
+             [Pad]\nHelipad=yes\nNumberOfDocks=1\nUnitReload=yes\n\
+             [Bomber]\nAirportBound=yes\nDock=Pad\nAmmo=7\nInitialAmmo=-1\nPipScale=Ammo\n\
+             Landable=yes\nFighter=yes\nROT=3\nSpeed=14\nPrimary=Rack\n\
+             [Tank]\nStrength=5000\nArmor=heavy\nSpeed=0\n\
+             [Rack]\nDamage=10\nROF=1\nRange=10\nSpeed=100\nProjectile=Drop\nWarhead=WH\n\
+             [Drop]\nInviso=yes\nAA=no\nAG=yes\n\
+             [WH]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n",
+        ),
+        &Default::default(),
+    );
+    let mut session = crate::session::save_tests::fresh("Bomber", 150, None);
+    session.kinds = vec!["Bomber".into(), "Pad".into(), "Tank".into()];
+    session.sim.set_field_timing(vec![3, 0, 5]);
+    session
+        .sim
+        .set_terrain(yr_sim::TerrainGrid::new(0, 0, 30, 30));
+    session.sim.configure_air(&session.kinds, &rules);
+    session.sim.set_credits(50_000);
+    let pad = session.sim.next_id_peek();
+    session.step(&[Command::PlaceBuilding {
+        kind: 1,
+        x: 5,
+        y: 5,
+        w: 2,
+        h: 2,
+        hp: 500,
+        armor: 6,
+        power: 0,
+        owner: OWNER_PLAYER,
+        role: Role::Airfield,
+    }]);
+    let _ = pad;
+    let spec = yr_sim::UnitSpec {
+        loco: Loco::Fly,
+        speed: Fix::from_raw(358),
+        hp: 150,
+        armor: 3,
+        weapon: WeaponSpec::from_rules(&rules, "Rack"),
+        role: Role::Combat,
+    };
+    session.step(&[Command::Produce {
+        factory: yr_sim::Factory::Aircraft,
+        kind: 0,
+        product: yr_sim::Product::Unit(spec),
+        cost: 100,
+        ticks: 1,
+    }]);
+    session.step(&[]);
+    let bomber = session.sim.units().last().unwrap().id;
+    assert_eq!(
+        session.sim.unit_ammo(session.sim.units().last().unwrap()),
+        Some((7, 7))
+    );
+
+    let count_pixels = |s: &crate::session::Session| {
+        let mut frame = vec![0u8; (SIZE.0 * SIZE.1 * 4) as usize];
+        s.draw_ammo(&mut frame, SIZE, bomber, (40.0, 60.0));
+        frame
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| **p != [0, 0, 0, 0])
+            .count()
+    };
+    // ModEnc PipScale: Red Alert 2 draws one 4x4 mark per round with PipWrap=0 (7 rounds -> 7 marks).
+    assert_eq!(count_pixels(&session), 7 * 16);
+
+    // Fire one round at a nearby enemy tank -> 6 rounds left -> 6 marks.
+    let target = session.sim.next_id_peek();
+    session.step(&[
+        Command::Spawn {
+            kind: 2,
+            x: Fix::from_int(10),
+            y: Fix::from_int(5),
+            loco: Loco::Track,
+            speed: Fix::ZERO,
+            hp: 5000,
+            armor: 4,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: target,
+            owner: OWNER_ENEMY,
+        },
+        Command::Attack { id: bomber, target },
+    ]);
+    let mut saw_six = false;
+    let mut saw_zero = false;
+    for _ in 0..80 {
+        session.step(&[]);
+        let u = session.sim.units().iter().find(|u| u.id == bomber).unwrap();
+        match session.sim.unit_ammo(u) {
+            Some((6, 7)) => {
+                assert_eq!(count_pixels(&session), 6 * 16);
+                saw_six = true;
+            }
+            Some((0, 7)) => {
+                assert_eq!(count_pixels(&session), 0);
+                saw_zero = true;
+                break;
+            }
+            _ => {}
+        }
+    }
+    assert!(saw_six && saw_zero, "must observe 6 pips and 0 pips");
+}

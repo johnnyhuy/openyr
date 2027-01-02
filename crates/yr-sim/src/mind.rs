@@ -415,7 +415,7 @@ impl Sim {
         }
     }
 
-    fn side_of(&self, id: u32) -> Option<u8> {
+    pub(crate) fn side_of(&self, id: u32) -> Option<u8> {
         (self.ground_unit(id).map(|u| u.owner)).or_else(|| {
             let i = self.buildings.binary_search_by_key(&id, |b| b.id).ok()?;
             Some(self.buildings[i].owner)
@@ -483,6 +483,7 @@ impl Sim {
             u.owner = side;
             self.cancel_boarders(id);
             self.forget_refinery(id);
+            self.on_air_owner_changed(id);
             if let Some(ai) = &mut self.ai {
                 ai.forget_unit(id);
             }
@@ -518,6 +519,7 @@ impl Sim {
         b.packing = None;
         self.forget_factory(old, role, id);
         self.forget_refinery(id);
+        self.transfer_airfield(id, old, side);
     }
 
     /// Hurt the controllers that hold too many. It comes before the deaths

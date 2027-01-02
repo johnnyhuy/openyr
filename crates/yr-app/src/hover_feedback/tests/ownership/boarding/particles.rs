@@ -574,6 +574,7 @@ fn line_trail_uses_the_fractional_pan_origin() {
     let tick = session.sim.tick();
     session.particles.trails.push(yr_app::effects::Trail {
         impact_target: None,
+        end_altitude: 0,
         launch: None,
         shooter: None,
         offsets: Default::default(),

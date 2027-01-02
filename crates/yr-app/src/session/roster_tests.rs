@@ -1,7 +1,8 @@
 //! The longer vehicle list of a new match, and the lists older saves keep (#1814).
 use super::*;
 use crate::match_config::{
-    CURRENT_ROSTER, ROSTER_INFANTRY, ROSTER_NAVAL, ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES,
+    CURRENT_ROSTER, ROSTER_AIRCRAFT, ROSTER_INFANTRY, ROSTER_NAVAL, ROSTER_ROCKETS_AND_BOMBERS,
+    ROSTER_VEHICLES,
 };
 use crate::snapshot;
 use yr_formats::IniFile;
@@ -46,12 +47,13 @@ fn ids(slots: &[Buildable]) -> Vec<&str> {
 
 /// Two old vehicles, an engineer, a structure, all seven roster-1 vehicles,
 /// all four roster-2 infantry, all three roster-3 types, both roster-4
-/// types, the six roster-5 shipyards and ships, the roster-6 one and the five
-/// roster-7 types.
+/// types, the six roster-5 shipyards and ships, the roster-6 one, the five
+/// roster-7 types and both roster-8 aircraft.
 fn authored(changes: &str) -> Rules {
     let mut ini = IniFile::parse(
         "[VehicleTypes]\n0=MTNK\n1=YTNK\n2=TNKD\n3=TTNK\n4=MGTK\n5=AMCV\n6=SMCV\n7=PCV\n8=SREF\n9=PACK\n10=V3\n11=DTRUCK\n12=MIND\n13=DEST\n14=SUB\n15=BSUB\n16=DRON\n\
          [InfantryTypes]\n0=ENGINEER\n1=TANY\n2=GHOST\n3=BORIS\n4=VIRUS\n5=TERROR\n6=YURI\n7=IVAN\n8=ADOG\n9=DOG\n10=YADOG\n11=YDOG\n\
+         [AircraftTypes]\n0=ORCA\n1=BEAG\n\
          [BuildingTypes]\n0=GAPOWR\n1=GAYARD\n2=NAYARD\n3=YAYARD\n\
          [ENGINEER]\nEngineer=yes\nOwner=Americans,Germans\nTechLevel=1\nCost=500\n\
          [GAPOWR]\nPrerequisite=GACNST\nTechLevel=1\nCost=800\n\
@@ -84,7 +86,9 @@ fn authored(changes: &str) -> Rules {
          [DOG]\nOwner=Russians,Confederation,Africans,Arabs\nTechLevel=2\nCost=200\n\
          [YADOG]\nOwner=Americans,YuriCountry\nRequiredHouses=YuriCountry\nPrerequisite=GAPILE\nTechLevel=2\nCost=200\n\
          [YDOG]\nOwner=Russians,YuriCountry\nRequiredHouses=YuriCountry\nPrerequisite=NAHAND\nTechLevel=2\nCost=200\n\
-         [DRON]\nOwner=Russians,Confederation,Africans,Arabs\nPrerequisite=NAWEAP\nTechLevel=4\nCost=500\n",
+         [DRON]\nOwner=Russians,Confederation,Africans,Arabs\nPrerequisite=NAWEAP\nTechLevel=4\nCost=500\n\
+         [ORCA]\nOwner=Americans,Germans,British,French\nForbiddenHouses=Alliance\nPrerequisite=RADAR\nTechLevel=3\nCost=1200\n\
+         [BEAG]\nOwner=Americans,Germans,British,French,Alliance\nRequiredHouses=Alliance\nPrerequisite=RADAR\nTechLevel=3\nCost=1200\n",
     );
     ini.merge_from(&IniFile::parse(changes));
     Rules::load(
@@ -235,6 +239,21 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
             assert_eq!(slot.factory == Factory::Vehicle, drone, "{}", slot.id);
             assert_eq!(slot.factory == Factory::Infantry, !drone, "{}", slot.id);
         }
+        assert!(ids(&r7).iter().all(|id| !ROSTER_AIRCRAFT.contains(id)));
+        let r8 = catalog(&fs, &rules, country, 8, &["PACK"]);
+        let air = match country {
+            Country::Korea => vec!["BEAG"],
+            _ if country.side() == Side::Allied => vec!["ORCA"],
+            _ => vec![],
+        };
+        assert_eq!(ids(&r8)[..r7.len()], ids(&r7), "{country:?}");
+        assert_eq!(ids(&r8)[r7.len()..], air, "{country:?}");
+        for slot in &r8[r7.len()..] {
+            assert_eq!(
+                (slot.factory, slot.category),
+                (Factory::Aircraft, BuildCategory::Vehicles)
+            );
+        }
     }
     // Every earlier list is the same list, not only the same names.
     let text = |country, roster, len| {
@@ -250,6 +269,7 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
     assert_eq!(text(Country::Germany, 4, 11), text(Country::Germany, 5, 11));
     assert_eq!(text(Country::Yuri, 4, 5), text(Country::Yuri, 5, 5));
     assert_eq!(text(Country::Cuba, 5, 7), text(Country::Cuba, 6, 7));
+    assert_eq!(text(Country::Germany, 7, 14), text(Country::Germany, 8, 14));
     assert_eq!(text(Country::Cuba, 6, 8), text(Country::Cuba, 7, 8));
 }
 
@@ -999,6 +1019,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             defence_wind_up: false,
             naval: older.naval,
             parasites: false,
+            air: false,
             attack_move_ranges: false,
             suicide_rules: false,
             ground_fire: false,
@@ -1217,8 +1238,8 @@ fn a_new_match_has_the_addon_vehicle_and_the_longer_list() {
     assert_eq!(ids.iter().filter(|id| **id == "OYRPC").count(), 1);
     // This map switches the shipyards off, so it offers no ship either.
     assert_eq!(
-        ids[ids.len() - 7..],
-        ["TNKD", "MGTK", "AMCV", "TANY", "GHOST", "YURI", "ADOG"]
+        ids[ids.len() - 8..],
+        ["TNKD", "MGTK", "AMCV", "TANY", "GHOST", "YURI", "ADOG", "ORCA"]
     );
 }
 
@@ -1241,6 +1262,8 @@ fn a_new_match_keeps_the_longer_list_through_saves_and_restarts() {
         (Country::Cuba, 2, true),
         (Country::Cuba, CURRENT_ROSTER, true),
         (Country::Libya, CURRENT_ROSTER, false),
+        (Country::Korea, 7, true),
+        (Country::Korea, CURRENT_ROSTER, true),
     ] {
         let mut config = MatchConfig {
             roster,
@@ -1265,6 +1288,9 @@ fn a_new_match_keeps_the_longer_list_through_saves_and_restarts() {
             assert_eq!(ids(&start.buildables).contains(&"DRON"), roster >= 7);
             assert_eq!(ids(&start.buildables).contains(&"TERROR"), roster >= 3);
             assert_eq!(ids(&start.buildables).contains(&"IVAN"), roster >= 6);
+        } else if country == Country::Korea {
+            assert_eq!(ids(&start.buildables).contains(&"BEAG"), roster >= 8);
+            assert!(!ids(&start.buildables).contains(&"ORCA"));
         } else {
             assert_eq!(ids(&start.buildables).contains(&"V3"), roster >= 3);
             assert_eq!(ids(&start.buildables).contains(&"DRON"), roster >= 7);
@@ -1409,7 +1435,7 @@ fn the_computer_offers_the_same_builds_with_either_list() {
         assert_eq!(trace(3), r0, "{country:?} roster 3");
         assert_eq!(trace(4), r0, "{country:?} roster 4");
         assert_eq!(trace(5), r0, "{country:?} roster 5");
-        assert_eq!(trace(CURRENT_ROSTER), r0, "{country:?} roster 6");
+        assert_eq!(trace(CURRENT_ROSTER), r0, "{country:?} roster 8");
     }
 }
 

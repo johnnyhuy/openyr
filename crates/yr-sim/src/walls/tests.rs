@@ -488,11 +488,16 @@ fn older_saves_omit_walls_and_hostile_wall_saves_are_rejected() {
         v["walls"]["types"]["1"]["guard_range"] = 99.into();
     })
     .is_err());
-    for (field, damage) in [("deaths", -50), ("deaths", i64::MAX), ("bomb", -50)] {
+    for (field, damage) in [
+        ("deaths", -50),
+        ("deaths", i64::MAX),
+        ("elite_crashes", -50),
+        ("bomb", -50),
+    ] {
         let mut v: serde_json::Value = serde_json::from_slice(&valid[12..]).unwrap();
         v["walls"][field] = match field {
-            "deaths" => serde_json::json!({ "1": ["Wall", damage] }),
-            _ => serde_json::json!(["Wall", damage]),
+            "bomb" => serde_json::json!(["Wall", damage]),
+            _ => serde_json::json!({ "1": ["Wall", damage] }),
         };
         let mut bad = valid[..12].to_vec();
         bad.extend(serde_json::to_vec(&v).unwrap());

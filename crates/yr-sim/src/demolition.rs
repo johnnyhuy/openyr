@@ -86,6 +86,10 @@ pub enum ChargeOrder {
     Refused,
 }
 
+fn is_zero_i32(v: &i32) -> bool {
+    *v == 0
+}
+
 /// An explosion waiting for its turn in the tick.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -94,6 +98,8 @@ struct Blast {
     source: u32,
     x: Fix,
     y: Fix,
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    altitude: i32,
     planter: u32,
     /// A bomber's death; otherwise a stuck bomb.
     death: Option<u16>,
@@ -184,6 +190,10 @@ impl Demolitions {
             h.write_u64(b.source.into());
             h.write_i64(b.x.raw().into());
             h.write_i64(b.y.raw().into());
+            if b.altitude != 0 {
+                h.write_u64(u64::from_be_bytes(*b"DEMALT01"));
+                h.write_i64(b.altitude.into());
+            }
             h.write_u64(b.planter.into());
             h.write_u64(b.death.map_or(0, |k| u64::from(k) + 1));
             h.write_u64(b.direct.into());
@@ -586,12 +596,14 @@ impl Sim {
         let Some(rules) = self.demolitions.rules.as_deref() else {
             return;
         };
+        let altitude = self.ground_unit(id).map_or(0, Unit::altitude);
         let bomb = self.demolitions.bombs.remove(&id);
         let mut queue = |planter, death| {
             self.demolitions.blasts.push(Blast {
                 source: id,
                 x,
                 y,
+                altitude,
                 planter,
                 death,
                 direct: false,
@@ -608,11 +620,16 @@ impl Sim {
     /// Somebody died inside a vehicle or building at `x`, `y`, and a bomb
     /// they carried goes off there.
     pub(crate) fn die_inside(&mut self, id: u32, x: Fix, y: Fix) {
+        self.die_inside_at_altitude(id, x, y, 0);
+    }
+
+    pub(crate) fn die_inside_at_altitude(&mut self, id: u32, x: Fix, y: Fix, altitude: i32) {
         if let Some(bomb) = self.demolitions.bombs.remove(&id) {
             self.demolitions.blasts.push(Blast {
                 source: id,
                 x,
                 y,
+                altitude,
                 planter: bomb.planter,
                 death: None,
                 direct: false,
@@ -708,15 +725,19 @@ impl Sim {
             .collect();
         for (source, bomb) in due {
             self.demolitions.bombs.remove(&source);
-            let (x, y) = match (self.ground_unit(source), self.building(source)) {
-                (Some(u), _) => (u.x, u.y),
-                (None, Some(b)) => b.centre(),
+            let (x, y, altitude) = match (self.ground_unit(source), self.building(source)) {
+                (Some(u), _) => (u.x, u.y, u.altitude()),
+                (None, Some(b)) => {
+                    let (x, y) = b.centre();
+                    (x, y, 0)
+                }
                 (None, None) => continue,
             };
             self.demolitions.blasts.push(Blast {
                 source,
                 x,
                 y,
+                altitude,
                 planter: bomb.planter,
                 death: None,
                 direct: true,
@@ -749,6 +770,7 @@ impl Sim {
             self.events.push(Event::BombExploded {
                 x: blast.x,
                 y: blast.y,
+                altitude: blast.altitude,
             });
             if blast.direct && !self.shielded_from_blasts(blast.source) {
                 let damage = |armor| profile.damage_at(centre, centre, armor);
@@ -766,7 +788,8 @@ impl Sim {
                 Some(kind) => self.walls.deaths.get(&kind).copied(),
                 None => self.walls.bomb,
             };
-            if let Some((hit, damage)) = walls {
+            // One that goes off on a plane does not reach the ground.
+            if let Some((hit, damage)) = walls.filter(|_| blast.altitude == 0) {
                 self.blast_walls(profile, centre, hit, damage);
             }
             self.credit_kills(seen, blast.planter);
@@ -827,6 +850,11 @@ impl Sim {
         }
         for b in &state.blasts {
             point((b.x, b.y))?;
+            require(
+                (0..=crate::air::MAX_FLIGHT_LEVEL).contains(&b.altitude)
+                    && (b.altitude == 0 || self.uses_air_rules()),
+                "invalid queued explosion altitude",
+            )?;
         }
         require(
             state.blasts.iter().all(|b| {

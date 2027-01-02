@@ -25,10 +25,21 @@ pub struct DamageSmoke {
     pub born: u64,
 }
 
+/// Vertical screen offset in native pixels for an airborne altitude in leptons.
+pub(crate) fn altitude_offset_y(altitude: i32) -> f32 {
+    if altitude <= 0 {
+        0.0
+    } else {
+        -(altitude as f32) * (15.0 / 256.0)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Trail {
     /// Live contact for the final segment only. Saves retain the world endpoint.
     pub impact_target: Option<u32>,
+    /// Altitude in leptons of an airborne target struck by this segment.
+    pub end_altitude: i32,
     /// The firing unit may already be gone. Older saves only identify the weapon.
     pub shooter: Option<u32>,
     /// Only the first visible segment needs the launch and prior distance.
@@ -84,6 +95,7 @@ struct Entity {
     kind: String,
     x: Fix,
     y: Fix,
+    altitude: i32,
     facing: u8,
     owner: u8,
     garrison_owner: Option<u8>,
@@ -332,6 +344,7 @@ impl EffectScene {
                     u.kind,
                     u.x,
                     u.y,
+                    u.altitude(),
                     u.weapon_facing(),
                     u.owner,
                     None,
@@ -345,6 +358,7 @@ impl EffectScene {
                     b.kind,
                     x,
                     y,
+                    0,
                     session.sim.defence_facing(b.id).unwrap_or(0),
                     b.owner,
                     crate::animation::garrison_owner(&session.sim, b),
@@ -355,7 +369,7 @@ impl EffectScene {
                 )
             }))
             .filter_map(
-                |(id, kind, x, y, facing, owner, garrison_owner, foundation)| {
+                |(id, kind, x, y, altitude, facing, owner, garrison_owner, foundation)| {
                     Some((
                         id,
                         Entity {
@@ -363,6 +377,7 @@ impl EffectScene {
                             kind: session.kinds.get(usize::from(kind))?.clone(),
                             x,
                             y,
+                            altitude,
                             facing,
                             owner,
                             garrison_owner,
@@ -399,6 +414,32 @@ impl EffectScene {
         let mut entities = self.entities.clone();
         self.remember(session);
         entities.extend(self.entities.iter().map(|(&id, e)| (id, e.clone())));
+        // An aircraft crash impacts at its final ground coordinates rather than
+        // its previous falling tick's position.
+        for event in events {
+            if let Event::AirCrashed { id, kind, x, y } = *event {
+                if let Some(entity) = entities.get_mut(&id) {
+                    entity.x = x;
+                    entity.y = y;
+                    entity.altitude = 0;
+                } else if let Some(name) = session.kinds.get(usize::from(kind)) {
+                    entities.insert(
+                        id,
+                        Entity {
+                            kind_id: kind,
+                            kind: name.clone(),
+                            x,
+                            y,
+                            altitude: 0,
+                            facing: 0,
+                            owner: yr_sim::OWNER_NEUTRAL,
+                            garrison_owner: None,
+                            foundation: None,
+                        },
+                    );
+                }
+            }
+        }
         self.record_beams(session, &entities, events, bank.as_deref());
         let Some(bank) = bank else {
             return;
@@ -406,7 +447,7 @@ impl EffectScene {
         let mut fatal_hits = BTreeMap::new();
         let mut impact_shooters = std::collections::BTreeSet::new();
         for event in events {
-            if let Event::BombExploded { x, y } = *event {
+            if let Event::BombExploded { x, y, altitude } = *event {
                 if let Some(fx) =
                     (session.particle_sources.bomb.as_ref()).filter(|_| session.sight().point(x, y))
                 {
@@ -415,7 +456,7 @@ impl EffectScene {
                         Effect {
                             shooter: None,
                             impact_target: None,
-                            offset: (0., 0.),
+                            offset: (0., altitude_offset_y(altitude)),
                             window: None,
                             name: fx.name.clone(),
                             x,
@@ -437,12 +478,13 @@ impl EffectScene {
                         .as_ref()
                         .filter(|_| session.sight().point(x, y))
                     {
+                        let alt = entities.get(&target).map_or(0, |e| e.altitude);
                         self.push(
                             bank,
                             Effect {
                                 shooter: None,
                                 impact_target: Some(target),
-                                offset: (0., 0.),
+                                offset: (0., altitude_offset_y(alt)),
                                 window: None,
                                 name: fx.name.clone(),
                                 x,
@@ -493,20 +535,25 @@ impl EffectScene {
             }
             if let Event::ProjectileMoved { from, to, origin } = *event {
                 if from != to {
-                    if let Some(trailer) = origin
+                    if let Some((source, trailer)) = origin
                         .and_then(|o| o.weapon)
-                        .and_then(|source| bank.projectile_trailer(source))
-                        .filter(|t| tick.is_multiple_of(u64::from(t.interval)))
+                        .and_then(|source| Some((source, bank.projectile_trailer(source)?)))
+                        .filter(|(_, t)| tick.is_multiple_of(u64::from(t.interval)))
                     {
-                        // Absolute tick phase is reconstructible after load.
-                        // Emit at the vacated position; drift/height and the
-                        // original launch-relative phase remain uncalibrated.
+                        let offset = session
+                            .flight_layer()
+                            .0
+                            .iter()
+                            .find(|sh| {
+                                sh.source == source && (sh.position == to || sh.position == from)
+                            })
+                            .map_or((0., 0.), |sh| sh.offset);
                         self.push(
                             bank,
                             Effect {
                                 shooter: None,
                                 impact_target: None,
-                                offset: (0., 0.),
+                                offset,
                                 window: None,
                                 name: trailer.name,
                                 x: from.0,
@@ -563,12 +610,14 @@ impl EffectScene {
                     continue;
                 }
                 if let Some(name) = session.kinds.get(usize::from(kind)) {
+                    let alt = entities.get(&target).map_or(0, |e| e.altitude);
                     fatal_hits.entry(target).or_insert((
                         Entity {
                             kind_id: kind,
                             kind: name.clone(),
                             x,
                             y,
+                            altitude: alt,
                             facing,
                             owner,
                             garrison_owner: None,
@@ -593,12 +642,16 @@ impl EffectScene {
                     .weapon
                     .and_then(|weapon| bank.impact_effect(weapon, origin.damage))
                 {
+                    let alt = (target != 0)
+                        .then(|| entities.get(&target).map(|e| e.altitude))
+                        .flatten()
+                        .unwrap_or(0);
                     self.push(
                         bank,
                         Effect {
                             shooter: None,
                             impact_target: (target != 0).then_some(target),
-                            offset: (0., 0.),
+                            offset: (0., altitude_offset_y(alt)),
                             window: None,
                             name,
                             x,
@@ -623,12 +676,16 @@ impl EffectScene {
                     .weapon
                     .and_then(|weapon| bank.impact_effect(weapon, origin.damage))
                 {
+                    let alt = (target != 0)
+                        .then(|| entities.get(&target).map(|e| e.altitude))
+                        .flatten()
+                        .unwrap_or(0);
                     self.push(
                         bank,
                         Effect {
                             shooter: None,
                             impact_target: (target != 0).then_some(target),
-                            offset: (0., 0.),
+                            offset: (0., altitude_offset_y(alt)),
                             window: None,
                             name,
                             x,
@@ -722,22 +779,26 @@ impl EffectScene {
                 None => bank.destruction_effect(&entity.kind),
             };
             if let Some(name) = name {
+                let mut offset = fired
+                    .and_then(|(gun, follow_up)| {
+                        session.particle_sources.muzzles.point(
+                            entity.kind_id,
+                            entity.facing,
+                            gun,
+                            follow_up,
+                            session.particles.vehicle_tilt(id, tick, 0.),
+                        )
+                    })
+                    .map_or((0., 0.), |(_, p)| p);
+                if fired.is_some() {
+                    offset.1 += altitude_offset_y(entity.altitude);
+                }
                 self.push(
                     bank,
                     Effect {
                         shooter: (fired.is_some() && entity.foundation.is_none()).then_some(id),
                         impact_target: None,
-                        offset: fired
-                            .and_then(|(gun, follow_up)| {
-                                session.particle_sources.muzzles.point(
-                                    entity.kind_id,
-                                    entity.facing,
-                                    gun,
-                                    follow_up,
-                                    session.particles.vehicle_tilt(id, tick, 0.),
-                                )
-                            })
-                            .map_or((0., 0.), |(_, p)| p),
+                        offset,
                         window: None,
                         name,
                         x: entity.x,
@@ -956,17 +1017,20 @@ impl EffectScene {
                             session.particles.vehicle_tilt(shooter, tick, 0.),
                         )
                     };
-                    let from_offset = muzzle(gun)
+                    let mut from_offset = muzzle(gun)
                         .or_else(|| {
                             let secondary = false;
                             muzzle(Gun { secondary, ..gun }).filter(|_| helps)
                         })
                         .map_or((0., 0.), |(_, p)| p);
-                    let to_offset = if helps {
+                    from_offset.1 += altitude_offset_y(entity.altitude);
+                    let mut to_offset = if helps {
                         session.particle_sources.prism_support()
                     } else {
                         (0., 0.)
                     };
+                    let target_alt = entities.get(&target).map_or(0, |e| e.altitude);
+                    to_offset.1 += altitude_offset_y(target_alt);
                     self.push_beam(Beam {
                         shooter,
                         owner: entity.owner,
@@ -998,6 +1062,10 @@ impl EffectScene {
                     if !segment_has_sight(sight, from, to) {
                         continue;
                     }
+                    let target_alt = (target != 0)
+                        .then(|| entities.get(&target).map(|e| e.altitude))
+                        .flatten()
+                        .unwrap_or(0);
                     self.push_beam(Beam {
                         shooter: origin.shooter,
                         owner: entities.get(&origin.shooter).map_or(0, |e| e.owner),
@@ -1005,7 +1073,7 @@ impl EffectScene {
                         window_cell: None,
                         from_offset: (0., 0.),
                         to,
-                        to_offset: (0., 0.),
+                        to_offset: (0., altitude_offset_y(target_alt)),
                         from_foundation: None,
                         to_foundation: (target != 0)
                             .then(|| entities.get(&target).and_then(|e| e.foundation))
@@ -1046,6 +1114,7 @@ impl EffectScene {
                         (Some(f), Some((ox, oy))) => (Some(f.cell), (f32::from(ox), f32::from(oy))),
                         _ => (None, (0., 0.)),
                     };
+                    let target_alt = entities.get(&target).map_or(0, |e| e.altitude);
                     self.push_beam(Beam {
                         shooter,
                         owner: host.garrison_owner.unwrap_or(host.owner),
@@ -1053,7 +1122,7 @@ impl EffectScene {
                         window_cell,
                         from_offset,
                         to,
-                        to_offset: (0., 0.),
+                        to_offset: (0., altitude_offset_y(target_alt)),
                         from_foundation: host.foundation,
                         to_foundation: entities.get(&target).and_then(|e| e.foundation),
                         born: tick,

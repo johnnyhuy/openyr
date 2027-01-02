@@ -697,6 +697,7 @@ fn moving_hit_matches_only_an_unambiguous_final_leg() {
     };
     p.mark_arrivals(
         10,
+        None,
         &[
             hit(1, 5, Some(start)),
             hit(1, 6, Some(other)),

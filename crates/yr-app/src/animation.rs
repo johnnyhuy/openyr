@@ -224,6 +224,7 @@ struct Observation {
     facing: u8,
     visible: bool,
     position: (Fix, Fix),
+    altitude: i32,
     shots: u32,
     moving: bool,
     changed_at: u64,
@@ -373,7 +374,9 @@ impl UnitAnimations {
                 on_foot: u.loco == yr_sim::terrain::Loco::Foot,
                 vehicle: matches!(
                     u.loco,
-                    yr_sim::terrain::Loco::Track | yr_sim::terrain::Loco::Ship
+                    yr_sim::terrain::Loco::Track
+                        | yr_sim::terrain::Loco::Ship
+                        | yr_sim::terrain::Loco::Fly
                 )
                 .then_some(u.kind),
                 prior: [position; 2],
@@ -383,6 +386,7 @@ impl UnitAnimations {
                 facing: u.facing,
                 visible,
                 position,
+                altitude: u.altitude(),
                 shots: u.shots,
                 stance: u.infantry_phase(),
                 moving: false,
@@ -439,6 +443,7 @@ impl UnitAnimations {
                 previous.fired_at = Some(tick);
             }
             previous.position = position;
+            previous.altitude = u.altitude();
             previous.shots = u.shots;
         }
         // Prune once after observing live IDs, without rescanning the army
@@ -562,6 +567,10 @@ impl UnitAnimations {
     pub(crate) fn last_vehicle(&self, id: u32) -> Option<(u16, Fix, Fix)> {
         let state = self.units.get(&id).filter(|u| u.visible)?;
         Some((state.vehicle?, state.position.0, state.position.1))
+    }
+
+    pub(crate) fn last_altitude(&self, id: u32) -> i32 {
+        self.units.get(&id).map_or(0, |u| u.altitude)
     }
 
     pub fn get(&self, id: u32) -> InfantryAnimation {

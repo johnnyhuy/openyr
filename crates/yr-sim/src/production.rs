@@ -29,16 +29,19 @@ pub enum Factory {
     Defence,
     /// Shipyard: naval vessels.
     Naval,
+    /// Airfield / helipad: aircraft.
+    Aircraft,
 }
 
 impl Factory {
     // Keep prior discriminants and payment priority stable.
-    pub const ALL: [Factory; 5] = [
+    pub const ALL: [Factory; 6] = [
         Self::Vehicle,
         Self::Infantry,
         Self::Building,
         Self::Defence,
         Self::Naval,
+        Self::Aircraft,
     ];
 
     pub fn uses_yard(self) -> bool {
@@ -66,6 +69,7 @@ impl Factory {
             Factory::Infantry => Role::Barracks,
             Factory::Building | Factory::Defence => Role::ConstructionYard,
             Factory::Naval => Role::Shipyard,
+            Factory::Aircraft => Role::Airfield,
         }
     }
 }

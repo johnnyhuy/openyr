@@ -131,6 +131,7 @@ impl App {
             return;
         };
         session.draw_passengers(frame, size, unit.id, center);
+        session.draw_ammo(frame, size, unit.id, center);
         let health = hp_frac(unit.hp, unit.max_hp);
         let indicator = session.unit_indicator(unit.kind);
         let bar = if let Some(indicator) = indicator {

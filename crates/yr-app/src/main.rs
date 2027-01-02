@@ -1057,6 +1057,13 @@ impl App {
             return;
         };
         let cmds = std::mem::take(&mut self.pending);
+        let (units, buildings) = (session.sim.units(), session.sim.buildings());
+        let owners = (units.iter().map(|u| (u.id, u.owner)))
+            .chain(buildings.iter().map(|b| (b.id, b.owner)));
+        let mine: Vec<u32> = owners
+            .filter(|(id, owner)| *owner == OWNER_PLAYER && self.selected.contains(id))
+            .map(|(id, _)| id)
+            .collect();
         self.effects.remember(session);
         if let Some(audio) = &mut self.audio {
             audio.commands(session, &cmds);
@@ -1151,6 +1158,17 @@ impl App {
                 }
             }
         }
+        // So do planes on an airfield that is taken. Somebody who got into a
+        // vehicle or a building is off the map, but still the player's.
+        let (units, buildings) = (session.sim.units(), session.sim.buildings());
+        for id in mine {
+            if (units.iter()).any(|u| u.id == id && u.owner != OWNER_PLAYER)
+                || (buildings.iter()).any(|b| b.id == id && b.owner != OWNER_PLAYER)
+            {
+                self.selected.remove(&id);
+            }
+        }
+        self.groups.retain_owned(&session.sim);
         self.limboed.prune(session, &mut self.selected, |id| {
             session
                 .sim
@@ -1400,12 +1418,17 @@ impl App {
             object_id: u32,
             selected_unit: Option<&'a yr_sim::Unit>,
             footprint: yr_render::depth::Footprint,
-            /// Window position of the sprite anchor.
+            /// Window position of the ground shadow anchor.
             ax: f32,
             ay: f32,
-            /// Window position of the ground centre (markers, bars).
+            /// Window position of the lifted body anchor.
+            body_ax: f32,
+            body_ay: f32,
+            /// Window position of the entity status centre (markers, bars).
             wx: f32,
             wy: f32,
+            altitude: i32,
+            docked_pad: Option<u32>,
             half_w: f32,
             fallback: Option<[u8; 4]>,
             /// Rules id + sim facing + owner, when art may exist.
@@ -1584,8 +1607,12 @@ impl App {
                     },
                     ax,
                     ay,
+                    body_ax: ax,
+                    body_ay: ay,
                     wx,
                     wy,
+                    altitude: 0,
+                    docked_pad: None,
                     half_w: half,
                     fallback: contact
                         .then(|| selected_owner_col(self.session.as_ref(), display_owner)),
@@ -1622,8 +1649,12 @@ impl App {
                     },
                     ax,
                     ay,
+                    body_ax: ax,
+                    body_ay: ay,
                     wx,
                     wy,
+                    altitude: 0,
+                    docked_pad: None,
                     half_w: (30.0 / map.scale.max(1) as f32 * zoom).max(8.0),
                     fallback: Some([140, 140, 140, 255]),
                     art: Some((id.to_owned(), 0, yr_sim::OWNER_NEUTRAL)),
@@ -1661,7 +1692,18 @@ impl App {
                 }
                 let (fx, fy) = session.animations.pose(u).0;
                 let (facing, turret) = session.animations.drawn_headings(u);
-                let (wx, wy) = sprite_anchor(fx, fy);
+                let falling = u.is_falling();
+                let altitude = u.altitude();
+                let (ax, ay) = sprite_anchor(fx, fy);
+                let (body_ax, body_ay) = if altitude > 0 {
+                    let (x, y) = yr_app::interaction::air_point(map, grid, (fx, fy), altitude);
+                    (
+                        sprite_pixel(cam_x.project(x)) as f32,
+                        sprite_pixel(cam_y.project(y)) as f32,
+                    )
+                } else {
+                    (ax, ay)
+                };
                 if let Some(host) = u.rolling_out_of() {
                     // Only pair visible entities. A lost factory leaves
                     // the vehicle in ordinary world order.
@@ -1672,22 +1714,32 @@ impl App {
                         ramps.insert(markers.len(), index);
                     }
                 }
-                ranks.push((sim.rank(u), u.loco == yr_sim::terrain::Loco::Foot, (wx, wy)));
+                if !falling {
+                    ranks.push((
+                        sim.rank(u),
+                        u.loco == yr_sim::terrain::Loco::Foot,
+                        (body_ax, body_ay),
+                    ));
+                }
                 markers.push(Marker {
-                    object_id: u.id,
+                    object_id: if falling { 0 } else { u.id },
                     footprint: yr_render::depth::Footprint {
                         x: fx,
                         y: fy,
                         w: 0.0,
                         h: 0.0,
                     },
-                    ax: wx,
-                    ay: wy,
-                    wx,
-                    wy,
+                    ax,
+                    ay,
+                    body_ax,
+                    body_ay,
+                    wx: body_ax,
+                    wy: body_ay,
+                    altitude,
+                    docked_pad: u.docked_pad(),
                     half_w: (14.0 * zoom).max(5.0),
                     fallback: Some(selected_owner_col(self.session.as_ref(), u.owner)),
-                    selected_unit: self.selected.contains(&u.id).then_some(u),
+                    selected_unit: (!falling && self.selected.contains(&u.id)).then_some(u),
                     art: (u.owner != yr_sim::OWNER_NEUTRAL || map_unit)
                         .then(|| kind_id(u.kind).map(|k| (k, facing, u.owner)))
                         .flatten(),
@@ -1734,8 +1786,12 @@ impl App {
                     },
                     ax: wx,
                     ay: wy,
+                    body_ax: wx,
+                    body_ay: wy,
                     wx,
                     wy,
+                    altitude: 0,
+                    docked_pad: None,
                     selected_unit: None,
                     half_w: 0.0,
                     fallback: None,
@@ -1898,6 +1954,59 @@ impl App {
             order.remove(pos);
             let pos = order.iter().position(|&i| i == factory).unwrap();
             order.insert(pos + 1, vehicle);
+        }
+        // Keep docked aircraft painted over their pad building, in their existing depth order.
+        let mut docked_by_pad: std::collections::BTreeMap<usize, Vec<usize>> =
+            std::collections::BTreeMap::new();
+        for &index in &order {
+            if let WorldArt::Entity(mi) = world[index].1 {
+                if let Some(pad_id) = markers[mi].docked_pad {
+                    if let Some(pad_idx) = markers
+                        .iter()
+                        .position(|m| m.object_id == pad_id && m.building.is_some())
+                    {
+                        docked_by_pad.entry(pad_idx).or_default().push(index);
+                    }
+                }
+            }
+        }
+        for (pad_idx, planes) in docked_by_pad {
+            order.retain(|i| !planes.contains(i));
+            if let Some(pos) = order.iter().position(|&i| i == pad_idx) {
+                for (offset, plane) in planes.into_iter().enumerate() {
+                    order.insert(pos + 1 + offset, plane);
+                }
+            }
+        }
+        // Paint airborne aircraft and sky-level combat art after ground objects,
+        // ordered by altitude then diagonal depth.
+        let airborne_rank = |art: WorldArt<'_>| -> i32 {
+            match art {
+                WorldArt::Entity(mi) => markers[mi].altitude,
+                WorldArt::Effect(e) if e.window.is_none() && e.offset.1 <= -30.0 => {
+                    (-e.offset.1 * 256.0 / 15.0) as i32 + 1
+                }
+                WorldArt::Projectile(sh) if sh.offset.1 <= -30.0 => {
+                    (-sh.offset.1 * 256.0 / 15.0) as i32 + 1
+                }
+                WorldArt::Trail(t, _) if t.offsets[0].1 <= -30.0 || t.offsets[1].1 <= -30.0 => {
+                    ((-t.offsets[0].1.min(t.offsets[1].1)) * 256.0 / 15.0) as i32 + 1
+                }
+                WorldArt::Beam(b) if b.from_offset.1 <= -30.0 || b.to_offset.1 <= -30.0 => {
+                    ((-b.from_offset.1.min(b.to_offset.1)) * 256.0 / 15.0) as i32 + 1
+                }
+                _ => 0,
+            }
+        };
+        let mut airborne: Vec<usize> = order
+            .iter()
+            .copied()
+            .filter(|&i| airborne_rank(world[i].1) > 0)
+            .collect();
+        if !airborne.is_empty() {
+            order.retain(|i| !airborne.contains(i));
+            airborne.sort_by_key(|&i| airborne_rank(world[i].1));
+            order.extend(airborne);
         }
         let mut bank = self.sprites.as_ref().map(|b| b.borrow_mut());
         let marker_remap = |bank: &yr_render::sprites::SpriteBank, m: &Marker, owner| {
@@ -2163,7 +2272,7 @@ impl App {
                                 // Live units claim their pixels. Death poses clear them.
                                 SpritePass::Object(ids, m.object_id, curtain(m.object_id))
                             };
-                            blit_sprite(frame, fw, fh, s, m.ax, m.ay, k, pass);
+                            blit_sprite(frame, fw, fh, s, m.body_ax, m.body_ay, k, pass);
                             true
                         } else {
                             false
@@ -2243,7 +2352,12 @@ impl App {
                         continue;
                     };
                     let point = contact.displayed_position(&session.animations);
-                    let at = yr_app::interaction::ground_point(map, session.sim.terrain(), point);
+                    let altitude = match contact {
+                        yr_app::visibility::Contact::Unit(u) => u.altitude(),
+                        yr_app::visibility::Contact::Building(_) => 0,
+                    };
+                    let at =
+                        yr_app::interaction::air_point(map, session.sim.terrain(), point, altitude);
                     let (x, y) = self.camera.screen_point(&self.view, at);
                     art.draw(frame, (fw, fh), icon.frame, (x, y - 15.0 * k), k);
                 }
@@ -2320,7 +2434,7 @@ impl App {
             let to = (target.0.raw() as f32 / 256.0, target.1.raw() as f32 / 256.0);
             let from = self.camera.screen_point(
                 &self.view,
-                yr_app::interaction::ground_point(map, session.sim.terrain(), from),
+                yr_app::interaction::air_point(map, session.sim.terrain(), from, unit.altitude()),
             );
             let to = self.camera.screen_point(
                 &self.view,

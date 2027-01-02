@@ -133,6 +133,40 @@ impl Defences {
         self.active.remove(&id);
     }
 
+    pub(crate) fn can_fire_at_air_state(
+        &self,
+        kind: u16,
+        targets: &crate::targets::TargetRules,
+        gattlings: &crate::gattling::Gattlings,
+        air: bool,
+    ) -> bool {
+        let Some(gun) = self.guns.get(&kind) else {
+            return false;
+        };
+        if gun.gattling {
+            return gattlings.weapon(kind, u8::from(air)).is_some();
+        }
+        crate::targets::Profile::select(targets.get(kind), None, false, &gun.weapon, air).is_some()
+    }
+
+    pub(crate) fn clear_target(&mut self, building: u32, target: u32) {
+        let Some(state) = self.active.get_mut(&building) else {
+            return;
+        };
+        if state.order == Some(target) {
+            state.order = None;
+        }
+        if state.aim == Some(target) {
+            state.aim = None;
+        }
+        if state.pending.is_some_and(|p| p.target() == target) {
+            state.pending = None;
+        }
+        if state.wind_up.is_some_and(|w| w.target == target) {
+            state.wind_up = None;
+        }
+    }
+
     /// The next owner gets a gun without orders or a reload. One that turns
     /// still points the way it did.
     pub fn capture(&mut self, id: u32, kind: u16) {

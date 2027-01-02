@@ -319,7 +319,7 @@ impl Sim {
         // Ground layer only: a flying target does not trigger by itself,
         // and the object just hit counts even when the hit killed it.
         self.units.iter().any(|u| {
-            u.loco != Loco::Fly
+            !u.is_airborne()
                 && (u.x.to_int_floor(), u.y.to_int_floor()) == cell
                 && (u.hp > 0 || u.id == target)
         })
@@ -335,9 +335,8 @@ impl Sim {
         };
         let mut out: Vec<Candidate> = Vec::new();
         for u in &self.units {
-            // Nothing in the air is ever chosen. The simulation cannot
-            // tell a landed aircraft from a flying one, so both stay out.
-            if u.hp <= 0 || u.loco == Loco::Fly || u.owner == house {
+            // Ground layer only: airborne aircraft stay out, docked planes are on ground.
+            if u.hp <= 0 || u.is_airborne() || u.owner == house {
                 continue;
             }
             let pos = (u.x, u.y);

@@ -3394,8 +3394,8 @@ Three warhead flags hurt a wall, and the most inclusive one counts
 `Armor=wood`, and `WallAbsoluteDestroyer=yes` destroys any wall at once. A
 shot takes the printed `Damage=` of its weapon, so `Verses=` plays no part.
 Blasts reach the walls around them and lose strength towards their edge as
-they do for units. Death weapons and Crazy Ivan's bombs hurt walls by the
-same rule. Units aim at a wall with the
+they do for units. Death weapons, crashing planes and Crazy Ivan's bombs hurt
+walls by the same rule. Units aim at a wall with the
 [ground force-fire](#ground-force-fire-1867) of #1867.
 
 `DamageLevels=` counts the states of a wall, the whole one included, and a
@@ -3489,3 +3489,217 @@ cargo test -p yr-app --lib restarting_keeps_the_saved_walls
 cargo test -p yr-app --lib an_older_match_still_draws_the_walls_of_its_map
 cargo test -p yr-app --bin openyr roster::walls
 ```
+
+## Airfields, Harriers and Black Eagles (#1851)
+
+New matches at roster 8 append the two fixed-wing pad aircraft (`ORCA` and
+`BEAG`) after the dogs and the Terror Drone of roster 7 and promote `Factory=AircraftType`
+structures (`GAAIRC` and `AMRADR`) to `Role::Airfield`. Earlier rosters keep
+`GAAIRC` and `AMRADR` as `Role::Combat` and omit `ORCA` and `BEAG`, preserving
+their slot indices, setup fingerprints, save bytes and state hashes.
+
+### Helipads, docks and production (`Factory=`, `Helipad=`, `UnitReload=`, `NumberOfDocks=`, `Dock=`, `DockingOffsetN=`, `PadAircraft=`, `SeparateAircraft=`)
+
+[ModEnc on Factory](https://modenc.renegadeprojects.com/Factory),
+[ModEnc on Helipad](https://modenc.renegadeprojects.com/Helipad),
+[ModEnc on NumberOfDocks](https://modenc.renegadeprojects.com/NumberOfDocks),
+[ModEnc on Dock](https://modenc.renegadeprojects.com/Dock),
+[ModEnc on UnitReload](https://modenc.renegadeprojects.com/UnitReload),
+[ModEnc on PadAircraft](https://modenc.renegadeprojects.com/PadAircraft) and
+[ModEnc on SeparateAircraft](https://modenc.renegadeprojects.com/SeparateAircraft)
+settle these rules:
+
+- `Factory=AircraftType` hosts the `Factory::Aircraft` queue on
+  `Role::Airfield` (`GAAIRC` with `ForbiddenHouses=Americans`, `AMRADR` with
+  `RequiredHouses=Americans`). Airfields do not accept rally points.
+- `Helipad=yes` and `NumberOfDocks=4` (clamped to 1 through 64) give each
+  airfield four parking slots whose lepton offsets from the building centre
+  come from `DockingOffset0` through `DockingOffset3` in `ARTMD.INI`
+  (`0,-128,0`, `0,128,0`, `256,-128,0`, `256,128,0` on `[GAAIRC]`, clamped to
+  `+-32768` leptons). Missing offsets fall back to `(0, 0)`.
+- `ORCA` (`ForbiddenHouses=Alliance`) and `BEAG` (`RequiredHouses=Alliance`)
+  both require `Prerequisite=RADAR` (satisfied by `GAAIRC` or `AMRADR`) and
+  list `Dock=GAAIRC,AMRADR`. A completed aircraft spawns docked onto the
+  lowest free slot of the primary airfield or another owned matching pad.
+  Feng Rao's guide states that a Harrier can only be built if there is a space
+  left for it to land, and Varkovsky's guide notes there can only be four of
+  them at a time per airfield. Each airport-bound aircraft keeps a reserved
+  `(pad, slot)` home while airborne, and queued `Factory::Aircraft` orders
+  count against free docks. When every dock is occupied or queued, the
+  sidebar cameo darkens like a missing prerequisite and new orders are
+  refused without starting or debiting credits. If a dock is lost while an
+  aircraft order is partway through building, that order pauses without
+  advancing or charging credits until a dock frees.
+- `FactoryPlant` `AircraftCostBonus` discounts `Factory::Aircraft` orders
+  once per owner without stacking, matching `UnitsCostBonus`. On retail rules
+  `NAINDP` sets `AircraftCostBonus=1`, so the discount only takes effect on
+  authored or modified rules with a bonus other than 1.
+
+### Flight, ammunition, reload, repair and targeting (`AirportBound=`, `Fighter=`, `Landable=`, `ROT=`, `Ammo=`, `InitialAmmo=`, `ManualReload=`, `ReloadRate=`, `RepairStep=`, `RepairRate=`, `FlightLevel=`, `PreventAttackMove=`, `CanPassiveAquire=`, `PipScale=`)
+
+[ModEnc on AirportBound](https://modenc.renegadeprojects.com/AirportBound),
+[ModEnc on Fighter](https://modenc.renegadeprojects.com/Fighter),
+[ModEnc on Landable](https://modenc.renegadeprojects.com/Landable),
+[ModEnc on ROT](https://modenc.renegadeprojects.com/ROT),
+[ModEnc on Ammo](https://modenc.renegadeprojects.com/Ammo),
+[ModEnc on InitialAmmo](https://modenc.renegadeprojects.com/InitialAmmo),
+[ModEnc on ManualReload](https://modenc.renegadeprojects.com/ManualReload),
+[ModEnc on ReloadRate](https://modenc.renegadeprojects.com/ReloadRate),
+[ModEnc on FlightLevel](https://modenc.renegadeprojects.com/FlightLevel),
+[ModEnc on PreventAttackMove](https://modenc.renegadeprojects.com/PreventAttackMove),
+[ModEnc on CanPassiveAquire](https://modenc.renegadeprojects.com/CanPassiveAquire),
+[ModEnc on PipScale](https://modenc.renegadeprojects.com/PipScale),
+the [SovietRedNemesis guide to Yuri's Revenge](https://gamefaqs.gamespot.com/pc/476890-command-and-conquer-red-alert-2-yuris-revenge/faqs/14539),
+Feng Rao's player guide and the CnCNet forum thread on Service Depot aircraft
+repair settle these rules:
+
+- `Ammo=1` and `InitialAmmo=-1` (full magazine on spawn) give `ORCA` and
+  `BEAG` one missile per sortie. Firing a shot spends one round. `Ammo=-1`
+  means unlimited, and OpenYR reads 0 and other negative values, which the
+  page does not allow, the same way. Any other `InitialAmmo` is one less than
+  what the plane starts with, and anything below -1 is an empty magazine.
+  `Fighter=yes` skips the check that the aircraft faces its target.
+  Non-fighters (`Fighter=no`) wait until their heading is within firing
+  tolerance before shooting. That a fighter reloads at once while rounds
+  remain, and flies on over the target after its last one before it curves
+  home, is an OpenYR choice.
+- Aircraft default to manual reload (`ManualReload` defaults to `true` on
+  `AircraftTypes`). Per the SovietRedNemesis and Feng Rao guides, a damaged
+  aircraft docked on a `UnitReload=yes` pad repairs automatically before
+  reloading begins. Because a CnCNet thread notes that a Service Depot heals
+  a plane much faster than an airfield dock (`RepairStep=8`, `URepairRate=.016`),
+  OpenYR repairs docked aircraft for free by `[General] RepairStep` every
+  `4 * RepairRate` (58 ticks for `.016`, unmeasured). ModEnc on `UnitReload`
+  says that `RepairPercent`, which is a price, belongs to it, but the guides
+  name none. Repair comes before the
+  `ReloadRate` countdown (`[General] ReloadRate=.3` equals 270 ticks at 15
+  ticks per second per round).
+- `[General] FlightLevel=1500` (overridable per techno) sets cruise altitude
+  in leptons. Takeoff climbs vertically from 0 to `FlightLevel`; landing
+  descends vertically back to 0 over the dock point. Airborne fixed-wing
+  aircraft never stand still and turn by `ROT=` in 1/256 of a circle per tick
+  (3 for `ORCA` and `BEAG`) while advancing at `(stored * 4 + 12) / 25` leptons/tick (57
+  leptons/tick for `Speed=14`, matching the calibrated vehicle timing scale).
+  Armed circling orbits clockwise at the speed/ROT turning radius
+  `R = (step * 41 / rot).max(256)` (~779 leptons, 3.0 cells for `ORCA`).
+  Per Feng Rao's guide, empty jets ordered to Move over a point stay airborne
+  only while the player keeps clicking Move and otherwise return home once
+  they reach the point. On `Returning`, if the dock lies inside the turning
+  circle (`d < 2 * (R + 128) * sin(|heading_error|)`), the plane holds a
+  straight teardrop leg until clear, then curves onto final and settles onto
+  the exact dock point when within one flight step (`<= step.max(96)` leptons
+  and heading error `<= 48/256`) to start vertical landing descent.
+- `PreventAttackMove=yes` causes `Command::AttackMove` to skip the aircraft
+  alone and in mixed selections. `CanPassiveAquire=no` prevents idle target
+  acquisition. Clicking an owned matching airfield with a `Landable=yes`
+  airborne aircraft orders `Command::EnterBuilding` with the Enter cursor.
+- `PipScale=Ammo` draws one filled mark per round when `PipWrap=0` (per
+  [ModEnc on PipScale](https://modenc.renegadeprojects.com/PipScale) and
+  [ModEnc on PipWrap](https://modenc.renegadeprojects.com/PipWrap), Red Alert 2
+  draws one pip per round rather than Tiberian Sun's groups of five) and draws
+  nothing for empty ammo pips.
+- Per the SovietRedNemesis guide (a Terror Drone attacks aircraft when they
+  are on land and damages them like land units), a parked aircraft docked at
+  altitude 0 is a ground target (`!Unit::is_airborne()`) for `TargetRules`,
+  `NavalRules`, ground blasts, garrison fire, split fire, guard acquisition
+  and Crazy Ivan bombs, and cannot be targeted by `AA`-only weapons. From the
+  tick it lifts off until the tick it docks again, it is an air target. On
+  takeoff or touchdown, incompatible unit/defence attack orders and pending
+  bursts drop. A Crazy Ivan bomb planted on a parked plane flies with it in
+  the sky, emits `Event::BombExploded` with the aircraft's flight altitude if
+  it detonates mid-air (and altitude 0 on the ground), and detonates at ground
+  impact if the plane crashes. Weapon range stays horizontal 2D, which is an
+  OpenYR choice pending original-game comparison.
+- A Terror Drone that climbs into a parked plane bites on during the flight
+  and is lost with the plane when it is shot or bitten down in the air. The
+  guide says that drones attack parked planes. What happens to one in the
+  air is an OpenYR choice.
+- A plane with a missile takes an order on bare ground
+  ([ground force-fire](#ground-force-fire-1867)). It takes off, fires once at
+  the point and comes home. An empty plane refuses the order.
+
+### Pad loss, capture, crashes, sky art and audio (`Explodes=`, `DeathWeapon=`, `DeathWeaponDamageModifier=`, `AuxSound1=`, `AuxSound2=`, `VoiceCrashing=`, `CrashingSound=`, `ImpactLandSound=`)
+
+[ModEnc on Explodes](https://modenc.renegadeprojects.com/Explodes),
+[ModEnc on DeathWeapon](https://modenc.renegadeprojects.com/DeathWeapon),
+[ModEnc on DeathWeaponDamageModifier](https://modenc.renegadeprojects.com/DeathWeaponDamageModifier),
+[ModEnc on AuxSound1](https://modenc.renegadeprojects.com/AuxSound1),
+[ModEnc on AuxSound2](https://modenc.renegadeprojects.com/AuxSound2),
+[ModEnc on VoiceCrashing](https://modenc.renegadeprojects.com/VoiceCrashing),
+[ModEnc on CrashingSound](https://modenc.renegadeprojects.com/CrashingSound),
+[ModEnc on ImpactLandSound](https://modenc.renegadeprojects.com/ImpactLandSound)
+and the `cnc.fandom.com` pages on Airforce Command Headquarters and the
+Harrier settle these rules:
+
+- Capturing an airfield with an engineer, mind-controlling it, or releasing it
+  from mind control transfers its parked aircraft to the new owner (clearing
+  orders, bursts, mind links and AI tracking while preserving rank, health,
+  ammo and dock timers); airborne aircraft belonging to that airfield remain
+  with the previous owner. When a parked aircraft leaves the player's side
+  with its airfield (on capture, mind control, or release), it leaves the
+  player's selection and any control group. When a parked aircraft itself
+  changes sides separately from its airfield, it takes off and flies straight
+  to a free dock of its new side, or crashes/dies if its new side has no free
+  dock.
+- OpenYR distinguishes airport-bound aircraft from map-placed aircraft spawned
+  without an airfield via the persisted `Flight::pad_bound` flag. Aircraft
+  built onto a pad, map-placed aircraft that start on or claim a free dock at
+  map load, and aircraft manually ordered to land at a pad have
+  `pad_bound = true`; map-placed aircraft spawned when no free matching dock
+  exists have `pad_bound = false`, stay circling without crashing, and never
+  auto-claim a dock unless ordered to land.
+- Destroying an airfield destroys aircraft docked on it. Selling an airfield
+  moves each parked aircraft only to an airfield with a free dock (in
+  ascending unit ID order); any `AirportBound=yes`, `pad_bound=true` aircraft
+  without a free dock dies on the ground instead of circling over a full pad.
+  Per [ModEnc on AirportBound](https://modenc.renegadeprojects.com/AirportBound)
+  and the C&C Wiki pages on the
+  [Harrier](https://cnc.fandom.com/wiki/Harrier) and
+  [Airforce Command Headquarters](https://cnc.fandom.com/wiki/Airforce_Command_Headquarters),
+  when an `AirportBound=yes`, `pad_bound=true` aircraft has no valid reserved
+  dock and no free dock exists on any owned matching airfield (whether every
+  airfield is gone or every surviving airfield is full), an idle (`Circling`),
+  `Returning`, or `Landing` plane crashes at once, while a plane with an active
+  order (`Attack`, `AttackGround`, or `Move`) finishes its order and crashes
+  when done. When multiple homeless planes compete for one free dock, the
+  plane with the lower unit ID claims it. A plane whose own reserved dock
+  survives on a full airfield keeps its pad and does not crash.
+- An airborne aircraft reduced to 0 HP enters `Falling` instead of vanishing
+  in place. It keeps `hp == 0`, drops all attackers, curves by `ROT` each
+  tick when `Fighter=yes`, draws on every descending tick, and is unselectable
+  while falling. Projectiles already in the air (flak, homing missiles and
+  shells) keep tracking the falling plane and detonate on arrival, while no
+  new attack order or shot may start against a falling plane. At altitude 0 it
+  emits `FatalHit`, `AirCrashed` and `Died`, credits its stored killer,
+  detonates any Crazy Ivan bomb, and per ModEnc `Explodes` fires its crash
+  weapon (`DeathWeapon` if set, otherwise its current primary weapon) onto
+  ground targets (`target = 0`). `DeathWeaponDamageModifier` scales it. ModEnc
+  says so for a `DeathWeapon` only, and no installed type has the one without
+  the other. A wall in the cell takes the full damage wherever in the cell
+  the plane comes down.
+  Aircraft destroyed while parked on a pad or with a lost airfield use
+  ordinary death explosions and do not fire the crash weapon.
+- Shooter and target flight altitude lift muzzle flashes, beams, shells, line
+  trails, projectile trailers, hit/flak bursts and Crazy Ivan bomb icons on
+  the tick each shot fires or hits, tracking targets that move, land or fall
+  and restoring the same positions across mid-flight saves. Crash destruction
+  art spawns at the exact `AirCrashed` impact coordinates live and on reload.
+- Takeoff plays `AuxSound1`, landing plays `AuxSound2`, crash start plays
+  `VoiceCrashing` (for the local player) and `CrashingSound`, and ground
+  impact plays `ImpactLandSound`, all read from the type's rules and gated on
+  local sight or ownership.
+- Turned down from review and left out: `CurrentStrengthDamage` and
+  `FallingDamageMultiplier` apply to Magnetron lifted and dropped units
+  rather than crashing aircraft; dock offsets outside a building's foundation
+  do not occur in the installed rules.
+- Vertical climb (`100` leptons/tick), landing descent (`100` leptons/tick),
+  crash descent (`75` leptons/tick), dock repair period (`4 * RepairRate` =
+  58 ticks, free), fixed-wing flight speed (`(stored * 4 + 12) / 25` = 57
+  leptons/tick for `Speed=14`), vector-field orbit and teardrop final
+  approach are OpenYR choices not yet compared against the original game. So
+  are the unit of `ROT` and the clockwise circle, docks at `(0, 0)` where art
+  gives no offset, the lowest free place for a new plane, waiting orders that
+  stop without charging while a place is lost, and who gets which place when
+  an airfield is sold, lost or changes sides.
+  A computer neither builds planes nor sends the ones it has to attack
+  (#1889). Rocketeers (`JUMPJET`) and other jumpjets remain later slices.

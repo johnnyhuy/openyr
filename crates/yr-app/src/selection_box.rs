@@ -64,7 +64,8 @@ impl Bounds {
             if u.owner != OWNER_PLAYER || u.hp <= 0 {
                 return None;
             }
-            let (mx, my) = yr_app::interaction::ground_point(map, sim.terrain(), positions.get(u)?);
+            let (mx, my) =
+                yr_app::interaction::air_point(map, sim.terrain(), positions.get(u)?, u.altitude());
             self.contains((cam_x.project(mx), cam_y.project(my)))
                 .then_some(u.id)
         })

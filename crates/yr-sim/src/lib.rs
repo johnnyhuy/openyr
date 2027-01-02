@@ -13,6 +13,8 @@
 
 pub mod ai;
 mod aim;
+mod air;
+pub use air::{Flight, FlightPhase};
 pub mod building;
 pub mod combat;
 mod crush;
@@ -359,6 +361,7 @@ struct InstantHit {
     suicide_blast: Option<(blast::Profile, Option<u8>)>,
 }
 
+#[derive(Clone, Copy)]
 struct TargetInfo {
     pos: (Fix, Fix),
     armor: u8,
@@ -415,6 +418,10 @@ impl Shots {
             });
         }
     }
+}
+
+fn is_zero_i32(v: &i32) -> bool {
+    *v == 0
 }
 
 /// Things that happened during a tick, for the renderer/audio to react
@@ -539,10 +546,12 @@ pub enum Event {
         planter: u32,
         carrier: u32,
     },
-    /// A bomb went off, or a Crazy Ivan blew up, at `x`, `y`.
+    /// A bomb went off, or a Crazy Ivan blew up, at `x`, `y` and `altitude`.
     BombExploded {
         x: Fix,
         y: Fix,
+        #[serde(default, skip_serializing_if = "is_zero_i32")]
+        altitude: i32,
     },
     /// An Engineer removed a bomb.
     BombDisarmed {
@@ -674,6 +683,35 @@ pub enum Event {
         vehicle_kind: u16,
         building_kind: u16,
     },
+    /// An aircraft lifted off from a pad.
+    AirTakeoff {
+        id: u32,
+        kind: u16,
+        x: Fix,
+        y: Fix,
+    },
+    /// An aircraft began vertical descent onto a pad.
+    AirLanding {
+        id: u32,
+        kind: u16,
+        x: Fix,
+        y: Fix,
+    },
+    /// An airborne aircraft was shot down or lost its last pad and started falling.
+    AirCrashing {
+        id: u32,
+        kind: u16,
+        owner: u8,
+        x: Fix,
+        y: Fix,
+    },
+    /// A falling aircraft hit the ground.
+    AirCrashed {
+        id: u32,
+        kind: u16,
+        x: Fix,
+        y: Fix,
+    },
 }
 
 /// What a unit is for; drives the economy state machine.
@@ -690,6 +728,8 @@ pub enum Role {
     ConstructionYard,
     /// Building that hosts the naval production queue.
     Shipyard,
+    /// Building that hosts the aircraft production queue and pads.
+    Airfield,
 }
 
 /// Owner ids used by units and buildings.
@@ -812,6 +852,10 @@ pub struct Unit {
     /// Keep the ramp position if the factory disappears mid-step.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     rollout: Option<production::Rollout>,
+    /// Airborne, docking, reloading and crashing state for aircraft (#1851).
+    /// Omitted from saves when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) flight: Option<Box<air::Flight>>,
 }
 
 impl Unit {
@@ -961,6 +1005,9 @@ pub struct Sim {
     /// Saves without this table keep unrestricted land and naval targeting.
     #[serde(default, skip_serializing_if = "naval::NavalRules::empty")]
     pub(crate) naval: naval::NavalRules,
+    /// Saves without this table keep aircraft on their earlier flat paths.
+    #[serde(default, skip_serializing_if = "air::Air::empty")]
+    pub(crate) air: air::Air,
     #[serde(default, skip_serializing_if = "defence::Defences::empty")]
     defences: defence::Defences,
     /// Saves without this table keep infantry as an obstacle to vehicles.
@@ -1119,6 +1166,7 @@ impl Sim {
             blasts: Default::default(),
             target_rules: Default::default(),
             naval: Default::default(),
+            air: Default::default(),
             defences: Default::default(),
             crushing: Default::default(),
             explosions: Default::default(),
@@ -1245,7 +1293,9 @@ impl Sim {
                     action,
                 } => self.order_engineer(id, building, action, sight),
                 Command::EnterBuilding { id, building } => {
-                    if !self.order_support_entry(id, building) {
+                    if !self.order_air_return(id, building)
+                        && !self.order_support_entry(id, building)
+                    {
                         self.order_entry(id, building);
                     }
                 }
@@ -1321,6 +1371,7 @@ impl Sim {
                         landing: None,
                         exit_from: None,
                         rollout: None,
+                        flight: None,
                     });
                 }
                 Command::PlaceBuilding {
@@ -1407,6 +1458,7 @@ impl Sim {
                 Command::Repair { id, spec } => self.set_repair(id, spec),
                 Command::Sell { id, cost, percent } => self.sell_structure(id, cost, percent),
                 Command::AssignOwner { id, owner } => {
+                    let before = self.side_of(id);
                     if let Some(u) = self.interrupt_unit(id) {
                         u.owner = owner;
                         if owner != OWNER_PLAYER {
@@ -1416,6 +1468,10 @@ impl Sim {
                     }
                     self.forget_refinery(id);
                     self.settle_mind(id);
+                    // A plane that stays on its side keeps its dock.
+                    if before != Some(owner) {
+                        self.on_air_owner_changed(id);
+                    }
                 }
                 Command::Destroy { id } => {
                     if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
@@ -1455,14 +1511,16 @@ impl Sim {
                     }
                     if self.is_repair_carrier(id)
                         || self.ground_unit(id).is_some_and(|u| {
-                            if u.stance.is_some() {
-                                !self.can_attack_target(u, target)
-                            } else {
-                                !self.weapon_accepts(u, target, true)
-                                    || self
-                                        .target_info(target)
-                                        .is_some_and(|t| self.rejects_target(u, t))
-                            }
+                            u.hp <= 0
+                                || (u.flight.is_some() && !self.air_has_ammo(u))
+                                || if u.stance.is_some() {
+                                    !self.can_attack_target(u, target)
+                                } else {
+                                    !self.weapon_accepts(u, target, true)
+                                        || self
+                                            .target_info(target)
+                                            .is_some_and(|t| self.rejects_target(u, t))
+                                }
                         })
                     {
                         continue;
@@ -1476,6 +1534,7 @@ impl Sim {
                         u.attack = Some(target);
                         u.attack_ground = None;
                         u.guard = None;
+                        self.on_air_attack_ordered(id);
                     } else if self.can_order_defence_attack(id, target) {
                         self.defences.order(id, target);
                     } else if self.can_order_garrison_attack(id, target) {
@@ -1498,9 +1557,16 @@ impl Sim {
                         u.attack = None;
                         u.attack_ground = Some((x, y));
                         u.guard = None;
+                        self.on_air_attack_ordered(id);
                     }
                 }
                 Command::AttackMove { id, x, y } => {
+                    if self
+                        .ground_unit(id)
+                        .is_some_and(|u| u.hp <= 0 || self.prevents_attack_move(u.kind))
+                    {
+                        continue;
+                    }
                     let field = self.uses_field_timing();
                     if let Some(u) = self.interrupt_route(id).filter(|u| u.stance.is_none()) {
                         u.drive_turn = None;
@@ -1540,6 +1606,9 @@ impl Sim {
                     if let Ok(i) = self.buildings.binary_search_by_key(&id, |b| b.id) {
                         self.buildings[i].packing = None;
                     }
+                    if self.ground_unit(id).is_some_and(|u| u.hp <= 0) {
+                        continue;
+                    }
                     if let Some(u) = self.interrupt_route(id) {
                         u.drive_leg = None;
                         u.cancel_salvo();
@@ -1548,9 +1617,13 @@ impl Sim {
                         u.guard = None;
                         u.target = None;
                         u.path.clear();
+                        self.stop_air(id);
                     }
                 }
                 Command::Move { id, x, y } => {
+                    if self.ground_unit(id).is_some_and(|u| u.hp <= 0) {
+                        continue;
+                    }
                     let (x, y) = group_moves.get(&(id, (x, y))).copied().unwrap_or((x, y));
                     let clear_route = self.vehicle_turn_rates.is_some();
                     if let Some(u) = self.interrupt_route(id).filter(|u| u.stance.is_none()) {
@@ -1564,6 +1637,7 @@ impl Sim {
                             u.blocked = 0;
                         }
                         u.target = Some((x, y));
+                        self.on_air_move_ordered(id);
                     }
                 }
                 Command::Remove { id } => {
@@ -1577,17 +1651,22 @@ impl Sim {
                 Command::FireForceShield { owner, x, y } => {
                     self.fire_force_shield(owner, (x, y));
                 }
-                Command::Produce { kind, .. } => {
+                Command::Produce { factory, kind, .. } => {
                     if limits_dirty {
                         self.build_limits.invalidate();
                         limits_dirty = false;
                     }
-                    if self.can_queue_build_limit(
-                        OWNER_PLAYER,
-                        kind,
-                        self.production_of(OWNER_PLAYER),
-                        0,
-                    ) {
+                    let air_room = factory != Factory::Aircraft
+                        || !self.uses_air_rules()
+                        || self.free_aircraft_docks(OWNER_PLAYER, kind) > 0;
+                    if air_room
+                        && self.can_queue_build_limit(
+                            OWNER_PLAYER,
+                            kind,
+                            self.production_of(OWNER_PLAYER),
+                            0,
+                        )
+                    {
                         let mut order = *cmd;
                         if let Command::Produce { factory, cost, .. } = &mut order {
                             *cost = self.support_cost(OWNER_PLAYER, *factory, *cost);
@@ -1619,6 +1698,7 @@ impl Sim {
         self.advance_yard_turns();
         let first_new_id = self.next_id;
         self.production_phase();
+        self.air_phase();
         self.service_phase();
         self.cash_phase();
         self.recovery_phase();
@@ -1634,7 +1714,8 @@ impl Sim {
         for i in 0..self.units.len() {
             self.clear_invalid_target(i);
             let u = &self.units[i];
-            if u.role != Role::Combat
+            if u.hp <= 0
+                || u.role != Role::Combat
                 || u.deploying()
                 || u.steering()
                 || self.transports.unloading.contains(&u.id)
@@ -1645,6 +1726,7 @@ impl Sim {
                 || u.attack_ground.is_some()
                 || u.target.is_some()
                 || !self.can_passive_acquire(u)
+                || self.air_prevents_passive(u)
             {
                 continue;
             }
@@ -1687,7 +1769,10 @@ impl Sim {
         }
         // Attackers close to range; in-range attackers hold position.
         for i in 0..self.units.len() {
-            if self.units[i].walking_out() {
+            if self.units[i].hp <= 0
+                || self.units[i].walking_out()
+                || !self.air_can_pursue(&self.units[i])
+            {
                 continue;
             }
             if let Some(pos) = self.units[i].attack_ground {
@@ -1695,7 +1780,10 @@ impl Sim {
                     self.units[i].abandon_target();
                     continue;
                 };
-                if near {
+                if self.units[i].flight.is_some() {
+                    // Fixed-wing aircraft never hold position or snap facing to fire.
+                    self.units[i].target = Some(pos);
+                } else if near {
                     let (dx, dy) = (pos.0 - self.units[i].x, pos.1 - self.units[i].y);
                     let turret = self.has_turret(&self.units[i]);
                     let turning = self.vehicle_gun_step(&self.units[i]).is_some();
@@ -1731,6 +1819,10 @@ impl Sim {
                 continue;
             };
             let u = &self.units[i];
+            if self.rejects_target(u, target) {
+                self.units[i].abandon_target();
+                continue;
+            }
             let (ex, ey, near) = if self.holds_charge(u, enemy) {
                 // The assault weapon reaches less far than the main gun,
                 // so go on until it can touch the coil.
@@ -1751,7 +1843,10 @@ impl Sim {
                 )
             };
             let (dx, dy) = (ex - self.units[i].x, ey - self.units[i].y);
-            if near {
+            if self.units[i].flight.is_some() {
+                // Fixed-wing aircraft never hold position or snap facing to fire.
+                self.units[i].target = Some((ex, ey));
+            } else if near {
                 let turret = self.has_turret(&self.units[i]);
                 let turning = self.vehicle_gun_step(&self.units[i]).is_some();
                 self.units[i].path.clear();
@@ -1840,6 +1935,10 @@ impl Sim {
         terrain: Option<&TerrainGrid>,
         legacy: bool,
     ) {
+        if self.units[i].flight.is_some() {
+            self.move_air_unit(i, terrain);
+            return;
+        }
         let leg = self.units[i].drive_leg.take();
         if let Some(landing) = self.units[i].landing {
             // Units keep their reserved landing until their first
@@ -1940,8 +2039,8 @@ impl Sim {
             }
         };
         for o in &self.units {
-            if hostile(o.owner) {
-                consider(o.id, o.kind, o.x, o.y, o.loco == terrain::Loco::Fly);
+            if o.hp > 0 && hostile(o.owner) {
+                consider(o.id, o.kind, o.x, o.y, o.is_airborne());
             }
         }
         for b in &self.buildings {
@@ -2548,7 +2647,7 @@ impl Sim {
                 continue;
             }
             let u = &self.units[i];
-            if u.walking_out() {
+            if u.hp <= 0 || u.walking_out() || !self.air_can_fire(u) {
                 continue;
             }
             if let Some((pos, (mode, secondary, base_w, slot, in_range))) = u
@@ -2687,7 +2786,8 @@ impl Sim {
             // on the target when it did. Any other round waits for the gun.
             if pending.is_none()
                 && !second
-                && !self.vehicle_on_target(u, &base_weapon, (ex - u.x, ey - u.y))
+                && (!self.vehicle_on_target(u, &base_weapon, (ex - u.x, ey - u.y))
+                    || !self.air_on_target(u, (ex - u.x, ey - u.y)))
             {
                 continue;
             }
@@ -2719,8 +2819,8 @@ impl Sim {
             // Both units may have moved since acquisition, including on
             // the step that first brings the target into range.
             let (dx, dy) = (ex - u.x, ey - u.y);
-            if self.vehicle_gun_step(u).is_some() {
-                // It has turned already.
+            if self.vehicle_gun_step(u).is_some() || u.flight.is_some() {
+                // It has turned already, or turns on its own flight ROT clock.
             } else if self.has_turret(u) {
                 self.units[i].aim_turret(dx, dy);
             } else if !self.rng.is_legacy() && (dx, dy) != (Fix::ZERO, Fix::ZERO) {
@@ -2809,6 +2909,8 @@ impl Sim {
             if suicide_slot.is_some() {
                 u.hp = 0;
                 suicides.push(u.id);
+            } else if u.flight.is_some() {
+                self.on_air_fired(i, Some((ex, ey)));
             }
         }
         for id in leaps {
@@ -2870,7 +2972,13 @@ impl Sim {
     /// The homing step toward the current target position, also available after load.
     /// Missing targets have no direction and will be removed by the flight phase.
     pub fn projectile_motion(&self, p: &Projectile) -> Option<(Fix, Fix)> {
-        let to = p.ground.or_else(|| self.target_pos(p.target))?;
+        let to = p.ground.or_else(|| {
+            if self.is_leap(p) {
+                self.target_pos(p.target)
+            } else {
+                self.projectile_target_pos(p.target)
+            }
+        })?;
         Some(self.projectile_motion_towards(p, to))
     }
 
@@ -2910,7 +3018,13 @@ impl Sim {
         let mut hits = Vec::new();
         let mut alive: Vec<Projectile> = Vec::new();
         for mut p in std::mem::take(&mut self.projectiles) {
-            let Some(target) = p.ground.or_else(|| self.target_pos(p.target)) else {
+            let Some(target) = p.ground.or_else(|| {
+                if self.is_leap(&p) {
+                    self.target_pos(p.target)
+                } else {
+                    self.projectile_target_pos(p.target)
+                }
+            }) else {
                 if self.is_leap(&p) {
                     self.drop_leap(&p);
                 }
@@ -2979,7 +3093,7 @@ impl Sim {
         flight_from: Option<(Fix, Fix)>,
         at: Option<(Fix, Fix)>,
     ) -> Option<(Fix, Fix)> {
-        let centre = at.or_else(|| self.target_pos(target));
+        let centre = at.or_else(|| self.projectile_target_pos(target));
         if let Some((x, y)) = centre {
             self.events.push(Event::Impact {
                 target,
@@ -3029,15 +3143,26 @@ impl Sim {
             events.push(Event::HarvesterDamaged { owner: u.owner });
         }
         if u.hp <= 0 {
-            events.push(Event::FatalHit {
-                target,
-                kind: u.kind,
-                owner: u.owner,
-                facing: u.facing,
-                x: u.x,
-                y: u.y,
-                origin,
-            });
+            let killer = origin.map(|o| o.shooter);
+            if u.begin_air_crash(killer) {
+                events.push(Event::AirCrashing {
+                    id: target,
+                    kind: u.kind,
+                    owner: u.owner,
+                    x: u.x,
+                    y: u.y,
+                });
+            } else {
+                events.push(Event::FatalHit {
+                    target,
+                    kind: u.kind,
+                    owner: u.owner,
+                    facing: u.facing,
+                    x: u.x,
+                    y: u.y,
+                    origin,
+                });
+            }
         }
     }
 
@@ -3083,6 +3208,18 @@ impl Sim {
         self.target_info(id).map(|t| t.pos)
     }
 
+    /// Position (leptons) of a projectile's target, including an aircraft that
+    /// entered `Falling` while the shot was already in the sky.
+    fn projectile_target_pos(&self, id: u32) -> Option<(Fix, Fix)> {
+        if let Some(u) = self.ground_unit(id) {
+            return Some((u.x, u.y));
+        }
+        self.buildings
+            .iter()
+            .find(|b| b.id == id)
+            .map(Building::centre)
+    }
+
     fn ground_target_info(&self, pos: (Fix, Fix)) -> TargetInfo {
         TargetInfo {
             pos,
@@ -3092,7 +3229,7 @@ impl Sim {
     }
 
     fn target_info(&self, id: u32) -> Option<TargetInfo> {
-        if let Some(u) = self.ground_unit(id) {
+        if let Some(u) = self.ground_unit(id).filter(|u| !u.is_falling()) {
             return Some(TargetInfo {
                 pos: (u.x, u.y),
                 armor: u.armor,
@@ -3193,10 +3330,22 @@ impl Sim {
                 self.events.push(Event::Died { id: b.id });
             }
         }
+        let falling: Vec<u32> = self
+            .units
+            .iter()
+            .filter(|u| u.is_falling())
+            .map(|u| u.id)
+            .collect();
+        for id in falling {
+            self.drop_attackers_of(id);
+            if let Some(at) = self.ground_unit(id).map(|u| (u.x, u.y)) {
+                self.leave_host(id, at, true);
+            }
+        }
         let lost_slaves: Vec<u32> = self
             .units
             .iter()
-            .filter(|u| u.hp <= 0)
+            .filter(|u| u.hp <= 0 && !u.is_falling())
             .filter_map(|u| u.enslaver)
             .collect();
         for master in lost_slaves {
@@ -3205,13 +3354,13 @@ impl Sim {
         let dead: Vec<_> = self
             .units
             .iter()
-            .filter(|u| u.hp <= 0)
+            .filter(|u| u.hp <= 0 && !u.is_falling())
             .map(|u| (u.id, u.kind, u.x, u.y, garrison::cell(u), u.facing))
             .collect();
         if dead.is_empty() {
             return;
         }
-        self.units.retain(|u| u.hp > 0);
+        self.units.retain(|u| u.hp > 0 || u.is_falling());
         for (id, kind, x, y, origin, facing) in dead {
             self.forget_refinery(id);
             let suicide = suicides.contains(&id);
@@ -3351,6 +3500,12 @@ impl Sim {
                 else {
                     continue;
                 };
+                if factory == Factory::Aircraft {
+                    let head_kind = self.production_of(owner)[i].kind;
+                    if !self.has_free_pad_for(owner, head_kind) {
+                        continue;
+                    }
+                }
                 let economy = self.economies.get_mut(&owner).unwrap();
                 let was_done = economy.production[i].done();
                 if let Some(drawn) = economy.production[i].advance(factor, economy.credits) {
@@ -3371,18 +3526,27 @@ impl Sim {
                         continue;
                     }
                 };
-                let Some(id) = self.produce_unit(owner, &order, &spec, host, origin, size) else {
-                    continue;
+                let id = if order.factory == Factory::Aircraft {
+                    let Some(id) = self.spawn_docked(owner, order.kind, &spec, host) else {
+                        continue;
+                    };
+                    id
+                } else {
+                    let Some(id) = self.produce_unit(owner, &order, &spec, host, origin, size)
+                    else {
+                        continue;
+                    };
+                    // The reserved exit step runs before the unit's ordinary move
+                    // target. A direct order can replace it even while leaving.
+                    if let Some(cell) =
+                        rally.filter(|_| spec.role == Role::Combat && spec.speed > Fix::ZERO)
+                    {
+                        let unit = self.units.last_mut().unwrap();
+                        debug_assert_eq!(unit.id, id);
+                        unit.target = Some(garrison::centre(cell));
+                    }
+                    id
                 };
-                // The reserved exit step runs before the unit's ordinary move
-                // target. A direct order can replace it even while leaving.
-                if let Some(cell) =
-                    rally.filter(|_| spec.role == Role::Combat && spec.speed > Fix::ZERO)
-                {
-                    let unit = self.units.last_mut().unwrap();
-                    debug_assert_eq!(unit.id, id);
-                    unit.target = Some(garrison::centre(cell));
-                }
                 self.economies.get_mut(&owner).unwrap().production.remove(i);
                 self.record_built(owner, order.kind);
                 self.events.push(Event::Produced {
@@ -3451,6 +3615,7 @@ impl Sim {
             landing: None,
             exit_from: None,
             rollout: None,
+            flight: None,
         });
         id
     }
