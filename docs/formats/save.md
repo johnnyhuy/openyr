@@ -781,6 +781,15 @@ A save from before elite weapons omits the object. Its elites keep their
 ordinary weapons, and it re-encodes byte for byte with the same state hash.
 Restart keeps it that way. Older builds can reject a save containing it.
 
+For #1933, an ordinary or elite `target_rules` profile can include an
+`armour` object. Its `secondary` holds a resolved ground weapon or is null
+when the primary's zero verse should refuse that target. The optional
+object is omitted from older profiles and adds an `ARMOUR01` tag to the
+simulation hash when present. It is outside the setup fingerprint. Loading
+and restarting older matches preserve their selected weapons, save bytes
+and hashes. A new save retains its selected slot and any pending secondary
+burst through a reload.
+
 New matches that include elite missile payloads set `missiles: true` on the
 `elites` object and add their entries to its weapon and table maps (#1803).
 The flag is omitted when false and hashed when present. A save from before

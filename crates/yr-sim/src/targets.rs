@@ -8,7 +8,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use yr_rules::Rules;
+use yr_rules::{Decimal, Rules, TechnoKind, TechnoType};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 enum Targets {
@@ -45,6 +45,79 @@ impl Targets {
 pub(crate) struct Profile {
     slots: BTreeMap<u8, Targets>,
     air_weapon: Option<WeaponSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    armour: Option<ArmourWeapons>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArmourWeapons {
+    secondary: Option<WeaponSpec>,
+}
+
+fn ground_weapon(rules: &Rules, name: &str) -> Option<WeaponSpec> {
+    let weapon = rules.weapons.get(name)?;
+    if weapon.missile.is_some()
+        || weapon.area_fire
+        || weapon.limbo_launch
+        || weapon.never_use
+        || weapon.suicide == Some(true)
+        || weapon.is_sonic == Some(true)
+        || Targets::load(rules, name).is_some_and(|target| !target.allows(false))
+    {
+        return None;
+    }
+    let head = rules.warheads.get(weapon.warhead.as_deref()?)?;
+    if [
+        head.mind_control,
+        head.temporal,
+        head.ivan_bomb,
+        head.bomb_disarm,
+        head.electric_assault,
+        head.direct_rocker,
+        head.parasite,
+        head.is_locomotor,
+        head.airstrike,
+        head.makes_disguise,
+        head.sonic,
+        head.nuke_maker,
+    ]
+    .contains(&Some(true))
+    {
+        return None;
+    }
+    WeaponSpec::trigger(rules, name).filter(WeaponSpec::hurts)
+}
+
+impl ArmourWeapons {
+    fn load(rules: &Rules, t: &TechnoType) -> Option<Self> {
+        if !matches!(t.kind, TechnoKind::Infantry | TechnoKind::Vehicle)
+            || t.naval == Some(true)
+            || t.naval_targeting.unwrap_or(0) != 0
+            || t.land_targeting.unwrap_or(0) != 0
+            || t.firing_stance.is_some()
+            || t.area_stance.is_some()
+            || !t.weapons.is_empty()
+        {
+            return None;
+        }
+        let first = ground_weapon(rules, t.primary.as_deref()?)?;
+        if !first.verses.contains(&Decimal::ZERO) {
+            return None;
+        }
+        let secondary = t
+            .secondary
+            .as_deref()
+            .and_then(|name| ground_weapon(rules, name))
+            .filter(|second| {
+                first
+                    .verses
+                    .iter()
+                    .zip(second.verses)
+                    .any(|(&a, b)| a == Decimal::ZERO && b.units() > 0)
+            });
+        Some(Self { secondary })
+    }
 }
 
 impl Profile {
@@ -55,6 +128,34 @@ impl Profile {
 
     pub(crate) fn allows_secondary_ground(&self) -> bool {
         self.slots.get(&SECONDARY).is_none_or(|t| t.allows(false))
+    }
+
+    pub(crate) fn ground_secondary(&self) -> Option<&WeaponSpec> {
+        self.armour.as_ref()?.secondary.as_ref()
+    }
+
+    pub(crate) fn against_armour<'a>(
+        profile: Option<&'a Self>,
+        primary: &'a WeaponSpec,
+        armour: u8,
+    ) -> Option<(&'a WeaponSpec, bool)> {
+        let index = usize::from(armour);
+        let Some(weapons) = profile.and_then(|p| p.armour.as_ref()) else {
+            return Some((primary, false));
+        };
+        if primary
+            .verses
+            .get(index)
+            .is_none_or(|&v| v != Decimal::ZERO)
+        {
+            return Some((primary, false));
+        }
+        let second = weapons.secondary.as_ref()?;
+        second
+            .verses
+            .get(index)
+            .is_some_and(|v| v.units() > 0)
+            .then_some((second, true))
     }
 
     /// A passenger or deployed soldier has already chosen a specific weapon.
@@ -127,6 +228,16 @@ impl TargetRules {
         Self(table)
     }
 
+    pub(crate) fn configure_armour(&mut self, kind: u16, t: &TechnoType, rules: &Rules) {
+        if let Some(weapons) = ArmourWeapons::load(rules, t) {
+            self.0.entry(kind).or_default().armour = Some(weapons);
+        }
+    }
+
+    pub(crate) fn has_armour(&self) -> bool {
+        self.0.values().any(|p| p.armour.is_some())
+    }
+
     pub(crate) fn kinds(&self) -> impl Iterator<Item = &u16> {
         self.0.keys()
     }
@@ -160,12 +271,22 @@ impl TargetRules {
     pub(crate) fn validate(&self) -> Result<(), SaveError> {
         for p in self.0.values() {
             require(
-                !p.slots.is_empty() && p.slots.keys().all(|&s| s <= OCCUPANT),
+                (!p.slots.is_empty() || p.armour.is_some())
+                    && p.slots.keys().all(|&s| s <= OCCUPANT),
                 "invalid projectile target slots",
             )?;
             if let Some(w) = p.air_weapon {
                 require(p.dedicated_air_slot() && w.hurts(), "invalid air weapon")?;
                 crate::save::weapon(w)?;
+            }
+            if let Some(w) = p.ground_secondary() {
+                require(
+                    p.allows_secondary_ground()
+                        && w.hurts()
+                        && w.verses.iter().any(|v| v.units() > 0),
+                    "invalid ground secondary weapon",
+                )?;
+                crate::save::weapon(*w)?;
             }
         }
         Ok(())
@@ -187,6 +308,13 @@ impl TargetRules {
             h.write_u64(u64::from(p.air_weapon.is_some()));
             if let Some(w) = &p.air_weapon {
                 w.hash(h);
+            }
+            if let Some(armour) = &p.armour {
+                h.write_u64(u64::from_be_bytes(*b"ARMOUR01"));
+                h.write_u64(u64::from(armour.secondary.is_some()));
+                if let Some(w) = &armour.secondary {
+                    w.hash(h);
+                }
             }
         }
     }

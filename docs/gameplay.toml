@@ -9910,3 +9910,35 @@ evidence = "docs/formats/rules.md"
 groups = ["movement", "save-load"]
 target = "yr-app --bin openyr"
 test = "retail_water_map_ai_runs_cleanly_with_hover_transports_in_roster"
+
+[[scenario]]
+scope = "An ordinary mobile unit uses its ground secondary when the primary has a zero armour verse"
+state = "implemented"
+issue = 1933
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "armour_selects_a_ground_secondary_at_its_own_range"
+
+[[scenario]]
+scope = "New matches refuse immune targets and old matches retain their primary and save bytes"
+state = "implemented"
+issue = 1933
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "armour_orders_refuse_immune_targets_and_keep_legacy_saves"
+
+[[scenario]]
+scope = "A burst from the armour-selected ground secondary continues across a reload"
+state = "implemented"
+issue = 1933
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "ground_secondary_burst_survives_reload"
+
+[[scenario]]
+scope = "An elite Brute uses its elite secondary against a vehicle immune to its primary"
+state = "implemented"
+issue = 1933
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "an_elite_uses_its_own_armour_secondary"

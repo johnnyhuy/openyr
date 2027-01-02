@@ -357,6 +357,13 @@ impl Sim {
                 )?,
                 None => (weapon, secondary),
             };
+            let armour = target
+                .armour
+                .filter(|_| !air && mode.is_none() && !secondary && launcher.is_none());
+            let (weapon, secondary) = match armour {
+                Some(armour) => crate::targets::Profile::against_armour(profile, weapon, armour)?,
+                None => (weapon, secondary),
+            };
             let minimum = limits.map_or(0, |l| l.minimum(mode, secondary));
             let (dx, dy) = (to.0 - u.x, to.1 - u.y);
             // The boundary is inclusive, even at a fractional cell.

@@ -100,18 +100,29 @@ impl Sim {
                 &w,
                 air,
             );
-            usual.into_iter().chain(naval).any(|(w, secondary)| {
-                let selected = slot(mode, secondary);
-                let rof = self.veterancy.armed_at(u.kind, rank, *w).rof_ticks;
-                let rof_ok = rof == u.cooldown
-                    || (!self.bunkers.empty()
-                        && crate::bunker::reload_ticks(rof, self.bunkers.rof_factor())
-                            == u.cooldown);
-                travelling(*w)
-                    && rof_ok
-                    && next.slot == selected
-                    && (1..tables.bursts.count(u.kind, selected)).contains(&next.fired)
-            })
+            // The target may have moved into the air or been removed.
+            let armour = tables
+                .target_rules
+                .get(u.kind)
+                .filter(|_| mode.is_none() && u.stance.is_none())
+                .and_then(crate::targets::Profile::ground_secondary)
+                .map(|w| (w, true));
+            usual
+                .into_iter()
+                .chain(naval)
+                .chain(armour)
+                .any(|(w, secondary)| {
+                    let selected = slot(mode, secondary);
+                    let rof = self.veterancy.armed_at(u.kind, rank, *w).rof_ticks;
+                    let rof_ok = rof == u.cooldown
+                        || (!self.bunkers.empty()
+                            && crate::bunker::reload_ticks(rof, self.bunkers.rof_factor())
+                                == u.cooldown);
+                    travelling(*w)
+                        && rof_ok
+                        && next.slot == selected
+                        && (1..tables.bursts.count(u.kind, selected)).contains(&next.fired)
+                })
         };
         // A sailing ship or a driving tank fires rounds that no order names.
         let passing = u.firing_target().is_none()

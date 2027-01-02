@@ -995,6 +995,7 @@ pub struct SetupMode {
     tank_bunkers: bool,
     suicide_rules: bool,
     ground_fire: bool,
+    armour_weapons: bool,
     support_buildings: bool,
     mind_control: bool,
     vision: bool,
@@ -1053,6 +1054,7 @@ impl From<MatchRules> for SetupMode {
             tank_bunkers: true,
             suicide_rules: true,
             ground_fire: true,
+            armour_weapons: true,
             support_buildings: true,
             mind_control: true,
             vision: true,
@@ -1176,6 +1178,7 @@ pub(crate) fn load_with_setup(
         tank_bunkers: mode.tank_bunkers,
         suicide_rules: mode.suicide_rules,
         ground_fire: mode.ground_fire,
+        armour_weapons: mode.armour_weapons,
         support_buildings: mode.support_buildings,
         mind_control: mode.mind_control,
         vision: mode.vision,
@@ -1416,6 +1419,7 @@ pub fn setup(
             tank_bunkers: true,
             suicide_rules: true,
             ground_fire: true,
+            armour_weapons: true,
             support_buildings: true,
             mind_control: true,
             vision: true,
@@ -1555,6 +1559,7 @@ struct MatchSetup<'a> {
     tank_bunkers: bool,
     suicide_rules: bool,
     ground_fire: bool,
+    armour_weapons: bool,
     support_buildings: bool,
     mind_control: bool,
     vision: bool,
@@ -1625,6 +1630,7 @@ fn setup_profile(
         tank_bunkers,
         suicide_rules,
         ground_fire,
+        armour_weapons,
         support_buildings,
         mind_control,
         vision,
@@ -2264,6 +2270,9 @@ fn setup_profile(
         // missile payloads.
         if elite_missiles {
             sim.configure_elite_missiles(&kinds, rules);
+        }
+        if armour_weapons {
+            sim.configure_armour_weapons(&kinds, rules);
         }
         if build_limits {
             sim.configure_build_limits(&kinds, rules);
@@ -3625,6 +3634,7 @@ impl Session {
                 tank_bunkers: self.sim.uses_tank_bunkers(),
                 suicide_rules: self.sim.has_suicide_rules(),
                 ground_fire: self.sim.uses_ground_fire(),
+                armour_weapons: self.sim.uses_armour_weapons(),
                 support_buildings: self.sim.has_support(),
                 mind_control: self.sim.controls_minds(),
                 vision: self.sim.has_vision(),
@@ -5808,6 +5818,34 @@ pub(crate) mod save_tests {
             crate::snapshot::restore(&mut restored, &saved).unwrap();
             assert_eq!(restored.sim.repairs_units(), current);
             assert_eq!(restored.restart_mode().depot_repairs, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_armour_weapon_rules() {
+        assert!(SetupMode::from(MatchRules::Current).armour_weapons);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[InfantryTypes]\n0=Brute\n[Brute]\nPrimary=Punch\n\
+                 [Punch]\nDamage=20\nROF=12\nRange=1\nWarhead=Hand\n\
+                 [Hand]\nVerses=100%,100%,100%,0%,0%,0%,100%,100%,100%,0%,0%",
+            ),
+            &Default::default(),
+        );
+        for enabled in [false, true] {
+            let mut session = fresh("Brute", 200, None);
+            session.sim.set_field_timing(vec![5]);
+            session.sim.enable_yard_turns([]);
+            if enabled {
+                session
+                    .sim
+                    .configure_armour_weapons(&["Brute".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("Brute", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.restart_mode().armour_weapons, enabled);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }
