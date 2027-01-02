@@ -42,7 +42,7 @@ mod terrain_art;
 pub use terrain_art::TerrainArt;
 mod voxels;
 pub use buildings::building_turret_mount;
-pub use voxels::{firing_offset, tilted_firing_offset};
+pub use voxels::{firing_offset, lift, tilted_firing_offset};
 
 use std::collections::HashMap;
 #[cfg(test)]

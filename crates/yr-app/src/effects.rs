@@ -27,11 +27,7 @@ pub struct DamageSmoke {
 
 /// Vertical screen offset in native pixels for an airborne altitude in leptons.
 pub(crate) fn altitude_offset_y(altitude: i32) -> f32 {
-    if altitude <= 0 {
-        0.0
-    } else {
-        -(altitude as f32) * (15.0 / 256.0)
-    }
+    -yr_render::lift(altitude.max(0))
 }
 
 #[derive(Clone, Copy)]

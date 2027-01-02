@@ -179,6 +179,33 @@ fn authored_model() -> VoxelModel {
     }
 }
 
+#[test]
+fn a_model_in_the_air_casts_the_shadow_that_its_body_would_hide() {
+    let model = authored_model();
+    let pal = Palette::parse(&[63; 768]).unwrap();
+    for facing in [0, 37, 128] {
+        let shadow = |shadow_only| -> std::collections::BTreeSet<_> {
+            let style = VoxelStyle::Vehicle { shadow: Some(0) };
+            let mut paint = VoxelPaint::plain(&pal, None, style);
+            paint.shadow_only = shadow_only;
+            let s = animated_sprite(&model, facing, &[], paint).unwrap();
+            let pixels = s.rgba.as_chunks::<4>().0.iter().zip(0..);
+            if shadow_only {
+                assert!(pixels.clone().all(|(p, _)| p[..3] == [0; 3]));
+            }
+            pixels
+                .filter(|(p, _)| p[3] == crate::sprites::SHADOW_ALPHA)
+                .map(|(_, i)| [i % s.w as i32 - s.ax, i / s.w as i32 - s.ay])
+                .collect()
+        };
+        let whole: std::collections::BTreeSet<_> =
+            model.shadow_pixels(facing, &[], Some(0)).collect();
+        assert_eq!(shadow(true), whole);
+        let seen = shadow(false);
+        assert!(seen.is_subset(&whole) && seen.len() < whole.len());
+    }
+}
+
 fn compare_model(model: &VoxelModel, pal: &Palette) -> usize {
     let mut checked = 0;
     let poses: std::collections::BTreeSet<_> = (0..16).map(|tick| model.frames_at(tick)).collect();

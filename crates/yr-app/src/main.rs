@@ -1445,7 +1445,7 @@ impl App {
             death: Option<(u8, u64)>,
             map_remap: Option<[u8; 3]>,
         }
-        impl Marker<'_> {
+        impl<'m> Marker<'m> {
             fn unit_sprite<'a>(
                 &self,
                 bank: &'a mut yr_render::sprites::SpriteBank,
@@ -1461,15 +1461,37 @@ impl App {
                 }
                 // Use the same interpolated position as the ground anchor.
                 let cell = (self.footprint.x as u16, self.footprint.y as u16);
-                let unit = yr_render::sprites::UnitAppearance {
+                let unit = self.appearance(id);
+                bank.unit_canvas_in_cell(unit, facing, remap, self.animation, tick, Some(cell))
+            }
+
+            /// The body of a unit in the air does not hide its shadow.
+            fn shadow_sprite<'a>(
+                &self,
+                bank: &'a mut yr_render::sprites::SpriteBank,
+                id: &str,
+                facing: u8,
+                remap: [u8; 3],
+                tick: u64,
+            ) -> Option<yr_render::sprites::SpriteCanvas<'a>> {
+                if self.death.is_some() || (self.body_ax, self.body_ay) == (self.ax, self.ay) {
+                    return self.unit_sprite(bank, id, facing, remap, tick);
+                }
+                bank.shadow_canvas(self.appearance(id), facing, self.animation, tick)
+            }
+
+            fn appearance<'a>(&self, id: &'a str) -> yr_render::sprites::UnitAppearance<'a>
+            where
+                'm: 'a,
+            {
+                yr_render::sprites::UnitAppearance {
                     kind: id,
                     passenger: self.passenger,
                     empty_rack: self.empty_rack,
                     tilt: self.tilt,
                     turret: self.turret,
                     charge: self.charge,
-                };
-                bank.unit_canvas_in_cell(unit, facing, remap, self.animation, tick, Some(cell))
+                }
             }
         }
         let shroud = terrain.draw(self, map, frame, (fw, fh));
@@ -2015,20 +2037,21 @@ impl App {
         }
         // Paint airborne aircraft and sky-level combat art after ground objects,
         // ordered by altitude then diagonal depth.
+        let lepton = yr_render::lift(1);
         let airborne_rank = |art: WorldArt<'_>| -> i32 {
             match art {
                 WorldArt::Entity(mi) => markers[mi].altitude,
                 WorldArt::Effect(e) if e.window.is_none() && e.offset.1 <= -30.0 => {
-                    (-e.offset.1 * 256.0 / 15.0) as i32 + 1
+                    (-e.offset.1 / lepton) as i32 + 1
                 }
                 WorldArt::Projectile(sh) if sh.offset.1 <= -30.0 => {
-                    (-sh.offset.1 * 256.0 / 15.0) as i32 + 1
+                    (-sh.offset.1 / lepton) as i32 + 1
                 }
                 WorldArt::Trail(t, _) if t.offsets[0].1 <= -30.0 || t.offsets[1].1 <= -30.0 => {
-                    ((-t.offsets[0].1.min(t.offsets[1].1)) * 256.0 / 15.0) as i32 + 1
+                    (-t.offsets[0].1.min(t.offsets[1].1) / lepton) as i32 + 1
                 }
                 WorldArt::Beam(b) if b.from_offset.1 <= -30.0 || b.to_offset.1 <= -30.0 => {
-                    ((-b.from_offset.1.min(b.to_offset.1)) * 256.0 / 15.0) as i32 + 1
+                    (-b.from_offset.1.min(b.to_offset.1) / lepton) as i32 + 1
                 }
                 _ => 0,
             }
@@ -2107,7 +2130,7 @@ impl App {
                             );
                         }
                     }
-                } else if let Some(sprite) = m.unit_sprite(bank, id, *facing, remap, tick) {
+                } else if let Some(sprite) = m.shadow_sprite(bank, id, *facing, remap, tick) {
                     blit_sprite(
                         frame,
                         fw,

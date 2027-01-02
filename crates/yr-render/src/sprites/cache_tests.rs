@@ -355,7 +355,7 @@ fn rubble_requires_a_configured_map_site_and_decodable_fourth_body() {
             "CIV.SHP",
             3,
             true,
-            color,
+            Some(color),
             crate::buildings::CANVAS_OFFSET,
             None,
             None,
@@ -1641,4 +1641,44 @@ fn a_working_dock_arm_is_marked_above_the_vehicle() {
         sprites.roof_start.is_some(),
         "a working dock arm has no layer marked to draw above the vehicle"
     );
+}
+
+#[test]
+fn a_soldier_in_the_air_casts_the_shadow_that_its_body_would_hide() {
+    let mut bank = bank();
+    bank.rules_ini = IniFile::parse("[InfantryTypes]\n0=FLYER\n[FLYER]\nStrength=100\n");
+    bank.art_ini = IniFile::parse("[FLYER]\n");
+    bank.rules = Rules::load(&bank.rules_ini, &bank.art_ini);
+    // The body hides three of the four pixels that the shadow darkens.
+    let mut file = sheet(1);
+    let end = file.len();
+    file[end - 4..].fill(1);
+    bank.vfs = AssetFs::from_files(vec![("FLYER.SHP".into(), file)]);
+    let unit = UnitAppearance {
+        kind: "flyer",
+        empty_rack: false,
+        passenger: None,
+        tilt: [0; 2],
+        turret: None,
+        charge: None,
+    };
+    let alpha = |canvas: Option<SpriteCanvas<'_>>| {
+        let Some(SpriteCanvas::Sheet(sprite)) = canvas else {
+            panic!("a soldier is a sheet");
+        };
+        sprite
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| p[3])
+            .collect::<Vec<_>>()
+    };
+    // Neither picture may be served for the other.
+    for _ in 0..2 {
+        let whole = bank.shadow_canvas(unit, 0, Default::default(), 0);
+        assert_eq!(alpha(whole), [SHADOW_ALPHA; 4]);
+        let body = bank.unit_canvas_in_cell(unit, 0, [0; 3], Default::default(), 0, None);
+        assert_eq!(alpha(body), [SHADOW_ALPHA, 255, 255, 255]);
+    }
 }

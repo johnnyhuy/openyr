@@ -1,7 +1,7 @@
 //! Keep emission positions on the match clock, including steps without a draw.
 use super::{
     history::History,
-    muzzle::{distance, elevation, Gun, Muzzles},
+    muzzle::{aloft, distance, Gun, Muzzles},
     DamageSmoke, Joint, Trail, MAX_SMOKE, MAX_TRAILS,
 };
 use crate::visibility::Sight;
