@@ -810,6 +810,9 @@ pub struct Unit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     spin: Option<gattling::Spin>,
     pub attack: Option<u32>,
+    /// The target was acquired on guard by a kind that holds position.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    stationary_attack: bool,
     /// Ground point for an explicit force-fire order. Absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     attack_ground: Option<(Fix, Fix)>,
@@ -863,9 +866,14 @@ pub struct Unit {
 }
 
 impl Unit {
+    fn set_attack_target(&mut self, target: Option<u32>) {
+        self.attack = target;
+        self.stationary_attack = false;
+    }
+
     /// Release the pursuit but keep any guard destination for acquisition.
     fn abandon_target(&mut self) {
-        self.attack = None;
+        self.set_attack_target(None);
         self.attack_ground = None;
         self.cancel_salvo();
         self.drive_leg = None;
@@ -1093,6 +1101,9 @@ pub struct Sim {
     /// New attack-move rules, with overrides for hunters' scanning weapons.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     attack_move_ranges: Option<std::collections::BTreeMap<u16, Fix>>,
+    /// Kinds that can fire on guard but do not drive towards their targets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stationary_guards: Option<std::collections::BTreeSet<u16>>,
     #[serde(default, skip_serializing_if = "garrison::Garrisons::empty")]
     garrisons: garrison::Garrisons,
     #[serde(default, skip_serializing_if = "engineer::Engineers::empty")]
@@ -1208,6 +1219,7 @@ impl Sim {
             vehicle_turn_rates: None,
             reachable_ore: false,
             attack_move_ranges: None,
+            stationary_guards: None,
             garrisons: Default::default(),
             engineers: Default::default(),
             demolitions: Default::default(),
@@ -1360,6 +1372,7 @@ impl Sim {
                         kept: None,
                         spin: None,
                         attack: None,
+                        stationary_attack: false,
                         attack_ground: None,
                         guard: None,
                         shots: 0,
@@ -1512,7 +1525,7 @@ impl Sim {
                     if self.can_repair_vehicle(id, target) {
                         let host = self.interrupt_unit(id).unwrap();
                         garrison::stop_entry(host);
-                        host.attack = Some(target);
+                        host.set_attack_target(Some(target));
                         host.attack_ground = None;
                         host.guard = None;
                     }
@@ -1543,7 +1556,7 @@ impl Sim {
                             u.drive_leg = None;
                             u.burst = None;
                         }
-                        u.attack = Some(target);
+                        u.set_attack_target(Some(target));
                         u.attack_ground = None;
                         u.guard = None;
                         let kind = u.kind;
@@ -1570,7 +1583,7 @@ impl Sim {
                             u.drive_leg = None;
                             u.cancel_salvo();
                         }
-                        u.attack = None;
+                        u.set_attack_target(None);
                         u.attack_ground = Some((x, y));
                         u.guard = None;
                         self.on_air_attack_ordered(id);
@@ -1604,7 +1617,7 @@ impl Sim {
                             }
                         }
                         u.burst = None;
-                        u.attack = None;
+                        u.set_attack_target(None);
                         u.attack_ground = None;
                         u.guard = Some((x, y));
                         u.target = Some((x, y));
@@ -1630,7 +1643,7 @@ impl Sim {
                     if let Some(u) = self.interrupt_route(id) {
                         u.drive_leg = None;
                         u.cancel_salvo();
-                        u.attack = None;
+                        u.set_attack_target(None);
                         u.attack_ground = None;
                         u.guard = None;
                         u.target = None;
@@ -1647,7 +1660,7 @@ impl Sim {
                     let clear_route = self.vehicle_turn_rates.is_some();
                     if let Some(u) = self.interrupt_route(id).filter(|u| u.stance.is_none()) {
                         u.burst = None;
-                        u.attack = None;
+                        u.set_attack_target(None);
                         u.attack_ground = None;
                         u.guard = None;
                         if clear_route && u.target != Some((x, y)) {
@@ -1731,7 +1744,7 @@ impl Sim {
         }
         // Idle armed units defend themselves: an idle combat unit (no
         // order of any kind) engages the nearest hostile in weapon range.
-        // Pursuit then follows the normal attack rules below.
+        // Only kinds that may approach follow enemies outside weapon range.
         for i in 0..self.units.len() {
             self.clear_invalid_target(i);
             let u = &self.units[i];
@@ -1752,9 +1765,11 @@ impl Sim {
                 continue;
             }
             if let Some(id) = self.nearest_hostile_in_range(i) {
+                let stationary = self.guard_holds_position(u);
                 let uid = self.units[i].id;
                 self.units[i].attack = Some(id);
                 self.walls.ordered_hunters.remove(&uid);
+                self.units[i].stationary_attack = stationary;
             }
         }
         // Attack-move: engage the nearest hostile in weapon range, else
@@ -1774,9 +1789,11 @@ impl Sim {
                 .then(|| self.nearest_hostile_in_range(i))
                 .flatten();
             let uid = self.units[i].id;
+            let stationary = self.guard_holds_position(&self.units[i]);
             let u = &mut self.units[i];
             if let Some(id) = hostile {
                 u.attack = Some(id);
+                u.stationary_attack = stationary;
                 u.target = None;
                 u.path.clear();
                 self.walls.ordered_hunters.remove(&uid);
@@ -1914,7 +1931,7 @@ impl Sim {
                     };
                 }
             } else if self.units[i].stance.is_some() {
-                self.units[i].attack = None;
+                self.units[i].set_attack_target(None);
             } else {
                 self.pursue_firing_stand(i, (ex, ey), min_range, aim_w, blocked);
             }
@@ -2055,6 +2072,7 @@ impl Sim {
         let hostile = |owner| owner != me.owner && owner != OWNER_NEUTRAL;
         let naval = self.naval.limits(me.kind);
         let hunting = self.hunting_reach(me.kind);
+        let stationary = self.guard_holds_position(me);
         let limited_attack_move = self.uses_attack_move_ranges() && me.guard.is_some();
         let mut consider = |id: u32, kind: u16, x: Fix, y: Fix, air: bool| {
             let class = match naval.filter(|_| !air) {
@@ -2068,7 +2086,9 @@ impl Sim {
             let Some(found) = reach((x, y), class) else {
                 return;
             };
-            let near = if limited_attack_move {
+            let near = if stationary {
+                found.in_range
+            } else if limited_attack_move {
                 self.in_attack_move_range(me, &found, (dx, dy))
             } else {
                 hunting.map_or(found.in_range, |scan| {
@@ -2915,10 +2935,10 @@ impl Sim {
             } else if self.takes_minds(u) {
                 shots.minds.push((u.id, enemy_id));
                 // One shot is the whole order.
-                self.units[i].attack = None;
+                self.units[i].set_attack_target(None);
             } else if self.handles_bombs(u) {
                 shots.bombs.push((u.id, enemy_id));
-                self.units[i].attack = None;
+                self.units[i].set_attack_target(None);
             } else if let Some(slot) = suicide_slot {
                 let damage = w.damage_against(earmor);
                 let origin = ShotOrigin {
@@ -3697,6 +3717,7 @@ impl Sim {
             kept: None,
             spin: None,
             attack: None,
+            stationary_attack: false,
             attack_ground: None,
             guard: None,
             shots: 0,

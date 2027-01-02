@@ -532,7 +532,8 @@ impl Sim {
                     .is_some_and(|host| self.has_suicide_weapon(host));
             if clear_attack {
                 let host = self.units.iter_mut().find(|u| u.id == carrier).unwrap();
-                if host.attack.take().is_some() {
+                if host.attack.is_some() {
+                    host.set_attack_target(None);
                     stop_entry(host);
                 }
             }
@@ -543,7 +544,7 @@ impl Sim {
             });
             for other in &mut self.units {
                 if other.attack == Some(id) {
-                    other.attack = None;
+                    other.set_attack_target(None);
                     stop_entry(other);
                 }
             }
@@ -637,7 +638,7 @@ impl Sim {
         }
         let host = self.interrupt_unit(id).unwrap();
         stop_entry(host);
-        host.attack = None;
+        host.set_attack_target(None);
         host.attack_ground = None;
         host.guard = None;
         if host.facing == 0 {

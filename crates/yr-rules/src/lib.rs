@@ -323,6 +323,8 @@ pub struct TechnoType {
     pub can_passive_acquire: Option<bool>,
     /// `CanRetaliate=`: whether the unit fires back when hit.
     pub can_retaliate: Option<bool>,
+    /// `CanApproachTarget=`: whether a unit pursues targets found on guard.
+    pub can_approach_target: Option<bool>,
     /// Lengths of Deploy and Undeploy for a directional secondary weapon.
     pub firing_stance: Option<(u8, u8)>,
     /// The same lengths for a secondary weapon that is not aimed.
@@ -1645,6 +1647,7 @@ fn load_techno(
         death_weapon_damage_modifier: dec(sec, "DeathWeaponDamageModifier"),
         can_passive_acquire: sec.and_then(|x| x.get_bool("CanPassiveAquire")),
         can_retaliate: sec.and_then(|x| x.get_bool("CanRetaliate")),
+        can_approach_target: sec.and_then(|x| x.get_bool("CanApproachTarget")),
         elite_primary: reference(sec, "ElitePrimary"),
         elite_secondary: reference(sec, "EliteSecondary"),
         aimed_turret: sec.and_then(|s| s.get_bool("Turret")) == Some(true)

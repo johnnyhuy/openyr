@@ -416,7 +416,7 @@ impl Sim {
                         && other.owner == OWNER_PLAYER
                         && order.action == EngineerAction::Capture)
                 {
-                    other.attack = None;
+                    other.set_attack_target(None);
                     stop_entry(other);
                 }
             }

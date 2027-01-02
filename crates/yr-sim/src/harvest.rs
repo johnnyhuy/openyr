@@ -75,7 +75,7 @@ impl Sim {
         };
         garrison::stop_entry(u);
         u.guard = None;
-        u.attack = None;
+        u.set_attack_target(None);
         u.attack_ground = None;
         u.cancel_salvo();
         if full {
@@ -96,7 +96,7 @@ impl Sim {
         };
         garrison::stop_entry(u);
         u.guard = None;
-        u.attack = None;
+        u.set_attack_target(None);
         u.attack_ground = None;
         u.cancel_salvo();
         u.resume_ore = None;

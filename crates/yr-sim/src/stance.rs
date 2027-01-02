@@ -255,7 +255,7 @@ impl Sim {
         let u = self.interrupt_unit(id).unwrap();
         stop_entry(u);
         u.guard = None;
-        u.attack = None;
+        u.set_attack_target(None);
         u.attack_ground = None;
         let deploying = stance.is_some();
         let phase = if deploying {

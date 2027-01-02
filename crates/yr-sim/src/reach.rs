@@ -213,6 +213,25 @@ impl Sim {
             .then_some((*reach.weapon, reach.min_range, reach.in_range))
     }
 
+    pub fn configure_stationary_guards(&mut self, kinds: &[String], rules: &Rules) {
+        self.stationary_guards = (!self.uses_legacy_kernels()).then(|| {
+            types(kinds, rules)
+                .into_iter()
+                .filter_map(|(kind, t)| (t.can_approach_target == Some(false)).then_some(kind))
+                .collect()
+        });
+    }
+
+    pub fn uses_stationary_guards(&self) -> bool {
+        self.stationary_guards.is_some()
+    }
+
+    pub(crate) fn guard_holds_position(&self, u: &Unit) -> bool {
+        self.stationary_guards
+            .as_ref()
+            .is_some_and(|kinds| kinds.contains(&u.kind))
+    }
+
     /// Resolve the range-only second weapon of dogs and drones for attack-move.
     pub fn configure_attack_move_ranges(&mut self, kinds: &[String], rules: &Rules) {
         self.attack_move_ranges = (!self.uses_legacy_kernels()).then(|| {
@@ -260,14 +279,18 @@ impl Sim {
                 }))
     }
 
-    fn can_keep_attack_move_target(&self, u: &Unit, target: &crate::TargetInfo) -> bool {
+    fn can_keep_guard_target(&self, u: &Unit, target: &crate::TargetInfo) -> bool {
         let Some((mode, w)) = self.armament(u).filter(|(_, w)| w.damage > 0) else {
             return false;
         };
         self.targeting(u, mode, &w)(target.pos, target.class).is_some_and(|reach| {
             let delta = (target.pos.0 - u.x, target.pos.1 - u.y);
-            self.in_attack_move_range(u, &reach, delta)
-                && !self.wall_blocks_aim(u, target.pos, target.class.air, *reach.weapon)
+            let near = if u.stationary_attack {
+                reach.in_range
+            } else {
+                self.in_attack_move_range(u, &reach, delta)
+            };
+            near && !self.wall_blocks_aim(u, target.pos, target.class.air, *reach.weapon)
         })
     }
 
@@ -350,12 +373,13 @@ impl Sim {
         let u = &self.units[index];
         let Some(id) = u.attack else { return };
         // Removal and deployment can retire an ID without a death event.
-        let limited_attack_move = self.uses_attack_move_ranges() && u.guard.is_some();
+        let limited_guard =
+            u.stationary_attack || (self.uses_attack_move_ranges() && u.guard.is_some());
         if self
             .target_info(id)
-            .map_or(self.uses_field_timing() || limited_attack_move, |t| {
-                if limited_attack_move {
-                    !self.can_keep_attack_move_target(u, &t)
+            .map_or(self.uses_field_timing() || limited_guard, |t| {
+                if limited_guard {
+                    !self.can_keep_guard_target(u, &t)
                 } else {
                     self.rejects_target(u, t)
                 }
@@ -509,5 +533,146 @@ mod tests {
             sim.minimum_ranges.0.insert(1, limits);
             assert!(sim.save_bytes().is_err());
         }
+    }
+}
+
+#[cfg(test)]
+mod guard_approach_tests {
+    use super::*;
+    use crate::{garrison::centre, terrain::Loco, Command, Event, TerrainGrid};
+
+    fn encounter(stationary: Option<&str>, destination: Option<(Fix, Fix)>) -> (Sim, (Fix, Fix)) {
+        let mut sim = Sim::new(42);
+        sim.set_terrain(TerrainGrid::new(0, 0, 26, 18));
+        if let Some(flag) = stationary {
+            let rules = Rules::load(
+                &yr_formats::IniFile::parse(&format!(
+                    "[VehicleTypes]\n0=Guard\n1=Runner\n[Guard]\n{flag}\n",
+                )),
+                &Default::default(),
+            );
+            let setup = sim.setup_fingerprint_bytes().unwrap();
+            sim.configure_stationary_guards(&["Guard".into(), "Runner".into()], &rules);
+            assert_eq!(sim.setup_fingerprint_bytes().unwrap(), setup);
+        }
+        let (x, y) = centre((3, 3));
+        let gun = WeaponSpec {
+            source: None,
+            damage: 1,
+            rof_ticks: 4,
+            range: Fix::from_int(3),
+            projectile_speed: Fix::ZERO,
+            verses: [yr_rules::Decimal::ONE; crate::combat::ARMOR_COUNT],
+        };
+        let spawn = |kind, x, weapon| Command::Spawn {
+            kind,
+            x,
+            y,
+            loco: Loco::Track,
+            speed: Fix::ONE,
+            hp: 200,
+            armor: 0,
+            weapon,
+        };
+        let mut commands = vec![
+            spawn(0, x, Some(gun)),
+            spawn(1, x + gun.range, None),
+            Command::AssignOwner {
+                id: 1,
+                owner: crate::OWNER_PLAYER,
+            },
+            Command::AssignOwner {
+                id: 2,
+                owner: crate::OWNER_ENEMY,
+            },
+        ];
+        if let Some((x, y)) = destination {
+            commands.push(Command::AttackMove { id: 1, x, y });
+        }
+        sim.step(&commands);
+        assert!(sim.drain_events().iter().any(|event| matches!(
+            event,
+            Event::Fired {
+                shooter: 1,
+                target: 2,
+                ..
+            }
+        )));
+        assert_eq!(sim.units()[0].attack, Some(2));
+        sim.step(&[Command::Move {
+            id: 2,
+            x: Fix::from_int(22),
+            y,
+        }]);
+        assert!(sim.units()[1].x - x > gun.range);
+        (sim, (x, y))
+    }
+
+    #[test]
+    fn stationary_guard_fires_then_drops_a_retreating_target() {
+        let (mut sim, origin) = encounter(Some("CanApproachTarget=no"), None);
+        assert!(sim.units()[0].stationary_attack);
+        let save = sim.save_bytes().unwrap();
+        let mut restored = Sim::from_save_bytes(&save).unwrap();
+        assert_eq!(restored.save_bytes().unwrap(), save);
+        assert_eq!(restored.state_hash(), sim.state_hash());
+
+        let mut ordered = restored.clone();
+        ordered.step(&[Command::Attack { id: 1, target: 2 }]);
+        assert_eq!(ordered.units()[0].attack, Some(2));
+        assert!(!ordered.units()[0].stationary_attack);
+        assert!(ordered.units()[0].x > origin.0);
+
+        sim.drain_events();
+        sim.step(&[]);
+        restored.step(&[]);
+        let guard = &sim.units()[0];
+        assert_eq!(
+            guard.attack,
+            None,
+            "tick {} kept the retreating target",
+            sim.tick()
+        );
+        assert_eq!(
+            (guard.x, guard.y),
+            origin,
+            "tick {} moved the guard",
+            sim.tick()
+        );
+        assert_eq!(restored.state_hash(), sim.state_hash());
+        assert_eq!(restored.drain_events(), sim.drain_events());
+        eprintln!(
+            "tick {}: idle guard dropped the target and held its cell, direct order pursued",
+            sim.tick()
+        );
+    }
+
+    #[test]
+    fn stationary_guard_resumes_attack_move_and_default_kinds_keep_pursuit() {
+        let destination = centre((3, 13));
+        let (mut sim, origin) = encounter(Some("CanApproachTarget=no"), Some(destination));
+        sim.step(&[]);
+        let guard = &sim.units()[0];
+        assert!(guard.attack.is_none());
+        assert_eq!(guard.guard, Some(destination));
+        assert_eq!(guard.x, origin.0);
+        assert!(guard.y > origin.1);
+        eprintln!(
+            "tick {}: stationary guard resumed its attack-move destination",
+            sim.tick()
+        );
+
+        for setting in [None, Some(""), Some("CanApproachTarget=yes")] {
+            let (sim, origin) = encounter(setting, None);
+            assert!(!sim.units()[0].stationary_attack);
+            let save = sim.save_bytes().unwrap();
+            let mut restored = Sim::from_save_bytes(&save).unwrap();
+            assert_eq!(restored.save_bytes().unwrap(), save);
+            assert_eq!(restored.state_hash(), sim.state_hash());
+            restored.step(&[]);
+            assert_eq!(restored.units()[0].attack, Some(2));
+            assert!(restored.units()[0].x > origin.0);
+        }
+        eprintln!("tick 3: old save, default rule and explicit yes still pursued");
     }
 }

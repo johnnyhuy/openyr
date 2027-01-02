@@ -433,7 +433,7 @@ impl Sim {
         u.path = path.into();
         u.blocked = 0;
         u.burst = None;
-        u.attack = None;
+        u.set_attack_target(None);
         u.attack_ground = None;
         u.guard = None;
     }

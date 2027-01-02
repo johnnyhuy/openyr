@@ -2662,6 +2662,24 @@ The rate is part of the match. An older match has no rates in its gun table,
 so it keeps its bytes and hash, its guns point at once, and a restart does not
 add any. `TurretRotateSound` on the cannon is not played.
 
+### Guard pursuit
+
+`CanApproachTarget=no` on `MGTK` keeps the Mirage Tank from driving toward a
+target it found on guard. It still fires at a target in range. The
+[`CanApproachTarget` reference](https://modenc2.markjfox.net/CanApproachTarget)
+describes the guard behavior. The comment on the key in
+[`rulesmd.ini`](https://gist.github.com/Mirage-Zero-Nine/0c2df4046c279a15ee1f80e6d1608e7d)
+exempts an explicit Attack mission.
+
+In a new OpenYR match, a unit with the rule drops its guard target when it
+leaves weapon range or a wall comes between them. On attack-move it resumes
+moving to its destination.
+An explicit attack on a unit, building or ground point can still approach it.
+Types with the key absent or set to `yes` use the normal pursuit rules.
+Authored tests cover the range boundary, a retreating target, explicit orders
+and a save while tracking a target. The treatment of attack-move and the tick
+on which an idle guard drops a target still need an original-game comparison.
+
 ### Vehicle guns that turn before they fire
 
 In a new match a vehicle turns its gun at `ROT` and holds its fire until the
