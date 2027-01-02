@@ -206,6 +206,8 @@ pub struct TechnoType {
     pub gap_radius_in_cells: Option<i64>,
     /// Building `PsychicDetectionRadius=`: radius in cells for enemy order detection.
     pub psychic_detection_radius: Option<i64>,
+    pub has_radial_indicator: Option<bool>,
+    pub concentric_radial_indicator: Option<bool>,
     pub speed: Option<i64>,
     pub rot: Option<i64>,
     pub owner: Vec<String>,
@@ -1576,6 +1578,8 @@ fn load_techno(
         gap_generator: sec.and_then(|x| x.get_bool("GapGenerator")),
         gap_radius_in_cells: int(sec, "GapRadiusInCells"),
         psychic_detection_radius: int(sec, "PsychicDetectionRadius"),
+        has_radial_indicator: sec.and_then(|x| x.get_bool("HasRadialIndicator")),
+        concentric_radial_indicator: sec.and_then(|x| x.get_bool("ConcentricRadialIndicator")),
         speed: int(sec, "Speed"),
         rot: int(sec, "ROT"),
         owner: list(sec, "Owner"),

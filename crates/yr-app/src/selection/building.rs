@@ -26,6 +26,7 @@ struct Kind {
     unselectable: bool,
     hidden: bool,
     occupant_frame: usize,
+    range: Option<super::RangeIndicator>,
 }
 
 impl BuildingUi {
@@ -48,6 +49,7 @@ impl BuildingUi {
                     unselectable: t.selectable == Some(false),
                     hidden: t.invisible_in_game == Some(true),
                     occupant_frame: occupant_frame(map, id, t.occupy_pip.as_deref()),
+                    range: super::RangeIndicator::load(t, rules),
                 }
             })
             .collect();
@@ -103,6 +105,13 @@ fn pip_sheet(fs: &AssetFs) -> Option<(ShpFile<'_>, Palette)> {
 }
 
 impl Session {
+    pub fn building_range_indicator(&self, b: &Building) -> Option<super::RangeIndicator> {
+        if b.hp <= 0 || self.sim.building_controller(b) != yr_sim::OWNER_PLAYER {
+            return None;
+        }
+        self.building_ui.kinds.get(usize::from(b.kind))?.range
+    }
+
     fn draw_seat(
         &self,
         guest: Option<&yr_sim::Unit>,

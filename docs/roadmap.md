@@ -1254,8 +1254,12 @@ Johnny on 2026-10-31.
       garrisoned `CACHIG05`/`CANEWY05`), powered Gap Generators re-shroud
       rivals on battlefield and radar while allowing local sight inside the
       circle, and powered Psychic Sensors draw enemy-house dashed lines to
-      targets inside their radius. `DetectDisguise`, radial selection rings,
-      `[PSIWARN]` nuclear warnings and original-game comparisons remain open.
+      targets inside their radius. `DetectDisguise`, `[PSIWARN]` nuclear
+      warnings and original-game comparisons remain open.
+- [x] Draw the range of a selected Gap Generator or Psychic Sensor (#1875).
+      Show the gap's sweep and the sensor's concentric rings. Authored
+      frames verify the projected radii and click targets. Comparison with
+      the original remains open.
 - [x] Build walls (#1858). Offer and place `GAWALL`, `NAWALL` and `GAFWLL`
       as wall overlays with `WallBuildSpeedCoefficient`, cardinal neighbour
       joins, free straight-line auto-fill up to `GuardRange=`, live

@@ -590,6 +590,17 @@ pub(super) fn draw_dashed_line(
     tick: u64,
     color: [u8; 4],
 ) {
+    draw_world_line(frame, size, from, to, color, Some(tick));
+}
+
+pub(super) fn draw_world_line(
+    frame: &mut [u8],
+    size: (u32, u32),
+    from: (f32, f32),
+    to: (f32, f32),
+    color: [u8; 4],
+    dash_tick: Option<u64>,
+) {
     // Bound intermediate products even for invalid camera coordinates.
     if ![from.0, from.1, to.0, to.1]
         .iter()
@@ -611,14 +622,15 @@ pub(super) fn draw_dashed_line(
     }
     let low = start.min(start + delta).max(0);
     let high = start.max(start + delta).min(i64::from(limit) - 1);
+    let thickness = if dash_tick.is_some() { 3 } else { 1 };
     for axis in low..=high {
         let step = (axis - start).abs();
-        if (step - (tick % 8) as i64).rem_euclid(8) >= 5 {
+        if dash_tick.is_some_and(|tick| (step - (tick % 8) as i64).rem_euclid(8) >= 5) {
             continue;
         }
         let along = |d: i64| (d * step + d.signum() * (delta.abs() / 2)) / delta.abs();
         let (px, py) = (x + along(dx), y + along(dy));
-        for offset in 0..3 {
+        for offset in 0..thickness {
             let (cx, cy) = if steep {
                 (px + offset, py)
             } else {
