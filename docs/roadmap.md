@@ -1235,6 +1235,10 @@ Johnny on 2026-10-31.
         docking offsets, takeoff, flight, attack, return, landing, 270-tick
         reload, AA-only targeting, pad-loss and combat crashes, sight-gated
         audio and lifted airborne rendering with separate ground shadows.
+        Roster 9 adds the Aegis Cruiser, Sea Scorpion and Dreadnought. The
+        Aegis fires while it sails, Dreadnought missiles go to the cell of
+        their target and heavy ships sink to `SinkingSound`. `DistributedFire`,
+        shooting down missiles (#1868), wakes and the sinking picture remain.
         Diving, sensors, remaining ships, transports, spawners, bridges, dock
         repair, naval AI, Rocketeers (`JUMPJET`) and other jumpjets remain
         open.

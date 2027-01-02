@@ -112,7 +112,7 @@ fn a_pair_with_no_lift_delay_starts_at_each_firing_point() {
     let mut app = rocket_with_art(true, "[MTNK]\nPrimaryFireFLH=80,60,95\n", &rules);
     fire(&mut app, &rules);
     let mut starts = Vec::new();
-    for step in 0..10 {
+    for step in 0..26 {
         app.tick_session();
         let s = app.session.as_ref().unwrap();
         let (shots, lines) = s.flight_layer();
@@ -120,7 +120,9 @@ fn a_pair_with_no_lift_delay_starts_at_each_firing_point() {
             .iter()
             .filter(|l| l.born == s.sim.tick())
             .collect::<Vec<_>>();
-        assert_eq!(legs.len(), if step < 3 { 1 } else { 2 });
+        // The first has come down before the second leaves.
+        let flying = !(16..20).contains(&step);
+        assert_eq!(legs.len(), usize::from(flying), "{step}");
         for (shot, leg) in shots.iter().zip(legs) {
             assert_eq!((leg.to, leg.offsets[1]), (shot.position, shot.offset));
             if leg.from == (Fix::from_int(15), Fix::from_int(19)) {

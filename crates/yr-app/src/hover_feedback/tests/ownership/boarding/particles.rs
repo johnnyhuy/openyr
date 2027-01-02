@@ -233,6 +233,15 @@ fn rocket_with_art(line: bool, art: &str, rules: &str) -> App {
     app
 }
 
+/// Make this a match from before #1850. Its pairs leave as far apart as
+/// `SpawnReloadRate` says, and a new match always takes 20 ticks.
+fn as_an_older_match(app: &mut App) {
+    let nothing = yr_rules::Rules::load(&IniFile::default(), &IniFile::default());
+    let sim = &mut app.session.as_mut().unwrap().sim;
+    sim.configure_fleet(&[], &nothing);
+    assert!(!sim.uses_fleet_rules());
+}
+
 fn launch_rocket(app: &mut App) -> u32 {
     fire(app, ROCKET)
 }
@@ -1178,6 +1187,8 @@ fn overlapping_missiles_preserve_the_lean_at_contact_and_across_reload() {
         .replace("ROF=240", "ROF=240\nBurst=2");
     let scene = |rules: &str| rocket_with_art(false, "[MTNK]\nPrimaryFireFLH=80,0,95\n", rules);
     let mut app = scene(&pair);
+    // The two overlap only where they leave soon after each other.
+    as_an_older_match(&mut app);
     let target = fire(&mut app, &pair);
     let mut single = scene(SPAWNED);
     assert_eq!(fire(&mut single, SPAWNED), target);
@@ -1456,7 +1467,7 @@ fn paired_launches_have_separate_arrivals_and_resume_between_shots() {
     let mut launches = Vec::new();
     let mut hits = Vec::new();
     let (mut shots, mut hp) = (0, 400);
-    for index in 0..72 {
+    for index in 0..84 {
         app.tick_session();
         let s = app.session.as_ref().unwrap();
         let tick = s.sim.tick();
@@ -1498,8 +1509,9 @@ fn paired_launches_have_separate_arrivals_and_resume_between_shots() {
         }
     }
     println!("ORDER launches {launches:?} hits {hits:?}");
-    assert_eq!(launches, [2, 9, 58, 65]);
-    assert_eq!(hits, [44, 51]);
+    // Twenty ticks apart, whatever `SpawnReloadRate` says.
+    assert_eq!(launches, [2, 22, 58, 78]);
+    assert_eq!(hits, [44, 64]);
 }
 
 #[test]

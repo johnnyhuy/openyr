@@ -31,6 +31,15 @@ impl RackSpec {
         })
     }
 
+    /// With `gap` ticks between two missiles, where the match has one.
+    pub fn spaced(self, gap: Option<NonZeroU16>) -> Self {
+        let second_after = self.second_after.map(|own| gap.unwrap_or(own));
+        Self {
+            second_after,
+            ..self
+        }
+    }
+
     pub fn paired(self) -> bool {
         self.second_after.is_some()
     }
@@ -107,7 +116,8 @@ impl crate::Sim {
             .filter_map(|rank| {
                 let launcher = self.tables_at(u.kind, rank).launchers.0.get(&u.kind)?;
                 let w = self.veterancy.armed_at(u.kind, rank, launcher.weapon);
-                Some((launcher.rack?, w.rof_ticks))
+                let rack = launcher.rack?.spaced(self.fleet.missile_gap());
+                Some((rack, w.rof_ticks))
             })
             .collect();
         let regen = |paired: bool| {

@@ -1,8 +1,8 @@
 //! The longer vehicle list of a new match, and the lists older saves keep (#1814).
 use super::*;
 use crate::match_config::{
-    CURRENT_ROSTER, ROSTER_AIRCRAFT, ROSTER_INFANTRY, ROSTER_NAVAL, ROSTER_ROCKETS_AND_BOMBERS,
-    ROSTER_VEHICLES,
+    CURRENT_ROSTER, ROSTER_AIRCRAFT, ROSTER_FLEET, ROSTER_INFANTRY, ROSTER_NAVAL,
+    ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES,
 };
 use crate::snapshot;
 use yr_formats::IniFile;
@@ -48,10 +48,10 @@ fn ids(slots: &[Buildable]) -> Vec<&str> {
 /// Two old vehicles, an engineer, a structure, all seven roster-1 vehicles,
 /// all four roster-2 infantry, all three roster-3 types, both roster-4
 /// types, the six roster-5 shipyards and ships, the roster-6 one, the five
-/// roster-7 types and both roster-8 aircraft.
+/// roster-7 types, both roster-8 aircraft and the three roster-9 ships.
 fn authored(changes: &str) -> Rules {
     let mut ini = IniFile::parse(
-        "[VehicleTypes]\n0=MTNK\n1=YTNK\n2=TNKD\n3=TTNK\n4=MGTK\n5=AMCV\n6=SMCV\n7=PCV\n8=SREF\n9=PACK\n10=V3\n11=DTRUCK\n12=MIND\n13=DEST\n14=SUB\n15=BSUB\n16=DRON\n\
+        "[VehicleTypes]\n0=MTNK\n1=YTNK\n2=TNKD\n3=TTNK\n4=MGTK\n5=AMCV\n6=SMCV\n7=PCV\n8=SREF\n9=PACK\n10=V3\n11=DTRUCK\n12=MIND\n13=DEST\n14=SUB\n15=BSUB\n16=DRON\n17=AEGIS\n18=HYD\n19=DRED\n\
          [InfantryTypes]\n0=ENGINEER\n1=TANY\n2=GHOST\n3=BORIS\n4=VIRUS\n5=TERROR\n6=YURI\n7=IVAN\n8=ADOG\n9=DOG\n10=YADOG\n11=YDOG\n\
          [AircraftTypes]\n0=ORCA\n1=BEAG\n\
          [BuildingTypes]\n0=GAPOWR\n1=GAYARD\n2=NAYARD\n3=YAYARD\n\
@@ -81,6 +81,9 @@ fn authored(changes: &str) -> Rules {
          [DEST]\nOwner=Americans,Germans\nPrerequisite=GAYARD\nNaval=yes\nSpeedType=Float\nTechLevel=4\nCost=1000\n\
          [SUB]\nOwner=Russians,Confederation,Africans,Arabs\nPrerequisite=NAYARD\nNaval=yes\nSpeedType=Float\nTechLevel=2\nCost=1000\n\
          [BSUB]\nOwner=YuriCountry\nPrerequisite=YAYARD,RADAR\nNaval=yes\nSpeedType=Float\nTechLevel=2\nCost=2000\n\
+         [AEGIS]\nOwner=Americans,Germans,British,French,Alliance\nPrerequisite=GAYARD,RADAR\nNaval=yes\nSpeedType=Float\nTechLevel=7\nCost=1200\n\
+         [HYD]\nOwner=Russians,Confederation,Africans,Arabs\nPrerequisite=NAYARD,NARADR\nNaval=yes\nSpeedType=Float\nTechLevel=6\nCost=600\n\
+         [DRED]\nOwner=Russians,Confederation,Africans,Arabs\nPrerequisite=NAYARD,NATECH\nNaval=yes\nSpeedType=Float\nTechLevel=6\nCost=2000\n\
          [IVAN]\nOwner=Russians,Confederation,Africans,Arabs\nPrerequisite=NAHAND,NARADR\nTechLevel=5\nCost=600\n\
          [ADOG]\nOwner=Russians,Confederation,Africans,Arabs,YuriCountry,Americans,Germans\nForbiddenHouses=Russians,Confederation,Africans,Arabs,YuriCountry\nTechLevel=2\nCost=200\n\
          [DOG]\nOwner=Russians,Confederation,Africans,Arabs\nTechLevel=2\nCost=200\n\
@@ -254,6 +257,21 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
                 (Factory::Aircraft, BuildCategory::Vehicles)
             );
         }
+        assert!(ids(&r8).iter().all(|id| !ROSTER_FLEET.contains(id)));
+        let r9 = catalog(&fs, &rules, country, 9, &["PACK"]);
+        let fleet: &[&str] = match country.side() {
+            Side::Allied => &["AEGIS"],
+            Side::Soviet => &["HYD", "DRED"],
+            Side::Yuri => &[],
+        };
+        assert_eq!(ids(&r9)[..r8.len()], ids(&r8), "{country:?}");
+        assert_eq!(ids(&r9)[r8.len()..], *fleet, "{country:?}");
+        for slot in &r9[r8.len()..] {
+            assert_eq!(
+                (slot.factory, slot.category),
+                (Factory::Naval, BuildCategory::Vehicles)
+            );
+        }
     }
     // Every earlier list is the same list, not only the same names.
     let text = |country, roster, len| {
@@ -313,6 +331,18 @@ fn a_map_that_withdraws_a_shipyard_withdraws_its_ship() {
     // The ship can go alone.
     let changes = "[DEST]\nTechLevel=-1\n";
     assert_eq!(naval(changes, Country::Germany), ["GAYARD"]);
+    // The later ships go with their yard too.
+    let fleet = |changes: &str, country: Country| {
+        catalog(&fs, &authored(changes), country, 9, NO_PACK)
+            .into_iter()
+            .map(|slot| slot.id)
+            .filter(|id| ROSTER_FLEET.contains(&id.as_str()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(fleet("", Country::Germany), ["AEGIS"]);
+    assert_eq!(fleet("", Country::Cuba), ["HYD", "DRED"]);
+    assert!(fleet("[GAYARD]\nTechLevel=-1\n", Country::Germany).is_empty());
+    assert!(fleet("[NAYARD]\nTechLevel=-1\n", Country::Cuba).is_empty());
 }
 
 #[test]
@@ -1018,6 +1048,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             reachable_ore: false,
             defence_wind_up: false,
             naval: older.naval,
+            fleet: false,
             parasites: false,
             air: false,
             attack_move_ranges: false,
@@ -1149,6 +1180,54 @@ fn check_older_saves(pack: bool, computers: usize, mobile_start: bool) {
     std::fs::remove_file(&path).unwrap();
 }
 
+#[test]
+fn a_save_still_loads_after_an_addon_vehicle_is_installed() {
+    let Some(directory) = installed() else { return };
+    let install = PackInstall::new("roster-pack-later", &directory);
+    let (plain, packed) = (directory.to_str().unwrap(), install.0.to_str().unwrap());
+    let path =
+        std::env::temp_dir().join(format!("openyr-pack-later-{}.oyrsave", std::process::id()));
+    // One map with water, where the ships are on offer, and one without.
+    // A mobile start has starting layouts of its own.
+    for (map, country, mobile_start) in [
+        ("AMAZON.MMX", Country::Germany, false),
+        ("AMAZON.MMX", Country::Russia, true),
+        (MAP, Country::Russia, false),
+        (MAP, Country::Germany, true),
+    ] {
+        let mut config = MatchConfig {
+            mobile_start,
+            ..Default::default()
+        };
+        config.players[0].country = country;
+        let mut start = load_with_config(plain, map, 42, Default::default(), config).unwrap();
+        start.step(&[]);
+        snapshot::save(&start, &path).unwrap();
+        let loaded = snapshot::load(packed, map, &path).unwrap();
+        assert_eq!(loaded.setup_hash, start.setup_hash, "{map} {mobile_start}");
+        assert_eq!(ids(&loaded.buildables), ids(&start.buildables), "{map}");
+        assert_eq!(
+            snapshot::encode(&loaded).unwrap(),
+            snapshot::encode(&start).unwrap()
+        );
+        // A restart from the loaded save keeps the list it had.
+        let again = load_with_map_and_rules(
+            packed,
+            map,
+            loaded.seed(),
+            loaded.start_options,
+            loaded.match_config.clone(),
+            loaded.restart_mode(),
+            &|| false,
+        )
+        .unwrap()
+        .session;
+        assert_eq!(ids(&again.buildables), ids(&start.buildables), "{map}");
+        assert_eq!(again.setup_hash, start.setup_hash, "{map}");
+    }
+    std::fs::remove_file(&path).unwrap();
+}
+
 mod older_saves_keep_their_list {
     use super::check_older_saves;
 
@@ -1263,6 +1342,7 @@ fn a_new_match_keeps_the_longer_list_through_saves_and_restarts() {
         (Country::Cuba, CURRENT_ROSTER, true),
         (Country::Libya, CURRENT_ROSTER, false),
         (Country::Korea, 7, true),
+        (Country::Korea, 8, true),
         (Country::Korea, CURRENT_ROSTER, true),
     ] {
         let mut config = MatchConfig {
@@ -1275,7 +1355,7 @@ fn a_new_match_keeps_the_longer_list_through_saves_and_restarts() {
         // This map switches the shipyards off.
         assert!(ids(&start.buildables)
             .iter()
-            .all(|id| !ROSTER_NAVAL.contains(id)));
+            .all(|id| !ROSTER_NAVAL.contains(id) && !ROSTER_FLEET.contains(id)));
         if country == Country::Yuri {
             assert_eq!(ids(&start.buildables).contains(&"YTNK"), roster >= 1);
             assert_eq!(ids(&start.buildables).contains(&"VIRUS"), roster >= 2);

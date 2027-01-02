@@ -770,6 +770,30 @@ cargo test -p yr-app --lib roster -- --nocapture
 cargo test -p yr-app --bin openyr ownership::roster::air -- --nocapture
 ```
 
+## The Aegis, Sea Scorpion and Dreadnought (#1850)
+
+Roster 9 appends three more ships after the planes of roster 8, so every
+earlier slot keeps its number.
+
+| Type | Countries | Needs | TechLevel | Cost |
+| --- | --- | --- | ---: | ---: |
+| Aegis Cruiser `AEGIS` | the five Allied countries | `GAYARD`, `RADAR` | 7 | 1200 |
+| Sea Scorpion `HYD` | the four Soviet countries | `NAYARD`, `NARADR` | 6 | 600 |
+| Dreadnought `DRED` | the four Soviet countries | `NAYARD`, `NATECH` | 6 | 2000 |
+
+The values come from the installed `rulesmd.ini`, read on 2 January 2027. What
+they do is described in
+[the three ships](rules.md#aegis-cruiser-sea-scorpion-and-dreadnought-1850).
+
+A save made before an add-on vehicle was installed lists no slot for it. The
+load tries every starting layout again without add-on vehicles, so such a save
+keeps its list after the add-on arrives.
+
+```sh
+cargo test -p yr-app --lib roster
+cargo test -p yr-app --bin openyr ownership::roster::fleet
+```
+
 ## Demonstration sessions
 
 On EB1.MMX with seed 7 and Yuri at start 1, the buildings around the

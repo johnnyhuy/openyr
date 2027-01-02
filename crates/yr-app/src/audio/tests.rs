@@ -1268,6 +1268,7 @@ mod history;
 mod impacts;
 mod phases;
 mod responses;
+mod sinking;
 
 #[test]
 fn group_entry_replies_prefer_capture_only_at_buildings() {

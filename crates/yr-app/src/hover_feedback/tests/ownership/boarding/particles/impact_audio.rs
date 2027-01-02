@@ -265,7 +265,7 @@ fn missile_launch_audio_respects_reports_and_cancelled_releases() {
         if cancel {
             app.pending.push(Command::Destroy { id: target });
         }
-        for _ in 0..4 {
+        for _ in 0..20 {
             app.tick_session();
         }
         app.audio.take().unwrap().finish().unwrap();
@@ -277,7 +277,10 @@ fn missile_launch_audio_respects_reports_and_cancelled_releases() {
             .collect::<Vec<_>>()
     };
     let first = "2\tEffect\tDeparture\tleaving";
-    assert_eq!(hear(&pair, false), [first, "5\tEffect\tDeparture\tleaving"]);
+    assert_eq!(
+        hear(&pair, false),
+        [first, "22\tEffect\tDeparture\tleaving"]
+    );
     assert_eq!(hear(&pair, true), [first]);
     let override_report = |name: &str| {
         hear(

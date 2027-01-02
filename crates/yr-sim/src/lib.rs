@@ -46,6 +46,7 @@ mod charge;
 mod demolition;
 pub use demolition::{Bomb, BombMark, Charge, ChargeOrder};
 mod explode;
+mod fleet;
 mod force_shield;
 mod mind;
 pub use mind::MindLink;
@@ -1005,6 +1006,10 @@ pub struct Sim {
     /// Saves without this table keep unrestricted land and naval targeting.
     #[serde(default, skip_serializing_if = "naval::NavalRules::empty")]
     pub(crate) naval: naval::NavalRules,
+    /// Saves without this table hold fire while ships sail and let spawned
+    /// missiles follow their target.
+    #[serde(default, skip_serializing_if = "fleet::Fleet::empty")]
+    pub(crate) fleet: fleet::Fleet,
     /// Saves without this table keep aircraft on their earlier flat paths.
     #[serde(default, skip_serializing_if = "air::Air::empty")]
     pub(crate) air: air::Air,
@@ -1166,6 +1171,7 @@ impl Sim {
             blasts: Default::default(),
             target_rules: Default::default(),
             naval: Default::default(),
+            fleet: Default::default(),
             air: Default::default(),
             defences: Default::default(),
             crushing: Default::default(),
@@ -2705,7 +2711,10 @@ impl Sim {
                 suicides.push(u.id);
                 continue;
             }
-            let Some(enemy_id) = u.firing_target() else {
+            let Some(enemy_id) = u
+                .firing_target()
+                .or_else(|| self.passing_target(i, pending))
+            else {
                 continue;
             };
             let ground = u.attack_ground;
@@ -2809,7 +2818,8 @@ impl Sim {
                 } else {
                     (second, None)
                 };
-            let rack = launcher.and_then(|l| l.rack);
+            let gap = self.fleet.missile_gap();
+            let rack = launcher.and_then(|l| Some(l.rack?.spaced(gap)));
             if (rack.is_some() && enemy_id == u.id)
                 || (second && !rack.is_some_and(|r| r.paired()))
                 || (rack.is_some() && !u.slot_ready(second))
@@ -2884,11 +2894,13 @@ impl Sim {
                     );
                 }
             } else {
+                let aimed =
+                    ground.or_else(|| launcher.and_then(|_| self.launch_point(u.kind, enemy_id)));
                 shots.fire(
                     (u.id, u.owner),
                     (u.x, u.y),
                     w,
-                    ground.map_or(ShotTarget::Object(enemy_id, earmor), ShotTarget::Ground),
+                    aimed.map_or(ShotTarget::Object(enemy_id, earmor), ShotTarget::Ground),
                     launcher.map(|l| l.launch(u, second, elite)),
                     blast,
                 );

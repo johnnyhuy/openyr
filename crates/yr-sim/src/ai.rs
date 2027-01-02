@@ -497,10 +497,13 @@ impl SkirmishAi {
             if let Some(&(_, (x, y), _)) = nearest {
                 // Attack-move preserves self-defence along the route. An
                 // idle unit near a building directly targets it to finish it.
-                let close = (i64::from(x.raw()) - i64::from(u.x.raw()))
-                    .abs()
-                    .max((i64::from(y.raw()) - i64::from(u.y.raw())).abs())
-                    <= 6 * 256;
+                // A Dreadnought picks no targets on its way, and would sail
+                // on until it is too close to fire.
+                let close = sim.fleet.lobs(u.kind)
+                    || (i64::from(x.raw()) - i64::from(u.x.raw()))
+                        .abs()
+                        .max((i64::from(y.raw()) - i64::from(u.y.raw())).abs())
+                        <= 6 * 256;
                 let u = sim.units.iter_mut().find(|u| u.id == id).unwrap();
                 if close {
                     u.attack = nearest.map(|(id, ..)| *id);

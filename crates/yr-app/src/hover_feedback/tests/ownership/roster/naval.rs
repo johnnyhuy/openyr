@@ -3,11 +3,11 @@ use super::*;
 use yr_sim::{terrain::Ground, Factory};
 
 /// Retail map with open water and shipyards enabled.
-const WATER_MAP: &str = "AMAZON.MMX";
+pub(super) const WATER_MAP: &str = "AMAZON.MMX";
 /// The Alamo has no water and switches the shipyards off in its map rules.
 const DRY_MAP: &str = "XMP29U2.MAP";
 
-fn water_match(root: &str, country: Country) -> Session {
+pub(super) fn water_match(root: &str, country: Country) -> Session {
     let mut config = MatchConfig::default();
     config.players[0].country = country;
     config.players[1].country = match country.side() {
@@ -87,7 +87,7 @@ fn ensure_water_site(s: &mut Session, yard_slot: usize) -> (u16, u16) {
     (wx, wy)
 }
 
-fn save_and_reload(root: &str, map: &str, s: &Session) -> Session {
+pub(super) fn save_and_reload(root: &str, map: &str, s: &Session) -> Session {
     let path = std::env::temp_dir().join(format!(
         "openyr-naval-{}-{}.oyrsave",
         std::process::id(),
@@ -104,13 +104,13 @@ fn save_and_reload(root: &str, map: &str, s: &Session) -> Session {
     loaded
 }
 
-fn build_yard_and_ship(
+pub(super) fn build_yard_and_ship(
     root: &str,
     country: Country,
     yard_id: &str,
     ship_id: &str,
     extra_prereq: Option<&str>,
-) {
+) -> (Session, u32) {
     let mut s = water_match(root, country);
     let yard_slot = slot(&s, yard_id);
     let ship_slot = slot(&s, ship_id);
@@ -134,10 +134,6 @@ fn build_yard_and_ship(
         !s.slot_available(ship_slot),
         "{ship_id} must wait for {yard_id}"
     );
-
-    if let Some(prereq) = extra_prereq {
-        own(&mut s, prereq);
-    }
 
     let order = s.produce(yard_slot).expect("queue yard");
     s.step(&[order]);
@@ -167,6 +163,13 @@ fn build_yard_and_ship(
     s = save_and_reload(root, WATER_MAP, &s);
 
     // Queue and produce the side's ship.
+    if let Some(prereq) = extra_prereq {
+        assert!(
+            !s.slot_available(ship_slot),
+            "{ship_id} must wait for {prereq}"
+        );
+        own(&mut s, prereq);
+    }
     assert!(
         s.slot_available(ship_slot),
         "{ship_id} unlocked by {yard_id}"
@@ -209,7 +212,8 @@ fn build_yard_and_ship(
         s.sim.terrain().unwrap().cell(cx, cy).unwrap().ground,
         Ground::Water
     );
-    let _ = save_and_reload(root, WATER_MAP, &s);
+    let s = save_and_reload(root, WATER_MAP, &s);
+    (s, ship_uid)
 }
 
 #[test]
@@ -276,7 +280,7 @@ fn retail_dry_map_switches_its_shipyards_off() {
     }
 }
 
-fn find_shore_pair(s: &Session) -> ((u16, u16), (u16, u16)) {
+pub(super) fn find_shore_pair(s: &Session) -> ((u16, u16), (u16, u16)) {
     let grid = s.sim.terrain().unwrap();
     let (ox, oy) = grid.origin();
     for ly in 2..grid.height().saturating_sub(2) {
@@ -304,7 +308,7 @@ fn find_shore_pair(s: &Session) -> ((u16, u16), (u16, u16)) {
     panic!("expected shoreline with water and land cells on {WATER_MAP}");
 }
 
-fn spawn_kind(
+pub(super) fn spawn_kind(
     s: &mut Session,
     id: &str,
     cell: (u16, u16),
