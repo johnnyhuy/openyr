@@ -92,7 +92,7 @@ impl Shells {
             else {
                 continue;
             };
-            let Some((kind, facing, pos)) = super::firing_pose(sim, shooter) else {
+            let Some((kind, facing, pos, altitude)) = super::firing_pose(sim, shooter) else {
                 continue;
             };
             let launch = TrailLaunch {
@@ -106,7 +106,7 @@ impl Shells {
                 height: 0,
                 tilt: particles.vehicle_tilt(shooter, sim.tick(), 0.),
             }
-            .at(sim.terrain(), pos);
+            .at_altitude(sim.terrain(), pos, altitude);
             let Some(weapon) = sources.muzzles.source(kind, launch.gun()) else {
                 continue;
             };

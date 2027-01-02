@@ -7,7 +7,6 @@ use crate::{
     combat::{cells_to_leptons, types, ARMOR_COUNT},
     hash::Hasher,
     save::{require, SaveError},
-    terrain::Loco,
     Blow, Event, Fix, Projectile, ShotOrigin, Sim, Unit, WeaponSpec,
 };
 use serde::{Deserialize, Serialize};
@@ -239,7 +238,7 @@ impl Sim {
         };
         t.id != u.id
             && t.hp > 0
-            && t.loco != Loco::Fly
+            && !t.is_airborne()
             && !t.walking_out()
             && !table.spared.contains(&t.kind)
             && !(hunter.natural && table.unnatural.contains(&t.kind))
@@ -379,8 +378,8 @@ impl Sim {
     }
 
     /// A host died at `at`. Its rider climbs out, unless a blow still held
-    /// it, the host was somewhere it cannot stand, such as on water, or no
-    /// ground nearby takes it.
+    /// it, the host was somewhere it cannot stand, such as on water or in
+    /// the air, or no ground nearby takes it.
     pub(crate) fn leave_host(&mut self, host: u32, at: (Fix, Fix), with_it: bool) {
         let Some(mut rider) = self.parasites.riders.remove(&host) else {
             return;
@@ -395,7 +394,10 @@ impl Sim {
                 rider.unit.cooldown = 0;
                 self.set_down(rider.unit, spot);
             }
-            None => self.die_inside(rider.unit.id, at.0, at.1),
+            None => {
+                let altitude = self.ground_unit(host).map_or(0, Unit::altitude);
+                self.die_inside_at_altitude(rider.unit.id, at.0, at.1, altitude);
+            }
         }
     }
 
@@ -405,8 +407,8 @@ impl Sim {
             return;
         };
         let id = rider.unit.id;
-        match self.ground_unit(host).map(|u| (u.x, u.y)) {
-            Some((x, y)) => self.die_inside(id, x, y),
+        match self.ground_unit(host).map(|u| (u.x, u.y, u.altitude())) {
+            Some((x, y, altitude)) => self.die_inside_at_altitude(id, x, y, altitude),
             None => self.events.push(Event::Died { id }),
         }
         let to_depot = (self.support.orders.get(&host))
@@ -497,7 +499,7 @@ impl Sim {
         let home = (at.0.to_int_floor(), at.1.to_int_floor());
         let empty = |cell: (i32, i32)| {
             !(self.units.iter()).any(|u| {
-                u.hp > 0 && u.loco != Loco::Fly && (u.x.to_int_floor(), u.y.to_int_floor()) == cell
+                u.hp > 0 && !u.is_airborne() && (u.x.to_int_floor(), u.y.to_int_floor()) == cell
             })
         };
         let around = (0..=LANDING_RINGS).flat_map(|ring| {

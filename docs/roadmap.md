@@ -1230,8 +1230,14 @@ Johnny on 2026-10-31.
         adds water shipyards (`GAYARD`, `NAYARD`, `YAYARD`), the first ship
         per side (`DEST`, `SUB`, `BSUB`) with water placement, naval factory
         queues and water rally points, plus `NavalTargeting` and
-        `LandTargeting` rules. Diving, sensors, remaining ships, transports,
-        spawners, bridges, dock repair and naval AI remain open.
+        `LandTargeting` rules. Roster 8 adds Allied airfields (`GAAIRC`,
+        `AMRADR`) and fixed-wing pad aircraft (`ORCA`, `BEAG`) with four
+        docking offsets, takeoff, flight, attack, return, landing, 270-tick
+        reload, AA-only targeting, pad-loss and combat crashes, sight-gated
+        audio and lifted airborne rendering with separate ground shadows.
+        Diving, sensors, remaining ships, transports, spawners, bridges, dock
+        repair, naval AI, Rocketeers (`JUMPJET`) and other jumpjets remain
+        open.
 - [x] Let the Spy Satellite, Gap Generator and Psychic Sensor change what
       each side sees (#1848). SpySat reveals present map cells (unaffected
       by power loss, resetting explored memory when the last uplink is lost,

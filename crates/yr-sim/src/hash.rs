@@ -226,6 +226,9 @@ pub(crate) fn unit(h: &mut Hasher, u: &crate::Unit) {
         h.write_u64(u64::from(u.capacity));
         h.write_u64(u64::from(u.gather_ticks));
     }
+    if let Some(flight) = u.flight.as_deref() {
+        flight.hash(h);
+    }
 }
 
 pub(crate) fn state(sim: &crate::Sim) -> u64 {
@@ -250,6 +253,7 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     sim.blasts.hash(&mut h);
     sim.target_rules.hash(&mut h);
     sim.naval.hash(&mut h);
+    sim.air.hash(&mut h);
     sim.defences.hash(&mut h);
     if !sim.garrisons.empty() {
         h.write_u64(0x484f_5354);

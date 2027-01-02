@@ -104,6 +104,7 @@ impl Sim {
         setup.blasts = Default::default();
         setup.target_rules = Default::default();
         setup.naval = Default::default();
+        setup.air = Default::default();
         setup.defences = Default::default();
         setup.crushing = Default::default();
         setup.explosions = Default::default();
@@ -146,6 +147,7 @@ impl Sim {
             unit.attack_ground = None;
             unit.refinery = None;
             unit.experience = 0;
+            unit.flight = None;
             if let Some(weapon) = &mut unit.weapon {
                 weapon.source = None;
             }
@@ -515,7 +517,17 @@ impl Sim {
                 (0..=MAX_COORD).contains(&u.speed.raw()),
                 "unit speed out of range",
             )?;
-            health(u.hp, u.max_hp, u.armor)?;
+            if u.is_falling() {
+                require(
+                    u.hp == 0
+                        && u.max_hp > 0
+                        && u.max_hp <= MAX_STAT
+                        && usize::from(u.armor) < crate::combat::ARMOR_COUNT,
+                    "falling unit health out of range",
+                )?;
+            } else {
+                health(u.hp, u.max_hp, u.armor)?;
+            }
             require(u.shots < u32::MAX / 2, "shot counter out of range")?;
             if let Some(w) = u.weapon {
                 weapon(w)?;
@@ -679,6 +691,7 @@ impl Sim {
         self.blasts.validate(&self.veterancy)?;
         self.target_rules.validate()?;
         self.naval.validate()?;
+        self.validate_air()?;
         // The stage table first, so the defence checks can trust its slots.
         self.validate_gattlings()?;
         self.validate_defences()?;
@@ -873,7 +886,10 @@ pub(crate) fn order(o: &BuildOrder) -> Result<(), SaveError> {
                 crate::Factory::Building | crate::Factory::Defence,
                 Product::Building(_)
             ) | (
-                crate::Factory::Vehicle | crate::Factory::Infantry | crate::Factory::Naval,
+                crate::Factory::Vehicle
+                    | crate::Factory::Infantry
+                    | crate::Factory::Naval
+                    | crate::Factory::Aircraft,
                 Product::Unit(_)
             )
         ),

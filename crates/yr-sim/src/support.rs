@@ -22,6 +22,9 @@ pub(crate) struct Support {
     /// Infantry, vehicle, building and defence shares, in that order.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub plants: BTreeMap<u16, [Decimal; 4]>,
+    /// Aircraft cost bonus for `FactoryPlant=yes` structures when not 1.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub aircraft_plants: BTreeMap<u16, Decimal>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub clones: BTreeSet<u16>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -46,6 +49,7 @@ impl Support {
     pub(crate) fn empty(&self) -> bool {
         self.purifiers.is_empty()
             && self.plants.is_empty()
+            && self.aircraft_plants.is_empty()
             && self.clones.is_empty()
             && self.reactors.is_empty()
             && self.grinders.is_empty()
@@ -126,6 +130,14 @@ impl Support {
                 }
             }
         }
+        if !self.aircraft_plants.is_empty() {
+            h.write_u64(u64::from_be_bytes(*b"SUPAIR01"));
+            h.write_u64(self.aircraft_plants.len() as u64);
+            for (&kind, bonus) in &self.aircraft_plants {
+                h.write_u64(u64::from(kind));
+                h.write_i64(bonus.units());
+            }
+        }
     }
 }
 
@@ -195,6 +207,10 @@ impl Sim {
                         sane(t.defenses_cost_bonus),
                     ],
                 );
+                let air_bonus = sane(t.aircraft_cost_bonus);
+                if air_bonus != Decimal::ONE {
+                    support.aircraft_plants.insert(kind, air_bonus);
+                }
             }
         }
         self.support = support;
@@ -225,11 +241,21 @@ impl Sim {
     /// is unchanged, and an order keeps the price it queued at.
     pub fn support_cost(&self, owner: u8, factory: Factory, cost: i64) -> i64 {
         let cost = cost.max(0);
+        if factory == Factory::Aircraft {
+            let factor = self
+                .buildings
+                .iter()
+                .filter(|b| b.owner == owner && b.hp > 0)
+                .find_map(|b| self.support.aircraft_plants.get(&b.kind).copied())
+                .unwrap_or(Decimal::ONE);
+            return factor.mul_int(cost).max(0);
+        }
         let slot = match factory {
             Factory::Infantry => 0,
             Factory::Vehicle | Factory::Naval => 1,
             Factory::Building => 2,
             Factory::Defence => 3,
+            Factory::Aircraft => unreachable!(),
         };
         let factor = self
             .buildings
@@ -553,6 +579,12 @@ impl Sim {
                     .iter()
                     .all(|b| (Decimal::ZERO..=Decimal::from_int(10)).contains(b)),
                 "invalid factory plant",
+            )?;
+        }
+        for bonus in self.support.aircraft_plants.values() {
+            require(
+                (Decimal::ZERO..=Decimal::from_int(10)).contains(bonus) && *bonus != Decimal::ONE,
+                "invalid aircraft factory plant",
             )?;
         }
         Ok(())

@@ -104,4 +104,18 @@ impl<'a> Sight<'a> {
             Contact::Building(b) => b.centre(),
         })
     }
+
+    /// Position and altitude of a visible projectile target, including an
+    /// aircraft that just entered `Falling` while a round is still in the sky.
+    pub fn projectile_target(self, id: u32) -> Option<((Fix, Fix), i32)> {
+        let units = self.sim.units();
+        if let Ok(i) = units.binary_search_by_key(&id, |u| u.id) {
+            let u = &units[i];
+            return ((u.hp > 0 || u.is_falling()) && self.unit(u))
+                .then_some(((u.x, u.y), u.altitude()));
+        }
+        let buildings = self.sim.buildings();
+        let b = &buildings[buildings.binary_search_by_key(&id, |b| b.id).ok()?];
+        (b.hp > 0 && self.building(b)).then_some((b.centre(), 0))
+    }
 }

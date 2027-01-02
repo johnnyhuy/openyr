@@ -196,6 +196,7 @@ impl Sources {
         }
         Some(Trail {
             impact_target: None,
+            end_altitude: 0,
             shooter,
             launch: None,
             offsets: Default::default(),
@@ -486,12 +487,12 @@ impl Particles {
             self.trails.push(trail);
         }
         faded.attach(&mut self.trails);
-        self.mark_arrivals(tick, events);
+        self.mark_arrivals(tick, Some(sight.sim), events);
     }
 
     /// Two rounds can arrive together, even from the same launcher.
     /// Match the whole last leg and leave ambiguous segments at their site.
-    fn mark_arrivals(&mut self, tick: u64, events: &[Event]) {
+    fn mark_arrivals(&mut self, tick: u64, sim: Option<&yr_sim::Sim>, events: &[Event]) {
         if self.trails.last().is_none_or(|t| t.born != tick)
             || !events.iter().any(|e| {
                 matches!(
@@ -533,6 +534,13 @@ impl Particles {
                 let key = (Some(shooter), source, from, (x, y));
                 if let Some(Some(i)) = legs.get(&key) {
                     self.trails[*i].impact_target = Some(target);
+                    if target != 0 {
+                        if let Some(sim) = sim {
+                            if let Ok(u_idx) = sim.units().binary_search_by_key(&target, |u| u.id) {
+                                self.trails[*i].end_altitude = sim.units()[u_idx].altitude();
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -580,6 +588,11 @@ impl Particles {
                         t.born.checked_sub(previous).ok_or(INVALID)?,
                         id,
                         t.offsets,
+                    ),
+                    Some(id) if t.end_altitude > 0 => Emission::AirEnd(
+                        t.born.checked_sub(previous).ok_or(INVALID)?,
+                        id,
+                        t.end_altitude,
                     ),
                     Some(id) => Emission::Shot(t.born.checked_sub(previous).ok_or(INVALID)?, id),
                     None => Emission::Legacy(t.born),
@@ -659,6 +672,7 @@ impl Particles {
         let mut used = trails.len();
         for Segment(start, source, from, to, launch) in trails {
             let mut offsets = [(0., 0.); 2];
+            let mut end_altitude = 0;
             if let Emission::Raised(_, _, points) = start {
                 used += 1;
                 if used > MAX_TRAILS || launch.is_some() || !raised::valid(points) {
@@ -672,6 +686,17 @@ impl Particles {
                     if id == 0 || id >= sight.sim.next_id_peek() || (last != 0 && delta >= 255) {
                         return Err(INVALID.into());
                     }
+                    (last.checked_add(delta).ok_or(INVALID)?, Some(id))
+                }
+                Emission::AirEnd(delta, id, alt) => {
+                    if id == 0
+                        || id >= sight.sim.next_id_peek()
+                        || (last != 0 && delta >= 255)
+                        || !(1..=10_000).contains(&alt)
+                    {
+                        return Err(INVALID.into());
+                    }
+                    end_altitude = alt;
                     (last.checked_add(delta).ok_or(INVALID)?, Some(id))
                 }
             };
@@ -715,6 +740,7 @@ impl Particles {
                 if sources.flights.contains_key(&source) {
                     trail.offsets = offsets;
                 }
+                trail.end_altitude = end_altitude;
                 trail.launch = launch.filter(|a| a.matches(&sources.muzzles, source));
                 out.trails.push(trail);
             }
@@ -753,6 +779,7 @@ enum Emission {
     Legacy(u64),
     Shot(u64, u32),
     Raised(u64, u32, [(f32, f32); 2]),
+    AirEnd(u64, u32, i32),
 }
 
 #[derive(Serialize, Deserialize)]

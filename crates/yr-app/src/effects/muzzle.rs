@@ -582,7 +582,7 @@ impl Session {
         let fixed_aim = p.ground_target().filter(|&(x, y)| sight.point(x, y));
         if (age >= LAUNCH_TICKS && track.is_none())
             || !sight.point(previous.0, previous.1)
-            || fixed_aim.or_else(|| sight.target_position(p.target_id()))? != aim
+            || fixed_aim.or_else(|| sight.projectile_target(p.target_id()).map(|(p, _)| p))? != aim
         {
             return None;
         }
@@ -631,7 +631,7 @@ impl Session {
         &self,
         p: &yr_sim::Projectile,
         shot: &mut ProjectileFrame,
-        target: Position,
+        (target, end_altitude): (Position, i32),
         path: Option<&mut Path>,
         mut leg: Option<&mut Trail>,
         launch: Option<(u64, Position)>,
@@ -676,7 +676,7 @@ impl Session {
         let height = |p| elevation(self.sim.terrain(), p);
         let travelled = path.length;
         path.length += distance(from, target);
-        path.end = height(target);
+        path.end = height(target).saturating_add(end_altitude.max(0) as u32);
         path.clipped = behind.map(|d| (travelled - d).max(0.));
         // The visible range also controls the muzzle displacement.
         // Interpolate that range to avoid a second jump in screen space.
@@ -701,7 +701,7 @@ impl Session {
 
     pub(crate) fn place_shell(&self, p: &yr_sim::Projectile, shot: &mut ProjectileFrame) {
         let launch = self.effect_history.shells.launch(p);
-        let Some(to) = shot.course.map(|c| c.endpoint) else {
+        let Some(course) = shot.course else {
             // A directional sheet still needs a heading. Use the firing
             // bearing or one unambiguous visible leg, never an unseen turn.
             shot.motion = launch.map(|l| bearing(l.facing)).or_else(|| {
@@ -725,6 +725,7 @@ impl Session {
             });
             return;
         };
+        let to = course.endpoint;
         if let Some(mut path) = launch.and_then(|launch| {
             Path::from_launch(launch, &self.particle_sources.muzzles, shot.source)
         }) {
@@ -733,7 +734,14 @@ impl Session {
                 .shells
                 .leg(p)
                 .or_else(|| launch.and_then(|l| self.shell_leg(p, l, to)));
-            self.place_round(p, shot, to, Some(&mut path), None, leg);
+            self.place_round(
+                p,
+                shot,
+                (to, course.end_altitude),
+                Some(&mut path),
+                None,
+                leg,
+            );
         }
     }
 
@@ -802,7 +810,8 @@ impl Session {
             if let Some(to) = target {
                 let grid = self.sim.terrain();
                 let from = elevation(grid, launch.start);
-                let end = elevation(grid, to);
+                let end_alt = shot.course.map_or(0, |c| c.end_altitude.max(0) as u32);
+                let end = elevation(grid, to).saturating_add(end_alt);
                 offset.1 += grade(from, end, elevation(grid, shot.position), fraction);
                 ground_rise = (end as f32 - from as f32) * HEIGHT_SCALE / lift_per_lepton;
             }
@@ -886,7 +895,7 @@ impl Session {
             if let Some(id) = path {
                 let start = paths[id].length;
                 paths[id].length += distance(t.from, t.to);
-                paths[id].end = height(t.to);
+                paths[id].end = height(t.to).saturating_add(t.end_altitude.max(0) as u32);
                 legs.push((i, id, start, paths[id].length));
             }
             // Two shots from the same launcher can still be ambiguous.
@@ -915,11 +924,7 @@ impl Session {
                 p.origin.map(|o| o.shooter),
             )
             .predecessor(&ends);
-            if let Some((end, target)) = ends
-                .remove(&key)
-                .flatten()
-                .zip(shot.course.map(|c| c.endpoint))
-            {
+            if let Some((end, course)) = ends.remove(&key).flatten().zip(shot.course) {
                 let launch = Some((
                     end.born.map_or(LAUNCH_TICKS + 1, |born| tick - born),
                     trails[end.trail].from,
@@ -927,7 +932,7 @@ impl Session {
                 self.place_round(
                     p,
                     &mut shot,
-                    target,
+                    (course.endpoint, course.end_altitude),
                     end.path.map(|id| &mut paths[id]),
                     Some(&mut trails[end.trail]),
                     launch,

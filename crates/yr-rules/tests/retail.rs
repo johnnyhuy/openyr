@@ -1050,3 +1050,54 @@ fn only_prism_tower_and_tesla_coil_declare_anim_delayed_fire() {
         ]
     );
 }
+
+#[test]
+fn retail_airfields_and_pad_aircraft_match_rules_and_art() {
+    let Some(r) = retail() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    assert_eq!(r.globals.flight_level, Some(1500));
+    assert_eq!(
+        r.globals.reload_rate,
+        Some(yr_rules::Decimal::parse(".3").unwrap())
+    );
+    assert_eq!(r.globals.pad_aircraft, ["ORCA", "BEAG"]);
+    assert_eq!(r.globals.separate_aircraft, Some(true));
+
+    for id in ["GAAIRC", "AMRADR"] {
+        let b = r.techno(id).unwrap();
+        assert_eq!(b.factory.as_deref(), Some("AircraftType"), "{id}");
+        assert_eq!(b.helipad, Some(true), "{id}");
+        assert_eq!(b.unit_reload, Some(true), "{id}");
+        assert_eq!(b.number_of_docks, Some(4), "{id}");
+        let art = b.art.as_ref().unwrap();
+        assert_eq!(art.foundation, Some((3, 2)), "{id}");
+        assert_eq!(art.docking_offsets.len(), 4, "{id}");
+        assert_eq!(art.docking_offsets.get(&0), Some(&(0, -128, 0)), "{id}");
+        assert_eq!(art.docking_offsets.get(&1), Some(&(0, 128, 0)), "{id}");
+        assert_eq!(art.docking_offsets.get(&2), Some(&(256, -128, 0)), "{id}");
+        assert_eq!(art.docking_offsets.get(&3), Some(&(256, 128, 0)), "{id}");
+    }
+
+    for (id, hp, primary, elite) in [
+        ("ORCA", 150, "Maverick", "MaverickE"),
+        ("BEAG", 200, "Maverick2", "Maverick2E"),
+    ] {
+        let a = r.techno(id).unwrap();
+        assert_eq!(a.kind, yr_rules::TechnoKind::Aircraft, "{id}");
+        assert_eq!(a.strength, Some(hp), "{id}");
+        assert_eq!(a.primary.as_deref(), Some(primary), "{id}");
+        assert_eq!(a.elite_primary.as_deref(), Some(elite), "{id}");
+        assert_eq!(a.dock, ["GAAIRC", "AMRADR"], "{id}");
+        assert_eq!(a.ammo, Some(1), "{id}");
+        assert_eq!(a.airport_bound, Some(true), "{id}");
+        assert_eq!(a.fighter, Some(true), "{id}");
+        assert_eq!(a.landable, Some(true), "{id}");
+        assert_eq!(a.prevent_attack_move, Some(true), "{id}");
+        assert_eq!(a.can_passive_acquire, Some(false), "{id}");
+        assert_eq!(a.can_retaliate, Some(false), "{id}");
+        assert_eq!(a.pip_scale.as_deref(), Some("Ammo"), "{id}");
+        assert!(a.immune_to_psionics, "{id}");
+    }
+}

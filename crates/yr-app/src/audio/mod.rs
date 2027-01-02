@@ -950,7 +950,7 @@ impl AudioScene {
                         self.spatial_effect(tick, &name, pan(planter, None));
                     }
                 }
-                Event::BombExploded { x, y } if session.sight().point(x, y) => {
+                Event::BombExploded { x, y, .. } if session.sight().point(x, y) => {
                     let fx = session.particle_sources.bomb.as_ref();
                     if let Some(name) = fx.and_then(|fx| fx.report.as_deref()) {
                         self.spatial_effect(tick, name, impact_pan(0, x, y));
@@ -1271,6 +1271,79 @@ impl AudioScene {
                     crushed.push(id);
                     if victim.in_sight {
                         self.spatial_effect(tick, &name, impact_pan(id, x, y));
+                    }
+                }
+                Event::AirTakeoff { id, kind, x, y } | Event::AirLanding { id, kind, x, y } => {
+                    let sight = session.sight();
+                    if sight.point(x, y)
+                        || self
+                            .entities
+                            .get(&id)
+                            .is_some_and(|e| e.owner == OWNER_PLAYER)
+                    {
+                        let key = if matches!(event, Event::AirTakeoff { .. }) {
+                            "AuxSound1"
+                        } else {
+                            "AuxSound2"
+                        };
+                        let sound = session
+                            .kinds
+                            .get(usize::from(kind))
+                            .and_then(|name| self.bank.rules.value(name, key))
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_owned);
+                        if let Some(name) = sound {
+                            self.spatial_effect(tick, &name, impact_pan(id, x, y));
+                        }
+                    }
+                }
+                Event::AirCrashing {
+                    id,
+                    kind,
+                    owner,
+                    x,
+                    y,
+                } => {
+                    let sight = session.sight();
+                    if owner == OWNER_PLAYER {
+                        let voice = session
+                            .kinds
+                            .get(usize::from(kind))
+                            .and_then(|name| self.bank.rules.value(name, "VoiceCrashing"))
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_owned);
+                        if let Some(name) = voice {
+                            self.event(tick, &name, Bus::Response, 15);
+                        }
+                    }
+                    if owner == OWNER_PLAYER || sight.point(x, y) {
+                        let sound = session
+                            .kinds
+                            .get(usize::from(kind))
+                            .and_then(|name| self.bank.rules.value(name, "CrashingSound"))
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_owned);
+                        if let Some(name) = sound {
+                            self.spatial_effect(tick, &name, impact_pan(id, x, y));
+                        }
+                    }
+                }
+                Event::AirCrashed { id, kind, x, y } => {
+                    if session.sight().point(x, y)
+                        || self
+                            .entities
+                            .get(&id)
+                            .is_some_and(|e| e.owner == OWNER_PLAYER)
+                    {
+                        let sound = session
+                            .kinds
+                            .get(usize::from(kind))
+                            .and_then(|name| self.bank.rules.value(name, "ImpactLandSound"))
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_owned);
+                        if let Some(name) = sound {
+                            self.spatial_effect(tick, &name, impact_pan(id, x, y));
+                        }
                     }
                 }
                 Event::Died { id } => {

@@ -4,9 +4,8 @@ use crate::{
     combat::{instant_fire, slot, types, InstantFire, Types, ARMOR_COUNT, OCCUPANT},
     hash::Hasher,
     save::{require, SaveError, MAX_PROJECTILE_DAMAGE},
-    terrain::Loco,
     veterancy::Veterancy,
-    Blow, Building, Fix, ShotOrigin, Sim, WeaponSpec, LEPTONS_PER_CELL,
+    Blow, Building, Fix, ShotOrigin, Sim, Unit, WeaponSpec, LEPTONS_PER_CELL,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -245,9 +244,7 @@ impl Sim {
         origin: Option<ShotOrigin>,
         spares: impl Fn(u16, u8) -> bool,
     ) {
-        let air = self
-            .ground_unit(target)
-            .is_some_and(|u| u.loco == Loco::Fly);
+        let air = self.ground_unit(target).is_some_and(Unit::is_airborne);
         if air != profile.airburst {
             return;
         }
@@ -255,7 +252,7 @@ impl Sim {
             let u = &self.units[i];
             if u.id != target
                 && u.hp > 0
-                && (u.loco == Loco::Fly) == air
+                && u.is_airborne() == air
                 && !spares(u.kind, u.owner)
                 && !self.powers.as_ref().is_some_and(|p| p.covers(u.id))
             {

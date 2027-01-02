@@ -30,12 +30,13 @@ impl TrailLaunch {
         }
     }
 
-    pub(in crate::effects) fn at(
+    pub(in crate::effects) fn at_altitude(
         mut self,
         grid: Option<&yr_sim::TerrainGrid>,
         position: Point,
+        altitude: i32,
     ) -> Self {
-        self.height = elevation(grid, position);
+        self.height = elevation(grid, position).saturating_add(altitude.max(0) as u32);
         self
     }
 

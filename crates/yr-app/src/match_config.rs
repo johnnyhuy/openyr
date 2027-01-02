@@ -8,9 +8,10 @@ pub const SECOND_COMPUTER: u8 = 3;
 /// the list from before saves recorded one, 1 adds seven vehicles, 2 adds
 /// four infantry types, 3 adds the V3 Launcher, Terrorist and Demolition
 /// Truck, 4 adds the two types that came with mind control, 5 adds the
-/// three shipyards and the first ship for each side, 6 the Crazy Ivan, and 7
-/// the attack dogs and the Terror Drone.
-pub const CURRENT_ROSTER: u8 = 7;
+/// three shipyards and the first ship for each side, 6 the Crazy Ivan, 7
+/// the attack dogs and the Terror Drone, and 8 the Intruder and the Black
+/// Eagle.
+pub const CURRENT_ROSTER: u8 = 8;
 
 /// Vehicles that roster 1 adds, in slot order (#1814). The rules decide
 /// which countries can build each one, and what it needs.
@@ -36,6 +37,9 @@ pub const ROSTER_BOMBERS: [&str; 1] = ["IVAN"];
 /// Attack dogs and the Terror Drone that roster 7 adds, in slot order
 /// (#1852). The Yuri dogs need a captured barracks.
 pub const ROSTER_PARASITES: [&str; 5] = ["ADOG", "DOG", "YADOG", "YDOG", "DRON"];
+
+/// Fixed-wing pad aircraft that roster 8 adds, in slot order (#1851).
+pub const ROSTER_AIRCRAFT: [&str; 2] = ["ORCA", "BEAG"];
 
 /// Count each occupied waypoint cell once, regardless of its authored numbers.
 pub(crate) fn has_three_distinct_starts(starts: [Option<(u16, u16)>; 8]) -> bool {
@@ -474,7 +478,7 @@ mod tests {
 
     #[test]
     fn a_missing_roster_is_the_first_list_and_stays_missing() {
-        assert_eq!(CURRENT_ROSTER, 7);
+        assert_eq!(CURRENT_ROSTER, 8);
         assert_eq!(MatchConfig::default().roster, CURRENT_ROSTER);
         assert_eq!(MatchConfig::free_for_all().roster, CURRENT_ROSTER);
         assert_eq!(MatchConfig::implicit().roster, 0);

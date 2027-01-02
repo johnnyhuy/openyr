@@ -165,6 +165,9 @@ pub(crate) struct Walls {
     pub(crate) warheads: BTreeMap<u64, WallHit>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) deaths: BTreeMap<u16, (WallHit, i64)>,
+    /// What an elite plane does where it crashes, if its gun is another one.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) elite_crashes: BTreeMap<u16, (WallHit, i64)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) bomb: Option<(WallHit, i64)>,
     /// Vehicles that drive through walls.
@@ -191,9 +194,20 @@ impl Walls {
         self.types.is_empty()
             && self.warheads.is_empty()
             && self.deaths.is_empty()
+            && self.elite_crashes.is_empty()
             && self.bomb.is_none()
             && self.crushers.is_empty()
             && self.cells.is_empty()
+    }
+
+    /// What a plane does to the walls it falls on, with its elite gun or not.
+    pub(crate) fn crash(&self, kind: u16, elite: bool) -> Option<(WallHit, i64)> {
+        let table = if elite {
+            &self.elite_crashes
+        } else {
+            &self.deaths
+        };
+        table.get(&kind).copied()
     }
 
     pub(crate) fn weapon_hit(&self, weapon: Option<u64>) -> Option<WallHit> {
@@ -226,6 +240,15 @@ impl Walls {
             h.write_u64(kind.into());
             h.write_u64(hit as u64);
             h.write_i64(damage);
+        }
+        if !self.elite_crashes.is_empty() {
+            h.write_u64(u64::from_be_bytes(*b"WALLELIT"));
+            h.write_u64(self.elite_crashes.len() as u64);
+            for (&kind, &(hit, damage)) in &self.elite_crashes {
+                h.write_u64(kind.into());
+                h.write_u64(hit as u64);
+                h.write_i64(damage);
+            }
         }
         h.write_u64(self.bomb.map_or(0, |(hit, _)| hit as u64));
         h.write_i64(self.bomb.map_or(0, |(_, damage)| damage));
@@ -363,7 +386,7 @@ impl Sim {
             }
         }
         let g = &rules.globals;
-        let mut deaths = BTreeMap::new();
+        let (mut deaths, mut elite_crashes) = (BTreeMap::new(), BTreeMap::new());
         let mut crushers = BTreeMap::new();
         for (i, name) in kinds.iter().enumerate() {
             let (Ok(kind), Some(t)) = (u16::try_from(i), rules.techno(name)) else {
@@ -377,12 +400,16 @@ impl Sim {
                 };
                 crushers.insert(kind, flattens);
             }
-            if t.explodes != Some(true) {
+            // A plane needs no `Explodes` to go off where it falls.
+            let plane = t.kind == TechnoKind::Aircraft;
+            if t.explodes != Some(true) && !plane {
                 continue;
             }
             let weapon = |id: Option<&str>| id.and_then(|id| rules.weapons.get(id));
             let blast = match weapon(t.death_weapon.as_deref()) {
                 Some(w) => warhead(w.impact_warhead()).zip(w.damage),
+                None if plane => weapon(t.primary.as_deref())
+                    .and_then(|w| warhead(w.impact_warhead()).zip(w.damage)),
                 // A bomber without one goes off like its bombs.
                 None => weapon(t.primary.as_deref())
                     .filter(|w| {
@@ -391,11 +418,14 @@ impl Sim {
                     })
                     .and_then(|w| warhead(g.ivan_warhead.as_deref()).zip(w.damage)),
             };
-            if let Some((hit, damage)) = blast {
-                let modifier = t.death_weapon_damage_modifier.unwrap_or(Decimal::ONE);
-                let blast = (hit, modifier.mul_int(damage));
-                if can_hurt(&blast) {
-                    deaths.insert(kind, blast);
+            let elite = weapon(t.elite_primary.as_deref())
+                .filter(|_| plane && t.death_weapon.is_none())
+                .and_then(|w| warhead(w.impact_warhead()).zip(w.damage));
+            let modifier = t.death_weapon_damage_modifier.unwrap_or(Decimal::ONE);
+            for (table, blast) in [(&mut deaths, blast), (&mut elite_crashes, elite)] {
+                let blast = blast.map(|(hit, damage)| (hit, modifier.mul_int(damage)));
+                if let Some(blast) = blast.filter(can_hurt) {
+                    table.insert(kind, blast);
                 }
             }
         }
@@ -404,6 +434,7 @@ impl Sim {
             types,
             warheads,
             deaths,
+            elite_crashes,
             bomb,
             crushers,
             cells: BTreeMap::new(),
@@ -426,6 +457,7 @@ impl Sim {
                 .walls
                 .deaths
                 .keys()
+                .chain(self.walls.elite_crashes.keys())
                 .chain(self.walls.crushers.keys())
                 .all(|&kind| usize::from(kind) < kinds_len)
             && self
@@ -747,6 +779,7 @@ impl Sim {
 
     /// An explosion reaches the walls around it. `damage` is the warhead's
     /// full damage, because `Wall=yes` hurts a wall whatever its armour is.
+    /// A wall fills its cell, so one in the same cell takes all of it.
     pub(crate) fn blast_walls(
         &mut self,
         profile: Profile,
@@ -754,9 +787,15 @@ impl Sim {
         hit: WallHit,
         damage: i64,
     ) {
+        let under = point_cell(centre);
         let reached: Vec<_> = (self.walls.cells.keys())
             .filter_map(|&cell| {
-                let damage = profile.share(damage, centre, garrison::centre(cell))?;
+                let share = || profile.share(damage, centre, garrison::centre(cell));
+                let damage = if under == Some(cell) {
+                    damage
+                } else {
+                    share()?
+                };
                 Some((cell, damage))
             })
             .collect();
@@ -837,7 +876,9 @@ impl Sim {
             )?;
         }
         require(
-            w.deaths.values().chain(&w.bomb).all(can_hurt),
+            (w.deaths.values().chain(w.elite_crashes.values()))
+                .chain(&w.bomb)
+                .all(can_hurt),
             "invalid wall damage",
         )?;
         require(

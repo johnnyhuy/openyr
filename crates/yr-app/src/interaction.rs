@@ -83,7 +83,7 @@ pub fn draw_feedback(frame: &mut [u8], width: u32, height: u32, session: &Sessio
 
 mod projection;
 pub(crate) use projection::ground_height;
-pub use projection::{cell_at, ground_point};
+pub use projection::{air_point, altitude_lift, cell_at, ground_point};
 
 pub struct Action {
     pub cursor: Kind,
@@ -749,6 +749,21 @@ fn frame_orders(
             }
         }
         if !attack_move && b.owner == yr_sim::OWNER_PLAYER {
+            let returners: Vec<Command> = sim
+                .units()
+                .iter()
+                .filter(|u| selected.contains(&u.id) && sim.can_return_to_pad(u, b))
+                .map(|u| Command::EnterBuilding {
+                    id: u.id,
+                    building: b.id,
+                })
+                .collect();
+            if !returners.is_empty() {
+                let mut action = Action::new(Kind::Enter);
+                action.building_target = Some(b.id);
+                action.commands = returners;
+                return action;
+            }
             let entrants: Vec<Command> = sim
                 .units()
                 .iter()
@@ -858,6 +873,9 @@ fn frame_orders(
                         .push(Command::HarvestAt { id: unit.id, cell });
                 }
             } else if routes.can_move_to(unit.id, x, y) {
+                if attack_move && sim.prevents_attack_move(unit.kind) {
+                    continue;
+                }
                 action.commands.push(if attack_move {
                     Command::AttackMove { id: unit.id, x, y }
                 } else {
@@ -1557,5 +1575,125 @@ mod tests {
         let self_fire = ff(&sim, &[2], (4, 2));
         assert_eq!(self_fire.cursor, Kind::Blocked);
         assert!(self_fire.commands.is_empty());
+    }
+
+    #[test]
+    fn airfield_return_click_and_prevent_attack_move() {
+        let rules = yr_rules::Rules::load(
+            &yr_formats::IniFile::parse(
+                "[General]\nFlightLevel=1500\nReloadRate=.3\nPadAircraft=ORCA\n\
+                 [BuildingTypes]\n0=GAAIRC\n\
+                 [AircraftTypes]\n0=ORCA\n\
+                 [VehicleTypes]\n0=MTNK\n\
+                 [GAAIRC]\nFactory=AircraftType\nHelipad=yes\nUnitReload=yes\nNumberOfDocks=4\n\
+                 [ORCA]\nDock=GAAIRC\nAmmo=1\nAirportBound=yes\nFighter=yes\nLandable=yes\n\
+                 PreventAttackMove=yes\nSpeed=14\nROT=3\nStrength=150\n\
+                 [MTNK]\nSpeed=6\nStrength=300",
+            ),
+            &yr_formats::IniFile::parse(
+                "[GAAIRC]\nFoundation=3x2\nDockingOffset0=0,-128,0\nDockingOffset1=0,128,0\n\
+                 DockingOffset2=256,-128,0\nDockingOffset3=256,128,0",
+            ),
+        );
+        let kinds = ["GAAIRC".into(), "ORCA".into(), "MTNK".into()];
+        let mut sim = Sim::new(7);
+        sim.set_terrain(TerrainGrid::new(0, 0, 16, 16));
+        sim.configure_air(&kinds, &rules);
+        sim.set_credits(10_000);
+        sim.step(&[
+            Command::PlaceBuilding {
+                kind: 0,
+                x: 2,
+                y: 2,
+                w: 3,
+                h: 2,
+                hp: 600,
+                armor: 0,
+                power: 0,
+                owner: OWNER_PLAYER,
+                role: Role::Airfield,
+            },
+            Command::Produce {
+                factory: yr_sim::Factory::Aircraft,
+                kind: 1,
+                cost: 100,
+                ticks: 1,
+                product: yr_sim::Product::Unit(yr_sim::UnitSpec {
+                    loco: Loco::Fly,
+                    speed: Fix::from_raw(14 * 256 / 10),
+                    hp: 150,
+                    armor: 0,
+                    weapon: None,
+                    role: Role::Combat,
+                }),
+            },
+            Command::Spawn {
+                kind: 2,
+                x: Fix::from_int(8),
+                y: Fix::from_int(6),
+                loco: Loco::Track,
+                speed: Fix::from_raw(16),
+                hp: 300,
+                armor: 0,
+                weapon: None,
+            },
+        ]);
+        sim.step(&[]);
+        let orca = sim
+            .units()
+            .iter()
+            .find(|u| u.kind == 1)
+            .expect("produced Harrier")
+            .id;
+        let tank = sim
+            .units()
+            .iter()
+            .find(|u| u.kind == 2)
+            .expect("spawned tank")
+            .id;
+        sim.step(&[Command::AssignOwner {
+            id: tank,
+            owner: OWNER_PLAYER,
+        }]);
+        // Lift the Harrier off the pad so it can be ordered back to its pad.
+        sim.step(&[Command::Move {
+            id: orca,
+            x: Fix::from_int(10),
+            y: Fix::from_int(4),
+        }]);
+        for _ in 0..25 {
+            sim.step(&[]);
+        }
+        assert!(
+            sim.units()
+                .iter()
+                .find(|u| u.id == orca)
+                .unwrap()
+                .altitude()
+                > 0
+        );
+
+        // Clicking an owned matching airfield gives Enter + EnterBuilding.
+        let back = orders(&sim, &[orca].into(), (3, 2), false, false);
+        assert_eq!(back.cursor, Kind::Enter);
+        assert_eq!(
+            back.commands,
+            [Command::EnterBuilding {
+                id: orca,
+                building: 1
+            }]
+        );
+
+        // Attack-move ignores PreventAttackMove aircraft alone and in mixed selections.
+        let only_air = orders(&sim, &[orca].into(), (12, 4), true, false);
+        assert_eq!(only_air.cursor, Kind::Blocked);
+        assert!(only_air.commands.is_empty());
+
+        let mixed = orders(&sim, &[orca, tank].into(), (12, 4), true, false);
+        assert_eq!(mixed.cursor, Kind::AttackMove);
+        assert!(matches!(
+            mixed.commands.as_slice(),
+            [Command::AttackMove { id, .. }] if *id == tank
+        ));
     }
 }

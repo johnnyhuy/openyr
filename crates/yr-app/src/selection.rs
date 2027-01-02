@@ -308,6 +308,33 @@ impl crate::session::Session {
             });
         passenger_strip(frame, size, centre, places, filled, seat_tint(light, base));
     }
+
+    /// Draw ammo pips for `PipScale=Ammo` aircraft without passenger pips.
+    /// ModEnc PipScale: Red Alert 2 draws one mark per round when `PipWrap=0`
+    /// and nothing for empty ammo pips.
+    pub fn draw_ammo(&self, frame: &mut [u8], size: (u32, u32), id: u32, centre: (f32, f32)) {
+        let units = self.sim.units();
+        let Ok(i) = units.binary_search_by_key(&id, |u| u.id) else {
+            return;
+        };
+        let unit = &units[i];
+        if self.sim.transport_capacity(unit).is_some() || !self.sim.shows_ammo_pips(unit.kind) {
+            return;
+        }
+        let Some((ammo, _max)) = self.sim.unit_ammo(unit) else {
+            return;
+        };
+        let filled = usize::from(ammo);
+        if filled == 0 {
+            return;
+        }
+        let (light, base) = self
+            .unit_indicator(unit.kind)
+            .map_or(([252, 252, 80, 255], [220, 180, 32, 255]), |art| {
+                (art.pips[1][0], art.pips[1][2])
+            });
+        passenger_strip(frame, size, centre, filled, filled, seat_tint(light, base));
+    }
 }
 
 // Give each place an independent bevel, since its neighbour may be empty.

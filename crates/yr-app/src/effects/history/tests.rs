@@ -16,6 +16,7 @@ fn unit(tick: u64) -> Cue {
             kind: 0,
             facing: 16,
             mode: None,
+            altitude: 0,
         },
     }
 }
@@ -81,7 +82,14 @@ fn a_leap_keeps_the_pose_it_was_fired_from() {
         shooter: 1,
         target: 2,
     };
-    let cue = Cue::observe(s.sight(), (&s.animations, &s.particles), &[], &event).unwrap();
+    let cue = Cue::observe(
+        s.sight(),
+        (&s.animations, &s.particles),
+        &[],
+        &Default::default(),
+        &event,
+    )
+    .unwrap();
     assert_eq!((cue.x, cue.y), (Fix::from_int(5), Fix::from_int(5)));
 }
 
@@ -138,7 +146,15 @@ fn unobserved_activity_never_enters_history() {
         shooter: s.sim.units()[0].id,
         target: 2,
     };
-    let cue = Cue::observe(s.sight(), (&s.animations, &s.particles), &[], &event).unwrap();
+    let no_crashes = std::collections::BTreeMap::new();
+    let cue = Cue::observe(
+        s.sight(),
+        (&s.animations, &s.particles),
+        &[],
+        &no_crashes,
+        &event,
+    )
+    .unwrap();
     assert!(!s.sight().point(cue.x, cue.y));
     let mut history = History::default();
     history.observe(
@@ -146,6 +162,7 @@ fn unobserved_activity_never_enters_history() {
         (&s.animations, &s.particles),
         s.kinds.len(),
         &[false],
+        &no_crashes,
         &event,
     );
     assert!(history.cues.is_empty());
@@ -178,11 +195,13 @@ fn visible_cues_evict_the_oldest_before_writing_a_save() {
                 damage: i64::MAX,
             }),
         };
+        let no_crashes = std::collections::BTreeMap::new();
         history.observe(
             s.sight(),
             (&s.animations, &s.particles),
             s.kinds.len(),
             &[false],
+            &no_crashes,
             &event,
         );
     }
@@ -367,7 +386,11 @@ fn destruction_history_caps_large_foundations_and_skips_hidden_sites() {
         cues: clips,
         arcs: Vec::new(),
         legs: vec![(u32::MAX, (Fix::from_raw(0xffffff), Fix::from_raw(0xffffff))); aims::MAX_LEGS],
-        aims: vec![(u32::MAX, (Fix::from_raw(0xffffff), Fix::from_raw(0xffffff))); aims::MAX_AIMS],
+        aims: vec![
+            (u32::MAX, (Fix::from_raw(0xffffff), Fix::from_raw(0xffffff)));
+            aims::MAX_AIMS - 1
+        ],
+        aim_altitudes: vec![(u32::MAX, MAX_ALTITUDE)],
         shells: vec![
             (
                 u32::MAX,
@@ -398,6 +421,7 @@ fn destruction_history_caps_large_foundations_and_skips_hidden_sites() {
             kind: u16::MAX,
             facing: u8::MAX,
             mode: None,
+            altitude: MAX_ALTITUDE,
         },
         Source::Window {
             building: u32::MAX,
@@ -457,11 +481,13 @@ fn infantry_death_needs_a_visible_victim_and_a_known_lethal_weapon() {
             damage: 100,
         }),
     };
+    let no_crashes = std::collections::BTreeMap::new();
     history.observe(
         s.sight(),
         (&s.animations, &s.particles),
         1,
         &[false],
+        &no_crashes,
         &hit(Some(17)),
     );
     assert!(history.cues.is_empty());
@@ -474,6 +500,7 @@ fn infantry_death_needs_a_visible_victim_and_a_known_lethal_weapon() {
         (&s.animations, &s.particles),
         1,
         &[false],
+        &no_crashes,
         &hit(None),
     );
     assert!(history.cues.is_empty());
@@ -482,6 +509,7 @@ fn infantry_death_needs_a_visible_victim_and_a_known_lethal_weapon() {
         (&s.animations, &s.particles),
         1,
         &[false],
+        &no_crashes,
         &hit(Some(17)),
     );
     assert!(matches!(

@@ -15,8 +15,9 @@ mod opening;
 mod roster_tests;
 
 use crate::match_config::{
-    Country, MatchConfig, Side, COLOR_NAMES, ROSTER_BOMBERS, ROSTER_INFANTRY, ROSTER_MINDS,
-    ROSTER_NAVAL, ROSTER_PARASITES, ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES, SECOND_COMPUTER,
+    Country, MatchConfig, Side, COLOR_NAMES, ROSTER_AIRCRAFT, ROSTER_BOMBERS, ROSTER_INFANTRY,
+    ROSTER_MINDS, ROSTER_NAVAL, ROSTER_PARASITES, ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES,
+    SECOND_COMPUTER,
 };
 use std::collections::{HashMap, HashSet};
 use yr_assets::{AssetFs, Theater};
@@ -931,6 +932,7 @@ pub struct SetupMode {
     defence_wind_up: bool,
     naval: bool,
     parasites: bool,
+    air: bool,
     attack_move_ranges: bool,
     suicide_rules: bool,
     ground_fire: bool,
@@ -975,6 +977,7 @@ impl From<MatchRules> for SetupMode {
             defence_wind_up: true,
             naval: true,
             parasites: true,
+            air: true,
             attack_move_ranges: true,
             suicide_rules: true,
             ground_fire: true,
@@ -1078,6 +1081,7 @@ pub(crate) fn load_with_setup(
         defence_wind_up: mode.defence_wind_up,
         naval: mode.naval,
         parasites: mode.parasites,
+        air: mode.air,
         attack_move_ranges: mode.attack_move_ranges,
         suicide_rules: mode.suicide_rules,
         ground_fire: mode.ground_fire,
@@ -1284,6 +1288,7 @@ pub fn setup(
             defence_wind_up: true,
             naval: true,
             parasites: true,
+            air: true,
             attack_move_ranges: true,
             suicide_rules: true,
             ground_fire: true,
@@ -1409,6 +1414,7 @@ struct MatchSetup<'a> {
     defence_wind_up: bool,
     naval: bool,
     parasites: bool,
+    air: bool,
     attack_move_ranges: bool,
     suicide_rules: bool,
     ground_fire: bool,
@@ -1465,6 +1471,7 @@ fn setup_profile(
         defence_wind_up,
         naval,
         parasites,
+        air,
         attack_move_ranges,
         suicide_rules,
         ground_fire,
@@ -2045,6 +2052,10 @@ fn setup_profile(
         // Older matches had dogs and drones firing ordinary shots.
         if parasites {
             sim.configure_parasites(&kinds, rules);
+        }
+        // Older matches had no airfield or aircraft flight rules.
+        if air {
+            sim.configure_air(&kinds, rules);
         }
         if attack_move_ranges {
             sim.configure_attack_move_ranges(&kinds, rules);
@@ -2900,6 +2911,22 @@ fn catalog_buildables(
                 (t.id.as_str(), Factory::Vehicle, eligible)
             }
         });
+    let added_aircraft = ROSTER_AIRCRAFT
+        .iter()
+        .filter(|_| roster >= 8)
+        .filter_map(|id| rules.techno(id))
+        .map(|t| {
+            let eligible = t.defined
+                && t.kind == TechnoKind::Aircraft
+                && t.owner
+                    .iter()
+                    .any(|owner| owner.eq_ignore_ascii_case(country))
+                && t.tech_level
+                    .is_some_and(|level| (1..=tech_level).contains(&level))
+                && t.cost
+                    .is_some_and(|cost| (0..=i64::from(i32::MAX)).contains(&cost));
+            (t.id.as_str(), Factory::Aircraft, eligible)
+        });
     let specialists = rules
         .infantry
         .iter()
@@ -2924,6 +2951,7 @@ fn catalog_buildables(
         .chain(added_naval)
         .chain(added_bombers)
         .chain(added_parasites)
+        .chain(added_aircraft)
         .enumerate()
     {
         check_batch(index)?;
@@ -2948,7 +2976,12 @@ fn catalog_buildables(
             if let Some(free) = &t.free_unit {
                 free_units.push((out.len(), free.clone()));
             }
-            Product::Building(building_spec(rules, &mut Vec::new(), t, w, h))
+            let mut spec = building_spec(rules, &mut Vec::new(), t, w, h);
+            // Older rosters recorded Factory=AircraftType structures as Combat.
+            if roster < 8 && spec.role == Role::Airfield {
+                spec.role = Role::Combat;
+            }
+            Product::Building(spec)
         } else {
             Product::Unit(unit_spec(rules, t))
         };
@@ -3280,6 +3313,7 @@ impl Session {
                 defence_wind_up: self.sim.winds_up_defences(),
                 naval: self.sim.uses_naval_rules(),
                 parasites: self.sim.has_parasites(),
+                air: self.sim.uses_air_rules(),
                 attack_move_ranges: self.sim.uses_attack_move_ranges(),
                 suicide_rules: self.sim.has_suicide_rules(),
                 ground_fire: self.sim.uses_ground_fire(),
@@ -3347,8 +3381,12 @@ impl Session {
             || self.buildables.get(slot).is_some_and(|b| {
                 self.sim.credits() >= self.sim.support_cost(PLAYER, b.factory, b.cost)
                     && self.can_build(slot)
-                    && u16::try_from(slot)
-                        .is_ok_and(|kind| self.sim.within_build_limit(PLAYER, kind))
+                    && u16::try_from(slot).is_ok_and(|kind| {
+                        self.sim.within_build_limit(PLAYER, kind)
+                            && (b.factory != Factory::Aircraft
+                                || !self.sim.uses_air_rules()
+                                || self.sim.free_aircraft_docks(PLAYER, kind) > 0)
+                    })
             })
     }
 
@@ -3362,7 +3400,10 @@ impl Session {
         let b = self.buildables.get(slot)?;
         let kind = u16::try_from(slot).ok()?;
         // An override can open a slot whose factory is not among its needs.
-        let open = if self.match_config.mobile_start || !b.prerequisite_override.is_empty() {
+        let open = if self.match_config.mobile_start
+            || !b.prerequisite_override.is_empty()
+            || b.factory == Factory::Aircraft
+        {
             self.can_build(slot)
         } else {
             self.prerequisites_met(slot)
@@ -3370,7 +3411,15 @@ impl Session {
         if !open {
             return None;
         }
-        if b.factory.yard_queue_full(preview.queue()) || !preview.within_limit(kind) {
+        if b.factory.yard_queue_full(preview.queue())
+            || !preview.within_limit(kind)
+            || (b.factory == Factory::Aircraft
+                && self.sim.uses_air_rules()
+                && self
+                    .sim
+                    .free_aircraft_docks_with_queue(PLAYER, kind, preview.queue())
+                    == 0)
+        {
             return None;
         }
         Some(Command::Produce {
@@ -5192,6 +5241,101 @@ pub(crate) mod save_tests {
             assert_eq!(restored.restart_mode().attack_move_ranges, limited);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_air_rules() {
+        assert!(SetupMode::from(MatchRules::Current).air);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[BuildingTypes]\n0=Pad\n[AircraftTypes]\n0=Jet\n\
+                 [Pad]\nHelipad=yes\nNumberOfDocks=4\nUnitReload=yes\n\
+                 [Jet]\nAirportBound=yes\nDock=Pad\nAmmo=1\nLandable=yes\n",
+            ),
+            &Default::default(),
+        );
+        let mut session = fresh("Jet", 150, None);
+        session.kinds = vec!["Jet".into(), "Pad".into()];
+        session.sim.set_field_timing(vec![2, 0]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session
+                    .sim
+                    .configure_air(&["Jet".into(), "Pad".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            if !current {
+                assert!(!saved.windows(5).any(|w| w == b"\"air\""));
+            }
+            let mut restored = fresh("Jet", 150, None);
+            restored.kinds = vec!["Jet".into(), "Pad".into()];
+            restored.sim.set_field_timing(vec![2, 0]);
+            restored.sim.enable_yard_turns([]);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.uses_air_rules(), current);
+            assert_eq!(restored.restart_mode().air, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+
+        // Load a real pre-planes roster-7 save (air: false, GAAIRC as Combat, no ORCA/BEAG)
+        // through snapshot::load and verify restart keeps air rules off.
+        let directory = crate::retail_directory();
+        if !directory.is_dir() {
+            return;
+        }
+        let root = directory.to_str().unwrap();
+        let mode = SetupMode {
+            air: false,
+            ..MatchRules::Current.into()
+        };
+        let mut config = MatchConfig {
+            roster: 7,
+            ..Default::default()
+        };
+        config.players[0].country = Country::Germany;
+        let pre_air = load_with_setup(
+            || AssetFs::open(&directory).map_err(|e| e.to_string()),
+            "EB1.MMX",
+            17,
+            StartOptions::default(),
+            config,
+            mode,
+            &|| false,
+        )
+        .unwrap()
+        .session;
+        assert!(!pre_air.sim.uses_air_rules());
+        assert!(pre_air
+            .buildables
+            .iter()
+            .all(|b| b.id != "ORCA" && b.id != "BEAG"));
+        let path =
+            std::env::temp_dir().join(format!("openyr-pre-air-{}.oyrsave", std::process::id()));
+        crate::snapshot::save(&pre_air, &path).unwrap();
+        let loaded = crate::snapshot::load(root, "EB1.MMX", &path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(!loaded.sim.uses_air_rules());
+        assert!(!loaded.restart_mode().air);
+        assert_eq!(loaded.match_config.roster, 7);
+        assert_eq!(loaded.sim.state_hash(), pre_air.sim.state_hash());
+        assert_eq!(
+            crate::snapshot::encode(&loaded).unwrap(),
+            crate::snapshot::encode(&pre_air).unwrap()
+        );
+        let restarted = load_with_map_and_rules(
+            root,
+            "EB1.MMX",
+            loaded.seed(),
+            loaded.start_options,
+            loaded.match_config.clone(),
+            loaded.restart_mode(),
+            &|| false,
+        )
+        .unwrap()
+        .session;
+        assert!(!restarted.sim.uses_air_rules());
+        assert_eq!(restarted.setup_hash, pre_air.setup_hash);
     }
 
     #[test]

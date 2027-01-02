@@ -1,4 +1,5 @@
 use super::*;
+use crate::terrain::Loco;
 use crate::{Command, Event, Role, TerrainGrid, OWNER_ENEMY, OWNER_NEUTRAL, OWNER_PLAYER};
 use yr_formats::IniFile;
 

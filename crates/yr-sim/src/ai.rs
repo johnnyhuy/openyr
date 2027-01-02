@@ -444,6 +444,8 @@ impl SkirmishAi {
                 u.owner == self.owner
                     && u.role == Role::Combat
                     && (u.weapon.is_some() || sim.charge_turrets.weapon(u.kind).is_some())
+                    // A plane cannot go along on an attack move.
+                    && u.flight.is_none()
                     && !self.attackers.contains(&u.id)
                     && !sim.garrisons.orders.contains_key(&u.id)
                     && !self.on_attack_team(u.id)

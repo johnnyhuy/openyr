@@ -7438,6 +7438,350 @@ target = "yr-app --bin openyr"
 test = "retail_allied_attack_dog_kills_a_soldier_with_one_leap"
 
 [[scenario]]
+scope = "A plane hurts the wall it fires at and the wall it crashes on, with its elite gun once it is elite. Original game not compared"
+state = "implemented"
+issue = 1851
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_plane_hurts_the_wall_it_fires_at_and_the_one_it_falls_on"
+
+[[scenario]]
+scope = "Airfields place four aircraft onto exact DockingOffsetN lepton positions, keep airborne reservations and hold a fifth order until a dock frees"
+state = "implemented"
+issue = 1851
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "four_docks_use_exact_lepton_offsets_and_fifth_waits_for_free_slot"
+
+[[scenario]]
+scope = "Fixed-wing pad aircraft take off to FlightLevel, fire one missile, return to their dock, land and reload in 270 ticks while saving on every tick. Climb, descent and flight path not compared with original"
+state = "approximate"
+issue = 1851
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "sortie_takes_off_fires_one_missile_returns_lands_and_reloads_in_270_ticks"
+
+[[scenario]]
+scope = "PreventAttackMove, CanPassiveAquire, Stop circling and manual return-to-pad orders match aircraft rules"
+state = "implemented"
+issue = 1851
+groups = ["movement", "combat", "save-load"]
+target = "yr-sim --lib"
+test = "prevent_attack_move_no_passive_acquire_and_stop_and_return_orders"
+
+[[scenario]]
+scope = "Ground-only weapons reject aircraft while AA weapons shoot them down into curved falling wrecks and credit kills at ground impact. Crash rate and curve not compared with original"
+state = "approximate"
+issue = 1851
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "ground_only_weapons_miss_air_while_aa_shoots_down_and_credits_kill_on_impact"
+
+[[scenario]]
+scope = "Crashing aircraft apply their primary or DeathWeapon blast onto ground objects at impact even without Explodes=yes"
+state = "implemented"
+issue = 1851
+groups = ["combat", "determinism"]
+target = "yr-sim --lib"
+test = "crash_impact_applies_primary_weapon_blast_to_ground_units"
+
+[[scenario]]
+scope = "Losing an airfield destroys docked aircraft, relocates airborne aircraft when another pad exists and crashes returning AirportBound aircraft when the last pad is lost"
+state = "implemented"
+issue = 1851
+groups = ["movement", "combat", "save-load"]
+target = "yr-sim --lib"
+test = "pad_loss_destroys_docked_aircraft_and_relocates_airborne_when_another_pad_exists"
+
+[[scenario]]
+scope = "Selling an airfield relocates or destroys docked aircraft while capturing or mind-controlling transfers docked aircraft to the new owner"
+state = "implemented"
+issue = 1851
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "pad_sale_and_mind_control_and_capture_relocate_or_clear_docked_aircraft"
+
+[[scenario]]
+scope = "Engineer capture of an enemy airfield transfers its docked aircraft to the capturing side"
+state = "implemented"
+issue = 1851
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "engineer_capture_of_enemy_airfield_transfers_docked_aircraft"
+
+[[scenario]]
+scope = "Parked aircraft on a dock are ground targets for ground-only weapons, ground blasts, AA rejection, attacker drop on takeoff/touchdown and Crazy Ivan bombs"
+state = "implemented"
+issue = 1851
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "parked_plane_is_ground_for_aa_blasts_orders_and_ivan_bombs"
+
+[[scenario]]
+scope = "Docked aircraft can be attacked and destroyed by ground-only weapons"
+state = "implemented"
+issue = 1851
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "docked_aircraft_can_be_attacked_by_ground_only_weapons"
+
+[[scenario]]
+scope = "Aircraft production refuses new orders when all docks are occupied or queued and pauses mid-build orders without debiting if a dock is lost"
+state = "implemented"
+issue = 1851
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "aircraft_production_refuses_when_full_counts_queued_and_pauses_on_lost_dock"
+
+[[scenario]]
+scope = "Capturing or mind-controlling an airfield transfers parked aircraft with rank and ammo while keeping airborne aircraft with the previous owner"
+state = "implemented"
+issue = 1851
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "capturing_or_mind_controlling_airfield_transfers_docked_planes_and_keeps_airborne"
+
+[[scenario]]
+scope = "Losing the last airfield lets active armed aircraft finish their attack run before crashing while crashing returning aircraft at once"
+state = "implemented"
+issue = 1851
+groups = ["movement", "combat", "save-load"]
+target = "yr-sim --lib"
+test = "last_airfield_lost_lets_active_plane_finish_attack_and_crashes_returning_at_once"
+
+[[scenario]]
+scope = "Selling an airfield with another owned pad left relocates docked aircraft so they fly to and land on the surviving pad"
+state = "implemented"
+issue = 1851
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "pad_sale_relocates_docked_aircraft_onto_the_surviving_pad"
+
+[[scenario]]
+scope = "Damaged docked aircraft repair for free on UnitReload pads before ammo reload begins. Repair interval is unmeasured"
+state = "approximate"
+issue = 1851
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "damaged_docked_aircraft_repairs_for_free_before_reloading_ammo"
+
+[[scenario]]
+scope = "Destroying a parked aircraft on its pad does not fire its crash weapon"
+state = "implemented"
+issue = 1851
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "destroying_a_parked_aircraft_does_not_fire_its_crash_weapon"
+
+[[scenario]]
+scope = "Fighter=yes aircraft strafe over their target after firing instead of stopping at weapon range"
+state = "implemented"
+issue = 1851
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "fighter_aircraft_strafes_over_its_target"
+
+[[scenario]]
+scope = "Aircraft turn smoothly at ROT= rather than snapping heading on the spot"
+state = "implemented"
+issue = 1851
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "aircraft_turns_at_its_rot_rate_instead_of_turning_on_the_spot"
+
+[[scenario]]
+scope = "Empty jets follow repeated Move clicks over a point and return home once clicks stop"
+state = "implemented"
+issue = 1851
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "empty_jet_moves_only_while_clicked_then_returns_home"
+
+[[scenario]]
+scope = "Airborne aircraft never stand still, circle at a speed/ROT radius and land reliably via teardrop approach from close docks. Orbit and final approach not compared with original"
+state = "approximate"
+issue = 1851
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "airborne_aircraft_never_stands_still_orbits_by_rot_and_hits_close_dock"
+
+[[scenario]]
+scope = "Fighter=yes skips the firing facing check while Fighter=no waits until facing the target"
+state = "implemented"
+issue = 1851
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "non_fighter_waits_to_face_target_while_fighter_fires_off_axis"
+
+[[scenario]]
+scope = "FactoryPlant AircraftCostBonus discounts aircraft production orders once per owner"
+state = "implemented"
+issue = 1851
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "factory_plant_aircraft_cost_bonus_applies_to_aircraft_queue"
+
+[[scenario]]
+scope = "Malformed aircraft flight saves fail validation while older saves without air rules keep original bytes, hashes and setup fingerprints"
+state = "implemented"
+issue = 1851
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "save_validation_rejects_malformed_air_state_and_old_saves_stay_unchanged"
+
+[[scenario]]
+scope = "Restarting a saved match preserves whether airfield and aircraft rules were active"
+state = "implemented"
+issue = 1851
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_the_saved_air_rules"
+
+[[scenario]]
+scope = "Airfield return-to-pad click cursor and PreventAttackMove filtering work alone and in mixed selections"
+state = "implemented"
+issue = 1851
+groups = ["movement"]
+target = "yr-app --lib"
+test = "airfield_return_click_and_prevent_attack_move"
+
+[[scenario]]
+scope = "Installed GAAIRC and AMRADR airfields build, sortie, reload and save Harriers and Black Eagles by country"
+state = "implemented"
+issue = 1851
+groups = ["combat", "save-load"]
+target = "yr-app --bin openyr"
+test = "installed_airfields_build_sortie_and_reload_harriers_and_black_eagles"
+
+[[scenario]]
+scope = "Airborne Harriers keep their ground shadow below the lifted body, draw lifted status bars and ammo pips and accept sky clicks and box selection on installed art"
+state = "approximate"
+issue = 1851
+evidence = "docs/formats/vxl.md"
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "airborne_harrier_separates_shadow_lifts_body_and_clicks_in_the_sky_on_installed_art"
+
+[[scenario]]
+scope = "Aircraft sidebar cameos darken and refuse queuing whenever all docks are occupied or queued, including airborne reservations"
+state = "implemented"
+issue = 1851
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "aircraft_sidebar_darkens_when_all_docks_are_taken_or_queued"
+
+[[scenario]]
+scope = "Empty ammo pips draw zero pixels on PipScale=Ammo aircraft"
+state = "implemented"
+issue = 1851
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "empty_ammo_pips_are_not_drawn_on_harrier"
+
+[[scenario]]
+scope = "Airborne missiles, AA rounds, flak bursts and Crazy Ivan bomb icons render at flight altitude and restore identically across mid-flight saves"
+state = "implemented"
+issue = 1851
+groups = ["rendering", "save-load"]
+target = "yr-app --bin openyr"
+test = "airborne_shots_flak_and_ivan_bombs_use_flight_altitude_and_survive_reload"
+
+[[scenario]]
+scope = "Falling aircraft render on every descending tick until impact and place their crash explosion at the exact impact coordinates live and on reload"
+state = "implemented"
+issue = 1851
+groups = ["rendering", "save-load"]
+target = "yr-app --bin openyr"
+test = "falling_aircraft_draws_every_tick_and_explodes_at_exact_impact_point"
+
+[[scenario]]
+scope = "A Harrier ordered at bare ground takes off, fires its one missile at the point and lands again, saving cleanly on every tick of the first flight. Original game not compared"
+state = "approximate"
+issue = 1851
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_harrier_bombs_bare_ground_and_comes_home"
+
+[[scenario]]
+scope = "A Terror Drone climbs into a parked plane, bites on in the air and is lost in the crash, while a plane that takes off first is safe. Original game not compared"
+state = "approximate"
+issue = 1851
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_drone_climbs_into_a_parked_plane_and_goes_down_with_it"
+
+[[scenario]]
+scope = "Idle armed aircraft crash at once when their last airfield is destroyed, and aircraft on a move order crash once the move finishes"
+state = "implemented"
+issue = 1851
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "lost_airfield_crashes_idle_armed_plane_at_once"
+
+[[scenario]]
+scope = "Move orders finish before an airfield-less airport-bound aircraft crashes"
+state = "implemented"
+issue = 1851
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "move_order_finishes_then_crashes_without_airfield"
+
+[[scenario]]
+scope = "Full surviving airfields crash evicted or homeless aircraft, award a single remaining free dock to the lower unit id, and never crash a plane with its own reserved dock"
+state = "implemented"
+issue = 1851
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "full_airfield_crashes_homeless_planes_and_awards_last_pad_to_lower_id"
+
+[[scenario]]
+scope = "Parked aircraft reassigned to a new side fly to a free dock on the new side or crash when its airfields are full"
+state = "implemented"
+issue = 1851
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "docked_plane_changing_sides_flies_to_new_pad_or_crashes_when_full"
+
+[[scenario]]
+scope = "Flak, homing missiles and AA shells already in flight reach and impact a falling aircraft across saves while new shots against it are refused"
+state = "implemented"
+issue = 1851
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "shots_in_flight_hit_falling_plane_across_saves_while_new_shots_refuse"
+
+[[scenario]]
+scope = "Crazy Ivan bomb detonations emit flight altitude for airborne planes and zero altitude on the ground"
+state = "implemented"
+issue = 1851
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "ivan_bomb_on_flying_plane_emits_air_altitude_and_ground_emits_zero"
+
+[[scenario]]
+scope = "PipScale=Ammo draws one mark per round above five when PipWrap=0 and draws nothing when empty"
+state = "implemented"
+issue = 1851
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "ammo_pips_draw_one_mark_per_round_above_five_and_none_when_empty"
+
+[[scenario]]
+scope = "Parked aircraft leave player selection and number groups when their airfield changes sides on mind control, release or ownership transfer"
+state = "implemented"
+issue = 1851
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "parked_plane_leaves_selection_and_groups_when_airfield_changes_sides"
+
+
+[[scenario]]
 scope = "Single placed walls become overlays, join neighbours of the same type only and block movement. Original game not compared"
 state = "approximate"
 issue = 1858
@@ -7639,3 +7983,21 @@ issue = 1858
 groups = ["combat"]
 target = "yr-app --bin openyr"
 test = "authored_wall_interaction_refuses_sell_repair_and_allows_force_fire"
+
+[[scenario]]
+scope = "A computer that attacks leaves its planes on their docks and can still be saved"
+state = "implemented"
+issue = 1851
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_computer_leaves_its_planes_out_of_its_attacks"
+
+[[scenario]]
+scope = "A plane hurts the wall it falls on wherever in the cell it comes down. Original game not compared"
+state = "approximate"
+issue = 1851
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_plane_hurts_the_wall_it_falls_on_wherever_in_the_cell"

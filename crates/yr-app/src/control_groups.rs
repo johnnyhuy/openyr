@@ -43,6 +43,26 @@ impl ControlGroups {
             .map(|i| i as u8 + 1)
     }
 
+    /// Drop any unit that now belongs to another side from every number group.
+    pub(super) fn retain_owned(&mut self, sim: &yr_sim::Sim) {
+        if self.members.iter().all(BTreeSet::is_empty) {
+            return;
+        }
+        let alien = |id: u32| {
+            let units = sim.units();
+            if let Ok(i) = units.binary_search_by_key(&id, |u| u.id) {
+                return units[i].owner != OWNER_PLAYER;
+            }
+            sim.contained_units()
+                .chain(sim.parasite_units())
+                .any(|u| u.id == id && u.owner != OWNER_PLAYER)
+        };
+        for group in &mut self.members {
+            group.retain(|&id| !alien(id));
+        }
+        self.additions.retain(|&id, _| !alien(id));
+    }
+
     fn activate(
         &mut self,
         index: usize,

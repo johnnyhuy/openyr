@@ -156,7 +156,11 @@ impl App {
             ),
         };
         let point = contact.displayed_position(&session.animations);
-        let (x, y) = yr_app::interaction::ground_point(map, session.sim.terrain(), point);
+        let altitude = match contact {
+            Contact::Unit(u) => u.altitude(),
+            Contact::Building(_) => 0,
+        };
+        let (x, y) = yr_app::interaction::air_point(map, session.sim.terrain(), point, altitude);
         let center = self.camera.screen_point(&self.view, (x, y));
         if brackets || target.color == ENEMY_COL || self.service_mode != ServiceMode::None {
             draw_brackets(frame, size, center, half.max(8.0) + 6.0, target.color);

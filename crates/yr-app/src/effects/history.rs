@@ -23,9 +23,17 @@ struct WithFlights<C> {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     aims: Vec<aims::Record>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    aim_altitudes: Vec<(u32, i32)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     legs: Vec<aims::Record>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     arcs: Vec<aims::ArcRecord>,
+}
+
+const MAX_ALTITUDE: i32 = 10_000;
+
+fn is_zero_i32(v: &i32) -> bool {
+    *v == 0
 }
 
 const HISTORY_TICKS: u64 = 120;
@@ -115,6 +123,8 @@ enum Source {
         follow_up: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         elite: bool,
+        #[serde(default, skip_serializing_if = "is_zero_i32")]
+        altitude: i32,
     },
     VehicleDestroyed {
         kind: u16,
@@ -133,6 +143,8 @@ enum Source {
         target: u32,
         weapon: u64,
         damage: i64,
+        #[serde(default, skip_serializing_if = "is_zero_i32")]
+        altitude: i32,
     },
 }
 
@@ -141,16 +153,27 @@ fn building(sim: &Sim, id: u32) -> Option<&Building> {
     Some(&buildings[buildings.binary_search_by_key(&id, |b| b.id).ok()?])
 }
 
-/// The muzzle, trail and untrailed body share one firing pose.
-fn firing_pose(sim: &Sim, id: u32) -> Option<(u16, u8, (Fix, Fix))> {
+/// The muzzle, trail and untrailed body share one firing pose, including flight altitude.
+fn firing_pose(sim: &Sim, id: u32) -> Option<(u16, u8, (Fix, Fix), i32)> {
     let units = sim.units();
     let unit = units.binary_search_by_key(&id, |u| u.id);
     // A dog that leaps has left the map by the time its shot is seen.
     if let Some(u) = unit.ok().map(|i| &units[i]).or_else(|| sim.leaper(id)) {
-        return Some((u.kind, u.weapon_facing(), (u.x, u.y)));
+        return Some((u.kind, u.weapon_facing(), (u.x, u.y), u.altitude()));
     }
     let b = building(sim, id)?;
-    Some((b.kind, sim.defence_facing(id)?, b.centre()))
+    Some((b.kind, sim.defence_facing(id)?, b.centre(), 0))
+}
+
+fn target_altitude(sim: &Sim, previous: &UnitAnimations, target: u32) -> i32 {
+    if target == 0 {
+        return 0;
+    }
+    let units = sim.units();
+    if let Ok(i) = units.binary_search_by_key(&target, |u| u.id) {
+        return units[i].altitude();
+    }
+    previous.last_altitude(target)
 }
 
 fn foundation(b: &Building) -> Foundation {
@@ -165,6 +188,7 @@ impl Cue {
         sight: Sight<'_>,
         previous: (&UnitAnimations, &super::Particles),
         sites: &[Site],
+        air_crashes: &std::collections::BTreeMap<u32, (u16, Fix, Fix)>,
         event: &Event,
     ) -> Option<Self> {
         let sim = sight.sim;
@@ -205,7 +229,7 @@ impl Cue {
                 elite,
                 ..
             } => {
-                let (kind, facing, (x, y)) = firing_pose(sim, shooter)?;
+                let (kind, facing, (x, y), altitude) = firing_pose(sim, shooter)?;
                 (
                     x,
                     y,
@@ -218,6 +242,7 @@ impl Cue {
                         secondary,
                         follow_up,
                         elite,
+                        altitude,
                     },
                 )
             }
@@ -226,6 +251,8 @@ impl Cue {
                     let seen = site.foundation.visible_samples(sight);
                     let (x, y) = site.foundation.centre();
                     (x, y, Source::BuildingDestroyed { site, seen })
+                } else if let Some(&(kind, x, y)) = air_crashes.get(&id) {
+                    (x, y, Source::VehicleDestroyed { kind })
                 } else {
                     let (kind, x, y) = previous.last_vehicle(id)?;
                     (x, y, Source::VehicleDestroyed { kind })
@@ -262,6 +289,7 @@ impl Cue {
                     target,
                     weapon: origin.weapon?,
                     damage: origin.damage,
+                    altitude: target_altitude(sim, previous, target),
                 },
             ),
             _ => return None,
@@ -308,13 +336,16 @@ impl Cue {
                     secondary,
                     follow_up,
                     elite,
+                    altitude,
                     ..
                 } => {
                     usize::from(kind) < kinds
+                        && (0..=MAX_ALTITUDE).contains(&altitude)
                         && (!elite || sim.arms_elites())
                         && super::particles::valid_tilt(tilt)
                         && site.is_none_or(|id| {
                             tilt == [0; 2]
+                                && altitude == 0
                                 && valid_id(id)
                                 && (!secondary || sim.defence_uses_secondary(kind))
                                 && !elite
@@ -340,7 +371,16 @@ impl Cue {
                         && site.valid(sim, seen)
                         && site.foundation.centre() == (self.x, self.y)
                 }
-                Source::Impact { target, damage, .. } => target < sim.next_id_peek() && damage > 0,
+                Source::Impact {
+                    target,
+                    damage,
+                    altitude,
+                    ..
+                } => {
+                    target < sim.next_id_peek()
+                        && damage > 0
+                        && (0..=MAX_ALTITUDE).contains(&altitude)
+                }
             }
     }
 
@@ -386,6 +426,7 @@ impl Cue {
                 secondary,
                 follow_up,
                 elite,
+                altitude,
             } => {
                 let gun = Gun {
                     mode,
@@ -397,6 +438,7 @@ impl Cue {
                     .muzzles
                     .point(kind, facing, gun, follow_up, tilt)
                     .map_or((0., 0.), |(_, p)| p);
+                offset.1 += super::altitude_offset_y(altitude);
                 (
                     muzzle_flash(session, bank, kind, facing, gun)?,
                     None,
@@ -410,13 +452,17 @@ impl Cue {
                 target,
                 weapon,
                 damage,
-            } => (
-                bank.impact_effect(weapon, damage)?,
-                None,
-                (target != 0)
-                    .then(|| host(target).map(|s| s.foundation))
-                    .flatten(),
-            ),
+                altitude,
+            } => {
+                offset.1 += super::altitude_offset_y(altitude);
+                (
+                    bank.impact_effect(weapon, damage)?,
+                    None,
+                    (target != 0)
+                        .then(|| host(target).map(|s| s.foundation))
+                        .flatten(),
+                )
+            }
         };
         bank.effect_alive(&name, sim.tick().checked_sub(self.born)?)
             .then_some(Effect {
@@ -475,8 +521,14 @@ impl History {
         {
             self.cues.pop_front();
         }
+        let mut air_crashes = std::collections::BTreeMap::new();
         for event in &sim.events()[first_event..] {
-            self.observe(sight, previous, kinds, blast_kinds, event);
+            if let Event::AirCrashed { id, kind, x, y } = *event {
+                air_crashes.insert(id, (kind, x, y));
+            }
+        }
+        for event in &sim.events()[first_event..] {
+            self.observe(sight, previous, kinds, blast_kinds, &air_crashes, event);
         }
     }
 
@@ -486,9 +538,10 @@ impl History {
         previous: (&UnitAnimations, &super::Particles),
         kinds: usize,
         blast_kinds: &[bool],
+        air_crashes: &std::collections::BTreeMap<u32, (u16, Fix, Fix)>,
         event: &Event,
     ) {
-        let Some(cue) = Cue::observe(sight, previous, &self.previous, event) else {
+        let Some(cue) = Cue::observe(sight, previous, &self.previous, air_crashes, event) else {
             return;
         };
         // A building without an explosion list only needs its old footprint
@@ -539,11 +592,17 @@ impl History {
         let cues: Vec<_> = self.recent(sim.tick()).collect();
         let shells = self.shells.save(sim);
         let aims = self.aims.save();
-        if !shells.is_empty() || !aims.is_empty() || !self.aims.arcs.is_empty() {
+        let aim_altitudes = self.aims.save_altitudes();
+        if !shells.is_empty()
+            || !aims.is_empty()
+            || !aim_altitudes.is_empty()
+            || !self.aims.arcs.is_empty()
+        {
             return serde_json::to_vec(&WithFlights {
                 cues,
                 shells,
                 aims,
+                aim_altitudes,
                 legs: self.aims.legs.clone(),
                 arcs: self.aims.arcs.clone(),
             })
@@ -575,6 +634,7 @@ impl History {
                     shells::Shells::restore(sim, kinds, saved.shells)?
                 };
             let mut aims = aims::Aims::restore(sight, saved.aims, saved.legs)?;
+            aims.restore_altitudes(saved.aim_altitudes)?;
             aims.restore_arcs(sight, saved.arcs)?;
             (saved.cues, shells, aims)
         } else {
@@ -684,6 +744,7 @@ impl History {
                     secondary,
                     follow_up,
                     elite,
+                    altitude,
                     ..
                 } = cue.source
                 else {
@@ -705,7 +766,7 @@ impl History {
                 };
                 launch
                     .matches(muzzles, trail.source)
-                    .then(|| launch.at(grid, trail.from))
+                    .then(|| launch.at_altitude(grid, trail.from, altitude))
             });
         let launch = matches.next()?;
         matches.next().is_none().then_some(launch)

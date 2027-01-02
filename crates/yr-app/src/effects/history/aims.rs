@@ -24,6 +24,7 @@ struct Incoming {
 #[derive(Default)]
 pub(super) struct Aims {
     targets: Vec<Record>,
+    altitudes: BTreeMap<u32, i32>,
     // Index in the ordered projectile list and start of its last visible leg.
     pub(super) legs: Vec<Record>,
     pub(super) arcs: Vec<ArcRecord>,
@@ -33,6 +34,7 @@ pub(super) struct Aims {
 #[derive(Clone, Copy)]
 pub(crate) struct Course {
     pub endpoint: Point,
+    pub end_altitude: i32,
     pub observed_step: Option<Point>,
     pub previous_arc: Option<(Point, u8)>,
 }
@@ -56,6 +58,7 @@ impl Session {
         if let Some(endpoint) = shot.ground_target() {
             return sight.point(endpoint.0, endpoint.1).then_some(Course {
                 endpoint,
+                end_altitude: 0,
                 observed_step: None,
                 previous_arc: None,
             });
@@ -67,8 +70,9 @@ impl Session {
                 p.origin == shot.origin && p.target_id() == id && (p.x, p.y) == (shot.x, shot.y)
             })
         };
-        let visible = sight.target_position(id);
-        let endpoint = visible.or_else(|| aims.position(id))?;
+        let visible = sight.projectile_target(id);
+        let (endpoint, end_altitude) =
+            visible.or_else(|| Some((aims.position(id)?, aims.altitude(id))))?;
         let observed_step = aims.legs.iter().find_map(|&(i, from)| {
             (visible.is_none() && matches(i) && sight.point(from.0, from.1))
                 .then(|| (shot.x - from.0, shot.y - from.1))
@@ -79,6 +83,7 @@ impl Session {
             .find_map(|&(i, aim, age)| matches(i).then_some((aim, age)));
         Some(Course {
             endpoint,
+            end_altitude,
             observed_step,
             previous_arc,
         })
@@ -89,6 +94,10 @@ impl Aims {
     fn position(&self, id: u32) -> Option<Point> {
         let i = self.targets.binary_search_by_key(&id, |v| v.0).ok()?;
         Some(self.targets[i].1)
+    }
+
+    fn altitude(&self, id: u32) -> i32 {
+        self.altitudes.get(&id).copied().unwrap_or(0)
     }
 
     // Capture before commands move the target or remove a spotter. Sort by
@@ -103,10 +112,25 @@ impl Aims {
                 continue;
             }
             let id = p.target_id();
-            let target = sight.target_position(id);
-            if let Some(point) = target.filter(|_| self.targets.len() < MAX_AIMS) {
+            let target = sight.projectile_target(id);
+            if let Some((point, alt)) = target {
+                let extra = usize::from(alt > 0);
+                let fits = self.targets.len() + self.altitudes.len() + 1 + extra <= MAX_AIMS;
                 if let Err(i) = self.targets.binary_search_by_key(&id, |v| v.0) {
-                    self.targets.insert(i, (id, point));
+                    if fits {
+                        self.targets.insert(i, (id, point));
+                        if alt > 0 {
+                            self.altitudes.insert(id, alt);
+                        }
+                    }
+                } else if alt > 0 {
+                    if self.altitudes.contains_key(&id)
+                        || self.targets.len() + self.altitudes.len() < MAX_AIMS
+                    {
+                        self.altitudes.insert(id, alt);
+                    }
+                } else {
+                    self.altitudes.remove(&id);
                 }
             }
             // Indices can change as other shots land. Follow only a missile
@@ -141,13 +165,15 @@ impl Aims {
     // last known position only while a shot is in view.
     fn retain_hidden(&mut self, sight: Sight<'_>) {
         self.targets.retain(|&(id, _)| {
-            sight.target_position(id).is_none()
+            sight.projectile_target(id).is_none()
                 && sight
                     .sim
                     .projectiles()
                     .iter()
                     .any(|p| p.target_id() == id && visible(sight, p))
         });
+        self.altitudes
+            .retain(|&id, _| self.targets.binary_search_by_key(&id, |v| v.0).is_ok());
     }
 
     // Only an unambiguous, observed step can contradict a remembered aim.
@@ -211,7 +237,10 @@ impl Aims {
                 continue;
             };
             if candidates.next().is_none()
-                && (old.age > 0 || sight.target_position(id).is_some_and(|aim| aim != old.aim))
+                && (old.age > 0
+                    || sight
+                        .projectile_target(id)
+                        .is_some_and(|(aim, _)| aim != old.aim))
             {
                 self.arcs.push((i as u32, old.aim, old.age));
             }
@@ -242,7 +271,7 @@ impl Aims {
             previous = Some(i);
             if visible(sight, p)
                 && (self.position(p.target_id()).is_some()
-                    || sight.target_position(p.target_id()).is_some())
+                    || sight.projectile_target(p.target_id()).is_some())
             {
                 self.arcs.push((i, aim, age));
             }
@@ -252,6 +281,32 @@ impl Aims {
 
     pub(super) fn save(&self) -> Vec<Record> {
         self.targets.clone()
+    }
+
+    pub(super) fn save_altitudes(&self) -> Vec<(u32, i32)> {
+        self.altitudes
+            .iter()
+            .filter(|&(_, &alt)| alt > 0)
+            .map(|(&id, &alt)| (id, alt))
+            .collect()
+    }
+
+    pub(super) fn restore_altitudes(&mut self, saved: Vec<(u32, i32)>) -> Result<(), String> {
+        if self.targets.len() + saved.len() > MAX_AIMS {
+            return Err(INVALID.into());
+        }
+        let mut last = 0;
+        for (id, alt) in saved {
+            if id <= last
+                || !(1..=super::MAX_ALTITUDE).contains(&alt)
+                || self.targets.binary_search_by_key(&id, |v| v.0).is_err()
+            {
+                return Err(INVALID.into());
+            }
+            last = id;
+            self.altitudes.insert(id, alt);
+        }
+        Ok(())
     }
 
     pub(super) fn restore(
@@ -295,7 +350,7 @@ impl Aims {
             previous = Some(i);
             if visible(sight, p)
                 && sight.point(from.0, from.1)
-                && sight.target_position(p.target_id()).is_none()
+                && sight.projectile_target(p.target_id()).is_none()
             {
                 out.legs.push((i, from));
             }

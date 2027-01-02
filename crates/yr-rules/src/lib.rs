@@ -75,6 +75,8 @@ pub struct ArtInfo {
     pub anim_delayed_fire: bool,
     /// `DelayedFireDelay=`: ticks a delayed-fire building waits before shooting.
     pub delayed_fire_delay: Option<i64>,
+    /// `DockingOffsetN=x,y,z` lepton offsets from the structure centre, indexed by `N` (0..64).
+    pub docking_offsets: BTreeMap<u8, (i32, i32, i32)>,
     /// `ToOverlay=`: overlay ID placed on the map when a wall building finishes.
     pub to_overlay: Option<String>,
     /// `DamageLevels=`: number of visual damage stages in a wall SHP sheet.
@@ -347,6 +349,32 @@ pub struct TechnoType {
     pub anti_air_value: Option<i64>,
     /// Counts as an aircraft when a computer weighs a force.
     pub considered_aircraft: Option<bool>,
+    /// Building `Helipad=`: aircraft can take off, land and reload here.
+    pub helipad: Option<bool>,
+    /// Building `UnitReload=`: reloads docked units that require manual reload.
+    pub unit_reload: Option<bool>,
+    /// Building `NumberOfDocks=`: docking slots on this structure.
+    pub number_of_docks: Option<i64>,
+    /// `Dock=`: building IDs this type may dock with.
+    pub dock: Vec<String>,
+    /// `Ammo=`: rounds carried between reloads (`-1` or absent means unlimited).
+    pub ammo: Option<i64>,
+    /// `InitialAmmo=`: starting rounds when produced (`-1` or absent means full).
+    pub initial_ammo: Option<i64>,
+    /// `ManualReload=`: reloads only while docked on a `UnitReload=yes` building.
+    pub manual_reload: Option<bool>,
+    /// `AirportBound=`: must land on a matching `Dock=` structure and crashes if none remain.
+    pub airport_bound: Option<bool>,
+    /// `Fighter=`: strafes over targets and crashes in a curve.
+    pub fighter: Option<bool>,
+    /// `Landable=`: allowed to land on pads or ground.
+    pub landable: Option<bool>,
+    /// `PreventAttackMove=`: refuses attack-move orders.
+    pub prevent_attack_move: Option<bool>,
+    /// `FlightLevel=`: per-type cruising altitude in leptons above ground.
+    pub flight_level: Option<i64>,
+    /// `PipScale=`: status pip category (`Ammo`, `Passengers`, `Tiberium`, etc.).
+    pub pip_scale: Option<String>,
     /// Building `SuperWeapon=`: the superweapon this structure grants.
     pub super_weapon: Option<String>,
     /// `Image=`, defaulting to the ID.
@@ -824,6 +852,14 @@ pub struct Globals {
     pub repair_rate: Option<Decimal>,
     /// Delay in game minutes between passenger exits, from `[Unload] Rate`.
     pub unload_rate: Option<Decimal>,
+    /// `[General] FlightLevel`: default cruising altitude for aircraft in leptons.
+    pub flight_level: Option<i64>,
+    /// `[General] ReloadRate`: game minutes per ammo round on a reloading pad.
+    pub reload_rate: Option<Decimal>,
+    /// `[General] PadAircraft`: aircraft types that dock at helipads.
+    pub pad_aircraft: Vec<String>,
+    /// `[General] SeparateAircraft`: whether helipads omit a free bundled aircraft.
+    pub separate_aircraft: Option<bool>,
     pub repair_step: Option<i64>,
     pub self_heal_infantry_frames: Option<i64>,
     pub self_heal_infantry_amount: Option<i64>,
@@ -1437,6 +1473,7 @@ fn load_techno(
         remapable: a.get_bool("Remapable"),
         anim_delayed_fire: a.get_bool("IsAnimDelayedFire").unwrap_or(false),
         delayed_fire_delay: a.get_i64("DelayedFireDelay"),
+        docking_offsets: load_docking_offsets(a),
         to_overlay: reference(Some(a), "ToOverlay"),
         damage_levels: int(Some(a), "DamageLevels"),
     });
@@ -1620,6 +1657,19 @@ fn load_techno(
         anti_armor_value: int(sec, "AntiArmorValue"),
         anti_air_value: int(sec, "AntiAirValue"),
         considered_aircraft: sec.and_then(|s| s.get_bool("ConsideredAircraft")),
+        helipad: sec.and_then(|s| s.get_bool("Helipad")),
+        unit_reload: sec.and_then(|s| s.get_bool("UnitReload")),
+        number_of_docks: int(sec, "NumberOfDocks"),
+        dock: list(sec, "Dock"),
+        ammo: int(sec, "Ammo"),
+        initial_ammo: int(sec, "InitialAmmo"),
+        manual_reload: sec.and_then(|s| s.get_bool("ManualReload")),
+        airport_bound: sec.and_then(|s| s.get_bool("AirportBound")),
+        fighter: sec.and_then(|s| s.get_bool("Fighter")),
+        landable: sec.and_then(|s| s.get_bool("Landable")),
+        prevent_attack_move: sec.and_then(|s| s.get_bool("PreventAttackMove")),
+        flight_level: int(sec, "FlightLevel"),
+        pip_scale: reference(sec, "PipScale"),
         super_weapon: reference(sec, "SuperWeapon"),
         image,
         art: art_info,
@@ -1665,6 +1715,29 @@ fn building_turret(
         y: coord("TurretAnimY", 512)?,
         z_adjust: coord("TurretAnimZAdjust", 4096)?,
     })
+}
+
+fn load_docking_offsets(sec: &IniSection) -> BTreeMap<u8, (i32, i32, i32)> {
+    const MAX_DOCKS: u8 = 64;
+    const MAX_OFFSET: i32 = 32_768;
+    let mut offsets = BTreeMap::new();
+    for slot in 0..MAX_DOCKS {
+        let Some(raw) = sec.get(&format!("DockingOffset{slot}")) else {
+            continue;
+        };
+        let mut parts = raw.split(',').map(str::trim);
+        let mut coord = || {
+            parts
+                .next()?
+                .parse::<i32>()
+                .ok()
+                .filter(|v| v.checked_abs().is_some_and(|a| a <= MAX_OFFSET))
+        };
+        if let (Some(x), Some(y), Some(z), None) = (coord(), coord(), coord(), parts.next()) {
+            offsets.insert(slot, (x, y, z));
+        }
+    }
+    offsets
 }
 
 fn load_weapon(rules: &IniFile, id: &str) -> WeaponType {
@@ -1908,6 +1981,10 @@ fn load_globals(rules: &IniFile) -> Globals {
         repair_percent: dec(g, "RepairPercent"),
         repair_rate: dec(g, "RepairRate"),
         unload_rate: dec(rules.section("Unload"), "Rate"),
+        flight_level: int(g, "FlightLevel"),
+        reload_rate: dec(g, "ReloadRate"),
+        pad_aircraft: list(g, "PadAircraft"),
+        separate_aircraft: boolean(g, "SeparateAircraft"),
         repair_step: int(g, "RepairStep"),
         self_heal_infantry_frames: int(g, "SelfHealInfantryFrames"),
         self_heal_infantry_amount: int(g, "SelfHealInfantryAmount"),
@@ -3127,6 +3204,68 @@ BuildLimit=99999999999999999999999999
         assert_eq!(mtnk.underwater, None);
         assert_eq!(mtnk.naval_targeting, None);
         assert_eq!(mtnk.land_targeting, None);
+    }
+
+    #[test]
+    fn reads_aircraft_helipad_and_docking_offset_rules() {
+        let rules = Rules::load(
+            &IniFile::parse(
+                "[General]\nFlightLevel=1500\nReloadRate=.3\nPadAircraft=ORCA,BEAG\nSeparateAircraft=yes\n\
+                 [BuildingTypes]\n0=GAAIRC\n1=HOSTILE\n\
+                 [AircraftTypes]\n0=ORCA\n1=CUSTOM\n\
+                 [GAAIRC]\nFactory=AircraftType\nHelipad=yes\nUnitReload=yes\nNumberOfDocks=4\n\
+                 [HOSTILE]\nHelipad=yes\nNumberOfDocks=-5\n\
+                 [ORCA]\nImage=FALC\nDock=GAAIRC,AMRADR\nAmmo=1\nAirportBound=yes\nFighter=yes\n\
+                 Landable=yes\nPreventAttackMove=yes\nPipScale=Ammo\n\
+                 [CUSTOM]\nAmmo=3\nInitialAmmo=1\nManualReload=no\nFlightLevel=900\n",
+            ),
+            &IniFile::parse(
+                "[GAAIRC]\nFoundation=3x2\nDockingOffset0=0,-128,0\nDockingOffset1=0,128,0\n\
+                 DockingOffset2=256,-128,0\nDockingOffset3=256,128,0\n\
+                 [HOSTILE]\nFoundation=2x2\nDockingOffset0=bad,1,2\nDockingOffset1=100,200\n\
+                 DockingOffset2=999999999999,0,0\nDockingOffset64=1,2,3\n",
+            ),
+        );
+        assert_eq!(rules.globals.flight_level, Some(1500));
+        assert_eq!(
+            rules.globals.reload_rate,
+            Some(Decimal::parse(".3").unwrap())
+        );
+        assert_eq!(rules.globals.pad_aircraft, ["ORCA", "BEAG"]);
+        assert_eq!(rules.globals.separate_aircraft, Some(true));
+
+        let pad = rules.techno("GAAIRC").unwrap();
+        assert_eq!(pad.helipad, Some(true));
+        assert_eq!(pad.unit_reload, Some(true));
+        assert_eq!(pad.number_of_docks, Some(4));
+        let docks = &pad.art.as_ref().unwrap().docking_offsets;
+        assert_eq!(docks.len(), 4);
+        assert_eq!(docks.get(&0), Some(&(0, -128, 0)));
+        assert_eq!(docks.get(&1), Some(&(0, 128, 0)));
+        assert_eq!(docks.get(&2), Some(&(256, -128, 0)));
+        assert_eq!(docks.get(&3), Some(&(256, 128, 0)));
+
+        let hostile = rules.techno("HOSTILE").unwrap();
+        assert_eq!(hostile.number_of_docks, Some(-5));
+        assert!(hostile.art.as_ref().unwrap().docking_offsets.is_empty());
+
+        let orca = rules.techno("ORCA").unwrap();
+        assert_eq!(orca.dock, ["GAAIRC", "AMRADR"]);
+        assert_eq!(orca.ammo, Some(1));
+        assert_eq!(orca.initial_ammo, None);
+        assert_eq!(orca.manual_reload, None);
+        assert_eq!(orca.airport_bound, Some(true));
+        assert_eq!(orca.fighter, Some(true));
+        assert_eq!(orca.landable, Some(true));
+        assert_eq!(orca.prevent_attack_move, Some(true));
+        assert_eq!(orca.flight_level, None);
+        assert_eq!(orca.pip_scale.as_deref(), Some("Ammo"));
+
+        let custom = rules.techno("CUSTOM").unwrap();
+        assert_eq!(custom.ammo, Some(3));
+        assert_eq!(custom.initial_ammo, Some(1));
+        assert_eq!(custom.manual_reload, Some(false));
+        assert_eq!(custom.flight_level, Some(900));
     }
 
     #[test]

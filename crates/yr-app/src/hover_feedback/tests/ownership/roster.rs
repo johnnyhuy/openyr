@@ -1,5 +1,6 @@
 //! Build, drive and use each vehicle that a new match adds (#1814).
 use super::*;
+mod air;
 mod bombers;
 mod charges;
 mod infantry;
@@ -552,9 +553,14 @@ fn retail_vehicle_tab_draws_every_slot_and_its_prerequisites() {
             Side::Soviet => &["DRON"],
             _ => &[],
         };
+        let plane: &[&str] = match country {
+            Country::Korea => &["BEAG"],
+            _ if country.side() == Side::Allied => &["ORCA"],
+            _ => &[],
+        };
         assert_eq!(
             listed[4..],
-            [&added, minds, &ships, drone].concat(),
+            [&added, minds, &ships, drone, plane].concat(),
             "{country:?}"
         );
     }

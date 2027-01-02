@@ -11,7 +11,7 @@ use crate::{
     hash::Hasher,
     save::{require, SaveError},
     targets::Profile as TargetProfile,
-    terrain::{Ground, Loco},
+    terrain::Ground,
     Building, Fix, Sim, Unit, WeaponSpec,
 };
 use serde::{Deserialize, Serialize};
@@ -334,7 +334,7 @@ impl Sim {
     }
 
     pub(crate) fn target_class_unit(&self, u: &Unit) -> TargetClass {
-        if u.loco == Loco::Fly {
+        if u.is_airborne() {
             return TargetClass::only(true);
         }
         self.target_class(u.kind, (u.x, u.y))

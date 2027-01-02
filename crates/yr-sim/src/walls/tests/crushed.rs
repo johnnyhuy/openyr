@@ -331,6 +331,19 @@ fn a_save_cannot_mix_up_fences_and_walls() {
 }
 
 #[test]
+fn a_match_that_knows_no_walls_saves_the_fences_of_its_map() {
+    let mut sim = Sim::new(5);
+    let mut ground = TerrainGrid::new(0, 0, SIZE.into(), SIZE.into());
+    ground.set_overlay(LINE, 3, Overlay::Fence);
+    sim.set_terrain(ground);
+    let bytes = sim.save_bytes().unwrap();
+    assert_eq!(
+        Sim::from_save_bytes(&bytes).unwrap().save_bytes().unwrap(),
+        bytes
+    );
+}
+
+#[test]
 fn a_wall_that_goes_up_later_stops_a_tank_but_not_a_fortress() {
     for (wall, kind, through) in [
         (SANDBAG, GRIZZLY, true),

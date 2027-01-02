@@ -150,7 +150,10 @@ clock; a loaded match resumes its phase from the saved absolute tick.
 
 The two-tick cadence at 15 ticks/s is a presentation choice, not verified
 retail timing. Wine comparison remains in #6. No interpolation, turret
-aiming, airborne height or deployment-state selection is added here.
+aiming or deployment-state selection is added to HVA playback here. Live
+rendering lifts flying aircraft bodies by `altitude * 15 / 256` pixels at
+scale 1 while keeping their ground shadow at the unlifted ground anchor
+(#1851); static map backgrounds still draw map-placed aircraft on the ground.
 
 The installed `RA2.MIX/LOCAL.MIX/SHAD.HVA` is 360 bytes: two frames and
 three limbs named `CYLINDER18`, `CYLINDER09` and `DUMMY01`. In frame one,

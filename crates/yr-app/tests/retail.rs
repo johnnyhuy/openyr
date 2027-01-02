@@ -917,6 +917,7 @@ fn eb1_sidebar_slots_produce_units() {
             ("GAYARD", 1000),
             ("DEST", 1000),
             ("ADOG", 200),
+            ("ORCA", 1200),
         ]
     );
     for b in &session.buildables {

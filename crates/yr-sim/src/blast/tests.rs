@@ -1,5 +1,6 @@
 use super::*;
 use crate::combat::{PRIMARY, SECONDARY};
+use crate::terrain::Loco;
 use crate::{Command, Event, Role, OWNER_ENEMY};
 use yr_formats::IniFile;
 

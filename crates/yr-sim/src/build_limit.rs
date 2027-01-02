@@ -95,7 +95,18 @@ impl QueuePreview<'_> {
             {
                 self.sold.push(id);
             }
-            Command::Produce { kind, .. } if !self.within_limit(kind) => return false,
+            Command::Produce { factory, kind, .. }
+                if !self.within_limit(kind)
+                    || (factory == crate::Factory::Aircraft
+                        && self.sim.uses_air_rules()
+                        && self.sim.free_aircraft_docks_with_queue(
+                            OWNER_PLAYER,
+                            kind,
+                            &self.queue,
+                        ) == 0) =>
+            {
+                return false;
+            }
             _ => {}
         }
         let before = self.queue.len();
