@@ -109,6 +109,8 @@ impl Sim {
         setup.target_rules = Default::default();
         setup.naval = Default::default();
         setup.fleet = Default::default();
+        setup.diving = Default::default();
+        setup.sonic = Default::default();
         setup.air = Default::default();
         setup.defences = Default::default();
         setup.crushing = Default::default();
@@ -137,6 +139,7 @@ impl Sim {
         setup.stationary_guards = None;
         setup.passing_fire = None;
         for unit in &mut setup.units {
+            unit.dive = None;
             // The same goes for ships that the map itself puts down.
             if unit.loco == crate::terrain::Loco::Ship {
                 unit.loco = crate::terrain::Loco::Track;
@@ -256,12 +259,13 @@ impl Sim {
                 "unsupported simulation save version {version}; expected 1 through {VERSION}"
             )));
         }
-        let sim = decode(&bytes[12..])?;
+        let mut sim = decode(&bytes[12..])?;
         require(
             version.max(VERSION_WITHOUT_EXPLORATION) == sim.snapshot_version(),
             "exploration payload does not match simulation save version",
         )?;
         sim.validate_save()?;
+        sim.look_for_boats();
         Ok(sim)
     }
 
@@ -730,6 +734,8 @@ impl Sim {
         self.target_rules.validate()?;
         self.naval.validate()?;
         self.validate_fleet()?;
+        self.validate_diving()?;
+        self.validate_sonic()?;
         self.validate_air()?;
         // The stage table first, so the defence checks can trust its slots.
         self.validate_gattlings()?;
@@ -874,12 +880,11 @@ pub(crate) fn weapon(w: WeaponSpec) -> Result<(), SaveError> {
             && (0..=crate::combat::MAX_PROJECTILE_SPEED).contains(&w.projectile_speed.raw()),
         "weapon range/speed out of range",
     )?;
-    require(
-        w.verses
-            .iter()
-            .all(|v| (-MAX_VERSE_UNITS..=MAX_VERSE_UNITS).contains(&v.units())),
-        "damage multiplier out of range",
-    )
+    require(verses(&w.verses), "damage multiplier out of range")
+}
+
+pub(crate) fn verses(all: &[yr_rules::Decimal]) -> bool {
+    (all.iter()).all(|v| (-MAX_VERSE_UNITS..=MAX_VERSE_UNITS).contains(&v.units()))
 }
 
 fn unit(u: UnitSpec) -> Result<(), SaveError> {

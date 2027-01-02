@@ -840,6 +840,24 @@ cargo test -p yr-app --lib roster
 cargo test -p yr-app --bin openyr ownership::roster::inside
 ```
 
+## The Dolphin (#1850)
+
+Roster 12 appends the Dolphin after the Battle Fortress of roster 11, so
+every earlier slot keeps its number.
+
+| Type | Countries | Needs | TechLevel | Cost |
+| --- | --- | --- | ---: | ---: |
+| Dolphin `DLPH` | the five Allied countries | `GAYARD`, `GATECH` | 5 | 500 |
+
+The values come from the installed `rulesmd.ini`, read on 2 January 2027. What
+it does is described in
+[diving submarines and the Dolphin](rules.md#diving-submarines-and-the-dolphin-1850).
+
+```sh
+cargo test -p yr-app --lib roster
+cargo test -p yr-app --bin openyr ownership::roster::divers
+```
+
 ## Demonstration sessions
 
 On EB1.MMX with seed 7 and Yuri at start 1, the buildings around the

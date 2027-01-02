@@ -1369,6 +1369,28 @@ hashed under tag `ROCKETAT` and cleared with the table. A kind in it needs a
 launcher and cannot be in `at_cell`. Restart keeps whether the loaded save had
 it.
 
+## Diving submarines and the Dolphin (#1850)
+
+New matches with a cloakable boat store a `diving` table after the naval
+table: `delay` in ticks, `boats` (kind to ticks per dive), `sights`
+(`SensorsSight=` by kind), `sensing` (kinds with `Sensors=yes`) and `quiet`
+(weapons with `DecloakToFire=no`). Each boat gets an optional `dive` with
+`down`, the first tick it is out of sight, and `up`, the first tick it is
+fully up. A `sonic` table holds the `IsSonic=` weapons, the `TypeImmune=`
+kinds and the `waves` in flight. All are left out when unused, so older saves
+keep their bytes, state hash, setup key and behaviour. They are hashed under
+the tags `DIVING01`, `DIVE0001` and `SONIC001` and cleared in
+`setup_fingerprint_bytes`. Which sides have found which boat is not saved. It
+follows from where everyone stands and is rebuilt after loading.
+
+Loading rejects a `delay` above 2^20, a dive of no ticks or over 65025, a
+`sights` radius of 0, a `dive` on a kind that cannot dive or with times no
+match could reach, an `AmbientDamage=` or `Verses=` no rules could give, and a
+wave with a weapon that is not in the table, an age of 20 or more, an id the
+match has not given out, a damage above 2^24 or a position outside the range
+that every saved point has.
+Restart keeps whether the loaded save had boats that dive.
+
 ## Attack dogs and Terror Drones (#1852)
 
 New matches store a `parasites` table after the setup fingerprint. It holds

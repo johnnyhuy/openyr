@@ -859,6 +859,15 @@ impl AudioScene {
         let mut wall_placed = false;
         for event in events {
             match *event {
+                Event::Submerging { id, x, y } | Event::Surfacing { id, x, y } => {
+                    let names = self.bank.rules.value("AudioVisual", "CloakSound");
+                    let names = names.filter(|_| session.sight().point(x, y));
+                    if let Some(names) = names.map(str::to_owned) {
+                        for name in names.split(',').map(str::trim) {
+                            self.spatial_effect(tick, name, impact_pan(id, x, y));
+                        }
+                    }
+                }
                 Event::Impact { target, x, y, .. } | Event::SplitImpact { target, x, y, .. }
                     if session.sim.curtain_ticks(target) > 0 =>
                 {

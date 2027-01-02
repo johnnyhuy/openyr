@@ -1266,9 +1266,10 @@ Johnny on 2026-10-31.
         Aegis fires while it sails, Dreadnought missiles go to the cell of
         their target and heavy ships sink to `SinkingSound`. `DistributedFire`,
         shooting down missiles (#1868), wakes and the sinking picture remain.
-        Yards repair ships in new matches.
-        Diving, sensors, remaining ships, transports, spawners, bridges,
-        naval AI, Rocketeers (`JUMPJET`) and other jumpjets remain
+        Yards repair ships in new matches. Submarines and Roster 12's Dolphin
+        dive out of sight in new matches, sensors find them and the Dolphin's
+        wave hurts what it passes.
+        Remaining ships, transports, spawners, bridges, naval AI, Rocketeers (`JUMPJET`) and other jumpjets remain
         open.
 - [x] Let the Spy Satellite, Gap Generator and Psychic Sensor change what
       each side sees (#1848). SpySat reveals present map cells (unaffected

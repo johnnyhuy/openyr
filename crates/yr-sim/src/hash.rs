@@ -175,6 +175,9 @@ pub(crate) fn unit(h: &mut Hasher, u: &crate::Unit) {
         h.write_u64(u64::from_be_bytes(*b"PASSATCK"));
         h.write_u64(target.into());
     }
+    if let Some(dive) = &u.dive {
+        dive.hash(h);
+    }
     if u.stationary_attack {
         h.write_u64(u64::from_be_bytes(*b"GUARDATK"));
     }
@@ -260,6 +263,8 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     sim.blasts.hash(&mut h);
     sim.target_rules.hash(&mut h);
     sim.naval.hash(&mut h);
+    sim.diving.hash(&mut h);
+    sim.sonic.hash(&mut h);
     sim.air.hash(&mut h);
     sim.defences.hash(&mut h);
     if !sim.garrisons.empty() {

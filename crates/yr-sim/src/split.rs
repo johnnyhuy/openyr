@@ -336,8 +336,14 @@ impl Sim {
         let mut out: Vec<Candidate> = Vec::new();
         for u in &self.units {
             // Ground layer only: airborne aircraft stay out, docked planes are on ground.
-            // A Tank Bunker takes the fragments for the vehicle inside.
-            if u.hp <= 0 || u.is_airborne() || u.owner == house || self.is_bunkered(u.id) {
+            // A Tank Bunker takes the fragments for the vehicle inside, and
+            // none goes after what is under water.
+            if u.hp <= 0
+                || u.is_airborne()
+                || u.owner == house
+                || self.is_down(u)
+                || self.is_bunkered(u.id)
+            {
                 continue;
             }
             let pos = (u.x, u.y);

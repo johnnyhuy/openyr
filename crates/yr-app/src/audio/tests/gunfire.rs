@@ -18,12 +18,13 @@ fn gun_bank() -> SoundBank {
     let fs = AssetFs::from_files(vec![
         (
             "RULESMD.INI".into(),
-            b"[Shooter]\nPrimary=GunA\nSecondary=GunB\nVoiceMove=Reply\n[GunA]\nReport=ShotA\n[GunB]\nReport=ShotB"
+            b"[AudioVisual]\nCloakSound=Bubble\n[Shooter]\nPrimary=GunA\nSecondary=GunB\nVoiceMove=Reply\n[GunA]\nReport=ShotA\n[GunB]\nReport=ShotB"
                 .to_vec(),
         ),
         (
             "SOUNDMD.INI".into(),
-            b"[ShotA]\nSounds=shot\n[ShotB]\nSounds=shot\n[Reply]\nSounds=voice".to_vec(),
+            b"[ShotA]\nSounds=shot\n[ShotB]\nSounds=shot\n[Reply]\nSounds=voice\n[Bubble]\nSounds=shot"
+                .to_vec(),
         ),
         (
             "EVAMD.INI".into(),
@@ -818,4 +819,82 @@ fn wind_up_plays_special_anim_report_once_with_damaged_variant_sight_and_pan() {
         !cues.contains("PowerUpNormal"),
         "hidden building stays silent: {cues}"
     );
+}
+
+/// What the player hears of `events` in `session`, as the cue log.
+fn heard(session: &Session, events: &[Event]) -> String {
+    let dir = CaptureDir::new();
+    let output = Output::Capture(Recorder::new(&dir.0).unwrap());
+    let mut scene = AudioScene::for_match(gun_bank(), session, output);
+    scene.set_volumes([0, 10, 0]);
+    scene.update_with_pan(session, events, |_, _| field_balance(0.0));
+    peaks(&dir, scene).1
+}
+
+#[test]
+fn a_hidden_submarine_is_not_heard_firing_and_diving_is_heard_in_sight() {
+    use yr_sim::{terrain::Loco, Fix};
+    let rules = yr_rules::Rules::load(
+        &IniFile::parse(
+            "[General]\nCloakDelay=.001\nCloakingStages=1\n[VehicleTypes]\n0=Shooter\n\
+             [Shooter]\nUnderwater=yes\nCloakable=yes\n",
+        ),
+        &IniFile::default(),
+    );
+    let mut session = drive_session("Shooter");
+    let mut sea = yr_sim::TerrainGrid::new(0, 0, 40, 40);
+    for (x, y) in (0..40).flat_map(|y| (0..40).map(move |x| (x, y))) {
+        sea.cell_mut(x, y).unwrap().ground = yr_sim::terrain::Ground::Water;
+    }
+    session.sim.set_terrain(sea);
+    session.sim.configure_diving(&session.kinds, &rules);
+    let enemy = session.sim.next_id_peek();
+    let at = (Fix::from_int(30), Fix::from_int(30));
+    session.sim.step(&[
+        Command::Spawn {
+            kind: 0,
+            x: at.0,
+            y: at.1,
+            loco: Loco::Ship,
+            speed: Fix::ZERO,
+            hp: 100,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: enemy,
+            owner: OWNER_ENEMY,
+        },
+    ]);
+    for _ in 0..5 {
+        session.sim.step(&[]);
+    }
+    session.sim.drain_events();
+    assert!(session.sim.submerged(enemy) && session.sim.submerged(1));
+
+    let shot = |shooter| Event::Fired {
+        follow_up: false,
+        elite: false,
+        secondary: false,
+        shooter,
+        target: 1,
+        mode: None,
+    };
+    assert!(!heard(&session, &[shot(enemy)]).contains("ShotA"));
+    // Its owner keeps hearing it.
+    assert!(heard(&session, &[shot(1)]).contains("ShotA"));
+
+    let (x, y) = at;
+    for turn in [
+        Event::Submerging { id: enemy, x, y },
+        Event::Surfacing { id: enemy, x, y },
+    ] {
+        assert!(heard(&session, std::slice::from_ref(&turn)).contains("Bubble"));
+    }
+    // Not on ground that the player does not see.
+    session.sim.enable_exploration(vec![2; session.kinds.len()]);
+    session.sim.step(&[]);
+    session.sim.drain_events();
+    let turn = Event::Surfacing { id: enemy, x, y };
+    assert!(!heard(&session, &[turn]).contains("Bubble"));
 }

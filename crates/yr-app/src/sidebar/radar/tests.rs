@@ -993,3 +993,148 @@ fn gap_generator_hides_satellite_and_scouted_cells_on_radar_until_unpowered_or_s
     assert_eq!(pixel(&session, (10.5, 8.5)), ENEMY_COLOR);
     assert_eq!(pixel(&session, (11.5, 8.5)), GROUND);
 }
+
+fn sea() -> yr_sim::TerrainGrid {
+    let mut grid = yr_sim::TerrainGrid::new(0, 0, 16, 16);
+    for (x, y) in (0..16).flat_map(|y| (0..16).map(move |x| (x, y))) {
+        grid.cell_mut(x, y).unwrap().ground = yr_sim::terrain::Ground::Water;
+    }
+    grid
+}
+
+#[test]
+fn a_hidden_submarine_is_off_the_radar_and_out_of_reach_of_the_cursor() {
+    use crate::session::save_tests::fresh;
+    use yr_sim::{terrain::Loco, Fix};
+    let rules = yr_rules::Rules::load(
+        &yr_formats::IniFile::parse(
+            "[General]\nCloakDelay=.001\nCloakingStages=1\n[VehicleTypes]\n0=E1\n1=PING\n\
+             [E1]\nUnderwater=yes\nCloakable=yes\n[PING]\nSensorsSight=8\n",
+        ),
+        &Default::default(),
+    );
+    let mut s = fresh("Scout", 100, None);
+    s.kinds.push("PING".into());
+    s.radar = scout_radar([80, 144, 96]);
+    s.sim.set_terrain(sea());
+    s.sim.configure_diving(&s.kinds, &rules);
+    s.sim.step(&[Command::PlaceBuilding {
+        kind: 0,
+        x: 1,
+        y: 1,
+        w: 1,
+        h: 1,
+        hp: 100,
+        armor: 0,
+        power: 100,
+        owner: OWNER_PLAYER,
+        role: Role::Combat,
+    }]);
+    s.radar.reset(&s.sim, &s.kinds);
+    let put = |s: &mut Session, kind, x, owner| {
+        let id = s.sim.next_id_peek();
+        s.sim.step(&[
+            Command::Spawn {
+                kind,
+                x: Fix::from_int(x),
+                y: Fix::from_int(6),
+                loco: Loco::Track,
+                speed: Fix::ONE,
+                hp: 100,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner { id, owner },
+        ]);
+        for _ in 0..5 {
+            s.sim.step(&[]);
+        }
+        id
+    };
+    let pixel = |s: &Session| {
+        let mut frame = vec![0; WIDTH as usize * 200 * 4];
+        sidebar::draw(&mut frame, WIDTH, 200, s, Category::Structures, None);
+        let (x, y) = s
+            .radar
+            .point(s.radar.terrain.fit(WIDTH).unwrap(), (8.5, 6.5));
+        let at = (y as usize * WIDTH as usize + x as usize) * 4;
+        frame[at..at + 4].to_vec()
+    };
+    let ground = pixel(&s);
+    let enemy = put(&mut s, 0, 8, OWNER_ENEMY);
+    assert!(s.sim.submerged(enemy));
+    assert_eq!(pixel(&s), ground);
+    assert!(s.sight().contact(enemy).is_none());
+    assert!(s.sight().projectile_target(enemy).is_none());
+    // The player's own shows all the time.
+    let own = put(&mut s, 0, 3, OWNER_PLAYER);
+    assert!(s.sim.submerged(own) && s.sight().contact(own).is_some());
+    // A sensor finds the other.
+    put(&mut s, 1, 12, OWNER_PLAYER);
+    assert_eq!(pixel(&s), s.radar.object_color(OWNER_ENEMY));
+    assert!(s.sight().contact(enemy).is_some());
+}
+
+#[test]
+fn a_detector_shows_a_boat_farther_off_than_its_side_sees() {
+    use crate::session::save_tests::fresh;
+    use yr_sim::{terrain::Loco, CellKnowledge, Fix};
+    // PING sees 4 cells and detects 8.
+    let rules = yr_rules::Rules::load(
+        &yr_formats::IniFile::parse(
+            "[General]\nCloakDelay=.001\nCloakingStages=1\n[VehicleTypes]\n0=E1\n1=PING\n\
+             [E1]\nUnderwater=yes\nCloakable=yes\n[PING]\nSensorsSight=8\n",
+        ),
+        &Default::default(),
+    );
+    let mut s = fresh("Scout", 100, None);
+    s.kinds.push("PING".into());
+    s.radar = scout_radar([80, 144, 96]);
+    s.sim.set_terrain(sea());
+    s.sim.enable_exploration(vec![0, 4]);
+    s.sim.configure_diving(&s.kinds, &rules);
+    s.radar.reset(&s.sim, &s.kinds);
+    let put = |s: &mut Session, kind, x, owner| {
+        let id = s.sim.next_id_peek();
+        s.sim.step(&[
+            Command::Spawn {
+                kind,
+                x: Fix::from_int(x),
+                y: Fix::from_int(6),
+                loco: Loco::Ship,
+                speed: Fix::ONE,
+                hp: 100,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner { id, owner },
+        ]);
+        id
+    };
+    let boat = put(&mut s, 0, 9, OWNER_ENEMY);
+    let other = put(&mut s, 1, 9, OWNER_ENEMY);
+    let ping = put(&mut s, 1, 3, OWNER_PLAYER);
+    for _ in 0..5 {
+        s.sim.step(&[]);
+    }
+    assert!(s.sim.submerged(boat));
+    let seen = |s: &Session, id| s.sight().contact(id).is_some();
+    let knows = |s: &Session| s.sim.cell_knowledge(OWNER_PLAYER, 9, 6);
+    // Black ground hides everybody.
+    s.explored_terrain_fog = true;
+    assert_ne!(knows(&s), Some(CellKnowledge::Visible));
+    assert_ne!(knows(&s), Some(CellKnowledge::Explored));
+    assert!(!seen(&s, boat) && !seen(&s, other));
+    // Somebody has been there since, so only the detector shows anything.
+    let scout = put(&mut s, 1, 7, OWNER_PLAYER);
+    s.sim.step(&[Command::Remove { id: scout }]);
+    s.sim.step(&[]);
+    assert_eq!(knows(&s), Some(CellKnowledge::Explored));
+    assert!(seen(&s, boat) && !seen(&s, other));
+    s.explored_terrain_fog = false;
+    assert!(seen(&s, boat) && seen(&s, other));
+    s.explored_terrain_fog = true;
+    s.sim.step(&[Command::Remove { id: ping }]);
+    s.sim.step(&[]);
+    assert!(!seen(&s, boat));
+}

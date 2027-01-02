@@ -574,7 +574,10 @@ impl Sim {
         }
         let sw = self.open_topped_slot_for(p, choice, class.air)?;
         let tables = self.tables_for(p);
-        if !class.air && !self.naval_allows_primary(p.kind, target_id) {
+        if !class.air
+            && (!self.naval_allows_primary(p.kind, target_id)
+                || self.hidden_from(host_owner, p.kind, target_id))
+        {
             return None;
         }
         if self.takes_minds(p) {
@@ -687,7 +690,10 @@ impl Sim {
             } else if sw.weapon.damage_against(u.armor) <= 0 {
                 continue;
             }
-            if !air && !self.naval_allows_primary(p.kind, u.id) {
+            if !air
+                && (!self.naval_allows_primary(p.kind, u.id)
+                    || self.hidden_from(host_owner, p.kind, u.id))
+            {
                 continue;
             }
             let visible = self.exploration.is_none()

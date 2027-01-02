@@ -11,8 +11,8 @@ pub const SECOND_COMPUTER: u8 = 3;
 /// three shipyards and the first ship for each side, 6 the Crazy Ivan, 7
 /// the attack dogs and the Terror Drone, 8 the Intruder and the Black
 /// Eagle, 9 the Aegis Cruiser, the Sea Scorpion and the Dreadnought, 10 the
-/// Iraqi Desolator, and 11 the Battle Fortress.
-pub const CURRENT_ROSTER: u8 = 11;
+/// Iraqi Desolator, 11 the Battle Fortress, and 12 the Dolphin.
+pub const CURRENT_ROSTER: u8 = 12;
 
 /// Vehicles that roster 1 adds, in slot order (#1814). The rules decide
 /// which countries can build each one, and what it needs.
@@ -50,6 +50,9 @@ pub const ROSTER_RADIATION: [&str; 1] = ["DESO"];
 
 /// Vehicles that roster 11 adds, in slot order (#1856).
 pub const ROSTER_FORTRESS: [&str; 1] = ["BFRT"];
+
+/// What roster 12 adds (#1850). The rules let only the Allies build it.
+pub const ROSTER_DIVERS: [&str; 1] = ["DLPH"];
 
 /// Count each occupied waypoint cell once, regardless of its authored numbers.
 pub(crate) fn has_three_distinct_starts(starts: [Option<(u16, u16)>; 8]) -> bool {
@@ -488,7 +491,7 @@ mod tests {
 
     #[test]
     fn a_missing_roster_is_the_first_list_and_stays_missing() {
-        assert_eq!(CURRENT_ROSTER, 11);
+        assert_eq!(CURRENT_ROSTER, 12);
         assert_eq!(MatchConfig::default().roster, CURRENT_ROSTER);
         assert_eq!(MatchConfig::free_for_all().roster, CURRENT_ROSTER);
         assert_eq!(MatchConfig::implicit().roster, 0);

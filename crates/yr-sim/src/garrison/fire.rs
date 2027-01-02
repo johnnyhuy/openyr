@@ -300,6 +300,7 @@ impl Sim {
         let candidate = |id, side, x: Fix, y: Fix, armor, air| {
             if side == owner
                 || side == OWNER_NEUTRAL
+                || self.hidden_from(owner, b.kind, id)
                 || order.is_some_and(|t| t != id)
                 || (!zero && w.damage_against(armor) <= 0)
             {
@@ -368,7 +369,8 @@ impl Sim {
             let Some((w, minimum)) = weapons[usize::from(u.is_airborne())] else {
                 return false;
             };
-            if u.owner == owner || u.owner == OWNER_NEUTRAL {
+            if u.owner == owner || u.owner == OWNER_NEUTRAL || self.hidden_from(owner, b.kind, u.id)
+            {
                 return false;
             }
             let visible = self.exploration.is_none()

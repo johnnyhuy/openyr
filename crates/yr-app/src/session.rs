@@ -15,8 +15,8 @@ mod opening;
 mod roster_tests;
 
 use crate::match_config::{
-    Country, MatchConfig, Side, COLOR_NAMES, ROSTER_AIRCRAFT, ROSTER_BOMBERS, ROSTER_FLEET,
-    ROSTER_FORTRESS, ROSTER_INFANTRY, ROSTER_MINDS, ROSTER_NAVAL, ROSTER_PARASITES,
+    Country, MatchConfig, Side, COLOR_NAMES, ROSTER_AIRCRAFT, ROSTER_BOMBERS, ROSTER_DIVERS,
+    ROSTER_FLEET, ROSTER_FORTRESS, ROSTER_INFANTRY, ROSTER_MINDS, ROSTER_NAVAL, ROSTER_PARASITES,
     ROSTER_RADIATION, ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES, SECOND_COMPUTER,
 };
 use std::collections::{HashMap, HashSet};
@@ -936,6 +936,7 @@ pub struct SetupMode {
     depot_repairs: bool,
     naval: bool,
     fleet: bool,
+    diving: bool,
     rocket_aim: bool,
     parasites: bool,
     air: bool,
@@ -990,6 +991,7 @@ impl From<MatchRules> for SetupMode {
             depot_repairs: true,
             naval: true,
             fleet: true,
+            diving: true,
             rocket_aim: true,
             parasites: true,
             air: true,
@@ -1109,6 +1111,7 @@ pub(crate) fn load_with_setup(
         depot_repairs: mode.depot_repairs,
         naval: mode.naval,
         fleet: mode.fleet,
+        diving: mode.diving,
         rocket_aim: mode.rocket_aim,
         parasites: mode.parasites,
         air: mode.air,
@@ -1345,6 +1348,7 @@ pub fn setup(
             depot_repairs: true,
             naval: true,
             fleet: true,
+            diving: true,
             rocket_aim: true,
             parasites: true,
             air: true,
@@ -1480,6 +1484,7 @@ struct MatchSetup<'a> {
     depot_repairs: bool,
     naval: bool,
     fleet: bool,
+    diving: bool,
     rocket_aim: bool,
     parasites: bool,
     air: bool,
@@ -1546,6 +1551,7 @@ fn setup_profile(
         depot_repairs,
         naval,
         fleet,
+        diving,
         rocket_aim,
         parasites,
         air,
@@ -2143,6 +2149,10 @@ fn setup_profile(
         // their target.
         if fleet {
             sim.configure_fleet(&kinds, rules);
+        }
+        // Older matches keep every submarine in sight. After the naval rules.
+        if diving {
+            sim.configure_diving(&kinds, rules);
         }
         // Older matches had the rocket of a V3 follow its target.
         if rocket_aim {
@@ -3066,6 +3076,14 @@ fn catalog_buildables(
             let eligible = !in_pack(t) && open_vehicle(t);
             (t.id.as_str(), Factory::Vehicle, eligible)
         });
+    let added_divers = ROSTER_DIVERS
+        .iter()
+        .filter(|_| roster >= 12)
+        .filter_map(|id| rules.techno(id))
+        .map(|t| {
+            let eligible = t.naval == Some(true) && !in_pack(t) && open_vehicle(t) && yard_open(t);
+            (t.id.as_str(), Factory::Naval, eligible)
+        });
     let specialists = rules
         .infantry
         .iter()
@@ -3094,6 +3112,7 @@ fn catalog_buildables(
         .chain(added_fleet)
         .chain(added_radiation)
         .chain(added_fortress)
+        .chain(added_divers)
         .enumerate()
     {
         check_batch(index)?;
@@ -3456,6 +3475,7 @@ impl Session {
                 depot_repairs: self.sim.repairs_units(),
                 naval: self.sim.uses_naval_rules(),
                 fleet: self.sim.uses_fleet_rules(),
+                diving: self.sim.uses_diving(),
                 rocket_aim: self.sim.aims_rockets_at_cells(),
                 parasites: self.sim.has_parasites(),
                 air: self.sim.uses_air_rules(),
@@ -5485,6 +5505,31 @@ pub(crate) mod save_tests {
             crate::snapshot::restore(&mut restored, &saved).unwrap();
             assert_eq!(restored.sim.uses_naval_rules(), current);
             assert_eq!(restored.restart_mode().naval, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn restarting_keeps_whether_submarines_dive() {
+        assert!(SetupMode::from(MatchRules::Current).diving);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[VehicleTypes]\n0=Sub\n[Sub]\nUnderwater=yes\nCloakable=yes\n",
+            ),
+            &Default::default(),
+        );
+        let mut session = fresh("Sub", 600, None);
+        session.sim.set_field_timing(vec![2]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session.sim.configure_diving(&["Sub".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("Sub", 600, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.uses_diving(), current);
+            assert_eq!(restored.restart_mode().diving, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }

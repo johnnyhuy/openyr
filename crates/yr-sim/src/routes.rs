@@ -33,9 +33,10 @@ impl Sim {
 impl Routes<'_> {
     pub(crate) fn knows(&self, u: &Unit) -> bool {
         u.owner == OWNER_PLAYER
-            || self
-                .sight
-                .is_none_or(|s| s.cell(self.sim, u.x.to_int_floor(), u.y.to_int_floor()))
+            || (!self.sim.conceals(OWNER_PLAYER, u)
+                && self
+                    .sight
+                    .is_none_or(|s| s.cell(self.sim, u.x.to_int_floor(), u.y.to_int_floor())))
     }
 
     pub(crate) fn grid<'a>(&'a self, terrain: &'a TerrainGrid) -> path::Grid<'a> {

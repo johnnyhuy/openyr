@@ -3114,8 +3114,9 @@ these rules:
   `AEGIS`). `2` fires the second weapon at them, and only on an order
   (`BSUB`, whose missiles need 8 cells of distance).
 - `NavalTargeting=0` forbids targets under water and `1` wants the second
-  weapon for them. Nothing dives yet, so a submarine is always on the
-  surface, where every weapon may hit it. `1` then falls back to the first
+  weapon for them. A boat on the surface may be hit by every weapon, and one
+  that has [gone down](#diving-submarines-and-the-dolphin-1850) not by
+  `NavalTargeting=0`. `1` then falls back to the first
   weapon when there is no second one that works, which is the case for `DEST`
   until its aircraft fly. `2` allows nothing but submarines. `3` fires the
   second weapon at `Organic=yes` and `Unnatural=yes` targets. `4` fires the
@@ -3129,8 +3130,7 @@ these rules:
   direct-fire naval secondaries in this slice. Missile secondaries stay in
   `Launchers`.
 
-Ship turn and travel timing, diving and sensor detection, Giant Squid grabs,
-hover transports, Carrier and Destroyer aircraft spawners, bridges and naval AI
+Ship turn and travel timing, Giant Squid grabs, hover transports, Carrier and Destroyer aircraft spawners, bridges and naval AI
 remain later slices and have not been compared with the original game.
 [Shipyard repairs](#service-depots-and-shipyard-repairs-1885-1881) have their
 own section.
@@ -3268,6 +3268,131 @@ There is no guard order yet. The Dreadnought's `CanPassiveAquire=no` means it
 fires only when told what to fire at, also on an attack move. Fire timing,
 the spread of a volley, sinking and the choice of sounds have not been
 compared with the original game.
+
+## Diving submarines and the Dolphin (#1850)
+
+New matches give every vehicle with `Underwater=yes` and `Cloakable=yes` a
+dive. In the installed rules those are `SUB`, `BSUB`, `DLPH` and `SQD`, the
+Giant Squid, which no side can build here yet. Older matches and saves keep
+every boat in sight.
+
+### Going down and coming up
+
+`CloakingStages=` times the boat's `CloakingSpeed=` is the number of ticks a
+boat takes to go down, and to come up again.
+[CloakingStages](https://modenc.renegadeprojects.com/CloakingStages) counts
+the steps and
+[CloakingSpeed](https://modenc.renegadeprojects.com/CloakingSpeed) gives the
+frames each one lasts. ModEnc says that -1 stages turn cloaking off. OpenYR
+reads 0 the same way, and takes speeds above the 10 that ModEnc ends at.
+[CloakDelay](https://modenc.renegadeprojects.com/CloakDelay) is the time in
+minutes, 900 ticks each, that a boat stays up after it surfaces. A boat is out
+of sight only when it is fully down, so it shows while it goes down and comes
+up.
+
+A boat goes down again `CloakDelay=` and one dive after it was last brought
+up. Two things bring it up:
+
+- Damage, from any source. Blasts and force-fire on the water above it reach
+  it.
+- A weapon of its own that does not have `DecloakToFire=no`. The boat comes up
+  fully before it fires
+  ([DecloakToFire](https://modenc.renegadeprojects.com/DecloakToFire)
+  defaults to yes). The torpedoes and the sonic wave are `DecloakToFire=no`
+  and leave the boat down. The Boomer's cruise missiles are not.
+
+Standing still and ordinary sight, however close, change nothing. A boat that
+has just arrived is up and goes down after the delay and one dive. One that is
+not on water stays up.
+[Underwater](https://modenc.renegadeprojects.com/Underwater) says so and calls
+that effect untested.
+
+The [Typhoon](https://cnc.fandom.com/wiki/Typhoon_attack_submarine) page and
+the [GameFAQs
+guide](https://gamefaqs.gamespot.com/pc/476890-command-and-conquer-red-alert-2-yuris-revenge/faqs/14539)
+say that a Typhoon attacks without surfacing and shows when it is under
+attack, which this follows. The same page says that a naval unit coming "too
+close" surfaces it. The only closeness rule with a source is the sensor rule
+below, and that is the one used.
+
+### Who finds it
+
+A boat is hidden from every house but its owner. A house finds it with a
+vehicle or soldier of its own that has `SensorsSight=`, within that many cells
+([SensorsSight](https://modenc.renegadeprojects.com/SensorsSight)), and loses
+it when the detector leaves. Vehicles and soldiers with
+[Sensors](https://modenc.renegadeprojects.com/Sensors)`=yes`, which soldiers
+have unless the rules say otherwise, force an enemy boat in one of the eight
+cells around them to the surface, where everybody sees it. Buildings find
+nothing, the Psychic Sensor and `SensorArray=yes`
+([SensorArray](https://modenc.renegadeprojects.com/SensorArray)) included:
+ModEnc says that `SensorsSight=` has no effect on a building and that the
+array logic is dead in Yuri's Revenge, and Project Perfect Mod
+[posts](https://ppmforums.com/topic-27569/) agree. The GameFAQs guide says the
+Psychic Sensor does find boats near water. Nothing in the air finds them. A
+boat under mind control belongs to the house that holds it. The simulation has
+no alliances, so no house shares what it finds.
+
+[CloakStop](https://modenc.renegadeprojects.com/CloakStop) does nothing in
+Yuri's Revenge. `Underwater=yes` also stops the sinking death and the wake,
+which are not drawn here.
+[CloakSound](https://modenc.renegadeprojects.com/CloakSound) plays when a boat
+begins to go down or to come up where the player is looking.
+
+### What hiding does
+
+Nobody who cannot see a boat can select it, order an attack on it or aim at it
+on their own: not a unit, a passenger firing out of a transport, a building, a
+garrison or the computer. Fragments of a split shot go after nothing that is
+under water, found or not. An order on a boat that goes down, or that the
+hunter's side loses, is dropped and the hunter stops where it is. An
+attack-move then goes on to its destination, and a computer ship on a long
+march goes on to the spot it was marching to. Rounds already in the air, a
+dog's or drone's leap included, keep following it and hit. A boat that can be
+seen but is still under water is safe from every weapon with
+[NavalTargeting](https://modenc.renegadeprojects.com/NavalTargeting)`=0`,
+which ModEnc gives as the value that cannot attack cloaked underwater things,
+and buildings are all 0.
+
+The player does not see a hidden boat on the battlefield or the radar, has no
+cursor, health bar or muzzle flash for it and does not hear it fire. Its
+torpedoes and waves show. A boat that a sensor has found shows on any ground
+that is not black, also on a map with fog and beyond what the detector sees.
+ModEnc's SensorsSight page says that it "will become visible and targetable".
+The player's own boats, and boats a sensor has found, are drawn half
+transparent while they are down. The computer follows the same rule for
+targets. Its choice of which base defences to build still counts the money it
+faces, hidden boats included.
+
+### The Dolphin's wave
+
+`SonicZap` has [IsSonic](https://modenc.renegadeprojects.com/IsSonic)`=yes`:
+no shot, but a wave that lives 20 ticks and takes
+[AmbientDamage](https://modenc.renegadeprojects.com/AmbientDamage) with its
+warhead's `Verses=` from everything it has passed, on every one of those
+ticks. The same page says that weapons with `IsSonic=yes` "do not deliver
+conventional damage", so their `Damage=` does nothing. ModEnc gives a table of
+how often a target is struck by when the wave reaches it, and the wave here
+matches it. It covers 8 cells in its 20 ticks, which ModEnc's "not over 8
+spaces" suggests but does not state. It hurts units and buildings within half
+a cell of its line, friend and foe alike, except the shooter's own kind and
+side when it is [TypeImmune](https://modenc.renegadeprojects.com/TypeImmune).
+A shooter under mind control belongs to its new side, also while its wave is
+on the way. The warhead's
+[Sonic](https://modenc.renegadeprojects.com/Sonic)`=yes` throws a parasite off
+what it strikes. An Iron Curtain or a Force Shield stops it.
+
+### Not yet done
+
+Nothing here has been compared with the original game. The ticks of a dive,
+the circle a sensor covers, the speed and width of the wave, its drawing and
+the half transparent boat are all choices. The Destroyer's Osprey, depth
+charges, the Giant Squid, a radar event when a sensor finds a boat, and
+`ProneDamage=` or walls under the wave are not modelled. Boris, the Mirage
+Tank and the other things that hide on land stay out. A land unit with
+`Cloakable=yes` would use the same dive timer and sensor pass, and the Mirage
+Tank's disguise would need only the question of who can see a unit, with
+`DetectDisguise=` for the detectors.
 
 ## C4 and Crazy Ivan (#1849)
 

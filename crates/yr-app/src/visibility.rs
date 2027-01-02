@@ -67,8 +67,23 @@ impl<'a> Sight<'a> {
         self.cell(x.to_int_floor(), y.to_int_floor())
     }
 
+    /// A detector shows a boat under water farther than its side sees, on
+    /// any ground that is not black.
     pub fn unit(self, unit: &Unit) -> bool {
-        unit.owner == OWNER_PLAYER || self.point(unit.x, unit.y)
+        let (x, y) = (unit.x.to_int_floor(), unit.y.to_int_floor());
+        !self.sim.conceals(OWNER_PLAYER, unit)
+            && (unit.owner == OWNER_PLAYER
+                || self.cell(x, y)
+                || (self.sim.detected(OWNER_PLAYER, unit)
+                    && PlayerSight::Explored.cell(self.sim, x, y)))
+    }
+
+    /// Whether this is a unit that is under water where the player cannot
+    /// find it, whatever ground it is over.
+    pub fn concealed(self, id: u32) -> bool {
+        let units = self.sim.units();
+        (units.binary_search_by_key(&id, |u| u.id))
+            .is_ok_and(|i| self.sim.conceals(OWNER_PLAYER, &units[i]))
     }
 
     pub(crate) fn hidden_building(self, b: &Building) -> bool {

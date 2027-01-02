@@ -1,8 +1,8 @@
 //! The longer vehicle list of a new match, and the lists older saves keep (#1814).
 use super::*;
 use crate::match_config::{
-    CURRENT_ROSTER, ROSTER_AIRCRAFT, ROSTER_FLEET, ROSTER_FORTRESS, ROSTER_INFANTRY, ROSTER_NAVAL,
-    ROSTER_RADIATION, ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES,
+    CURRENT_ROSTER, ROSTER_AIRCRAFT, ROSTER_DIVERS, ROSTER_FLEET, ROSTER_FORTRESS, ROSTER_INFANTRY,
+    ROSTER_NAVAL, ROSTER_RADIATION, ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES,
 };
 use crate::snapshot;
 use yr_formats::IniFile;
@@ -48,10 +48,11 @@ fn ids(slots: &[Buildable]) -> Vec<&str> {
 /// Two old vehicles, an engineer, a structure, all seven roster-1 vehicles,
 /// all four roster-2 infantry, all three roster-3 types, both roster-4
 /// types, the six roster-5 shipyards and ships, the roster-6 one, the five
-/// roster-7 types, both roster-8 aircraft and the three roster-9 ships.
+/// roster-7 types, both roster-8 aircraft, the three roster-9 ships, the
+/// roster-10 Desolator, the roster-11 Fortress and the roster-12 Dolphin.
 fn authored(changes: &str) -> Rules {
     let mut ini = IniFile::parse(
-        "[VehicleTypes]\n0=MTNK\n1=YTNK\n2=TNKD\n3=TTNK\n4=MGTK\n5=AMCV\n6=SMCV\n7=PCV\n8=SREF\n9=PACK\n10=V3\n11=DTRUCK\n12=MIND\n13=DEST\n14=SUB\n15=BSUB\n16=DRON\n17=AEGIS\n18=HYD\n19=DRED\n20=BFRT\n\
+        "[VehicleTypes]\n0=MTNK\n1=YTNK\n2=TNKD\n3=TTNK\n4=MGTK\n5=AMCV\n6=SMCV\n7=PCV\n8=SREF\n9=PACK\n10=V3\n11=DTRUCK\n12=MIND\n13=DEST\n14=SUB\n15=BSUB\n16=DRON\n17=AEGIS\n18=HYD\n19=DRED\n20=BFRT\n21=DLPH\n\
          [InfantryTypes]\n0=ENGINEER\n1=TANY\n2=GHOST\n3=BORIS\n4=VIRUS\n5=TERROR\n6=YURI\n7=IVAN\n8=ADOG\n9=DOG\n10=YADOG\n11=YDOG\n12=DESO\n\
          [AircraftTypes]\n0=ORCA\n1=BEAG\n\
          [BuildingTypes]\n0=GAPOWR\n1=GAYARD\n2=NAYARD\n3=YAYARD\n\
@@ -84,6 +85,7 @@ fn authored(changes: &str) -> Rules {
          [AEGIS]\nOwner=Americans,Germans,British,French,Alliance\nPrerequisite=GAYARD,RADAR\nNaval=yes\nSpeedType=Float\nTechLevel=7\nCost=1200\n\
          [HYD]\nOwner=Russians,Confederation,Africans,Arabs\nPrerequisite=NAYARD,NARADR\nNaval=yes\nSpeedType=Float\nTechLevel=6\nCost=600\n\
          [DRED]\nOwner=Russians,Confederation,Africans,Arabs\nPrerequisite=NAYARD,NATECH\nNaval=yes\nSpeedType=Float\nTechLevel=6\nCost=2000\n\
+         [DLPH]\nOwner=British,French,Germans,Americans,Alliance\nPrerequisite=GAYARD,GATECH\nNaval=yes\nSpeedType=Float\nTechLevel=5\nCost=500\n\
          [IVAN]\nOwner=Russians,Confederation,Africans,Arabs\nPrerequisite=NAHAND,NARADR\nTechLevel=5\nCost=600\n\
          [ADOG]\nOwner=Russians,Confederation,Africans,Arabs,YuriCountry,Americans,Germans\nForbiddenHouses=Russians,Confederation,Africans,Arabs,YuriCountry\nTechLevel=2\nCost=200\n\
          [DOG]\nOwner=Russians,Confederation,Africans,Arabs\nTechLevel=2\nCost=200\n\
@@ -303,6 +305,20 @@ fn the_rules_decide_which_country_gets_each_added_vehicle() {
                 (Factory::Vehicle, BuildCategory::Vehicles)
             );
         }
+        assert!(ids(&r11).iter().all(|id| !ROSTER_DIVERS.contains(id)));
+        let r12 = catalog(&fs, &rules, country, 12, &["PACK"]);
+        let divers: &[&str] = match country.side() {
+            Side::Allied => &["DLPH"],
+            _ => &[],
+        };
+        assert_eq!(ids(&r12)[..r11.len()], ids(&r11), "{country:?}");
+        assert_eq!(ids(&r12)[r11.len()..], *divers, "{country:?}");
+        for slot in &r12[r11.len()..] {
+            assert_eq!(
+                (slot.factory, slot.category),
+                (Factory::Naval, BuildCategory::Vehicles)
+            );
+        }
     }
     // Every earlier list is the same list, not only the same names.
     let text = |country, roster, len| {
@@ -374,6 +390,12 @@ fn a_map_that_withdraws_a_shipyard_withdraws_its_ship() {
     assert_eq!(fleet("", Country::Cuba), ["HYD", "DRED"]);
     assert!(fleet("[GAYARD]\nTechLevel=-1\n", Country::Germany).is_empty());
     assert!(fleet("[NAYARD]\nTechLevel=-1\n", Country::Cuba).is_empty());
+    let diver = |changes: &str| {
+        let slots = catalog(&fs, &authored(changes), Country::Germany, 12, NO_PACK);
+        slots.iter().any(|slot| slot.id == "DLPH")
+    };
+    assert!(diver(""));
+    assert!(!diver("[GAYARD]\nTechLevel=-1\n"));
 }
 
 #[test]
@@ -1087,6 +1109,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             tesla_charge: false,
             reachable_ore: false,
             defence_wind_up: false,
+            diving: false,
             depot_repairs: false,
             naval: older.naval,
             fleet: false,

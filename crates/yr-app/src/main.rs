@@ -1853,6 +1853,9 @@ impl App {
             Trail(&'a yr_app::effects::Trail, (f32, f32)),
             Smoke(&'a yr_app::effects::DamageSmoke),
         }
+        let waves = (self.session.as_ref())
+            .map(|session| yr_app::effects::sonic_beams(&session.sim))
+            .unwrap_or_default();
         let mut world: Vec<_> = markers
             .iter()
             .enumerate()
@@ -1937,6 +1940,7 @@ impl App {
                 .beams
                 .iter()
                 .filter(|beam| tick >= beam.born && beam.style.alive(tick - beam.born))
+                .chain(&waves)
                 .map(|beam| (beam.footprint(), WorldArt::Beam(beam))),
         );
         let (mind_lines, mind_marks) = (self.session.as_ref())
@@ -2296,8 +2300,12 @@ impl App {
                     } else {
                         let sprite = m.unit_sprite(bank, id, *facing, remap, tick);
                         if let Some(s) = sprite {
+                            let down = (self.session.as_ref())
+                                .is_some_and(|s| s.sim.submerged(m.object_id));
                             let pass = if m.death.is_some_and(|(sequence, _)| sequence > 2) {
                                 SpritePass::Effect(map.lighting.as_deref())
+                            } else if down {
+                                SpritePass::Faint(ids, m.object_id)
                             } else {
                                 // Live units claim their pixels. Death poses clear them.
                                 SpritePass::Object(ids, m.object_id, curtain(m.object_id))
@@ -2575,6 +2583,9 @@ fn beam_house_color(
 }
 
 enum SpritePass<'a> {
+    /// A boat under water that its viewer can see. It claims its pixels
+    /// like any object and lets the water show through.
+    Faint(&'a mut [u32], u32),
     Body,
     Object(&'a mut [u32], u32, Option<[u8; 3]>),
     Effect(Option<&'a yr_render::MapLighting>),
@@ -2694,7 +2705,14 @@ fn blit_samples(
         for &(px, sx) in &columns {
             let mut src = source[(sy * s.w + sx) as usize];
             let dst = (py * fw + px) as usize;
-            let alpha = src[3];
+            let mut alpha = src[3];
+            if let SpritePass::Faint(ids, id) = &mut pass {
+                if alpha != 0 && alpha != yr_render::sprites::SHADOW_ALPHA {
+                    ids[dst] = *id;
+                    alpha = (alpha / 2).max(yr_render::sprites::SHADOW_ALPHA + 1);
+                    src[3] = alpha;
+                }
+            }
             if let SpritePass::Object(ids, id, tint) = &mut pass {
                 if alpha != 0 && alpha != yr_render::sprites::SHADOW_ALPHA {
                     ids[dst] = *id;
@@ -2716,10 +2734,10 @@ fn blit_samples(
                         mask[dst] = true;
                     }
                 }
-                (255, SpritePass::Body | SpritePass::Object(..)) => {
+                (255, SpritePass::Body | SpritePass::Object(..) | SpritePass::Faint(..)) => {
                     pixels[dst] = src;
                 }
-                (alpha, SpritePass::Body | SpritePass::Object(..))
+                (alpha, SpritePass::Body | SpritePass::Object(..) | SpritePass::Faint(..))
                     if alpha > 0 && alpha != yr_render::sprites::SHADOW_ALPHA =>
                 {
                     let alpha = u32::from(alpha);

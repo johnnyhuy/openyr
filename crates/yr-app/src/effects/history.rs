@@ -229,6 +229,11 @@ impl Cue {
                 elite,
                 ..
             } => {
+                // A muzzle flash would show where a hidden boat lies. Its
+                // torpedo is drawn from the projectile all the same.
+                if sight.concealed(shooter) {
+                    return None;
+                }
                 let (kind, facing, (x, y), altitude) = firing_pose(sim, shooter)?;
                 (
                     x,

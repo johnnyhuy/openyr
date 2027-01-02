@@ -252,6 +252,30 @@ fn window_flash(
     bank.occupant_effect(building, infantry, slot)
 }
 
+/// The Dolphin's waves on their way, as rippling lines to where each front
+/// has got. Colour and width are choices, not yet compared with the original.
+pub fn sonic_beams(sim: &yr_sim::Sim) -> Vec<Beam> {
+    (sim.sonic_waves())
+        .map(|w| Beam {
+            shooter: w.shooter,
+            owner: w.owner,
+            from: w.from,
+            window_cell: None,
+            from_offset: (0., 0.),
+            to: w.tip,
+            to_offset: (0., 0.),
+            from_foundation: None,
+            to_foundation: None,
+            born: sim.tick().saturating_sub(w.age.into()),
+            style: yr_render::BeamStyle::RadBeam {
+                color: [140, 205, 255],
+                duration: 2 * u64::from(yr_sim::WAVE_TICKS),
+                amplitude: 96,
+            },
+        })
+        .collect()
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Beam {
     pub shooter: u32,
@@ -758,7 +782,7 @@ impl EffectScene {
                     follow_up,
                     elite,
                     ..
-                } => {
+                } if !session.sight().concealed(shooter) => {
                     let gun = Gun {
                         mode,
                         secondary,
