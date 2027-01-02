@@ -5,7 +5,8 @@
 //! map renderer's shadow pass.
 
 pub use crate::buildings::{
-    has_powered_loop, BuildingAnimation, BunkerWalls, ConstructionClip, PlacementClip, WindUpClip,
+    has_powered_loop, BuildingAnimation, BunkerWalls, ConstructionClip, PlacementClip,
+    RepairAnimation, WindUpClip,
 };
 use crate::buildings::{BuildingArt, Layer, Overlay, TurretArt};
 use crate::check_render_cancel;
@@ -335,7 +336,7 @@ impl<'a> From<&'a Sprite> for SpriteCanvas<'a> {
 pub struct BuildingSprites<'a> {
     pub bib: Option<&'a Sprite>,
     pub layers: Vec<&'a Sprite>,
-    /// The first layer above a vehicle on the factory ramp.
+    /// The first layer above a vehicle on the factory ramp or a repair dock.
     pub roof_start: Option<usize>,
     /// Index in `layers` of a projected voxel turret, if any.
     pub turret_index: Option<usize>,
@@ -1096,7 +1097,27 @@ impl SpriteBank {
             &art.active[..]
         };
         keys.extend(active.iter().filter_map(looping));
-        if animation.production.is_none() && animation.unloading.is_none() && wind_up.is_none() {
+        let repair = animation.repair.and_then(|state| {
+            let [open, work, close] = &art.repair;
+            let once =
+                |overlay: &Overlay, age| overlay_keys(overlay, &|layer| layer.clip.frame_once(age));
+            match state {
+                RepairAnimation::Working(age) => {
+                    let opening = open.layers(animation).next();
+                    let opening = opening.map_or(0, |layer| layer.clip.duration());
+                    match age.checked_sub(opening) {
+                        None => once(open, age),
+                        Some(age) => overlay_keys(work, &|layer| Some(layer.clip.frame(age))),
+                    }
+                }
+                RepairAnimation::Closing(age) => once(close, age),
+            }
+        });
+        if animation.production.is_none()
+            && animation.unloading.is_none()
+            && wind_up.is_none()
+            && repair.is_none()
+        {
             keys.extend(art.idle.iter().filter_map(looping));
         }
         if let Some(progress) = animation.production {
@@ -1104,6 +1125,9 @@ impl SpriteBank {
                 Some(phase(layer, progress))
             }));
         }
+        // The dock's arm works over the vehicle.
+        let arm_key = repair.as_ref().map(|_| keys.len());
+        keys.extend(repair);
         if let Some(special) = wind_up {
             keys.push(special);
         } else if let Some(elapsed) = animation.unloading {
@@ -1164,7 +1188,7 @@ impl SpriteBank {
         for (index, (preferred, fallback)) in keys.iter().enumerate() {
             let mut candidates = std::iter::once(preferred).chain(fallback.as_ref());
             if let Some(key) = candidates.find(|key| self.cache_layer(key, &selected)) {
-                if roof_key == Some(index) {
+                if roof_start.is_none() && (roof_key == Some(index) || arm_key == Some(index)) {
                     roof_start = Some(selected.len());
                 }
                 selected.push(key);

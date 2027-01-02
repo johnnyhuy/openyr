@@ -1018,6 +1018,20 @@ impl AudioScene {
                         self.event(tick, "EVA_Repairing", Bus::Eva, 15);
                     }
                 }
+                // The announcer only speaks of the player's own vehicles.
+                Event::DockStarted { id, .. } | Event::UnitRepaired { id, .. }
+                    if self
+                        .entities
+                        .get(&id)
+                        .is_some_and(|e| e.owner == OWNER_PLAYER) =>
+                {
+                    let line = if matches!(event, Event::DockStarted { .. }) {
+                        "EVA_Repairing"
+                    } else {
+                        "EVA_UnitRepaired"
+                    };
+                    self.event(tick, line, Bus::Eva, 15);
+                }
                 Event::EngineerRepaired { id } => {
                     self.audio_visual_effect_at(tick, "BuildingRepairedSound", pan(id, None))
                 }

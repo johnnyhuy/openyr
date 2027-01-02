@@ -237,7 +237,9 @@ On The Alamo, restarting from tick 14 reproduced the tick 1 bytes for
 three sides across three earlier opening layouts. The oldest set omitted
 the flag and placed recruits outside immediately (#1073).
 
-A player barracks or war factory may store a `rally` cell (#1228).
+A player barracks or war factory may store a `rally` cell (#1228), and so
+may a shipyard or, in a match with a `docks` table, a building with a
+repair dock (#1885).
 A missing field leaves the old save bytes and hash unchanged. The
 loader checks ownership, building role, footprint and terrain. It
 ignores other buildings on the destination because one can arrive
@@ -1552,3 +1554,35 @@ bunker wall animations in `yr-app`. Tank Bunker wall animation state is
 presentation-only and is reconstructed on load (occupied bunkers start with
 walls raised). Older saves without `open_topped` or `bunkers` keep identical
 bytes, hashes and inert Tank Bunkers.
+
+## Repair docks (#1885)
+
+New matches store a `docks` table after the setup fingerprint. `bays` is
+keyed by building kind and says whether the dock is naval, whether it is
+`Powered=yes` and where it sits. `costs` holds the `Cost` of every vehicle
+kind a dock takes, beside `step`, `interval` in ticks and `percent`.
+`visits` is keyed by building id and holds the one unit on that dock and
+its stage. The stage is entering, repairing with the tick the repair began
+and the ticks to the next step, leaving, or waiting for a way out.
+
+The table is omitted when the match has no `UnitRepair=yes` building type,
+so older saves keep their bytes, state hash and setup key. It is hashed
+under tag `DEPOTS01` and cleared in `setup_fingerprint_bytes`. Loading
+rejects a table with visits or costs and no dock, numbers out of range, a
+visit whose building is not a dock or whose unit is not on the map, moves
+the wrong way for the dock or is of a kind it does not take, one unit on
+two docks, a vehicle entering or being repaired for another owner or with
+an entry order still waiting, and a stage that does not match where the
+unit is. A leaving unit's cell must be beside the building, open to it and
+held by no other vehicle. A waiting unit is on the dock or still driving
+onto it. A unit driving on or off a dock keeps its `landing` cell, which
+may be on the building.
+
+A dock that changes sides can leave the player's passengers in a
+computer's transport, which loads, as under mind control.
+
+The table also lets its docks take a rally point, which is the building's
+`rally` field. A save without the table that has one on a depot does not
+load.
+
+Restart keeps whether the loaded save had the table.

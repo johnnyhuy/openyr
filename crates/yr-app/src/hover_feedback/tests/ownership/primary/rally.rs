@@ -113,6 +113,61 @@ fn rally_cursor_click_reselection_reload_and_stop() {
 }
 
 #[test]
+fn a_depot_takes_a_rally_point_only_where_depots_repair() {
+    for depots in [true, false] {
+        let mut app = barracks();
+        let s = app.session.as_mut().unwrap();
+        // The barracks site again, as a plain building that repairs.
+        let grid = s.sim.terrain().unwrap().clone();
+        let kind = s.sim.buildings()[0].kind;
+        s.sim = yr_sim::Sim::new(4);
+        s.sim.set_terrain(grid);
+        s.sim.set_field_timing(vec![0; s.kinds.len()]);
+        if depots {
+            let text = format!(
+                "[General]\nRepairStep=8\nURepairRate=.016\nRepairPercent=15%\n\
+                 [BuildingTypes]\n0={0}\n[{0}]\nUnitRepair=yes\n",
+                s.kinds[usize::from(kind)]
+            );
+            let rules =
+                yr_rules::Rules::load(&yr_formats::IniFile::parse(&text), &Default::default());
+            s.sim.configure_depots(&s.kinds, &rules);
+        }
+        s.step(&[Command::PlaceBuilding {
+            kind,
+            x: 11,
+            y: 12,
+            w: 3,
+            h: 2,
+            hp: 500,
+            armor: 0,
+            power: 0,
+            owner: OWNER_PLAYER,
+            role: Role::Combat,
+        }]);
+        let depot = s.sim.buildings()[0].id;
+        app.selected = [depot].into();
+        let x = f64::from(SIZE.0 - SIDEBAR_W) / 2.;
+        let (water, ground) = ((x + 90., 320.), (x + 180., 365.));
+        app.pointer_moved(water);
+        let expect = |kind| if depots { kind } else { Kind::Pointer };
+        assert_eq!(app.cursor_kind(SIZE), expect(Kind::Blocked), "{depots}");
+        app.pointer_moved(ground);
+        assert_eq!(app.cursor_kind(SIZE), expect(Kind::Move), "{depots}");
+        assert_eq!(capture(&app, "depot-before"), 0);
+        click(&mut app);
+        app.tick_session();
+        let rally = app.session.as_ref().unwrap().sim.buildings()[0].rally;
+        assert_eq!(rally, depots.then_some((21, 14)), "{depots}");
+        app.pointer_moved((100., 415.));
+        if depots {
+            app.selected = [depot].into();
+            assert!(capture(&app, "depot-set") > 80);
+        }
+    }
+}
+
+#[test]
 fn retail_rally_to_the_road_survives_a_save_at_the_door() {
     use yr_app::match_config::Country;
     let Some(dir) = retail_directory() else {

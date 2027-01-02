@@ -483,6 +483,7 @@ fn damaged_building_overlays_fall_back_only_when_the_selected_frame_cannot_decod
                     powered: true,
                     shielded: false,
                     turret_facing: 0,
+                    repair: None,
                 },
             )
             .unwrap(),
@@ -1619,4 +1620,25 @@ fn building_force_shield_tint_adds_color_add_to_bodies_only() {
         .map(|l| l.rgba.clone())
         .collect();
     assert_eq!(fallback, plain_layers);
+}
+
+#[test]
+fn a_working_dock_arm_is_marked_above_the_vehicle() {
+    let Some(dir) = install_dir() else {
+        return;
+    };
+    let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
+    let color = bank.house_color("Americans");
+    let animation = BuildingAnimation {
+        powered: true,
+        repair: Some(RepairAnimation::Working(20)),
+        ..Default::default()
+    };
+    let sprites = bank
+        .get_building_with_ramp("GADEPT", color, animation, true)
+        .expect("GADEPT art");
+    assert!(
+        sprites.roof_start.is_some(),
+        "a working dock arm has no layer marked to draw above the vehicle"
+    );
 }

@@ -581,6 +581,7 @@ fn building_layers_match_retail_canvases() {
                         elapsed: tick,
                         powered_elapsed: None,
                         production,
+                        repair: None,
                         unloading: None,
                         wind_up: None,
                         bunker_walls: None,

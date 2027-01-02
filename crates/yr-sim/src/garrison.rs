@@ -440,6 +440,7 @@ impl Sim {
     }
 
     pub(crate) fn cancel_entry(&mut self, id: u32) {
+        self.release_dock(id);
         if self.garrisons.orders.remove(&id).is_some()
             || self.support.orders.remove(&id).is_some()
             || self.engineers.orders.remove(&id).is_some()

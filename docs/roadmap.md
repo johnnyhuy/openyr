@@ -1225,8 +1225,8 @@ Johnny on 2026-10-31.
   - [ ] Attack dogs, Terror Drones and the Giant Squid (#1852). Roster 7 adds
         the dogs of all three sides and the Soviet drone, which leap off the
         map into their prey, with depot, repair vehicle and Iron Curtain
-        counters. The Giant Squid, the computer's use of either and depot
-        vehicle repair (#1885) remain open. See
+        counters. The Giant Squid and the computer's use of either remain
+        open. See
         [attack dogs and Terror Drones](formats/rules.md#attack-dogs-and-terror-drones-1852).
   - [x] Radiation from the Desolator and the Demolition Truck (#1853). Roster
         10 offers Iraq's Desolator (`DESO`) with `RadBeamWeapon` /
@@ -1266,8 +1266,9 @@ Johnny on 2026-10-31.
         Aegis fires while it sails, Dreadnought missiles go to the cell of
         their target and heavy ships sink to `SinkingSound`. `DistributedFire`,
         shooting down missiles (#1868), wakes and the sinking picture remain.
-        Diving, sensors, remaining ships, transports, spawners, bridges, dock
-        repair, naval AI, Rocketeers (`JUMPJET`) and other jumpjets remain
+        Yards repair ships in new matches.
+        Diving, sensors, remaining ships, transports, spawners, bridges,
+        naval AI, Rocketeers (`JUMPJET`) and other jumpjets remain
         open.
 - [x] Let the Spy Satellite, Gap Generator and Psychic Sensor change what
       each side sees (#1848). SpySat reveals present map cells (unaffected
@@ -2498,9 +2499,16 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       mine buildings, Soviet countries train the Crazy Ivan, and an Engineer
       removes his bombs. Older saves keep their list, bytes and hashes
       (`docs/formats/rules.md`).
-- [ ] Let Tanya and the SEAL mine vehicles and ships (#1880), let a Service
-      Depot remove a bomb (#1881), blow up bridges through their huts (#1882)
-      and let computers use charges and bombs (#1889).
+- [x] Repair vehicles at Service Depots and the tech outpost, and ships at
+      shipyards, for credits, one at a time in new matches (#1885). A dock
+      also takes off a Crazy Ivan's bomb (#1881) and a Terror Drone. See
+      [service depots](formats/rules.md#service-depots-and-shipyard-repairs-1885-1881).
+      A captured depot takes the vehicle on its dock along, and depots and the
+      outpost take rally points. Computers using depots and original-game
+      comparisons remain open.
+- [ ] Let Tanya and the SEAL mine vehicles and ships (#1880), blow up
+      bridges through their huts (#1882) and let computers use charges and
+      bombs (#1889).
 - [ ] Complete broader Skirmish modes, country special abilities and remaining game rules. Original
       starting-force composition, speed and timing calibration remain part
       of #96.

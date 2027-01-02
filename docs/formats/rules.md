@@ -3130,9 +3130,10 @@ these rules:
   `Launchers`.
 
 Ship turn and travel timing, diving and sensor detection, Giant Squid grabs,
-hover transports, Carrier and Destroyer aircraft spawners, bridges, shipyard
-repair and naval AI remain later slices and have not been compared with the
-original game.
+hover transports, Carrier and Destroyer aircraft spawners, bridges and naval AI
+remain later slices and have not been compared with the original game.
+[Shipyard repairs](#service-depots-and-shipyard-repairs-1885-1881) have their
+own section.
 
 ## Aegis Cruiser, Sea Scorpion and Dreadnought (#1850)
 
@@ -3397,8 +3398,6 @@ behaviour.
 
 - Charges of Tanya and the SEAL on vehicles and ships, which `Sapper` fires
   (#1880).
-- A Service Depot removing a bomb, which the guide linked above describes
-  (#1881).
 - Charges and bombs on bridge huts (#1882), the Chrono Ivan and swimming.
 - The skull in the last frame of `BOMBCURS.SHP`.
 - Computers do not train a Crazy Ivan and never plant a charge. One that a
@@ -3484,8 +3483,9 @@ in mid air lands unharmed.
   for both acquiring and keeping a target (#1886).
 - A host that changes sides keeps its parasite. A crushed host, or one that
   dies by firing, takes it along.
-- A depot removes the parasite for nothing and does not repair the vehicle.
-  Vehicle repair at a depot is not built yet (#1885).
+- A depot removes the parasite for nothing. New matches then repair the
+  vehicle, as [service depots](#service-depots-and-shipyard-repairs-1885-1881)
+  describe.
 - The kill of a host is credited to the drone. Dogs and drones are
   `Trainable=no`, so neither gains a rank.
 - The computer does not build dogs or drones, and does not drive an infested
@@ -4277,3 +4277,195 @@ The Tank Bunker rules follow archived ModEnc pages for `Bunker`,
 `BunkerWeaponRangeBonus`, `PenetratesBunker`, `NumberImpassableRows`,
 `BunkerWallsUpSound` and `BunkerWallsDownSound`, alongside the C&C Wiki
 Tank Bunker article and the installed `RULESMD.INI` and `ARTMD.INI`.
+
+## Service depots and shipyard repairs (#1885, #1881)
+
+New matches let a `UnitRepair=yes` building repair vehicles of its own
+side. A `Naval=yes` one, the three shipyards, takes ships. The others,
+the three Service Depots and the tech outpost, take ground vehicles and
+hover vehicles. A match restarted from an older save keeps the earlier
+behaviour, where a depot only takes off a Terror Drone.
+
+### Keys
+
+| Key | Where | Meaning |
+| --- | --- | --- |
+| `UnitRepair` | building | It has one repair dock |
+| `Naval` | building | The dock takes ships |
+| `Powered` | building | `yes` stops the dock while its side is short of power |
+| `DockingOffset0` | art | Where the dock is, in leptons from the centre |
+| `RepairStep` | `[General]` | Health per step |
+| `URepairRate` | `[General]` | Minutes between steps |
+| `RepairPercent` | `[General]` | Share of the price a step costs |
+| `Cost`, `ConsideredAircraft` | vehicle | The price, and `yes` is never taken |
+| `SpecialAnim`, `SpecialAnimTwo`, `SpecialAnimThree` | art | Opening, working and closing pictures |
+
+The installed rules, read on 2 January 2027, give a `RepairStep` of 8, a
+`URepairRate` of .016 minutes (15 ticks when rounded up) and a
+`RepairPercent` of 15%. Only the yards say `Powered=false`, and the depots
+say nothing, so a blackout stops none of them. OpenYR names none of these
+values or types in code.
+
+### A repair
+
+The order is the ordinary order for entering a building. The vehicle
+drives beside the building and, when the dock is free, straight onto it.
+It then gains `RepairStep` every `URepairRate` minutes, the first after
+one full interval, and pays for each step. A step costs
+`Cost / (Strength / RepairStep)`, rounded down, times `RepairPercent`,
+rounded down again and at least one credit, as
+[ModEnc on RepairPercent](https://modenc.renegadeprojects.com/RepairPercent)
+gives it. The price is that of the type, so an Industrial Plant does not
+change it. A side that cannot pay a step keeps its vehicle on the dock,
+and the step happens on the first tick it can.
+
+When the vehicle is whole it drives off to the nearest free cell beside
+the building that it can drive straight to, and then to the building's
+rally point if it has one and the vehicle has no order.
+
+Every building with a repair dock takes a rally point from the player.
+The [wiki page on the Soviet Service
+Depot](https://cnc.fandom.com/wiki/Soviet_Service_Depot_(Red_Alert_2))
+and the [notes of Red Alert 2 patch
+1.004](https://cnc-comm.com/red-alert-2/downloads/patches/1.004) say depots
+gained them then. The tech outpost takes one as well. It repairs by the
+same `UnitRepair=yes` key, nothing in the rules sets its dock apart, and
+the [wiki page on it](https://cnc.fandom.com/wiki/Tech_outpost) calls it
+basically a Service Depot with a defence. The cell must be outside the
+foundation and one the dock's vehicles could stand on, where a fence is
+open to a side that can flatten it, as at a War Factory. Stop clears the
+point and so does a change of side. A match restarted from an older save
+refuses it.
+
+The player hears `EVA_Repairing` when the dock takes their vehicle and
+`EVA_UnitRepaired` when it is whole. The building plays `SpecialAnim`
+once, loops `SpecialAnimTwo` while it works and plays `SpecialAnimThree`
+once afterwards, all three over the vehicle on its dock. The art gives
+most of them `SpecialAnimYSort=543`. The Soviet depot gives no `YSort`
+and is drawn the same way.
+
+The art comments beside `GADEPT_A` and the `NADEPT_C` entries say `End=`
+counts frames rather than naming the last one, and [ModEnc on
+End](https://modenc.renegadeprojects.com/End) and
+[Start](https://modenc.renegadeprojects.com/Start) agree. That fits the
+depot and yard sheets but not the tech outpost. `CAOUTP_A` has `Start=1
+End=10` and `CAOUTP_AD` has `Start=11 End=20` on a sheet of two ten-frame
+sequences, so a count would run past the end. In the two clips played once,
+`0 < Start < End` is therefore read as numbered from one, with `End=` the
+last frame. This is a reading of the installed sheets that no public page
+gives. It would misread a counting clip whose `Start=` were above zero and
+below its `End=`, which no installed dock has.
+
+### What public sources settle
+
+[ModEnc on UnitRepair](https://modenc.renegadeprojects.com/UnitRepair),
+[RepairStep](https://modenc.renegadeprojects.com/RepairStep),
+[URepairRate](https://modenc.renegadeprojects.com/URepairRate),
+[NumberOfDocks](https://modenc.renegadeprojects.com/NumberOfDocks),
+[DockingOffsetX](https://modenc.renegadeprojects.com/DockingOffsetX),
+[Dock](https://modenc.renegadeprojects.com/Dock),
+[Powered](https://modenc.renegadeprojects.com/Powered),
+[SpecialAnim](https://modenc.renegadeprojects.com/SpecialAnim) and
+[ConsideredAircraft](https://modenc.renegadeprojects.com/ConsideredAircraft)
+support the rules.
+
+- A repair dock holds one vehicle. `NumberOfDocks` does not add more.
+- The [Red Alert 2
+  manual](https://oldgamesdownload.com/wp-content/uploads/manuals/command-and-conquer-red-alert-2_win_manual_en_8mo.pdf)
+  says several units sent at once queue and are repaired one at a time.
+- The [SovietRedNemesis guide to Yuri's
+  Revenge](https://gamefaqs.gamespot.com/pc/476890-command-and-conquer-red-alert-2-yuris-revenge/faqs/14539)
+  says a depot removes a Crazy Ivan's bomb and a Terror Drone, needs
+  credits, and that a shipyard repairs ships.
+- The [wiki page on the Allied Service
+  Depot](https://cnc.fandom.com/wiki/Allied_Service_Depot_(Red_Alert_2))
+  says repairs stop without credits.
+- Selling a vehicle on a depot was removed in Yuri's Revenge 1.001 and is
+  not built.
+
+### Which vehicles a dock takes
+
+A vehicle of the dock's owner that is damaged, has a Terror Drone inside
+or carries a bomb its side can see. The cursor is the entry cursor. A
+whole vehicle with nothing wrong gets the ordinary cursor, an enemy depot
+the attack cursor. Infantry, aircraft and `ConsideredAircraft=yes`
+jumpjets are never taken, and a land dock never takes a ship. A vehicle
+under mind control is taken at its controller's depot.
+
+A drone dies when its host reaches the dock, and a bomb comes off then
+too, at no cost, whether or not the vehicle is damaged. A visit with
+nothing left to repair ends at once, with no announcement.
+
+### What ends a repair
+
+Any new order drives the vehicle off and then carries the order out, and
+it keeps the health it gained. A change of the vehicle's side drives it
+off, and so does a blackout at a `Powered=yes` dock. With no free cell
+beside the building that it can drive to, a vehicle that crushes
+soldiers leaves over an enemy one. Any other stays on the dock, stops
+repairing and leaves as soon as a cell opens, with the last order it was
+given. Meanwhile the dock still takes off bombs and drones. Selling or
+destroying the building leaves it where it stands. One that was between
+cells goes on to the cell it had reserved if another vehicle has taken
+the one it is in. While it is on the dock it can be shot, but looks for
+no target of its own, also when it waits there with an order, and cannot
+be crushed. While it drives on or off, mind control and parasites cannot
+reach it. A vehicle on a dock does not let its passengers out.
+
+The [wiki page on the
+Engineer](https://cnc.fandom.com/wiki/Engineer_(Red_Alert_2)) says a
+vehicle docked at a captured depot goes with it, as docked planes go with
+their airfield, while a Harvester at a captured refinery keeps its side.
+So a building that changes sides, by an Engineer, by mind control or on
+release from it, takes for good the vehicle of its own side that stands on
+its dock. The vehicle keeps its health, rank and passengers, forgets its orders, lets go
+of anybody it controls, and everything aiming at it stops. The new side
+can order it, counts it against a build limit and pays for the rest of the
+repair. The page does not say whether shipyards behave the same, and here
+they do.
+
+No public source settles these, so they are choices. A vehicle still
+driving on or off does not stand on the dock, so it keeps its side and
+leaves. A vehicle somebody holds by mind control stays with its controller
+and drives off, since the controller holds it and the building does not.
+Passengers keep their own side, as in a transport taken by mind control.
+Only the player's transports carry anybody, so a computer that takes a
+loaded one cannot let them out, and they get out only if it is destroyed
+with room beside it.
+
+### OpenYR choices
+
+Nothing public settles these, so they are the simplest sensible
+behaviour.
+
+- The bomb comes off the moment the vehicle is on the dock rather than
+  with the first step.
+- A bomb opens the dock only once its side can see it, or the cursor
+  would give it away. An order already given goes on if the bomb drops
+  out of sight.
+- Of the vehicles waiting beside a free dock, the one built first goes
+  next, whichever arrived first. Waiting vehicles that stopped short look
+  for a way again every 16 ticks.
+- A side without credits waits, with no "insufficient funds" line.
+- The last step costs a full step even when it adds less health.
+- A neutral or computer-owned depot serves its owner. Allied players
+  cannot use each other's depots, since nothing here shares buildings.
+- A harvester stays idle after its repair.
+
+### Not yet done and not compared
+
+Nothing here has been compared with a running copy of the original game.
+Computers never send a vehicle to a depot (#1889).
+[ModEnc on WeaponsFactory](https://modenc.renegadeprojects.com/WeaponsFactory)
+says most damage to a vehicle on a factory that also repairs passes to
+the building, which is not built for the shipyards. The "insufficient
+funds" line, amphibious transports and aircraft repair are missing too.
+The closing picture is not restored by loading a save.
+The working loops read `LoopEnd=` as every looping clip does, so the depot
+and outpost loops stop a frame short of their sheets' sequences. Whether
+the original plays that frame is not known.
+
+```sh
+cargo test -p yr-sim --lib depot::
+cargo test -p yr-app --bin openyr roster::depots
+```

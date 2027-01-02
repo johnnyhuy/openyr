@@ -191,6 +191,7 @@ fn tower_install() -> super::map_unit_lifetime::Fixture {
 }
 
 mod crane;
+mod dock;
 mod packing;
 mod powered;
 mod rollout;

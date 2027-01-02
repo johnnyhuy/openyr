@@ -95,6 +95,7 @@ impl Sim {
         setup.parasites = Default::default();
         setup.walls = Default::default();
         setup.radiation = Default::default();
+        setup.docks = Default::default();
         setup.garrisons = Default::default();
         setup.engineers = Default::default();
         setup.demolitions = Default::default();
@@ -486,7 +487,7 @@ impl Sim {
                         }),
                     "invalid factory rollout",
                 )?;
-            } else if let Some(cell) = u.landing {
+            } else if let Some(cell) = u.landing.filter(|_| self.docked_at(u.id).is_none()) {
                 let (x, y) = crate::garrison::centre(cell);
                 // A carrier can stop anywhere within its cell. Barracks
                 // start at the centre of the door and always head forwards.
@@ -709,6 +710,7 @@ impl Sim {
         self.validate_parasites()?;
         self.validate_walls()?;
         self.validate_radiation()?;
+        self.validate_docks()?;
         self.validate_garrisons()?;
         self.validate_engineers()?;
         self.validate_demolitions()?;

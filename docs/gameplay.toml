@@ -7540,10 +7540,13 @@ issue = 1880
 groups = ["combat"]
 
 [[scenario]]
-scope = "A Service Depot taking a bomb off a vehicle"
-state = "missing"
+scope = "A dock takes a bomb off a vehicle, damaged or not, for nothing. Original game not compared"
+state = "approximate"
 issue = 1881
-groups = ["combat"]
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "the_dock_takes_a_bomb_off_a_whole_tank"
 
 [[scenario]]
 scope = "Charges and bombs on bridge repair huts"
@@ -8980,3 +8983,210 @@ evidence = "docs/formats/rules.md"
 groups = ["combat", "save-load", "determinism"]
 target = "yr-sim --lib"
 test = "a_kill_from_inside_counts_for_the_transport"
+
+[[scenario]]
+scope = "A damaged vehicle drives onto a depot, gains a step at a time for credits and drives off. Original game not compared"
+state = "approximate"
+issue = 1885
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_damaged_tank_drives_on_gains_a_step_at_a_time_and_drives_off"
+
+[[scenario]]
+scope = "A repair with no credits waits on the dock and goes on when they arrive. Original game not compared"
+state = "approximate"
+issue = 1885
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_repair_waits_for_money_and_goes_on_the_tick_it_has_it"
+
+[[scenario]]
+scope = "Two vehicles sent to one dock at once are repaired one after the other"
+state = "approximate"
+issue = 1885
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "two_sent_at_once_take_turns"
+
+[[scenario]]
+scope = "Selling or losing a depot leaves the vehicle where it stands with the health it gained"
+state = "approximate"
+issue = 1885
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_depot_that_goes_leaves_the_vehicle_where_it_stands"
+
+[[scenario]]
+scope = "A captured depot takes the vehicle on its dock, and the new side pays for the rest of the repair. Original game not compared"
+state = "approximate"
+issue = 1885
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_captured_depot_takes_the_vehicle_on_its_dock_along"
+
+[[scenario]]
+scope = "A depot taken by mind control takes the vehicle on its dock and gives it back if it is still there. Original game not compared"
+state = "approximate"
+issue = 1885
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_controlled_depot_takes_the_vehicle_and_gives_back_one_still_on_it"
+
+[[scenario]]
+scope = "A vehicle under mind control on a captured depot stays with its controller. A choice"
+state = "approximate"
+issue = 1885
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_controlled_vehicle_on_a_dock_stays_with_its_controller"
+
+[[scenario]]
+scope = "A depot or the outpost sends a repaired vehicle to its rally point. Original game not compared"
+state = "approximate"
+issue = 1885
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_depot_sends_a_repaired_vehicle_to_its_rally_point"
+
+[[scenario]]
+scope = "A selected depot shows the rally cursor and line only where depots repair"
+state = "approximate"
+issue = 1885
+evidence = "docs/formats/rules.md"
+groups = ["rendering", "save-load"]
+target = "yr-app --bin openyr"
+test = "a_depot_takes_a_rally_point_only_where_depots_repair"
+
+[[scenario]]
+scope = "A shipyard repairs a damaged ship and sends it to the rally point. Original game not compared"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "a_ship_repairs_at_a_yard_and_goes_to_its_rally_point"
+
+[[scenario]]
+scope = "Older matches without the table keep their depots and bytes"
+state = "implemented"
+issue = 1885
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_match_without_the_table_leaves_the_depot_as_it_was"
+
+[[scenario]]
+scope = "The repair table stays out of the setup key"
+state = "implemented"
+issue = 1885
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "the_table_stays_out_of_the_setup_key"
+
+[[scenario]]
+scope = "A vehicle on a dock looks for no target, also with an order it cannot carry out yet. Original game not compared"
+state = "approximate"
+issue = 1885
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "nobody_on_a_dock_looks_for_a_target"
+
+[[scenario]]
+scope = "A vehicle waiting for a way out of its dock still loses bombs and drones, and not in a blackout. Original game not compared"
+state = "approximate"
+issue = 1885
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_vehicle_waiting_for_a_way_out_is_still_looked_after"
+
+[[scenario]]
+scope = "A crusher leaves its dock over an enemy soldier when nothing else is free. Original game not compared"
+state = "approximate"
+issue = 1885
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_crusher_leaves_its_dock_over_a_soldier_when_there_is_no_other_way"
+
+[[scenario]]
+scope = "A walled-in dock keeps its vehicle until a way opens. Original game not compared"
+state = "approximate"
+issue = 1885
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "a_walled_in_dock_does_not_drive_its_vehicle_through_the_wall"
+
+[[scenario]]
+scope = "A depot that falls under a moving vehicle does not leave two vehicles on one cell"
+state = "implemented"
+issue = 1885
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "a_vehicle_leaving_a_dock_that_falls_does_not_stop_on_another"
+
+[[scenario]]
+scope = "A dock's arm is drawn over the vehicle on it. Original game not compared"
+state = "approximate"
+issue = 1885
+evidence = "docs/formats/rules.md"
+groups = ["rendering", "animation"]
+target = "yr-app --bin openyr"
+test = "a_dock_arm_covers_the_vehicle_on_it"
+
+[[scenario]]
+scope = "Loading a save drops the closing arm of the match it replaces"
+state = "implemented"
+issue = 1885
+groups = ["animation", "save-load"]
+target = "yr-app --bin openyr"
+test = "a_load_forgets_the_closing_arm_of_the_match_it_replaces"
+
+[[scenario]]
+scope = "Installed Allied Service Depot repairs a Grizzly for its installed price, with the announcer and the arm"
+state = "implemented"
+issue = 1885
+groups = ["audio", "animation", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_allied_service_depot_repairs_a_grizzly"
+
+[[scenario]]
+scope = "Installed Soviet Service Depot repairs a Rhino"
+state = "implemented"
+issue = 1885
+groups = ["save-load"]
+target = "yr-app --bin openyr"
+test = "retail_soviet_service_depot_repairs_a_rhino"
+
+[[scenario]]
+scope = "Installed Yuri service depot type repairs a Lasher"
+state = "implemented"
+issue = 1885
+groups = ["save-load"]
+target = "yr-app --bin openyr"
+test = "retail_yuri_service_depot_repairs_a_lasher"
+
+[[scenario]]
+scope = "Installed tech outpost captured by an Engineer repairs a Grizzly"
+state = "implemented"
+issue = 1885
+groups = ["save-load"]
+target = "yr-app --bin openyr"
+test = "retail_captured_outpost_repairs_a_grizzly"
+
+[[scenario]]
+scope = "Installed Allied shipyard repairs a Destroyer"
+state = "implemented"
+issue = 1850
+groups = ["save-load"]
+target = "yr-app --bin openyr"
+test = "retail_allied_shipyard_repairs_a_destroyer"

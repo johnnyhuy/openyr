@@ -68,6 +68,15 @@ pub struct BuildingAnimation {
     pub shielded: bool,
     /// Aimed direction for a structure's turret (sim convention: 0 is cell -Y, clockwise).
     pub turret_facing: u8,
+    /// A repair dock at work, or closing up afterwards.
+    pub repair: Option<RepairAnimation>,
+}
+
+/// How long a repair dock has been working, or has been done, in ticks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RepairAnimation {
+    Working(u64),
+    Closing(u64),
 }
 
 #[derive(Clone)]
@@ -140,6 +149,37 @@ impl Clip {
         (start < end && end <= frames).then_some(Self { start, end, delay })
     }
 
+    /// A clip played once, as a repair dock opens and closes. Without
+    /// `LoopEnd=`, `End=` counts frames from `Start=`, as the installed art
+    /// says beside `GADEPT_A`. Where `End=` is past a `Start=` above zero,
+    /// the two are the first and last frames counted from one, which is how
+    /// the tech outpost's clips fit their sheets.
+    fn parse_once(section: &IniSection, frames: usize) -> Option<Self> {
+        let number = |key, default| match section.get(key) {
+            Some(value) => value.parse::<usize>().ok(),
+            None => Some(default),
+        };
+        let start = number("LoopStart", number("Start", 0)?)?;
+        let (start, end) = match (section.get("LoopEnd"), section.get("End")) {
+            (Some(value), _) => (start, value.parse().ok()?),
+            (None, Some(value)) => {
+                let end = value.parse::<usize>().ok()?;
+                if 0 < start && start < end {
+                    (start - 1, end)
+                } else {
+                    (start, start.checked_add(end)?)
+                }
+            }
+            (None, None) => (start, frames),
+        };
+        let delay = crate::anim_clock::frame_delay(section.get("Rate"))?;
+        (start < end && end <= frames).then_some(Self { start, end, delay })
+    }
+
+    pub fn duration(self) -> u64 {
+        ((self.end - self.start) as u64).saturating_mul(self.delay.get())
+    }
+
     pub fn frame(self, ticks: u64) -> usize {
         let phase = (ticks / self.delay) % (self.end - self.start) as u64;
         self.start + phase as usize
@@ -207,6 +247,8 @@ pub(crate) struct BuildingArt {
     pub production: Overlay,
     pub special: Overlay,
     pub bunker_walls: Option<BunkerWallArt>,
+    /// `SpecialAnim`, `Two` and `Three` of a repair dock: open, work, close.
+    pub repair: [Overlay; 3],
     pub shell: [Overlay; 3],
     pub roof: Overlay,
     pub turret: Option<TurretArt>,
@@ -219,6 +261,7 @@ enum Playback {
     Animated,
     WindUp,
     BunkerWall,
+    Once,
 }
 
 const ACTIVE: [&str; 4] = [
@@ -320,6 +363,13 @@ impl BuildingArt {
             production: overlay("ProductionAnim", Playback::Animated),
             special: overlay("SpecialAnim", special_playback),
             bunker_walls,
+            // Only depots and shipyards set the repair clock that draws these.
+            repair: [
+                ("SpecialAnim", Playback::Once),
+                ("SpecialAnimTwo", Playback::Animated),
+                ("SpecialAnimThree", Playback::Once),
+            ]
+            .map(|(key, playback)| overlay(key, playback)),
             // The hull covers the interior but passes under the arch.
             shell: ["UnderDoorAnim", "UnderRoofDoorAnim", "RoofDeployingAnim"]
                 .map(|key| overlay(key, Playback::State)),
@@ -531,7 +581,7 @@ fn load_layer(
     let full_clip = !shadow
         && matches!(
             playback,
-            Playback::Animated | Playback::WindUp | Playback::BunkerWall
+            Playback::Animated | Playback::WindUp | Playback::BunkerWall | Playback::Once
         )
         && section
             .and_then(|s| s.get("LoopEnd"))
@@ -551,6 +601,7 @@ fn load_layer(
         (Some(section), Playback::Animated) => Clip::parse(section, frames)?,
         (Some(section), Playback::WindUp) => Clip::parse_wind_up(section, frames)?,
         (Some(section), Playback::BunkerWall) => Clip::parse_bunker_wall(section, frames)?,
+        (Some(section), Playback::Once) => Clip::parse_once(section, frames)?,
         _ => Clip {
             start: 0,
             end: frames,
@@ -623,6 +674,40 @@ mod tests {
             [Some(3), Some(3), Some(4), Some(5), Some(5), None]
         );
         assert_eq!(clip.frame_once(u64::MAX), None);
+    }
+
+    #[test]
+    fn a_dock_clip_played_once_reads_end_as_a_count() {
+        let once = |text: &str, frames| {
+            let ini = IniFile::parse(&format!("[A]\n{text}\n"));
+            Clip::parse_once(ini.section("A").unwrap(), frames).map(|c| (c.start, c.end))
+        };
+        assert_eq!(once("Start=0\nEnd=10", 20), Some((0, 10)));
+        assert_eq!(once("Start=10\nEnd=10", 20), Some((10, 20)));
+        assert_eq!(once("Start=29\nEnd=21", 100), Some((29, 50)));
+        // Numbered from one, as the Outpost's arm is.
+        assert_eq!(once("Start=1\nEnd=10", 20), Some((0, 10)));
+        assert_eq!(once("Start=11\nEnd=20", 20), Some((10, 20)));
+        // A range past the sheet is not cut to fit.
+        assert_eq!(once("Start=0\nEnd=21", 20), None);
+        assert_eq!(once("Start=11\nEnd=21", 20), None);
+        assert_eq!(
+            once("Start=1\nLoopStart=1\nLoopEnd=6\nEnd=2", 36),
+            Some((1, 6))
+        );
+        assert_eq!(once("Start=3", 8), Some((3, 8)));
+        for bad in [
+            "Start=8",
+            "Start=8\nEnd=2",
+            "Start=5\nEnd=0",
+            "End=oops",
+            "LoopEnd=9",
+        ] {
+            assert_eq!(once(bad, 8), None, "{bad}");
+        }
+        let ini = IniFile::parse("[A]\nStart=2\nEnd=6\nRate=200\n");
+        let clip = Clip::parse_once(ini.section("A").unwrap(), 8).unwrap();
+        assert_eq!(clip.duration(), 20);
     }
 
     #[test]
@@ -771,5 +856,64 @@ mod tests {
         println!("{plain} clips with End run to the end of the sheet");
         assert_eq!(wind_ups, Theater::ALL.len() * 4);
         assert!(plain > 0);
+    }
+
+    #[test]
+    fn the_damaged_outpost_repair_clips_cover_the_two_ten_frame_sequences() {
+        // CTOUTP_A.SHP and CTOUTP_C.SHP have 40 frames, so 20 colour
+        // frames: frames 0..9 and 10..19 are the two ten-frame arm sequences.
+        // CAOUTP_A is Start=1 End=10 and CAOUTP_AD is Start=11 End=20.
+        let once = |text: &str| {
+            let ini = IniFile::parse(&format!("[A]\n{text}\nRate=200\n"));
+            Clip::parse_once(ini.section("A").unwrap(), 20).map(|c| (c.start, c.end))
+        };
+        assert_eq!(once("Start=1\nEnd=10"), Some((0, 10)), "normal open");
+        assert_eq!(once("Start=11\nEnd=20"), Some((10, 20)), "damaged open");
+    }
+
+    #[test]
+    fn the_loaded_damaged_outpost_repair_arm_uses_its_damaged_art() {
+        let Some(dir) = crate::retail_support::install_dir() else {
+            return;
+        };
+        let mut fs = AssetFs::open(&dir).expect("retail install opens");
+        fs.set_theater(Theater::Temperate);
+        let art = fs.read_ini("ARTMD.INI").expect("ARTMD.INI");
+        let rules = yr_rules::Rules::load(&fs.read_ini("RULESMD.INI").expect("RULESMD.INI"), &art);
+        let b = rules
+            .buildings
+            .iter()
+            .find(|b| b.id == "CAOUTP")
+            .expect("CAOUTP");
+        let section = b.art.as_ref().unwrap().section.as_str();
+        let loaded = BuildingArt::load(
+            &fs,
+            &art,
+            &b.image,
+            section,
+            Theater::Temperate,
+            b.turret.as_ref(),
+        )
+        .expect("CAOUTP art");
+        for (slot, overlay) in [
+            ("SpecialAnim", &loaded.repair[0]),
+            ("SpecialAnimThree", &loaded.repair[2]),
+        ] {
+            let normal = overlay.normal.as_ref().expect("normal layer");
+            let damaged = overlay
+                .damaged
+                .as_ref()
+                .unwrap_or_else(|| panic!("CAOUTP damaged {slot} arm layer is missing"));
+            assert_eq!(
+                (normal.clip.start, normal.clip.end),
+                (0, 10),
+                "CAOUTP normal {slot}"
+            );
+            assert_eq!(
+                (damaged.clip.start, damaged.clip.end),
+                (10, 20),
+                "CAOUTP damaged {slot}"
+            );
+        }
     }
 }

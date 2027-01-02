@@ -1724,7 +1724,17 @@ impl App {
                 } else {
                     (ax, ay)
                 };
-                if let Some(host) = u.rolling_out_of().or_else(|| sim.bunker_of(u.id)) {
+                // A vehicle on a repair dock stands inside the foundation.
+                let dock = sim.docked_at(u.id).filter(|&host| {
+                    let (x, y) = (u.x.to_int_floor(), u.y.to_int_floor());
+                    sim.buildings().iter().any(|b| {
+                        let (bx, by) = (i32::from(b.cell.0), i32::from(b.cell.1));
+                        b.id == host
+                            && (bx..bx + i32::from(b.size.0)).contains(&x)
+                            && (by..by + i32::from(b.size.1)).contains(&y)
+                    })
+                });
+                if let Some(host) = (u.rolling_out_of().or(dock)).or_else(|| sim.bunker_of(u.id)) {
                     // Only pair visible entities. A lost factory or bunker leaves
                     // the vehicle in ordinary world order.
                     if let Some(index) = markers
@@ -2307,8 +2317,8 @@ impl App {
                 }
                 draw_diamond(frame, (fw, fh), (m.wx, m.wy), m.half_w, col, Some(ids));
             }
-            // Paint the arch over the moving hull. Reclaim exactly the
-            // same pixels for picking, including transparent gaps.
+            // Paint the arch or the arm over the hull. Reclaim exactly
+            // the same pixels for picking, including transparent gaps.
             if let Some(&factory) = ramps.get(&index) {
                 let host = &markers[factory];
                 if let (Some((id, _, owner)), Some(animation), Some(bank)) =

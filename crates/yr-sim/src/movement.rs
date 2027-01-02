@@ -518,8 +518,13 @@ impl Sim {
             .and_then(|grid| grid.speed_factor(mover, landing.0, landing.1))
             .unwrap_or(Fix::ONE);
         let (rate, speed) = self.exit_motion(i);
+        // A vehicle on its way on or off a repair dock turns before it drives.
+        let docking = self.docked_at(self.units[i].id).is_some();
         let u = &mut self.units[i];
         let target = crate::garrison::centre(landing);
+        if docking && !u.align_for_move(target.0, target.1, rate) {
+            return;
+        }
         if let Some(ramp) = u.rollout {
             let door = crate::garrison::centre(ramp.door);
             if u.x < door.0 {

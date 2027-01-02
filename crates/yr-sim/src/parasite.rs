@@ -414,10 +414,16 @@ impl Sim {
             Some((x, y, altitude)) => self.die_inside_at_altitude(id, x, y, altitude),
             None => self.events.push(Event::Died { id }),
         }
-        let to_depot = (self.support.orders.get(&host))
+        // A depot that only takes the rider off has nothing left to do.
+        let done = (self.support.orders.get(&host))
             .and_then(|&id| self.buildings.iter().find(|b| b.id == id))
-            .is_some_and(|b| self.is_depot(b.kind));
-        if to_depot {
+            .filter(|b| self.is_depot(b.kind) || self.bay(b.kind).is_some())
+            .is_some_and(|b| {
+                !self
+                    .ground_unit(host)
+                    .is_some_and(|u| self.keeps_support_order(u, b))
+            });
+        if done {
             self.cancel_entry(host);
         }
     }
@@ -442,7 +448,7 @@ impl Sim {
             .filter(|&(&id, &host)| {
                 let unit = self.ground_unit(id);
                 let building = self.buildings.iter().find(|b| b.id == host);
-                !(unit.zip(building)).is_some_and(|(u, b)| self.can_enter_support(u, b))
+                !(unit.zip(building)).is_some_and(|(u, b)| self.keeps_support_order(u, b))
             })
             .map(|(&id, _)| id)
             .collect();

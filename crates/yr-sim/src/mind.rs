@@ -447,7 +447,11 @@ impl Sim {
     fn release_minds(&mut self, controller: u32) {
         self.mind.strain.remove(&controller);
         for victim in self.mind.victims(controller) {
-            let home = self.mind.links.remove(&victim).unwrap().home;
+            // Sending one home can change the sides of the controller itself,
+            // which then lets go of the rest.
+            let Some(Link { home, .. }) = self.mind.links.remove(&victim) else {
+                continue;
+            };
             if self.side_of(victim).is_none() {
                 continue;
             }
@@ -546,6 +550,7 @@ impl Sim {
         self.forget_refinery(id);
         self.transfer_airfield(id, old, side);
         self.on_bunker_owner_changed(id, side);
+        self.transfer_dock(id, old, side);
     }
 
     /// Hurt the controllers that hold too many. It comes before the deaths
