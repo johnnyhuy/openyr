@@ -95,6 +95,7 @@ pub struct Session {
     pub(crate) wind_ups: crate::animation::wind_up::WindUps,
     /// Tank Bunker wall transitions (`building_id -> (up, start_tick)`).
     pub(crate) bunker_walls: std::collections::BTreeMap<u32, (bool, u64)>,
+    pub(crate) repairs: crate::animation::repair::Repairs,
     /// IDs below this boundary existed before the first player order.
     pub(crate) initial_id_limit: u32,
     pub outcome: Outcome,
@@ -932,6 +933,7 @@ pub struct SetupMode {
     tesla_charge: bool,
     reachable_ore: bool,
     defence_wind_up: bool,
+    depot_repairs: bool,
     naval: bool,
     fleet: bool,
     rocket_aim: bool,
@@ -985,6 +987,7 @@ impl From<MatchRules> for SetupMode {
             tesla_charge: true,
             reachable_ore: true,
             defence_wind_up: true,
+            depot_repairs: true,
             naval: true,
             fleet: true,
             rocket_aim: true,
@@ -1103,6 +1106,7 @@ pub(crate) fn load_with_setup(
         tesla_charge: mode.tesla_charge,
         reachable_ore: mode.reachable_ore,
         defence_wind_up: mode.defence_wind_up,
+        depot_repairs: mode.depot_repairs,
         naval: mode.naval,
         fleet: mode.fleet,
         rocket_aim: mode.rocket_aim,
@@ -1338,6 +1342,7 @@ pub fn setup(
             tesla_charge: true,
             reachable_ore: true,
             defence_wind_up: true,
+            depot_repairs: true,
             naval: true,
             fleet: true,
             rocket_aim: true,
@@ -1472,6 +1477,7 @@ struct MatchSetup<'a> {
     tesla_charge: bool,
     reachable_ore: bool,
     defence_wind_up: bool,
+    depot_repairs: bool,
     naval: bool,
     fleet: bool,
     rocket_aim: bool,
@@ -1537,6 +1543,7 @@ fn setup_profile(
         tesla_charge,
         reachable_ore,
         defence_wind_up,
+        depot_repairs,
         naval,
         fleet,
         rocket_aim,
@@ -2124,6 +2131,10 @@ fn setup_profile(
         if defence_wind_up {
             sim.configure_defence_wind_ups(&kinds, rules);
         }
+        // In older matches a repair depot only took off a Terror Drone.
+        if depot_repairs {
+            sim.configure_depots(&kinds, rules);
+        }
         // Older matches had no naval/land targeting table.
         if naval {
             sim.configure_naval(&kinds, rules);
@@ -2290,6 +2301,7 @@ fn setup_profile(
         )?,
         wind_ups: crate::animation::wind_up::WindUps::load(fs, rules, art_ini, &kinds, cancelled)?,
         bunker_walls: std::collections::BTreeMap::new(),
+        repairs: Default::default(),
         initial_id_limit: sim.next_id_peek(),
         building_ui: crate::selection::BuildingUi::load(fs, rules, &map.ini, &kinds, &names),
         transport_rules: sim.transport_rules().cloned(),
@@ -3441,6 +3453,7 @@ impl Session {
                 tesla_charge: self.sim.charges_coils(),
                 reachable_ore: self.sim.uses_reachable_ore(),
                 defence_wind_up: self.sim.winds_up_defences(),
+                depot_repairs: self.sim.repairs_units(),
                 naval: self.sim.uses_naval_rules(),
                 fleet: self.sim.uses_fleet_rules(),
                 rocket_aim: self.sim.aims_rockets_at_cells(),
@@ -3789,6 +3802,7 @@ impl Session {
         self.construction.update(&self.sim, first_event);
         self.wind_ups.update(&self.sim, first_event);
         self.update_bunker_walls(first_event);
+        self.repairs.update(&self.sim);
         self.powered_loops.update(&self.sim);
         let sight = crate::visibility::Sight::new(&self.sim, self.explored_terrain_fog);
         self.effect_history.update(
@@ -4297,6 +4311,7 @@ pub(crate) mod save_tests {
             construction: Default::default(),
             wind_ups: Default::default(),
             bunker_walls: Default::default(),
+            repairs: Default::default(),
             initial_id_limit: sim.next_id_peek(),
             civilian_sites: Vec::new(),
             building_ui: Default::default(),
@@ -5419,6 +5434,32 @@ pub(crate) mod save_tests {
             crate::snapshot::restore(&mut restored, &saved).unwrap();
             assert_eq!(restored.sim.winds_up_defences(), current);
             assert_eq!(restored.restart_mode().defence_wind_up, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn restarting_keeps_whether_depots_repair() {
+        assert!(SetupMode::from(MatchRules::Current).depot_repairs);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[General]\nRepairStep=8\nURepairRate=.016\nRepairPercent=15%\n\
+                 [BuildingTypes]\n0=Depot\n[Depot]\nUnitRepair=yes\n",
+            ),
+            &Default::default(),
+        );
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session.sim.configure_depots(&["Depot".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.repairs_units(), current);
+            assert_eq!(restored.restart_mode().depot_repairs, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }

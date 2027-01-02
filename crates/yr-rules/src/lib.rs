@@ -905,6 +905,8 @@ pub struct Globals {
     /// `[General] SeparateAircraft`: whether helipads omit a free bundled aircraft.
     pub separate_aircraft: Option<bool>,
     pub repair_step: Option<i64>,
+    /// Game minutes between two of those steps on a repair depot.
+    pub urepair_rate: Option<Decimal>,
     pub self_heal_infantry_frames: Option<i64>,
     pub self_heal_infantry_amount: Option<i64>,
     pub self_heal_unit_frames: Option<i64>,
@@ -1813,6 +1815,7 @@ fn load_docking_offsets(sec: &IniSection) -> BTreeMap<u8, (i32, i32, i32)> {
         let Some(raw) = sec.get(&format!("DockingOffset{slot}")) else {
             continue;
         };
+        let raw = raw.split(';').next().unwrap_or_default();
         let mut parts = raw.split(',').map(str::trim);
         let mut coord = || {
             parts
@@ -2087,6 +2090,7 @@ fn load_globals(rules: &IniFile) -> Globals {
         pad_aircraft: list(g, "PadAircraft"),
         separate_aircraft: boolean(g, "SeparateAircraft"),
         repair_step: int(g, "RepairStep"),
+        urepair_rate: dec(g, "URepairRate"),
         self_heal_infantry_frames: int(g, "SelfHealInfantryFrames"),
         self_heal_infantry_amount: int(g, "SelfHealInfantryAmount"),
         self_heal_unit_frames: int(g, "SelfHealUnitFrames"),
@@ -2253,6 +2257,35 @@ fn load_houses(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_docking_offset_and_the_depot_step_are_read_and_wild_values_are_not() {
+        let rules = IniFile::parse(
+            "[General]\nURepairRate=.016\n[BuildingTypes]\n0=A\n1=B\n2=C\n3=D\n\
+             [A]\n[B]\n[C]\n[D]\n",
+        );
+        let art = IniFile::parse(
+            "[A]\nDockingOffset0=384,-128,0 ; east\n[B]\nDockingOffset0=99999,0,0\n\
+             [C]\nDockingOffset0=128\n[D]\n",
+        );
+        let rules = Rules::load(&rules, &art);
+        let offset = |id| {
+            rules
+                .techno(id)
+                .unwrap()
+                .art
+                .as_ref()
+                .unwrap()
+                .docking_offsets
+                .get(&0)
+                .copied()
+        };
+        assert_eq!(offset("A"), Some((384, -128, 0)));
+        assert_eq!(offset("B"), None);
+        assert_eq!(offset("C"), None);
+        assert_eq!(offset("D"), None);
+        assert_eq!(rules.globals.urepair_rate, Decimal::parse(".016"));
+    }
 
     #[test]
     fn support_keys_parse_as_written() {

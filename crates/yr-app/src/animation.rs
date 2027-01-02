@@ -2,12 +2,13 @@
 //! never advances a clock or changes the simulation.
 
 use std::collections::BTreeMap;
-use yr_render::sprites::InfantryAnimation;
+use yr_render::sprites::{InfantryAnimation, RepairAnimation};
 use yr_sim::{Building, Fix, Projectile, Sim};
 
 pub(crate) mod construction;
 pub(crate) mod history;
 pub(crate) mod power;
+pub(crate) mod repair;
 pub(crate) mod wind_up;
 
 pub(crate) const BUILDING_START_RECORD: usize = 4 + 8;
@@ -104,6 +105,7 @@ pub fn building_animation(
         powered: produced >= drained,
         shielded: sim.building_shield_ticks(building.id) > 0 && sim.curtain_ticks(building.id) == 0,
         turret_facing: sim.defence_facing(building.id).unwrap_or(0),
+        repair: sim.repair_time(building.id).map(RepairAnimation::Working),
     }
 }
 
@@ -199,6 +201,10 @@ impl<'a> BuildingAnimations<'a> {
                 self.session
                     .map_or(aim, |s| s.animations.gun_pose(b.id, aim))
             },
+            repair: self.session.map_or_else(
+                || self.sim.repair_time(b.id).map(RepairAnimation::Working),
+                |s| s.repairs.state(b.id, self.sim),
+            ),
         }
     }
 }

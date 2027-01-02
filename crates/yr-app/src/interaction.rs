@@ -857,7 +857,7 @@ fn frame_orders(
     if !attack_move && enemy.is_none() {
         if let Some(b) = selected_building
             .and_then(|id| sim.buildings().iter().find(|b| b.id == id))
-            .filter(|b| b.accepts_rally())
+            .filter(|b| sim.takes_rally(b))
         {
             if !sim.can_rally_to(b, cell) {
                 return Action::new(Kind::Blocked);

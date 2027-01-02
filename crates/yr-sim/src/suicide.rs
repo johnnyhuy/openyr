@@ -200,8 +200,9 @@ impl Sim {
 
     /// Whether this unit may acquire targets on its own (idle or attack-move).
     pub(crate) fn can_passive_acquire(&self, u: &Unit) -> bool {
-        // An Engineer waits to be told, or to see a bomb.
-        if self.disarms(u) {
+        // An Engineer waits to be told, or to see a bomb, and a vehicle on a
+        // repair dock does nothing else.
+        if self.disarms(u) || self.docked_at(u.id).is_some() {
             return false;
         }
         if self.suicides.empty() {

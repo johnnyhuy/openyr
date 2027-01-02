@@ -585,6 +585,7 @@ fn restore_with_cancel(
     )?;
     session.sim = sim;
     session.device_alerts.clear();
+    session.repairs = Default::default();
     session.credit_counter = credit_counter;
     session.animations = animations;
     session.sound_history = h.sounds;

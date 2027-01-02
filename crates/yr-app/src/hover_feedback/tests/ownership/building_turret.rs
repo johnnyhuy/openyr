@@ -9,7 +9,7 @@ impl Drop for Install {
     }
 }
 
-fn shp(w: u16, h: u16, frames: &[Vec<u8>]) -> Vec<u8> {
+pub(super) fn shp(w: u16, h: u16, frames: &[Vec<u8>]) -> Vec<u8> {
     let mut bytes = Vec::new();
     for v in [0u16, w, h, frames.len() as u16] {
         bytes.extend(v.to_le_bytes());

@@ -64,13 +64,21 @@ impl Sim {
             .is_some_and(|host| host.id == b.id)
     }
 
+    /// The player's factories, and buildings with a repair dock.
+    pub fn takes_rally(&self, b: &Building) -> bool {
+        b.accepts_rally() || (b.owner == OWNER_PLAYER && b.hp > 0 && self.bay(b.kind).is_some())
+    }
+
     /// A hidden foundation must not change the cursor or reject the command.
     /// The actual unit plans around obstacles once its exit is clear.
     pub fn can_rally_to(&self, b: &Building, cell: (u16, u16)) -> bool {
-        // Most of what a War Factory builds drives over a fence.
-        let flattens = match b.role {
-            Role::WarFactory if self.has_crushers() => Flattens::Fences,
-            _ => Flattens::Nothing,
+        // Most of what a War Factory builds or a dock repairs drives over a
+        // fence.
+        let vehicles = b.role == Role::WarFactory || self.bay(b.kind).is_some();
+        let flattens = if vehicles && self.has_crushers() {
+            Flattens::Fences
+        } else {
+            Flattens::Nothing
         };
         self.rallies_at(b, cell, flattens)
     }
@@ -81,7 +89,7 @@ impl Sim {
     }
 
     fn rallies_at(&self, b: &Building, (x, y): (u16, u16), flattens: Flattens) -> bool {
-        if !b.accepts_rally()
+        if !self.takes_rally(b)
             || (x >= b.cell.0
                 && x - b.cell.0 < b.size.0
                 && y >= b.cell.1
@@ -92,7 +100,7 @@ impl Sim {
         let loco = match b.role {
             Role::Barracks => Loco::Foot,
             Role::Shipyard => Loco::Ship,
-            _ => Loco::Track,
+            _ => self.bay(b.kind).map_or(Loco::Track, |bay| bay.loco()),
         };
         self.terrain
             .as_ref()

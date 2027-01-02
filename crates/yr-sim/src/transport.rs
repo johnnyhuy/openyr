@@ -656,6 +656,7 @@ impl Sim {
 
     pub fn can_unload(&self, host: &Unit) -> bool {
         !self.passengers(host.id).is_empty()
+            && self.docked_at(host.id).is_none()
             && self.seats(host).is_some()
             && self.exit(host, host.facing).is_some()
     }
@@ -892,8 +893,11 @@ impl Sim {
             } else {
                 self.passenger_size(u)?
             };
-            // Whoever rides in a controlled or bunkered carrier waits for it to return.
-            let seats = if self.mind.holds(id) || (inside && self.is_bunkered(id)) {
+            // Whoever rides in a bunkered carrier, or in one that changed sides
+            // by mind control or with a depot, waits for it to return.
+            let seats = if self.mind.holds(id)
+                || (inside && (u.owner != host.owner || self.is_bunkered(id)))
+            {
                 *table.carriers.get(&host.kind)?
             } else {
                 if !inside && u.owner != host.owner {

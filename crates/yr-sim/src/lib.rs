@@ -45,6 +45,7 @@ mod bunker;
 mod burst;
 mod charge;
 mod demolition;
+mod depot;
 pub use demolition::{Bomb, BombMark, Charge, ChargeOrder};
 mod explode;
 mod fleet;
@@ -696,6 +697,17 @@ pub enum Event {
         total: i64,
         building: u32,
     },
+    /// A damaged vehicle or ship reached the dock of `building` and its
+    /// repair began.
+    DockStarted {
+        id: u32,
+        building: u32,
+    },
+    /// A repair at `building` is finished and the unit drives off.
+    UnitRepaired {
+        id: u32,
+        building: u32,
+    },
     /// A soldier entered or left a bio reactor.
     Absorbed {
         id: u32,
@@ -1165,6 +1177,10 @@ pub struct Sim {
     /// repeating area-fire deployment or unconditional self-healing.
     #[serde(default, skip_serializing_if = "radiation::Radiation::empty")]
     pub(crate) radiation: radiation::Radiation,
+    /// Repair depots and shipyards. Saves without this table leave them
+    /// taking off a Terror Drone and nothing more.
+    #[serde(default, skip_serializing_if = "depot::Docks::empty")]
+    docks: depot::Docks,
     events: Vec<Event>,
     economies: std::collections::BTreeMap<u8, Economy>,
     ai: Option<ai::ComputerPlayers>,
@@ -1306,6 +1322,7 @@ impl Sim {
             ground_fire: false,
             support: Default::default(),
             parasites: Default::default(),
+            docks: Default::default(),
             events: Vec::new(),
             economies: std::collections::BTreeMap::new(),
             ai: None,
@@ -2089,6 +2106,7 @@ impl Sim {
         self.release_passengers();
         self.admit_infantry();
         self.admit_support();
+        self.service_docks();
         self.admit_passengers();
         self.admit_bunkers();
         self.resolve_engineers(sight);
@@ -2109,6 +2127,7 @@ impl Sim {
         self.demolition_phase();
         self.settle_parasites();
         self.settle_bunkers();
+        self.settle_docks();
         self.refresh_exploration();
         self.forget_dropped_targets();
         self.tick += 1;
@@ -2159,6 +2178,10 @@ impl Sim {
             // Units keep their reserved landing until their first
             // outdoor step is complete, even when Stop clears the route.
             self.walk_out(i, landing, terrain);
+            return;
+        }
+        // A vehicle on a repair dock moves only by driving on or off it.
+        if self.docked_at(self.units[i].id).is_some() {
             return;
         }
         // Finish the current heading even if Stop has cleared the route.

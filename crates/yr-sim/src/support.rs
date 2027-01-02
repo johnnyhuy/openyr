@@ -302,8 +302,20 @@ impl Sim {
 
     /// Whether `u` may walk into `b` for a support effect: an own ground
     /// unit for a grinder, an own soldier for a reactor with room, an own
-    /// vehicle with a parasite in it for a repair depot.
+    /// vehicle for a repair depot that can do something for it, or, in a
+    /// match without repairs, one with a parasite in it.
     pub fn can_enter_support(&self, u: &crate::Unit, b: &crate::Building) -> bool {
+        self.support_entry(u, b, false)
+    }
+
+    /// Whether an order already given to enter `b` still makes sense. The
+    /// unit may be finishing a drive off another dock, and a bomb on it
+    /// counts even if its side has lost sight of it.
+    pub(crate) fn keeps_support_order(&self, u: &crate::Unit, b: &crate::Building) -> bool {
+        self.support_entry(u, b, true)
+    }
+
+    fn support_entry(&self, u: &crate::Unit, b: &crate::Building, keeping: bool) -> bool {
         if b.hp <= 0
             || u.hp <= 0
             || u.owner != b.owner
@@ -312,11 +324,14 @@ impl Sim {
         {
             return false;
         }
+        if let Some(bay) = self.bay(b.kind) {
+            return self.dock_takes(u, bay, keeping);
+        }
         if self.support.grinders.contains(&b.kind) {
             return matches!(
                 u.loco,
                 crate::terrain::Loco::Foot | crate::terrain::Loco::Track
-            ) && !u.walking_out();
+            ) && (keeping || !u.walking_out());
         }
         if let Some(r) = self.support.reactors.get(&b.kind) {
             return u.loco == crate::terrain::Loco::Foot
@@ -380,6 +395,10 @@ impl Sim {
         let Some(index) = self.units.iter().position(|u| u.id == id) else {
             return false;
         };
+        // Already on that dock.
+        if self.docked_at(id) == Some(building) {
+            return true;
+        }
         let u = &self.units[index];
         let Some(host) = self.buildings.iter().find(|b| b.id == building) else {
             return false;
@@ -387,9 +406,24 @@ impl Sim {
         if !self.can_enter_support(u, host) {
             return false;
         }
-        let Some(path) = self.routes().approach_path(u, host) else {
+        // A vehicle on another dock plans from where it will come out.
+        let path = match self.dock_way_out(id) {
+            Some(exit) => {
+                let mut out = u.clone();
+                (out.x, out.y) = crate::garrison::centre(exit);
+                out.landing = None;
+                self.routes().approach_path(&out, host)
+            }
+            None => self.routes().approach_path(u, host),
+        };
+        let Some(path) = path else {
             return false;
         };
+        if self.bay(host.kind).is_some() || self.docked_at(id).is_some() {
+            // It comes off a dock, a miner stops mining and a carrier stops
+            // letting people out.
+            self.interrupt_route(id);
+        }
         self.start_approach(index, path);
         let id = self.units[index].id;
         self.engineers.orders.remove(&id);
@@ -438,13 +472,21 @@ impl Sim {
                 crate::garrison::stop_entry(&mut self.units[i]);
                 continue;
             };
+            if let Some(bay) = self.bay(host.kind) {
+                if !self.keeps_support_order(&self.units[i], &host) {
+                    crate::garrison::stop_entry(&mut self.units[i]);
+                } else if !self.wait_at_dock(i, &host, bay) {
+                    self.support.orders.insert(id, building);
+                }
+                continue;
+            }
             let u = &self.units[i];
-            if !self.can_enter_support(u, &host)
+            if !self.keeps_support_order(u, &host)
                 || u.walking_out()
                 || !crate::beside_footprint(host.cell, host.size, crate::garrison::cell(u))
                 || !u.path.is_empty()
             {
-                if self.can_enter_support(u, &host) {
+                if self.keeps_support_order(u, &host) {
                     self.support.orders.insert(id, building);
                 } else {
                     crate::garrison::stop_entry(&mut self.units[i]);
@@ -534,7 +576,7 @@ impl Sim {
             let unit = self.units.iter().find(|u| u.id == id);
             let host_b = self.buildings.iter().find(|b| b.id == host);
             require(
-                unit.is_some_and(|u| host_b.is_some_and(|b| self.can_enter_support(u, b))),
+                unit.is_some_and(|u| host_b.is_some_and(|b| self.keeps_support_order(u, b))),
                 "invalid support entry order",
             )?;
         }

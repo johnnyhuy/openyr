@@ -43,7 +43,7 @@ fn find_water_site(s: &Session, slot: usize) -> Option<(u16, u16)> {
     None
 }
 
-fn ensure_water_site(s: &mut Session, yard_slot: usize) -> (u16, u16) {
+pub(super) fn ensure_water_site(s: &mut Session, yard_slot: usize) -> (u16, u16) {
     if let Some(pos) = find_water_site(s, yard_slot) {
         return pos;
     }

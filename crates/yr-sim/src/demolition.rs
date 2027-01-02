@@ -430,6 +430,17 @@ impl Sim {
                 .any(|u| u.owner == side && u.hp > 0 && self.spots_bomb(u, carrier))
     }
 
+    /// Whether `side` knows of a bomb on this carrier.
+    pub(crate) fn sees_bomb_on(&self, side: u8, carrier: u32) -> bool {
+        self.bomb_on(carrier)
+            .is_some_and(|bomb| self.sees_bomb(side, carrier, &bomb))
+    }
+
+    /// A repair dock takes the bomb off without a sound.
+    pub(crate) fn defuse(&mut self, carrier: u32) {
+        self.demolitions.bombs.remove(&carrier);
+    }
+
     /// Whether the carrier is within this unit's `BombSight=`.
     fn spots_bomb(&self, u: &Unit, carrier: u32) -> bool {
         let rules = self.demolitions.rules.as_deref();
