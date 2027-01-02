@@ -926,9 +926,6 @@ impl LandRules {
     }
 }
 
-/// Game-wide tuning from the general, combat and audiovisual sections.
-/// `None` means the retail file does not specify it (engine default,
-/// deliberately not guessed here).
 /// The base-attacked entries in the six-element radar event lists.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct BaseRadarEventRules {
@@ -943,6 +940,9 @@ pub struct BaseRadarEventRules {
     pub flash_frame_time: Option<i64>,
 }
 
+/// Game-wide tuning from the general, combat and audiovisual sections.
+/// `None` means the retail file does not specify it (engine default,
+/// deliberately not guessed here).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Globals {
     pub base_radar_event: BaseRadarEventRules,
