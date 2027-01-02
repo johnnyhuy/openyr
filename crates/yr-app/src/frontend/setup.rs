@@ -178,7 +178,14 @@ pub(super) fn draw(
             "MCV Repacks",
             Some(Field::McvRepacks),
         ),
-        (71, 341, 271, "GUI:CratesAppear", "Crates Appear", None),
+        (
+            71,
+            341,
+            271,
+            "GUI:CratesAppear",
+            "Crates Appear",
+            Some(Field::Crates),
+        ),
         (
             71,
             371,

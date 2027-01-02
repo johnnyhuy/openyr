@@ -375,7 +375,9 @@ unless another title change is due (#1338).
 [MCV Repacks](skirmish-setup.md#moving-a-yard-1020) starts checked.
 Click it or use Space on the focused checkbox to change it.
 Superweapons starts checked. Clearing it starts the match without the
-Force Shield (#687). Crates and Build Off Ally remain disabled.
+Force Shield (#687). Crates Appear starts as `Crates=` in the map or the rules
+says, or on when neither names it, and keeps the player's choice (#1860).
+Build Off Ally remains disabled.
 Soviet source controls differ from Allied dimensions: repair/sell are 52x32,
 power pips 16x2 and tabs 32x28. Decode bounds and pointer hits use those sizes;
 exact side-specific placement still needs original observation.

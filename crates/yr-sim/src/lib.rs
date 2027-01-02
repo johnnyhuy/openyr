@@ -17,6 +17,7 @@ mod air;
 pub use air::{Flight, FlightPhase};
 pub mod building;
 pub mod combat;
+mod crates;
 mod crush;
 mod defence;
 mod deployment;
@@ -89,6 +90,7 @@ pub use build_limit::QueuePreview;
 pub use building::Building;
 pub use building::SlaveMiner;
 pub use combat::WeaponSpec;
+pub use crates::{CrateHome, CrateSetup};
 pub use engineer::{EngineerAction, EngineerRules, SiteBenefit};
 pub use exploration::{CellKnowledge, PlayerSight};
 pub use fix::Fix;
@@ -408,9 +410,32 @@ pub(crate) enum ShotBoost {
     None = 0,
     OpenTopped = 1,
     Bunker = 2,
+    Crate = 3,
+    OpenToppedCrate = 4,
+    BunkerCrate = 5,
 }
 
 impl ShotBoost {
+    /// Add the firepower of a crate.
+    pub(crate) fn crated(self, crated: bool) -> Self {
+        match (self, crated) {
+            (Self::None, true) => Self::Crate,
+            (Self::OpenTopped, true) => Self::OpenToppedCrate,
+            (Self::Bunker, true) => Self::BunkerCrate,
+            (boost, _) => boost,
+        }
+    }
+
+    /// Where the shot was fired from, and whether a crate strengthened it.
+    pub(crate) fn parts(self) -> (Self, bool) {
+        match self {
+            Self::Crate => (Self::None, true),
+            Self::OpenToppedCrate => (Self::OpenTopped, true),
+            Self::BunkerCrate => (Self::Bunker, true),
+            boost => (boost, false),
+        }
+    }
+
     fn is_none(&self) -> bool {
         *self == Self::None
     }
@@ -548,6 +573,13 @@ pub enum Event {
         carrier: u32,
         kind: u16,
         entered: bool,
+    },
+    /// A unit of `owner` opened the crate that lay here and got this.
+    CrateOpened {
+        powerup: yr_rules::Powerup,
+        owner: u8,
+        x: Fix,
+        y: Fix,
     },
     /// A passenger fired from inside an open-topped transport.
     OpenToppedFired {
@@ -952,6 +984,9 @@ pub struct Unit {
     /// Credits of enemies destroyed, up to what the highest rank needs.
     #[serde(default, skip_serializing_if = "veterancy::none")]
     experience: i64,
+    /// Armour, firepower and speed from crates, one bit each.
+    #[serde(default, skip_serializing_if = "crates::none")]
+    boosts: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     rack: Option<Box<launcher::Rack>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1262,6 +1297,9 @@ pub struct Sim {
     /// Submarines that dive. Saves without this table keep them in sight.
     #[serde(default, skip_serializing_if = "diving::Diving::empty")]
     diving: diving::Diving,
+    /// Saves without this table have no crates.
+    #[serde(default, skip_serializing_if = "crates::Crates::empty")]
+    crates: crates::Crates,
     #[serde(default, skip_serializing_if = "sonic::Sonic::empty")]
     sonic: sonic::Sonic,
     /// Hover physics (`HoverBoost`, `HoverAcceleration`, `HoverBrake`).
@@ -1423,6 +1461,7 @@ impl Sim {
             parasites: Default::default(),
             docks: Default::default(),
             diving: Default::default(),
+            crates: Default::default(),
             sonic: Default::default(),
             hover: Default::default(),
             powered: Default::default(),
@@ -1636,6 +1675,7 @@ impl Sim {
                         weapon,
                         cooldown: 0,
                         experience: 0,
+                        boosts: 0,
                         rack: None,
                         burst: None,
                         kept: None,
@@ -2241,6 +2281,7 @@ impl Sim {
         let terrain = self.terrain.take();
         self.movement_phase(terrain.as_ref(), first_new_id, legacy);
         self.terrain = terrain;
+        self.crate_phase();
         self.clear_flattened_walls();
         self.release_passengers();
         self.admit_infantry();
@@ -3078,7 +3119,7 @@ impl Sim {
             }
             if let Some(base_w) = u.deployed_area_repeat() {
                 if release.is_some() {
-                    let w = self.veterancy.armed(u, base_w);
+                    let w = self.armed(u, base_w);
                     self.events.push(Event::Fired {
                         follow_up: false,
                         secondary: true,
@@ -3131,7 +3172,7 @@ impl Sim {
                     gun.facing = native::facing(dx.raw(), dy.raw());
                 }
                 let u = &self.units[i];
-                let w = self.veterancy.armed(u, base_w);
+                let w = self.armed(u, base_w);
                 let elite = self.tables_for(u).elite;
                 let own_blast = slot.profile(w, u.owner);
                 self.events.push(Event::Fired {
@@ -3256,11 +3297,13 @@ impl Sim {
             let elite = tables.elite;
             let blast = tables.blast(u.kind, mode, secondary, w);
             let (w, bunkered) = self.bunkered_weapon(u.id, w);
+            let (w, crated) = self.crates.armed(u, w);
             let boost = if bunkered {
                 ShotBoost::Bunker
             } else {
                 ShotBoost::None
-            };
+            }
+            .crated(crated);
             let penetrates =
                 self.weapon_penetrates_bunker(u.kind, combat::slot(mode, secondary), elite);
             let penetrates = self.reaches_into_bunker(&w, enemy_id, penetrates);
@@ -3732,6 +3775,7 @@ impl Sim {
             }
             self.parasites.shake(self.tick, u.id, blow);
             let damage = self.veterancy.absorbed(u, blow.damage);
+            let damage = self.crates.absorbed(u, damage);
             Self::damage_unit(&mut self.events, u, damage, blow.origin);
         }
     }
@@ -4200,6 +4244,7 @@ impl Sim {
             weapon: s.weapon,
             cooldown: 0,
             experience: 0,
+            boosts: 0,
             rack: None,
             burst: None,
             kept: None,
@@ -4266,6 +4311,7 @@ impl Sim {
             rally: None,
             packing: None,
             experience: 0,
+            boosts: 0,
             slaves: spec
                 .slaves
                 .filter(|roster| roster.sane())
@@ -4358,6 +4404,7 @@ impl Sim {
         let placed = self.buildings.last_mut().unwrap();
         placed.hp = (hp as i64).max(1);
         placed.experience = vehicle.experience;
+        placed.boosts = vehicle.boosts;
         self.events.push(Event::Placed {
             id,
             kind: building_kind,
@@ -4657,7 +4704,7 @@ impl Sim {
         } else {
             native::approach
         };
-        let step = self.veterancy.speed(&self.units[i]) * factor;
+        let step = self.top_speed(&self.units[i]) * factor;
         let u = &mut self.units[i];
         u.blocked = 0;
         let (dx, dy) = (px - u.x, py - u.y);

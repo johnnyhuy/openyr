@@ -211,12 +211,16 @@ impl Sim {
     }
 
     pub(crate) fn validate_blast(&self, p: &crate::Projectile) -> Result<(), SaveError> {
-        let boost_ok = match p.boost {
-            crate::ShotBoost::None => true,
+        let (base, crated) = p.boost.parts();
+        let boost_ok = match base {
             crate::ShotBoost::OpenTopped => !self.open_topped.empty(),
             crate::ShotBoost::Bunker => !self.bunkers.empty(),
+            _ => true,
         };
-        require(boost_ok, "invalid projectile boost")?;
+        require(
+            boost_ok && (!crated || self.drops_crates()),
+            "invalid projectile boost",
+        )?;
         require(
             !p.penetrates_bunker || !self.bunkers.empty(),
             "invalid bunker penetration",
@@ -253,10 +257,16 @@ impl Sim {
         let Some(&profile) = self.blast_profile(key) else {
             return;
         };
-        let profile = match boost {
-            crate::ShotBoost::None => profile,
+        let (base, crated) = boost.parts();
+        let profile = match base {
             crate::ShotBoost::OpenTopped => profile.scaled(self.open_topped.damage_factor()),
             crate::ShotBoost::Bunker => profile.scaled(self.bunkers.damage_factor()),
+            _ => profile,
+        };
+        let profile = if crated {
+            profile.scaled(self.crates.firepower())
+        } else {
+            profile
         };
         self.apply_profile_bunker(
             profile,

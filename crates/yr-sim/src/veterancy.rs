@@ -1,6 +1,7 @@
 //! Units collect the value of what they destroy. One running total is
 //! stored per unit and its rank follows from the rules saved with the match.
 mod bonus;
+pub(crate) use bonus::{scaled, MAX_SPEED};
 
 use crate::{
     hash::Hasher,
@@ -76,6 +77,17 @@ impl Veterancy {
     pub(crate) fn limit(&self, kind: u16) -> i64 {
         self.level(kind)
             .map_or(0, |level| (level * i128::from(self.cap) / ONE + 1) as i64)
+    }
+
+    /// The least total for that many more ranks, or for the last one.
+    pub(crate) fn raised(&self, kind: u16, experience: i64, levels: i64) -> i64 {
+        let rank = self.rank(kind, experience) as i64;
+        let goal = rank.saturating_add(levels.max(0)).min(self.cap.into());
+        self.level(kind)
+            .filter(|_| goal > rank)
+            .map_or(experience, |level| {
+                (level * i128::from(goal) / ONE + 1) as i64
+            })
     }
 
     /// Whether this kind can reach the last rank.

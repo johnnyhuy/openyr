@@ -622,7 +622,8 @@ impl Sim {
             if !stance.goes_off() {
                 continue;
             }
-            fired.push((i, u.id, u.kind, stance.weapon(), (u.x, u.y)));
+            let (weapon, _) = self.crates.armed(u, stance.weapon());
+            fired.push((i, u.id, u.kind, weapon, (u.x, u.y)));
         }
         for (i, id, kind, weapon, pos) in fired {
             self.units[i].shots += 1;

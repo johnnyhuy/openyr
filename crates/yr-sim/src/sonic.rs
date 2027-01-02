@@ -203,7 +203,7 @@ impl Sim {
         let u: &Unit = &self.units[i];
         let mut ambient = weapon;
         ambient.damage = song.ambient;
-        let damage = self.veterancy.armed(u, ambient).damage;
+        let damage = self.armed(u, ambient).damage;
         self.sonic.waves.push(Wave {
             shooter: u.id,
             kind: u.kind,

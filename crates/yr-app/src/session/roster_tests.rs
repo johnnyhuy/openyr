@@ -1184,6 +1184,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             engineer_slots: older.engineer_slots,
             config,
             addon_vehicles: &addon_vehicles,
+            pack: &addon_vehicles,
             rules_ini: Some(rules_ini),
             art_ini,
         },

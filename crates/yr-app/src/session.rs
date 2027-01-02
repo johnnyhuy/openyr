@@ -9,6 +9,7 @@
 //! counts structures and construction vehicles. Other matches include all units.
 
 mod base_defences;
+mod crates;
 mod idle_miners;
 mod opening;
 #[cfg(test)]
@@ -1203,6 +1204,7 @@ pub(crate) fn load_with_setup(
         engineer_slots: true,
         config: &config,
         addon_vehicles: &addon_vehicles,
+        pack: &addon_vehicles,
         rules_ini: Some(&rules_ini),
         art_ini: &art_ini,
     };
@@ -1445,6 +1447,7 @@ pub fn setup(
             engineer_slots: true,
             config: &MatchConfig::default(),
             addon_vehicles: &HashSet::new(),
+            pack: &HashSet::new(),
             rules_ini: None,
             art_ini: &art_ini,
         },
@@ -1586,6 +1589,8 @@ struct MatchSetup<'a> {
     engineer_slots: bool,
     config: &'a MatchConfig,
     addon_vehicles: &'a HashSet<String>,
+    /// Every vehicle of the pack, even in a match that lists none of them.
+    pack: &'a HashSet<String>,
     rules_ini: Option<&'a yr_formats::IniFile>,
     art_ini: &'a yr_formats::IniFile,
 }
@@ -1658,6 +1663,7 @@ fn setup_profile(
         engineer_slots,
         config,
         addon_vehicles,
+        pack,
         rules_ini,
         art_ini,
     }: MatchSetup<'_>,
@@ -2042,7 +2048,7 @@ fn setup_profile(
     )?;
     // A match without a starting yard or refinery may need extra kinds. Append
     // them after hashing the initial setup so existing saves keep their keys.
-    let deployments = Deployment::load_all(rules, &mut kinds, player_side);
+    let mut deployments = Deployment::load_all(rules, &mut kinds, player_side);
     // Arm after the fingerprint. Earlier saves still match this setup, and an
     // unarmed payload keeps loading. New matches store the team in the sim.
     // Team production is offered here too, so the setup key stays on the
@@ -2060,6 +2066,9 @@ fn setup_profile(
             install_computers(&mut sim, &controllers)?;
         }
     }
+    // Saves name the crates in their settings, so older ones list none of this.
+    let crates = (config.crates && shared_forces && match_rules == MatchRules::Current)
+        .then(|| crates::add(rules, config, map, pack, &mut kinds, &mut deployments));
     // Resolve the complete kind table once, including deploys and AI production.
     let stances = kinds
         .iter()
@@ -2308,6 +2317,9 @@ fn setup_profile(
         }
         if scores {
             sim.configure_scores(&kinds, rules);
+        }
+        if let Some(crates) = crates {
+            sim.configure_crates(&kinds, rules, crates);
         }
     }
     let sight: Vec<_> = kinds
@@ -3871,6 +3883,21 @@ impl Session {
             Some((w.cell, id.as_str(), w.frame))
         }))
         .collect()
+    }
+
+    /// The cell and type of every crate to draw.
+    pub fn drawn_crates(&self) -> Vec<((u16, u16), &str)> {
+        let rules = &self.particle_sources.crates;
+        (self.sim.crates())
+            .filter_map(|(cell, afloat)| {
+                let image = if afloat {
+                    &rules.water_image
+                } else {
+                    &rules.image
+                };
+                Some((cell, image.as_deref()?))
+            })
+            .collect()
     }
 
     /// Whether slot `slot` produces a wall overlay.

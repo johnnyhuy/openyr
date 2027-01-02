@@ -1012,6 +1012,12 @@ impl AudioScene {
                         self.spatial_effect(tick, &name, pan(planter, None));
                     }
                 }
+                Event::CrateOpened { powerup, x, y, .. } if session.sight().point(x, y) => {
+                    let rule = session.particle_sources.crates.powerup(powerup);
+                    if let Some(name) = rule.and_then(|r| r.sound.as_deref()) {
+                        self.spatial_effect(tick, name, impact_pan(0, x, y));
+                    }
+                }
                 Event::BombExploded { x, y, .. } if session.sight().point(x, y) => {
                     let fx = session.particle_sources.bomb.as_ref();
                     if let Some(name) = fx.and_then(|fx| fx.report.as_deref()) {

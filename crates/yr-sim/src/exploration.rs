@@ -423,6 +423,16 @@ impl Sim {
         })
     }
 
+    /// An enemy Gap Generator covers its part again at the end of the tick.
+    pub(crate) fn explore_all(&mut self, owner: u8) {
+        let (Some(grid), Some(e)) = (&self.terrain, &mut self.exploration) else {
+            return;
+        };
+        if let Some(view) = e.view_mut(owner) {
+            grid.copy_present_bits(&mut view.explored);
+        }
+    }
+
     pub(crate) fn refresh_exploration(&mut self) {
         let full_view = self.refresh_vision();
         let (Some(grid), Some(exploration)) = (&self.terrain, &mut self.exploration) else {

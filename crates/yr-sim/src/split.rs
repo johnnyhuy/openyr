@@ -428,7 +428,7 @@ impl Sim {
                 .ground_unit(shooter)
                 .or_else(|| self.contained_units().find(|u| u.id == shooter))
             {
-                Some(u) => self.veterancy.armed(u, plan.weapon),
+                Some(u) => self.armed(u, plan.weapon),
                 None => plan.weapon,
             };
             let targeted_ok = weapon.range > Fix::from_int(1);

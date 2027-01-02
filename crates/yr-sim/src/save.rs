@@ -111,6 +111,7 @@ impl Sim {
         setup.naval = Default::default();
         setup.fleet = Default::default();
         setup.diving = Default::default();
+        setup.crates = Default::default();
         setup.sonic = Default::default();
         setup.air = Default::default();
         setup.defences = Default::default();
@@ -777,6 +778,7 @@ impl Sim {
         self.validate_crushing()?;
         self.validate_explosions()?;
         self.validate_veterancy()?;
+        self.validate_crates()?;
         self.validate_elites()?;
         self.charge_turrets.validate()?;
         self.prism_support.validate()?;
@@ -924,7 +926,7 @@ pub(crate) fn verses(all: &[yr_rules::Decimal]) -> bool {
     (all.iter()).all(|v| (-MAX_VERSE_UNITS..=MAX_VERSE_UNITS).contains(&v.units()))
 }
 
-fn unit(u: UnitSpec) -> Result<(), SaveError> {
+pub(crate) fn unit(u: UnitSpec) -> Result<(), SaveError> {
     health(u.hp, u.hp, u.armor)?;
     require(
         (0..=MAX_COORD).contains(&u.speed.raw()),

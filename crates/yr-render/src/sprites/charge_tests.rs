@@ -85,6 +85,7 @@ fn bank_with(rules: &str, art: &str, files: Vec<(&str, Vec<u8>)>) -> SpriteBank 
         lights: Default::default(),
         houses: Default::default(),
         unit_pal: Palette::parse(&palette).unwrap(),
+        ground_pal: Palette::parse(&palette).unwrap(),
         infantry: Default::default(),
         passenger_art,
         charge_art,

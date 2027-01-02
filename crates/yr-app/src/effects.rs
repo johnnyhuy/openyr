@@ -495,6 +495,28 @@ impl EffectScene {
                 }
                 continue;
             }
+            if let Event::CrateOpened { powerup, x, y, .. } = *event {
+                let rule = session.particle_sources.crates.powerup(powerup);
+                let name =
+                    (rule.and_then(|r| r.anim.clone())).filter(|_| session.sight().point(x, y));
+                if let Some(name) = name {
+                    self.push(
+                        bank,
+                        Effect {
+                            shooter: None,
+                            impact_target: None,
+                            offset: (0., 0.),
+                            window: None,
+                            name,
+                            x,
+                            y,
+                            born: tick,
+                            foundation: None,
+                        },
+                    );
+                }
+                continue;
+            }
             if let Event::Impact { target, x, y, .. } | Event::SplitImpact { target, x, y, .. } =
                 *event
             {

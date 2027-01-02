@@ -4936,7 +4936,7 @@ card.
 | Event | Count |
 | --- | --- |
 | A factory finishes a unit, or a finished building is placed | built |
-| Starting units, free miners, clones, slaves, spawned planes, deployed and packed objects | nothing |
+| Starting units, free miners, vehicles from crates, clones, slaves, spawned planes, deployed and packed objects | nothing |
 | A unit or building is destroyed | a loss for the side that holds it at that moment |
 | A passenger, occupant or parasite dies inside something | a loss for its own side |
 | The crew of a carrier that changes sides is lost | a loss for the crew's side |
@@ -4956,9 +4956,10 @@ then, the side it had when it left counts. That covers shells in the air,
 sonic waves, C4 charges, Ivan bombs and planes that are still falling.
 
 Income is ore, the allowance of a computer without miners, oil derricks and
-the bonus for capturing one, sales and the Grinder. Spending is what
-production drew, minus refunds for cancelled orders, and repairs. Starting
-credits are in neither, so they plus income minus spending give the balance.
+the bonus for capturing one, money from crates, sales and the Grinder.
+Spending is what production drew, minus refunds for cancelled orders, and
+repairs. Starting credits are in neither, so they plus income minus spending
+give the balance.
 
 ### Choices and gaps
 
@@ -4981,4 +4982,135 @@ credits are in neither, so they plus income minus spending give the balance.
 cargo test -p yr-sim --lib tally::
 cargo test -p yr-app --lib frontend::score::
 cargo test -p yr-app --bin openyr score_screen
+
+## Drop crates (#1860)
+
+A new skirmish has crates when Crates Appear is checked. The box starts as
+`[MultiplayerDialogSettings] Crates=` says, or on when neither the map nor the
+rules names it, and keeps the player's own choice from map to map. The match
+stores the choice, so older matches, their saves and their restarts stay
+without crates.
+
+`yr-rules` reads `[CrateRules]`, `[Powerups]`, the vehicles with
+`CrateGoodie=yes` and the sounds. `yr-sim` decides everything else. Every
+draw comes from the random numbers of the match in tick order.
+
+### What public sources settle
+
+| Page | What it settles |
+| --- | --- |
+| [CrateRules](https://modenc.renegadeprojects.com/CrateRules) | The keys of the section and which of them only campaigns use |
+| [CrateMinimum](https://modenc.renegadeprojects.com/CrateMinimum), [CrateMaximum](https://modenc.renegadeprojects.com/CrateMaximum) | How many crates there are at once |
+| [CrateRegen](https://modenc.renegadeprojects.com/CrateRegen) | A crate that nobody finds moves after half to twice this many minutes |
+| [Powerups](https://modenc.renegadeprojects.com/Powerups) | The fields of an entry. Its chance is its share of the sum. Money is the listed sum and up to 900 more. Armor, Firepower, Speed and Veteran give money to a finder that gains nothing from them. `Squad` gives money, and `Invulnerability`, `IonStorm` and `Pod` only play their animation |
+| [CrateGoodie](https://modenc.renegadeprojects.com/CrateGoodie) | The order in which a free vehicle is chosen, the limit of 50 vehicles, and that a computer gets no `BaseUnit=` at random |
+| [FreeMCV](https://modenc.renegadeprojects.com/FreeMCV) | The bailout conditions: no building, no `BaseUnit=` vehicle, more than 1500 credits and `Bases=yes`. The key itself does nothing in the original and defaults to always on |
+| [UnitCrateType](https://modenc.renegadeprojects.com/UnitCrateType) | One vehicle for every such crate, also in place of the construction vehicle |
+| [CrateRadius](https://modenc.renegadeprojects.com/CrateRadius) | Armor, Firepower, Speed and Veteran reach everybody around the crate. HealBase heals all that the finder owns |
+| [Armor](https://modenc.renegadeprojects.com/Armor) | The value of an armour crate divides the damage |
+| [Crate](https://modenc.renegadeprojects.com/Crate), [CrateImg](https://modenc.renegadeprojects.com/CrateImg), [WaterCrateImg](https://modenc.renegadeprojects.com/WaterCrateImg) | A crate goes when a unit moves onto it and another one comes. Its picture is centred like a building |
+| [RadarInvisible](https://modenc.renegadeprojects.com/RadarInvisible) | The radar does not show an overlay with this key, as both crates have |
+| [BaseUnit](https://modenc.renegadeprojects.com/BaseUnit), [HarvesterUnit](https://modenc.renegadeprojects.com/HarvesterUnit) | The lists behind the free construction vehicle and miner |
+| [CrateBeneath](https://modenc.renegadeprojects.com/CrateBeneath), [CarriesCrate](https://modenc.renegadeprojects.com/CarriesCrate), [CrateTrigger](https://modenc.renegadeprojects.com/CrateTrigger) | Crates of campaigns and maps, which OpenYR does not have |
+| [CratePromoteSound](https://modenc.renegadeprojects.com/CratePromoteSound) and its seven companions | The sound of each crate. `HealCrateSound` is in `[CrateRules]`, the others in `[AudioVisual]` |
+| [Crate on the C&C wiki](https://cnc.fandom.com/wiki/Crate) | Vehicles, soldiers and ships find crates, a submerged one too. A bonus does not stack, and healing throws Terror Drones off |
+
+Two sources differ in four places.
+
+- The text of `CrateMinimum` takes the larger of the key and the number of
+  players. A note on the same page says that this stopped with Tiberian Sun,
+  and the comment in the installed rules says that there is normally one per
+  human. OpenYR uses the key alone, held to `CrateMaximum`.
+- ModEnc says that `FreeMCV` has no effect and that the original always acts as
+  if it were on. OpenYR ignores the key too and depends only on `Bases=yes`,
+  matching [FreeMCV](https://modenc.renegadeprojects.com/FreeMCV).
+- ModEnc says that the rank reaches `CrateRadius`, and the wiki says 3x3 cells.
+  OpenYR uses the radius.
+- The wiki adds landed aircraft to those who gain a rank. OpenYR leaves them
+  out only while they fly.
+
+### Where crates lie
+
+The first crates come within the first second of the match. A crate takes a cell at random from
+all free ones inside `LocalSize=`. Such a cell is flat, has no building,
+overlay, unit or other crate on it, and a ship can sail there or a tracked
+vehicle can drive there. Trees, rocks and cliffs block a tracked vehicle, so
+they rule a cell out. The next crate comes as soon as one is found or runs
+out. Without a free cell the match looks again every 15 ticks. When
+`CrateRadius`, `CrateMinimum`, `CrateMaximum` or `CrateRegen` is absent, the
+match uses the published default of 2.5 cells, 1, 255 and 10 minutes.
+
+Any living unit that drives, walks, hovers or sails into the cell opens the
+crate. That includes computers and miners. Two that arrive on the same tick
+are settled by the lower id. Aircraft never open one.
+
+Shots do nothing to a crate. A structure can be placed on one, which removes
+it without a prize, and another crate comes elsewhere.
+
+### What a crate does
+
+- Money goes to the owner of the finder.
+- HealBase restores every unit and building of the finder's side, also those
+  inside transports and garrisons, and throws parasites off.
+- Reveal explores the whole map for the finder's side.
+- Armor, Firepower, Speed and Veteran go to every unit on the ground within
+  `CrateRadius` cells of the crate, friend, foe or neutral. Passengers gain
+  nothing. A unit has each of the three bonuses once. They multiply with rank,
+  a Tank Bunker and an open-topped transport, and a construction vehicle keeps
+  them while it is a yard.
+- Unit puts a vehicle beside the crate. `UnitCrateType` comes first, then the
+  construction vehicle of a side without a base, then a miner for a side with a
+  refinery and none, then any vehicle with `CrateGoodie=yes`.
+- A crate on water whose entry says `no` in its third field gives money. So
+  does a vehicle that has no room or would be one of more than 50.
+
+A free vehicle and its structure join the type list of the match behind
+everything else. Any side can set up the construction vehicle or Slave Miner of
+another side that way. A computer without a base drives its free construction
+vehicle to the nearest place with room and sets it up.
+
+### What the player sees and hears
+
+`CrateImg` or `WaterCrateImg` is drawn with the colours of the ground, its
+shadow included, wherever the player can see the cell. The radar leaves it out.
+The animation and the sound of the entry play at the crate when the player
+sees it opened. A save does not keep an animation that is playing.
+
+### Entries with a chance of zero
+
+They never come up in the installed rules. When a mod gives them a share,
+`Invulnerability`, `IonStorm` and `Pod` play their animation and do nothing.
+`Squad` gives money, as in the original. The seven other entries give money in
+OpenYR; Choices and gaps explains this simplification.
+
+### Choices and gaps
+
+- The sources do not say who wins when two units arrive together, what a shot
+  does to a crate, or how often a full map looks again.
+- Passengers gain nothing from an area prize. No source settles whether units
+  inside a transport or building should count.
+- A structure can be placed on a crate, which removes it without a prize. No
+  source settles whether placement should be blocked instead.
+- OpenYR gives money for `Gas`, `Tiberium`, `Cloak`, `Darkness`, `Explosion`,
+  `ICBM` and `Napalm` when a mod gives them a share. This is a simplification.
+  The Powerups page describes them as a gas warhead, an ore patch, cloak, map
+  reshroud, two explosion types, a nuclear shot and a napalm hit. `Squad` is
+  the only one of the zero-share entries that gives money in the original.
+- OpenYR does not leave crates on trees or ore, and it does not ask whether
+  anybody can reach the cell. A crate can lie on an island.
+- A bonus crate that gives its finder money gives the units around it nothing.
+- The computer does not look for crates. It finds one only when a unit of its
+  happens to drive over it.
+- A player who sets up a yard of another side still builds from the list of
+  their own side.
+- A vehicle that only an add-on adds comes out of a crate only when the match
+  lists it. This keeps older saves loading after an add-on is installed.
+- Crates of campaigns, maps, trucks and destroyed buildings do not exist.
+- Nothing here has been compared with a running copy of the original game.
+
+```sh
+cargo test -p yr-rules --lib crates
+cargo test -p yr-sim --lib crates::
+cargo test -p yr-app --lib crate
+cargo test -p yr-app --bin openyr crates
 ```

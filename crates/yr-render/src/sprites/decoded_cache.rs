@@ -105,6 +105,7 @@ mod tests {
             remap: [0; 3],
             offset: (0, 0),
             tint: None,
+            ground: false,
         }
     }
 

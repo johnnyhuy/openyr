@@ -10315,3 +10315,408 @@ evidence = "docs/formats/save.md"
 groups = ["save-load"]
 target = "yr-app --lib"
 test = "guard_areas_of_kinds_outside_the_saved_roster_are_refused"
+
+[[scenario]]
+scope = "Crates lie only on flat free land or water inside the playable part of the map, never on a building, unit, overlay, slope, cliff or another crate"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "crates_fill_exactly_the_open_flat_cells_in_play"
+
+[[scenario]]
+scope = "The first crates come within the first second, as many as CrateMinimum says within CrateMaximum"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "the_first_crates_come_at_once_and_never_more_than_the_rules_allow"
+
+[[scenario]]
+scope = "A crate that nobody finds moves after half to twice CrateRegen"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_crate_nobody_finds_moves_on_within_half_and_twice_the_average"
+
+[[scenario]]
+scope = "Vehicles, soldiers, ships, hovercraft, miners and computer units open a crate, and aircraft do not"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "whatever_drives_walks_or_sails_onto_a_crate_opens_it"
+
+[[scenario]]
+scope = "A dead unit opens nothing, and of two units that arrive together one opens the crate"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_dead_unit_finds_nothing_and_two_arrivals_open_one_crate"
+
+[[scenario]]
+scope = "A structure placed on a crate removes it without a prize, and another crate comes elsewhere"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "building_on_a_crate_removes_it_without_a_prize"
+
+[[scenario]]
+scope = "Shots and blasts leave a crate alone"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "shots_do_not_destroy_a_crate"
+
+[[scenario]]
+scope = "A money crate gives the listed sum and up to 900 more to the owner of the finder"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "money_is_the_listed_sum_and_up_to_nine_hundred_more"
+
+[[scenario]]
+scope = "The share of an entry in the sum is its chance, and a share of zero never comes up"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "shares_decide_how_often_each_kind_comes"
+
+[[scenario]]
+scope = "A finder that already has the armour, firepower or speed bonus gets money, and the units around it gain nothing"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_second_bonus_of_the_same_kind_is_money"
+
+[[scenario]]
+scope = "A rank crate raises the units around it by its listed levels, and an elite or untrainable finder gets money"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_rank_rises_by_the_listed_levels_and_an_elite_gets_money"
+
+[[scenario]]
+scope = "A healing crate restores every unit and structure of the finder's side, also passengers and garrisons, and nobody else's"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "healing_reaches_everything_the_finder_owns_wherever_it_is"
+
+[[scenario]]
+scope = "Healing throws a Terror Drone off its host and ends repairs"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "healing_throws_a_parasite_off_and_ends_a_visit_to_the_depot"
+
+[[scenario]]
+scope = "A map crate explores the whole map for the side of its finder alone"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_map_crate_shows_the_ground_to_its_finder_alone"
+
+[[scenario]]
+scope = "A free vehicle is any one with CrateGoodie=yes, and a computer gets no construction vehicle at random"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_free_vehicle_is_one_of_the_goodies"
+
+[[scenario]]
+scope = "A side without buildings and BaseUnit vehicles and with more than 1500 credits gets a construction vehicle from any crate"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_side_without_a_base_gets_a_construction_vehicle"
+
+[[scenario]]
+scope = "A computer without a base drives its free construction vehicle to room for a yard and sets it up"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_computer_sets_its_free_construction_vehicle_up"
+
+[[scenario]]
+scope = "A side with a refinery and no miner gets a miner from a vehicle crate"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_refinery_without_a_miner_gets_one"
+
+[[scenario]]
+scope = "UnitCrateType replaces every other choice of a free vehicle"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "the_rules_can_name_the_only_vehicle"
+
+[[scenario]]
+scope = "A vehicle crate on water, without room or for a side with 50 vehicles gives money"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_vehicle_that_cannot_come_is_money"
+
+[[scenario]]
+scope = "Entries with a chance of zero in the installed rules play their animation or give money when a mod turns them on"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "entries_that_a_mod_turns_on_have_a_stated_outcome"
+
+[[scenario]]
+scope = "A bonus reaches friend, foe and neutral on the ground within CrateRadius, and no passenger or flying aircraft"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "the_bonus_reaches_friend_and_foe_on_the_ground_within_the_radius"
+
+[[scenario]]
+scope = "The firepower bonus raises every kind of weapon and multiplies with rank, bunker and open-topped transport"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "every_weapon_a_unit_fires_gains_the_firepower"
+
+[[scenario]]
+scope = "The firepower bonus leaves repairs alone"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "repairs_do_not_gain_from_firepower"
+
+[[scenario]]
+scope = "The armour bonus divides the damage of a hit together with the rank"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "armour_divides_what_a_hit_takes_together_with_the_rank"
+
+[[scenario]]
+scope = "The speed bonus multiplies with the rank"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "speed_multiplies_together_with_the_rank"
+
+[[scenario]]
+scope = "A construction vehicle has its bonus again after its yard packs up"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_construction_vehicle_keeps_its_bonus_while_it_is_a_yard"
+
+[[scenario]]
+scope = "A fight over crates goes on the same from a save on any tick, and a second run has the same crates"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_save_on_any_tick_goes_on_to_the_same_crates"
+
+[[scenario]]
+scope = "A match without crates keeps its bytes, its hash and its random numbers"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_match_without_crates_saves_and_draws_nothing_new"
+
+[[scenario]]
+scope = "A match with the older movement rules never has crates"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "older_rules_never_have_crates"
+
+[[scenario]]
+scope = "Every value of the crates and their rules changes the state hash"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "everything_about_crates_is_in_the_hash"
+
+[[scenario]]
+scope = "A save with impossible crates, rules or bonuses does not load"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "hostile_crate_state_does_not_load"
+
+[[scenario]]
+scope = "A save whose crates name a type past the end of the list is found out"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "kinds_past_the_end_of_the_list_do_not_fit"
+
+[[scenario]]
+scope = "A crate is drawn with the palette of the ground and its shadow, centred like a wall"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["rendering"]
+target = "yr-render --lib"
+test = "a_crate_takes_the_ground_palette_and_a_wall_the_one_of_units"
+
+[[scenario]]
+scope = "The match settings name crates only when they are on"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "saves_name_drop_crates_only_when_a_match_has_them"
+
+[[scenario]]
+scope = "Crates Appear starts as the rules say, on when the key is missing, and keeps the player's choice from map to map"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "the_crates_checkbox_starts_as_the_rules_say_and_keeps_the_players_choice"
+
+[[scenario]]
+scope = "The vehicles of crates and their yards join the type list behind everything else, and each side has its own construction vehicle and miner"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "crates_add_what_they_hold_behind_the_list_of_the_match"
+
+[[scenario]]
+scope = "A vehicle that only an add-on adds comes out of a crate only in a match that lists it"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "a_pack_vehicle_comes_only_in_a_match_that_lists_it"
+
+[[scenario]]
+scope = "Crates keep inside LocalSize as the radar reads it"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "crates_keep_inside_the_local_size_of_the_map"
+
+[[scenario]]
+scope = "Each of the eight prizes plays its own sound once where the player can see the crate"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["audio"]
+target = "yr-app --lib"
+test = "each_crate_plays_the_sound_of_its_prize_where_the_player_sees_it"
+
+[[scenario]]
+scope = "A land and a water crate appear only on ground the player can see, and the animation of the prize plays once on the screen"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "a_crate_shows_on_explored_ground_and_its_finder_sees_the_prize"
+
+[[scenario]]
+scope = "The animation of a prize that nobody saw stays hidden when its ground is explored a moment later"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "a_prize_that_nobody_saw_does_not_show_when_the_ground_is_explored"
+
+[[scenario]]
+scope = "A match keeps its crates through a save file and a restart, and a match without them stays without"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-app --bin openyr"
+test = "a_match_keeps_its_crates_through_saves_and_restarts"
+
+[[scenario]]
+scope = "A player can set up the construction vehicle of another side"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "any_side_can_set_up_a_construction_vehicle_from_a_crate"
+
+[[scenario]]
+scope = "A match on EB1 with the installed rules gives each of the eight kinds of crate, with its picture, animation and sound, and goes on the same from a save"
+state = "implemented"
+issue = 1860
+evidence = "docs/formats/rules.md"
+groups = ["save-load", "rendering", "audio"]
+target = "yr-app --bin openyr"
+test = "a_match_on_an_installed_map_gives_every_kind_of_crate"

@@ -1902,7 +1902,7 @@ impl Sim {
 
         let air = &self.air;
         let terrain = self.terrain.as_ref();
-        let veterancy = &self.veterancy;
+        let (veterancy, crates) = (&self.veterancy, &self.crates);
         let buildings = &self.buildings;
         let units = &mut self.units;
         let events = &mut self.events;
@@ -1919,7 +1919,7 @@ impl Sim {
             };
 
             if let FlightPhase::Falling { killer, curve } = flight.phase {
-                let speed = veterancy.speed(&units[i]);
+                let speed = crates.speed(&units[i], veterancy.speed(&units[i]));
                 step_falling_unit(&mut units[i], flyer, speed, curve, terrain);
                 if units[i].altitude() == 0 {
                     let u = &units[i];
@@ -2380,7 +2380,7 @@ impl Sim {
         };
         let kind = self.units[i].kind;
         let rot = self.air.flyers.get(&kind).map_or(DEFAULT_ROT, |f| f.rot);
-        let speed = self.veterancy.speed(&self.units[i]);
+        let speed = self.top_speed(&self.units[i]);
         let step = air_step_speed(speed);
         if step <= 0 {
             return;

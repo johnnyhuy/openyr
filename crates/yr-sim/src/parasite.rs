@@ -347,6 +347,7 @@ impl Sim {
             let Some(weapon) = rider.unit.weapon else {
                 continue;
             };
+            let (weapon, _) = self.crates.armed(&rider.unit, weapon);
             let parasite = rider.unit.id;
             let rof = weapon.rof_ticks.max(1);
             rider.bite_in = rof;

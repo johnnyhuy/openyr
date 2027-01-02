@@ -11,10 +11,12 @@
 
 pub mod ai;
 mod base_defence;
+mod crates;
 mod gattling;
 mod missile;
 mod radar_events;
 pub use base_defence::{BaseDefences, SideDefences};
+pub use crates::{CrateRules, Powerup, PowerupRule};
 pub use gattling::{Gattling, GattlingStage};
 pub use missile::Missile;
 pub use radar_events::{OrderRules, RadarEventKind, RadarEvents};
@@ -1157,6 +1159,7 @@ pub struct Rules {
     pub superweapons: Registry<SuperWeaponType>,
     pub globals: Globals,
     pub skirmish: SkirmishDefaults,
+    pub crates: CrateRules,
     pub houses: Registry<House>,
     pub issues: Vec<Issue>,
 }
@@ -1330,6 +1333,7 @@ impl Rules {
         }
         out.globals = load_globals(rules);
         out.skirmish = load_skirmish(rules);
+        out.crates = crates::load(rules, &out.vehicles);
         out.houses = load_houses(rules, cancelled)?;
         Ok(out)
     }

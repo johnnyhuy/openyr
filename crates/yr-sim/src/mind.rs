@@ -366,9 +366,17 @@ impl Sim {
     pub(crate) fn area_stance_phase(&mut self) {
         let ready: Vec<_> = (self.units.iter())
             .filter(|u| u.hp > 0 && u.goes_off_now())
-            .map(|u| (u.id, u.kind, u.owner, (u.x, u.y)))
+            .map(|u| {
+                (
+                    u.id,
+                    u.kind,
+                    u.owner,
+                    (u.x, u.y),
+                    self.crates.strengthens(u),
+                )
+            })
             .collect();
-        for (id, kind, side, centre) in ready {
+        for (id, kind, side, centre, strength) in ready {
             let Some(wave) = self.mind.waves.get(&kind).cloned() else {
                 continue;
             };
@@ -387,7 +395,8 @@ impl Sim {
                 damage: weapon.damage,
             };
             let seen = self.events.len();
-            self.apply_profile_filtered(wave.profile, id, centre, Some(origin), |victim, owner| {
+            let profile = wave.profile.scaled(strength);
+            self.apply_profile_filtered(profile, id, centre, Some(origin), |victim, owner| {
                 wave.spared.contains(&victim)
                     || (owner == side && (wave.spares_side || (wave.spares_kin && victim == kind)))
             });

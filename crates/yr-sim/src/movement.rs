@@ -478,7 +478,7 @@ impl Sim {
             .and_then(|rates| rates.get(usize::from(u.kind)))
             .copied()
             .unwrap_or(0);
-        let speed = self.veterancy.speed(u);
+        let speed = self.top_speed(u);
         if self.uses_field_timing() {
             // Factory and transport exits keep the previous estimate.
             let turn = turn_step(rate, measured_steering);

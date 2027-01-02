@@ -430,6 +430,7 @@ impl Sim {
                         if allows_ground && !self.takes_minds(p) {
                             let armed = self.veterancy.armed(p, sw.weapon);
                             let boosted = self.apply_open_topped_bonuses(armed);
+                            let (boosted, crated) = self.crates.armed(p, boosted);
                             let min_range = tables.minimum_ranges.for_slot(p.kind, sw.slot);
                             let d2 = crate::dist2(pos.0 - host_pos.0, pos.1 - host_pos.1);
                             let r = i64::from(boosted.range.raw());
@@ -464,7 +465,7 @@ impl Sim {
                                     None,
                                     blast,
                                     stops,
-                                    ShotBoost::OpenTopped,
+                                    ShotBoost::OpenTopped.crated(crated),
                                     penetrates,
                                 );
                                 fired.push((carrier_id, slot_idx, boosted.rof_ticks, next));
@@ -492,6 +493,7 @@ impl Sim {
                 let secondary = sw.slot == SECONDARY;
                 let armed = self.veterancy.armed(p, sw.weapon);
                 let boosted = self.apply_open_topped_bonuses(armed);
+                let (boosted, crated) = self.crates.armed(p, boosted);
                 let tables = self.tables_for(p);
                 let Some(next) = tables.passenger_round(p, sw, target_id, pending) else {
                     continue;
@@ -525,7 +527,7 @@ impl Sim {
                         None,
                         blast,
                         stops,
-                        ShotBoost::OpenTopped,
+                        ShotBoost::OpenTopped.crated(crated),
                         penetrates,
                     );
                 }
