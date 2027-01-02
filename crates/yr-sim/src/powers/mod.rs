@@ -290,7 +290,9 @@ impl Sim {
         c.elapsed.remove(&owner);
         p.fired.push(PowerShot { owner, power, cell });
         if power == Power::Curtain {
+            let seen = self.events.len();
             self.invoke_curtain(cell);
+            self.count_power_kills(seen, owner);
         }
     }
 

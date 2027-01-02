@@ -134,6 +134,7 @@ impl Sim {
         setup.powers = None;
         setup.build_limits = Default::default();
         setup.suicides = Default::default();
+        setup.scores = None;
         setup.ground_fire = false;
         setup.reachable_ore = false;
         setup.attack_move_ranges = None;
@@ -784,6 +785,7 @@ impl Sim {
         self.validate_vision()?;
         self.validate_build_limits()?;
         self.validate_splits()?;
+        self.validate_scores()?;
         self.suicides.validate(self.uses_legacy_kernels())?;
         for (&id, job) in &self.repairs {
             let b = self.buildings.iter().find(|b| {

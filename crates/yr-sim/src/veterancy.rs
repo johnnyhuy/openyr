@@ -199,6 +199,7 @@ impl Sim {
     /// Credit one shot for the lethal hits since `seen`, before the dead are
     /// removed. Only the hit that emptied a victim's health reports one.
     pub(crate) fn credit_kills(&mut self, seen: usize, shooter: u32) {
+        self.count_kills(seen, shooter);
         if self.veterancy.empty() {
             return;
         }

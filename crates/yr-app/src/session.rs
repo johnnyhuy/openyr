@@ -1005,6 +1005,7 @@ pub struct SetupMode {
     hover: bool,
     powered: bool,
     vehicle_transports: bool,
+    scores: bool,
     force_shield: bool,
     powers: Option<bool>,
     walk_out: bool,
@@ -1063,6 +1064,7 @@ impl From<MatchRules> for SetupMode {
             hover: true,
             powered: true,
             vehicle_transports: true,
+            scores: true,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -1186,6 +1188,7 @@ pub(crate) fn load_with_setup(
         hover: mode.hover,
         powered: mode.powered,
         vehicle_transports: mode.vehicle_transports,
+        scores: mode.scores,
         force_shield: mode.force_shield,
         powers: mode.powers,
         walk_out: mode.walk_out,
@@ -1426,6 +1429,7 @@ pub fn setup(
             hover: true,
             powered: true,
             vehicle_transports: true,
+            scores: true,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -1565,6 +1569,7 @@ struct MatchSetup<'a> {
     hover: bool,
     powered: bool,
     vehicle_transports: bool,
+    scores: bool,
     force_shield: bool,
     powers: Option<bool>,
     walk_out: bool,
@@ -1635,6 +1640,7 @@ fn setup_profile(
         hover,
         powered,
         vehicle_transports,
+        scores,
         force_shield,
         powers,
         walk_out,
@@ -2290,6 +2296,9 @@ fn setup_profile(
         // Older matches keep infantry-only ground transports.
         if vehicle_transports {
             sim.configure_vehicle_transports(&kinds, rules);
+        }
+        if scores {
+            sim.configure_scores(&kinds, rules);
         }
     }
     let sight: Vec<_> = kinds
@@ -3634,6 +3643,7 @@ impl Session {
                 hover: self.sim.uses_hover_rules(),
                 powered: self.sim.uses_powered_units(),
                 vehicle_transports: self.sim.uses_vehicle_transports(),
+                scores: self.sim.tally(OWNER_PLAYER).is_some(),
                 force_shield: self.sim.force_shield_enabled(),
                 powers: self.sim.power_profile(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),

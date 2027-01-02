@@ -132,6 +132,13 @@ impl Demolitions {
             && self.blasts.is_empty()
     }
 
+    /// Whoever set a charge, bomb or blast that is still to go off.
+    pub(crate) fn planters(&self) -> impl Iterator<Item = u32> + '_ {
+        (self.charges.values().map(|c| c.planter))
+            .chain(self.bombs.values().map(|b| b.planter))
+            .chain(self.blasts.iter().map(|b| b.planter))
+    }
+
     pub(crate) fn hash(&self, h: &mut Hasher) {
         if self.empty() {
             return;
@@ -630,11 +637,18 @@ impl Sim {
 
     /// Somebody died inside a vehicle or building at `x`, `y`, and a bomb
     /// they carried goes off there.
-    pub(crate) fn die_inside(&mut self, id: u32, x: Fix, y: Fix) {
-        self.die_inside_at_altitude(id, x, y, 0);
+    pub(crate) fn die_inside(&mut self, unit: &Unit, x: Fix, y: Fix) {
+        self.die_inside_at_altitude(unit, x, y, 0);
     }
 
-    pub(crate) fn die_inside_at_altitude(&mut self, id: u32, x: Fix, y: Fix, altitude: i32) {
+    pub(crate) fn die_inside_at_altitude(
+        &mut self,
+        unit: &Unit,
+        x: Fix,
+        y: Fix,
+        altitude: i32,
+    ) {
+        let id = unit.id;
         if let Some(bomb) = self.demolitions.bombs.remove(&id) {
             self.demolitions.blasts.push(Blast {
                 source: id,
@@ -646,6 +660,7 @@ impl Sim {
                 direct: false,
             });
         }
+        self.count_lost(id, unit.owner, unit.kind);
         self.events.push(Event::Died { id });
     }
 

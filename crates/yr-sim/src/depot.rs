@@ -567,7 +567,7 @@ impl Sim {
                 } else if self.credits_of(owner) < price {
                     Stage::Repairing { since, wait: 1 }
                 } else {
-                    self.economies.entry(owner).or_default().credits -= price;
+                    self.spend(owner, price);
                     let u = &mut self.units[i];
                     u.hp = u.hp.saturating_add(self.docks.step).min(u.max_hp);
                     if u.hp < u.max_hp {

@@ -405,10 +405,7 @@ impl SkirmishAi {
                 .iter()
                 .any(|b| b.owner == self.owner && b.role == Role::Refinery)
         {
-            sim.economies
-                .entry(self.owner)
-                .or_default()
-                .add_credits(150);
+            sim.earn(self.owner, 150);
         }
         if base_alive {
             let mut plan = self.base_plan.take();
