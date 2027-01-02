@@ -206,6 +206,49 @@ fn a_model_in_the_air_casts_the_shadow_that_its_body_would_hide() {
     }
 }
 
+#[test]
+fn a_sinking_model_goes_down_and_loses_what_is_under_the_surface() {
+    // A voxel a level high, one just above the ground and one on it.
+    let level = 104. * lepton();
+    let places = [[3., -2., level], [-1., 4., 0.5], [2., 2., 0.]];
+    for facing in [0, 37, 128] {
+        let at = |down: f32| {
+            let seen = places.iter().filter(move |p| p[2] >= down);
+            seen.map(move |&[x, y, z]| project([x, y, z - down], facing))
+        };
+        for leptons in [1, 50, 103, 105] {
+            let mut model = Projected::fixed(at(0.).map(|p| (p, 0, 0)).collect());
+            model.sink(leptons);
+            let expected: Vec<_> = at(f32::from(leptons) * lepton()).collect();
+            assert_eq!(model.points.len(), expected.len(), "{leptons}");
+            for ((point, _, _), expected) in model.points.iter().zip(expected) {
+                for (a, b) in point.iter().zip(expected) {
+                    assert!((a - b).abs() < 0.001);
+                }
+            }
+        }
+    }
+
+    // Its shadow goes at once. Nothing is drawn when all of it is under.
+    let model = authored_model();
+    let pal = Palette::parse(&[63; 768]).unwrap();
+    let picture = |sunk| {
+        let mut paint = VoxelPaint::plain(&pal, None, VoxelStyle::Vehicle { shadow: Some(0) });
+        paint.sunk = sunk;
+        animated_sprite(&model, 0, &[], paint)
+    };
+    let shade = |sunk| {
+        let sprite = picture(sunk).unwrap();
+        let pixels = sprite.rgba.as_chunks::<4>().0.iter();
+        pixels
+            .filter(|p| p[3] == crate::sprites::SHADOW_ALPHA)
+            .count()
+    };
+    assert!(shade(0) > 0);
+    assert_eq!(shade(1), 0);
+    assert!(picture(400).is_none());
+}
+
 fn compare_model(model: &VoxelModel, pal: &Palette) -> usize {
     let mut checked = 0;
     let poses: std::collections::BTreeSet<_> = (0..16).map(|tick| model.frames_at(tick)).collect();

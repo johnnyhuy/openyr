@@ -134,6 +134,7 @@ pub struct Session {
     pub particles: crate::effects::Particles,
     pub(crate) particle_sources: crate::effects::particles::Sources,
     pub(crate) blast_kinds: Vec<bool>,
+    pub(crate) sink_kinds: Vec<bool>,
     pub(crate) effect_history: crate::effects::history::History,
     pub(crate) construction: crate::animation::construction::Construction,
     pub(crate) wind_ups: crate::animation::wind_up::WindUps,
@@ -2362,6 +2363,10 @@ fn setup_profile(
                 })
             })
             .collect(),
+        sink_kinds: kinds
+            .iter()
+            .map(|id| crate::sinking::sinks(merged_rules, id))
+            .collect(),
         particles: Default::default(),
         particle_sources: crate::effects::particles::Sources::load(
             fs,
@@ -3945,7 +3950,8 @@ impl Session {
         self.repairs.update(&self.sim);
         self.powered_loops.update(&self.sim);
         let sight = crate::visibility::Sight::new(&self.sim, self.explored_terrain_fog)
-            .with_hover(self.hover_visuals.height);
+            .with_hover(self.hover_visuals.height)
+            .with_sinking(&self.sink_kinds);
         self.effect_history.update(
             sight,
             (&self.animations, &self.particles),
@@ -4445,6 +4451,7 @@ pub(crate) mod save_tests {
             animations: Default::default(),
             sound_history: Default::default(),
             blast_kinds: vec![false; kinds.len()],
+            sink_kinds: vec![false; kinds.len()],
             effect_history: Default::default(),
             particles: Default::default(),
             particle_sources: Default::default(),

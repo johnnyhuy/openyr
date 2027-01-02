@@ -31,6 +31,16 @@ pub struct Sight<'a> {
     buildings: Option<&'a crate::selection::BuildingUi>,
     /// How far a hovercraft stands off the ground, in leptons.
     hover: i32,
+    /// Which kinds go down in water when they are lost.
+    sink_kinds: &'a [bool],
+}
+
+/// Whether a point lies over water.
+pub(crate) fn on_water(grid: Option<&yr_sim::TerrainGrid>, x: Fix, y: Fix) -> bool {
+    let cell = |v: Fix| u16::try_from(v.to_int_floor()).ok();
+    (grid.zip(cell(x)).zip(cell(y)))
+        .and_then(|((grid, x), y)| grid.cell(x, y))
+        .is_some_and(|c| c.ground == yr_sim::terrain::Ground::Water)
 }
 
 impl Session {
@@ -38,6 +48,7 @@ impl Session {
         Sight::new(&self.sim, self.explored_terrain_fog)
             .with_buildings(&self.building_ui)
             .with_hover(self.hover_visuals.height)
+            .with_sinking(&self.sink_kinds)
     }
 }
 
@@ -52,12 +63,23 @@ impl<'a> Sight<'a> {
             },
             buildings: None,
             hover: 0,
+            sink_kinds: &[],
         }
     }
 
     pub(crate) fn with_hover(mut self, height: i32) -> Self {
         self.hover = height;
         self
+    }
+
+    pub(crate) fn with_sinking(mut self, kinds: &'a [bool]) -> Self {
+        self.sink_kinds = kinds;
+        self
+    }
+
+    /// Whether a unit of this kind that is lost here goes under slowly.
+    pub(crate) fn sinks(self, kind: u16, x: Fix, y: Fix) -> bool {
+        self.sink_kinds.get(usize::from(kind)) == Some(&true) && on_water(self.sim.terrain(), x, y)
     }
 
     /// Where shots leave and strike a unit above the ground it is over. A

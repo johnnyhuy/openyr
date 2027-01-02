@@ -233,6 +233,7 @@ fn sweep_heading(from: u8, to: u8, phase: f32) -> u8 {
 struct Observation {
     stance: Option<yr_sim::InfantryPhase>,
     vehicle: Option<u16>,
+    owner: u8,
     on_foot: bool,
     prior: [(Fix, Fix); 2],
     from: ((Fix, Fix), u8),
@@ -401,6 +402,7 @@ impl UnitAnimations {
                         | yr_sim::terrain::Loco::Hover
                 )
                 .then_some(u.kind),
+                owner: u.owner,
                 prior: [position; 2],
                 from: (position, u.facing),
                 weapon_from: u.weapon_facing(),
@@ -449,6 +451,7 @@ impl UnitAnimations {
             previous.weapon_facing = u.weapon_facing();
             self.has_motion |= previous.weapon_from != previous.weapon_facing;
             previous.facing = u.facing;
+            previous.owner = u.owner;
             previous.visible = visible;
             previous.seen_at = tick;
             let moving = position != previous.position;
@@ -589,6 +592,12 @@ impl UnitAnimations {
     pub(crate) fn last_vehicle(&self, id: u32) -> Option<(u16, Fix, Fix)> {
         let state = self.units.get(&id).filter(|u| u.visible)?;
         Some((state.vehicle?, state.position.0, state.position.1))
+    }
+
+    /// Whose the vehicle was, and where its hull and its gun pointed.
+    pub(crate) fn last_bearing(&self, id: u32) -> Option<(u8, u8, u8)> {
+        let state = self.units.get(&id)?;
+        Some((state.owner, state.facing, state.weapon_facing))
     }
 
     pub(crate) fn last_altitude(&self, id: u32) -> i32 {

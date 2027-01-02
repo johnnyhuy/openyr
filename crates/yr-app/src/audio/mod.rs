@@ -111,36 +111,21 @@ impl Entity {
     }
 
     /// A ship heavy enough goes down to `SinkingSound` instead of dying to
-    /// `DieSound`. The installed rules say that the limit itself is enough.
+    /// `DieSound`.
     fn sinking_sound<'a>(
         &self,
         rules: &'a yr_formats::IniFile,
         terrain: Option<&yr_sim::TerrainGrid>,
     ) -> Option<&'a str> {
-        // How a tank drives and how a ship sails.
-        const SINKS: [&str; 2] = [
-            "{4A582741-9839-11d1-B709-00A024DDAFD1}",
-            "{2BEA74E1-7CCA-11d3-BE14-00104B62A16C}",
-        ];
-        let kind = rules.section(&self.kind)?;
-        let is = |key| kind.get_bool(key) == Some(true);
-        let moves = kind.get("Locomotor")?;
-        if self.is_building
-            || !is("Naval")
-            || is("Underwater")
-            || is("Organic")
-            || !SINKS.iter().any(|id| id.eq_ignore_ascii_case(moves))
-        {
+        if self.is_building || !crate::sinking::sinks(rules, &self.kind) {
             return None;
         }
-        let limit = rules.section("General")?.get_f64("ShipSinkingWeight")?;
         let (x, y) = self.motion.as_ref()?.position;
-        let cell = |v: yr_sim::Fix| u16::try_from(v.to_int_floor()).ok();
-        let ground = terrain?.cell(cell(x)?, cell(y)?)?.ground;
-        if ground != yr_sim::terrain::Ground::Water || kind.get_f64("Weight")? < limit {
+        if !crate::visibility::on_water(terrain, x, y) {
             return None;
         }
-        (kind.get("SinkingSound")).or_else(|| rules.value("AudioVisual", "SinkingSound"))
+        (rules.value(&self.kind, "SinkingSound"))
+            .or_else(|| rules.value("AudioVisual", "SinkingSound"))
     }
 
     fn death_sound<'a>(&self, rules: &'a yr_formats::IniFile) -> Option<&'a str> {

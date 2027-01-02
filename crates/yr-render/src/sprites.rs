@@ -371,6 +371,7 @@ enum SpriteFrame {
         heading: u8,
         tilt: [i8; 2],
         turret: Option<u8>,
+        sunk: u16,
         variant: model_cache::ModelVariant,
         poses: Vec<usize>,
     },
@@ -1393,7 +1394,7 @@ impl SpriteBank {
         tick: u64,
         cell: Option<(u16, u16)>,
     ) -> Option<SpriteCanvas<'_>> {
-        self.canvas(unit, facing, Some(remap), animation, tick, cell)
+        self.canvas(unit, (facing, 0), Some(remap), animation, tick, cell)
     }
 
     /// The whole shadow of a unit that is in the air, including what its
@@ -1405,13 +1406,27 @@ impl SpriteBank {
         animation: InfantryAnimation,
         tick: u64,
     ) -> Option<SpriteCanvas<'_>> {
-        self.canvas(unit, facing, None, animation, tick, None)
+        self.canvas(unit, (facing, 0), None, animation, tick, None)
+    }
+
+    /// A voxel model that has gone this many leptons down, without the part
+    /// that is under the surface. Nothing is left once all of it is.
+    pub fn sinking_canvas(
+        &mut self,
+        unit: UnitAppearance<'_>,
+        pose: (u8, u16),
+        remap: [u8; 3],
+        animation: InfantryAnimation,
+        tick: u64,
+        cell: Option<(u16, u16)>,
+    ) -> Option<SpriteCanvas<'_>> {
+        self.canvas(unit, pose, Some(remap), animation, tick, cell)
     }
 
     fn canvas(
         &mut self,
         unit: UnitAppearance<'_>,
-        facing: u8,
+        (facing, sunk): (u8, u16),
         remap: Option<[u8; 3]>,
         animation: InfantryAnimation,
         tick: u64,
@@ -1433,7 +1448,7 @@ impl SpriteBank {
             return self
                 .voxel_sprite(
                     (id, variant),
-                    (facing, unit.tilt, unit.turret),
+                    (facing, unit.tilt, unit.turret, sunk),
                     remap,
                     tick,
                     level,
@@ -1456,7 +1471,7 @@ impl SpriteBank {
     fn voxel_sprite(
         &mut self,
         model_key: model_cache::ModelKey,
-        (heading, tilt, turret): (u8, [i8; 2], Option<u8>),
+        (heading, tilt, turret, sunk): (u8, [i8; 2], Option<u8>, u16),
         remap: Option<[u8; 3]>,
         tick: u64,
         level: Option<u16>,
@@ -1501,6 +1516,7 @@ impl SpriteBank {
                 heading,
                 tilt,
                 turret,
+                sunk,
                 variant,
                 poses: poses.clone(),
             },
@@ -1511,7 +1527,7 @@ impl SpriteBank {
             let sprite = self.render_voxel(
                 model,
                 self.rules.techno(id)?,
-                (heading, tilt, turret),
+                (heading, tilt, turret, sunk),
                 &poses,
                 remap,
                 level,
@@ -1528,7 +1544,7 @@ impl SpriteBank {
         &self,
         model: &crate::voxels::VoxelModel,
         techno: &yr_rules::TechnoType,
-        (heading, tilt, turret): (u8, [i8; 2], Option<u8>),
+        (heading, tilt, turret, sunk): (u8, [i8; 2], Option<u8>, u16),
         poses: &[usize],
         remap: Option<[u8; 3]>,
         level: Option<u16>,
@@ -1542,6 +1558,7 @@ impl SpriteBank {
             );
         paint.shadow_only = remap.is_none();
         paint.tilt = tilt;
+        paint.sunk = sunk;
         paint.turret = turret.map(crate::voxels::unit_rotation);
         crate::voxels::animated_sprite(model, crate::voxels::unit_rotation(heading), poses, paint)
     }

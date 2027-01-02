@@ -4,7 +4,7 @@ use super::{
     muzzle::Gun, muzzle_flash, window_flash, Effect, EffectScene, Foundation, InfantryDeath,
     MAX_EFFECTS,
 };
-use crate::{animation::UnitAnimations, session::Session, visibility::Sight};
+use crate::{animation::UnitAnimations, session::Session, sinking::Wreck, visibility::Sight};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use yr_render::sprites::SpriteBank;
@@ -128,6 +128,13 @@ enum Source {
     },
     VehicleDestroyed {
         kind: u16,
+    },
+    ShipSunk {
+        kind: u16,
+        owner: u8,
+        facing: u8,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        turret: Option<u8>,
     },
     BuildingDestroyed {
         site: Site,
@@ -262,7 +269,16 @@ impl Cue {
                     (x, y, Source::VehicleDestroyed { kind })
                 } else {
                     let (kind, x, y) = previous.last_vehicle(id)?;
-                    (x, y, Source::VehicleDestroyed { kind })
+                    let source = match previous.last_bearing(id) {
+                        Some((owner, facing, gun)) if sight.sinks(kind, x, y) => Source::ShipSunk {
+                            kind,
+                            owner,
+                            facing,
+                            turret: (gun != facing).then_some(gun),
+                        },
+                        _ => Source::VehicleDestroyed { kind },
+                    };
+                    (x, y, source)
                 }
             }
             Event::FatalHit {
@@ -372,6 +388,16 @@ impl Cue {
                 Source::VehicleDestroyed { kind } | Source::InfantryDeath { kind, .. } => {
                     usize::from(kind) < kinds
                 }
+                Source::ShipSunk {
+                    kind,
+                    turret,
+                    facing,
+                    ..
+                } => {
+                    usize::from(kind) < kinds
+                        && turret != Some(facing)
+                        && crate::visibility::on_water(sim.terrain(), self.x, self.y)
+                }
                 Source::BuildingDestroyed { site, seen } => {
                     valid_id(site.id)
                         && usize::from(site.kind) < kinds
@@ -412,7 +438,9 @@ impl Cue {
         };
         let mut offset = (0., 0.);
         let (name, window, foundation) = match self.source {
-            Source::BuildingDestroyed { .. } | Source::InfantryDeath { .. } => return None,
+            Source::BuildingDestroyed { .. }
+            | Source::InfantryDeath { .. }
+            | Source::ShipSunk { .. } => return None,
             Source::Window {
                 building: id,
                 kind,
@@ -582,12 +610,35 @@ impl History {
         })
     }
 
+    /// The ships that have not gone under yet.
+    pub(crate) fn wrecks(&self, tick: u64) -> impl Iterator<Item = Wreck> + '_ {
+        self.recent(tick)
+            .filter(move |cue| tick - cue.born < crate::sinking::TICKS)
+            .filter_map(|cue| match cue.source {
+                Source::ShipSunk {
+                    kind,
+                    owner,
+                    facing,
+                    turret,
+                } => Some(Wreck {
+                    kind,
+                    owner,
+                    facing,
+                    turret,
+                    x: cue.x,
+                    y: cue.y,
+                    born: cue.born,
+                }),
+                _ => None,
+            })
+    }
+
     // Older readers reject unknown cue variants even if the clip has ended.
     pub(crate) fn required_version(&self, tick: u64) -> u32 {
         self.recent(tick)
             .map(|cue| match cue.source {
                 Source::BuildingDestroyed { .. } | Source::InfantryDeath { .. } => 14,
-                Source::VehicleDestroyed { .. } => 13,
+                Source::VehicleDestroyed { .. } | Source::ShipSunk { .. } => 13,
                 _ => 9,
             })
             .max()

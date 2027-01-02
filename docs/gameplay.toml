@@ -9552,6 +9552,33 @@ target = "yr-app --lib"
 test = "hover_vehicle_is_refused_by_tank_bunker_and_deactivated_unit_takes_no_orders"
 
 [[scenario]]
+scope = "A heavy ship lost at sea keeps its picture, goes down 5 leptons a tick and is gone at 400, with a save on every tick"
+state = "approximate"
+issue = 1899
+evidence = "docs/formats/rules.md"
+groups = ["rendering", "save-load"]
+target = "yr-app --lib"
+test = "a_ship_lost_at_sea_goes_down_five_leptons_a_tick_and_is_gone_at_400"
+
+[[scenario]]
+scope = "A sinking ship is a picture that the simulation and its hash know nothing of"
+state = "approximate"
+issue = 1899
+evidence = "docs/formats/rules.md"
+groups = ["rendering", "determinism"]
+target = "yr-app --lib"
+test = "a_wreck_stays_out_of_the_simulation"
+
+[[scenario]]
+scope = "A sinking model is cut off at the surface and loses its shadow"
+state = "approximate"
+issue = 1899
+evidence = "docs/formats/rules.md"
+groups = ["rendering"]
+target = "yr-render --lib"
+test = "a_sinking_model_goes_down_and_loses_what_is_under_the_surface"
+
+[[scenario]]
 scope = "The General Wake animation appears behind hovercraft and ships that the player sees moving over water, and not behind divers"
 state = "approximate"
 issue = 1857

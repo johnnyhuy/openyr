@@ -554,7 +554,8 @@ fn restore_with_cancel(
         cancelled,
     )?;
     let sight = crate::visibility::Sight::new(&sim, session.explored_terrain_fog)
-        .with_hover(session.hover_visuals.height);
+        .with_hover(session.hover_visuals.height)
+        .with_sinking(&session.sink_kinds);
     let effects = crate::effects::history::History::decode(
         h.effects,
         sight,

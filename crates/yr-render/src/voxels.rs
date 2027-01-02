@@ -86,8 +86,7 @@ pub fn firing_offset(facing: u8, offset: [i16; 3]) -> (f32, f32) {
 
 /// Apply the same map-axis lean as the barrel, in 1/256 radians.
 pub fn tilted_firing_offset(facing: u8, offset: [i16; 3], tilt: [i8; 2]) -> (f32, f32) {
-    let scale = crate::HALF_W as f32 * std::f32::consts::SQRT_2 / 256.;
-    let local = offset.map(|d| f32::from(d) * scale);
+    let local = offset.map(|d| f32::from(d) * lepton());
     let projection = Projection::new(unit_rotation(facing));
     let point = if tilt == [0; 2] {
         local
@@ -103,8 +102,13 @@ pub fn tilted_firing_offset(facing: u8, offset: [i16; 3], tilt: [i8; 2]) -> (f32
 /// diamond of 60 by 30 pixels looks down at 30 degrees. A terrain level of 15
 /// pixels is therefore about 104 leptons high.
 pub fn lift(leptons: i32) -> f32 {
-    let scale = crate::HALF_W as f32 * std::f32::consts::SQRT_2 / 256.;
-    leptons as f32 * scale * Projection::vertical_scale()
+    leptons as f32 * lepton() * Projection::vertical_scale()
+}
+
+/// The length of a lepton in the units of a model, which the camera draws as
+/// one pixel across the screen.
+fn lepton() -> f32 {
+    crate::HALF_W as f32 * std::f32::consts::SQRT_2 / 256.
 }
 
 impl VoxelModel {
@@ -318,6 +322,9 @@ pub(crate) struct VoxelPaint<'a> {
     pub(crate) turret: Option<u16>,
     /// Leave the body out, so that no part of its shadow is hidden.
     pub(crate) shadow_only: bool,
+    /// Leptons that a sinking ship has gone down. What is below the surface
+    /// is not drawn, and neither is a shadow.
+    pub(crate) sunk: u16,
     pub(crate) tint: Option<[u8; 3]>,
     palette: &'a Palette,
     remap: Option<[u8; 3]>,
@@ -336,6 +343,7 @@ impl<'a> VoxelPaint<'a> {
             tilt: [0; 2],
             turret: None,
             shadow_only: false,
+            sunk: 0,
             tint: None,
             table: None,
             indexed: None,
@@ -424,7 +432,7 @@ fn sprite_with_nose(
     frames: &[usize],
     paint: VoxelPaint<'_>,
 ) -> Option<(crate::sprites::Sprite, [f32; 2])> {
-    let projected = projected_points(
+    let mut projected = projected_points(
         model,
         facing,
         frames,
@@ -433,6 +441,9 @@ fn sprite_with_nose(
         paint.tilt,
         paint.turret,
     );
+    if paint.sunk > 0 {
+        projected.sink(paint.sunk);
+    }
     if projected.points.is_empty() {
         return None;
     }
@@ -444,9 +455,8 @@ fn sprite_with_nose(
             max[axis] = max[axis].max(p[axis].ceil() + 2.);
         }
     }
-    let shadow: Vec<_> = model
-        .shadow_pixels(facing, frames, paint.style.shadow_limb())
-        .collect();
+    let casts = paint.style.shadow_limb().filter(|_| paint.sunk == 0);
+    let shadow: Vec<_> = model.shadow_pixels(facing, frames, casts).collect();
     // A large or elevated custom model must never lose its body to a shadow.
     let (mut lo, mut hi) = (min, max);
     for pixel in &shadow {
@@ -626,6 +636,21 @@ struct Projected {
 }
 
 impl Projected {
+    /// Lower the model through the ground plane and drop what is below it.
+    fn sink(&mut self, leptons: u16) {
+        let down = f32::from(leptons) * lepton();
+        let vertical = Projection::vertical_scale();
+        self.points.retain_mut(|([_, y, depth], _, _)| {
+            // Undo the camera's pitch to read the height in the model.
+            if *depth * 0.5 - *y * vertical < down {
+                return false;
+            }
+            *y += down * vertical;
+            *depth -= down * 0.5;
+            true
+        });
+    }
+
     // Projection preserves lengths in three dimensions. Use depth as well
     // as screen position to find the front of a foreshortened body. Average
     // the front plane so a blunt nose does not alternate between corners.

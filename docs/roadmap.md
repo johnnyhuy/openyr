@@ -1270,8 +1270,8 @@ Johnny on 2026-10-31.
         audio and lifted airborne rendering with separate ground shadows.
         Roster 9 adds the Aegis Cruiser, Sea Scorpion and Dreadnought. The
         Aegis fires while it sails, Dreadnought missiles go to the cell of
-        their target and heavy ships sink to `SinkingSound`. `DistributedFire`,
-        shooting down missiles (#1868) and the sinking picture (#1899) remain.
+        their target and heavy ships go down slowly to `SinkingSound` (#1899).
+        `DistributedFire` (#1907) and shooting down missiles (#1868) remain.
         Yards repair ships in new matches. Submarines and Roster 12's Dolphin
         dive out of sight in new matches, sensors find them and the Dolphin's
         wave hurts what it passes.
