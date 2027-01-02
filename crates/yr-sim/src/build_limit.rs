@@ -87,6 +87,11 @@ impl QueuePreview<'_> {
             .can_queue_build_limit(OWNER_PLAYER, kind, &self.queue, sold.count() as u32)
     }
 
+    /// Whether more unit orders can fit in the projected factory queue.
+    pub fn unit_queue_full(&self, factory: crate::Factory) -> bool {
+        self.sim.unit_queue_full_with(factory, &self.queue)
+    }
+
     /// Returns whether the command put a new order in the queue.
     pub fn apply(&mut self, command: Command) -> bool {
         match command {
@@ -96,7 +101,8 @@ impl QueuePreview<'_> {
                 self.sold.push(id);
             }
             Command::Produce { factory, kind, .. }
-                if !self.within_limit(kind)
+                if self.unit_queue_full(factory)
+                    || !self.within_limit(kind)
                     || (factory == crate::Factory::Aircraft
                         && self.sim.uses_air_rules()
                         && self.sim.free_aircraft_docks_with_queue(

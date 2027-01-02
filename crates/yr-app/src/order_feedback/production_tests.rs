@@ -4,17 +4,21 @@ use super::*;
 fn production_feedback_maps_commands_and_expires() {
     let mut app = new_app(String::new(), String::new(), 1);
     let now = Instant::now();
-    app.acknowledge_production_order(None, true, now);
+    app.acknowledge_production_order(None, None, now);
     assert!(
         app.order_feedback.0.is_none(),
         "right-click without work stays silent"
     );
-    app.acknowledge_production_order(Some(&Command::Stop { id: 1 }), false, now);
+    app.acknowledge_production_order(
+        Some(&Command::Stop { id: 1 }),
+        Some("Cannot build here"),
+        now,
+    );
     assert!(
         app.order_feedback.0.is_none(),
         "unrelated commands stay silent"
     );
-    app.acknowledge_production_order(None, false, now);
+    app.acknowledge_production_order(None, Some("Cannot build here"), now);
     assert_eq!(app.order_feedback.message(now), Some("Cannot build here"));
     assert!(app.order_feedback.0.as_ref().unwrap().marker.is_none());
     assert!(app.order_feedback.expire(now + LIFETIME));

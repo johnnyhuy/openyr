@@ -5632,6 +5632,30 @@ target = "yr-sim --lib"
 test = "unit_reload_reports_rank_bonus_and_elite_weapon_without_changing_saves"
 
 [[scenario]]
+scope = "A new match refuses an extra order at the player unit queue cap and explains the refusal"
+state = "implemented"
+issue = 1924
+groups = ["rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "capped_production_refuses_extra_clicks_and_explains_why"
+
+[[scenario]]
+scope = "Pending clicks and simulation orders agree on a unit queue cap across hold, cancel and reload"
+state = "implemented"
+issue = 1924
+groups = ["determinism", "save-load"]
+target = "yr-sim --lib"
+test = "unit_queue_capacity_is_shared_by_pending_and_applied_orders"
+
+[[scenario]]
+scope = "Reloading or restarting keeps the saved skirmish unit queue profile"
+state = "implemented"
+issue = 1924
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_the_saved_unit_queue_profile"
+
+[[scenario]]
 scope = "Positive unit build limit blocks queued, building, held, and standing orders and reopens on cancel or loss"
 state = "implemented"
 issue = 1815

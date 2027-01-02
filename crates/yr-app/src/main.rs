@@ -877,7 +877,12 @@ impl App {
             self.acknowledge_placement_start(Instant::now());
         } else {
             let cmd = session.production_click(slot, false, &self.pending);
-            self.acknowledge_production_order(cmd.as_ref(), false, Instant::now());
+            let failure = if cmd.is_none() && session.unit_queue_full_after(slot, &self.pending) {
+                "Production queue full"
+            } else {
+                "Cannot build here"
+            };
+            self.acknowledge_production_order(cmd.as_ref(), Some(failure), Instant::now());
             self.pending.extend(cmd);
         }
         self.view.dirty = true;
@@ -893,7 +898,7 @@ impl App {
             .session
             .as_ref()
             .and_then(|s| s.production_click(slot, true, &self.pending));
-        self.acknowledge_production_order(cmd.as_ref(), true, Instant::now());
+        self.acknowledge_production_order(cmd.as_ref(), None, Instant::now());
         self.pending.extend(cmd);
         self.view.dirty = true;
     }

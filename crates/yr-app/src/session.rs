@@ -973,6 +973,7 @@ pub struct SetupMode {
     defence_turns: bool,
     vehicle_aim: bool,
     build_limits: bool,
+    production_queue_limit: bool,
     split_shots: bool,
     base_defences: bool,
     idle_miners: bool,
@@ -1031,6 +1032,7 @@ impl From<MatchRules> for SetupMode {
             defence_turns: true,
             vehicle_aim: true,
             build_limits: true,
+            production_queue_limit: true,
             split_shots: true,
             base_defences: true,
             idle_miners: true,
@@ -1154,6 +1156,7 @@ pub(crate) fn load_with_setup(
         defence_turns: mode.defence_turns,
         vehicle_aim: mode.vehicle_aim,
         build_limits: mode.build_limits,
+        production_queue_limit: mode.production_queue_limit,
         split_shots: mode.split_shots,
         base_defences: mode.base_defences,
         idle_miners: mode.idle_miners,
@@ -1394,6 +1397,7 @@ pub fn setup(
             defence_turns: true,
             vehicle_aim: true,
             build_limits: true,
+            production_queue_limit: true,
             split_shots: true,
             base_defences: true,
             idle_miners: true,
@@ -1533,6 +1537,7 @@ struct MatchSetup<'a> {
     defence_turns: bool,
     vehicle_aim: bool,
     build_limits: bool,
+    production_queue_limit: bool,
     split_shots: bool,
     base_defences: bool,
     idle_miners: bool,
@@ -1603,6 +1608,7 @@ fn setup_profile(
         defence_turns,
         vehicle_aim,
         build_limits,
+        production_queue_limit,
         split_shots,
         base_defences,
         idle_miners,
@@ -2267,6 +2273,9 @@ fn setup_profile(
         }
         if build_limits {
             sim.configure_build_limits(&kinds, rules);
+        }
+        if production_queue_limit {
+            sim.configure_production_queue_limit(rules.globals.maximum_queued_objects);
         }
         // Older matches kept passive target acquisition and non-suicide shots.
         if suicide_rules {
@@ -3603,6 +3612,7 @@ impl Session {
                 defence_turns: self.sim.turns_defences(),
                 vehicle_aim: self.sim.aims_vehicles(),
                 build_limits: self.sim.enforces_build_limits(),
+                production_queue_limit: self.sim.has_production_queue_limit(),
                 split_shots: self.sim.splits_shots(),
                 base_defences: self.sim.plans_base_defences(),
                 idle_miners: self.sim.sends_idle_miners(),
@@ -3694,6 +3704,7 @@ impl Session {
             || self.buildables.get(slot).is_some_and(|b| {
                 self.sim.credits() >= self.sim.support_cost(PLAYER, b.factory, b.cost)
                     && self.can_build(slot)
+                    && !self.sim.unit_queue_full(b.factory)
                     && u16::try_from(slot).is_ok_and(|kind| {
                         self.sim.within_build_limit(PLAYER, kind)
                             && (b.factory != Factory::Aircraft
@@ -3725,6 +3736,7 @@ impl Session {
             return None;
         }
         if b.factory.yard_queue_full(preview.queue())
+            || preview.unit_queue_full(b.factory)
             || !preview.within_limit(kind)
             || (b.factory == Factory::Aircraft
                 && self.sim.uses_air_rules()
@@ -3888,6 +3900,15 @@ impl Session {
             .iter()
             .find(|o| o.factory == b.factory)
             .filter(|o| usize::from(o.kind) == slot)
+    }
+
+    /// Whether a unit cameo's queue is full after earlier sidebar clicks.
+    pub fn unit_queue_full_after(&self, slot: usize, pending: &[Command]) -> bool {
+        self.sim.has_production_queue_limit()
+            && self
+                .buildables
+                .get(slot)
+                .is_some_and(|b| self.sim.queue_preview(pending).unit_queue_full(b.factory))
     }
 
     /// Manual production controls: left resumes held work before queuing;
@@ -5114,6 +5135,25 @@ pub(crate) mod save_tests {
         assert!(!older.sim.arms_charge_turrets());
         // Older saves are matched to their setup by this key.
         assert_eq!(current.setup_hash, older.setup_hash);
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_unit_queue_profile() {
+        assert!(SetupMode::from(MatchRules::Current).production_queue_limit);
+        for limit in [None, Some(1)] {
+            let mut session = fresh("GI", 200, None);
+            session.sim.set_field_timing(vec![5]);
+            session.sim.enable_yard_turns([]);
+            session.sim.configure_production_queue_limit(limit);
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(
+                restored.restart_mode().production_queue_limit,
+                limit.is_some()
+            );
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
     }
 
     #[test]

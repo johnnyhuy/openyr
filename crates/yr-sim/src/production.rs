@@ -13,6 +13,7 @@
 
 use crate::combat::WeaponSpec;
 use crate::{terrain::Loco, Fix, Role};
+use std::num::NonZeroU32;
 
 /// One production queue. Both construction queues use the same yard.
 #[derive(
@@ -331,6 +332,33 @@ impl crate::Unit {
 }
 
 impl crate::Sim {
+    /// Install a capacity for new matches, after computing the setup key.
+    pub fn configure_production_queue_limit(&mut self, waiting: Option<i32>) {
+        self.player_queue_capacity = waiting
+            .filter(|_| !self.uses_legacy_kernels())
+            .and_then(|n| u32::try_from(n).ok())
+            .and_then(|n| NonZeroU32::new(n + 1));
+    }
+
+    pub fn has_production_queue_limit(&self) -> bool {
+        self.player_queue_capacity.is_some()
+    }
+
+    pub fn unit_queue_full(&self, factory: Factory) -> bool {
+        self.unit_queue_full_with(factory, self.production())
+    }
+
+    pub(crate) fn unit_queue_full_with(&self, factory: Factory, orders: &[BuildOrder]) -> bool {
+        !factory.uses_yard()
+            && self.player_queue_capacity.is_some_and(|capacity| {
+                orders
+                    .iter()
+                    .filter(|o| o.factory == factory)
+                    .nth((capacity.get() - 1) as usize)
+                    .is_some()
+            })
+    }
+
     pub(super) fn produce_unit(
         &mut self,
         owner: u8,

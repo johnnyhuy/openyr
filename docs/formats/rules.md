@@ -408,6 +408,20 @@ transports. `RadLevel` creates radiation sites in new matches; see
 None of these interactions have been compared with a running copy of the
 original game.
 
+## Unit production queue capacity (#1924)
+
+`[General] MaximumQueuedObjects` counts waiting unit orders. One active
+order occupies an additional slot, so `29` permits 30 orders. The key
+excludes buildings. See [ModEnc](https://modenc2.markjfox.net/MaximumQueuedObjects)
+and the [Project Perfect Mod rules FAQ](https://cnc.projectperfectmod.com/ppmfaq/).
+
+OpenYR applies the limit per player factory queue, shared by types in
+that queue. A held or blocked head occupies its slot. The computer's
+orders and the two single-order yard queues follow their existing rules.
+A missing, negative or out-of-range entry leaves the unit queues unlimited.
+An explicit zero leaves just the active slot. The per-queue grouping and
+behaviour at zero have yet to be compared with the original game.
+
 ## Ground force-fire (#1867)
 
 In new matches, Ctrl-click on bare ground gives each selected armed unit
