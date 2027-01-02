@@ -7844,6 +7844,15 @@ target = "yr-app --bin openyr"
 test = "airborne_harrier_separates_shadow_lifts_body_and_clicks_in_the_sky_on_installed_art"
 
 [[scenario]]
+scope = "A lifted voxel aircraft darkens ground with its own unpickable mask. NoShadow and missing ShadowIndex limbs suppress it. The parked view and saves are unchanged. Original alignment remains unverified"
+state = "approximate"
+issue = 1914
+evidence = "docs/formats/vxl.md"
+groups = ["rendering", "save-load"]
+target = "yr-app --bin openyr"
+test = "airborne_voxel_aircraft_casts_a_separate_unpickable_shadow"
+
+[[scenario]]
 scope = "Aircraft sidebar cameos darken and refuse queuing whenever all docks are occupied or queued, including airborne reservations"
 state = "implemented"
 issue = 1851

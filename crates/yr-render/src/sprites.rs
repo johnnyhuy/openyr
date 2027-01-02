@@ -373,6 +373,7 @@ enum SpriteFrame {
         turret: Option<u8>,
         variant: model_cache::ModelVariant,
         poses: Vec<usize>,
+        shadow: Option<usize>,
     },
 }
 
@@ -1396,15 +1397,7 @@ impl SpriteBank {
         let techno = self.rules.techno(&id);
         let level = cell.and_then(|cell| self.lights.vehicle_level(techno?.kind, cell));
         if let Some(t) = techno.filter(|t| t.art.as_ref().is_some_and(|a| a.voxel)) {
-            let turret = self
-                .charge_art
-                .variant(&id, unit.charge)
-                .unwrap_or_else(|| self.passenger_art.variant(&id, unit.passenger));
-            let variant = model_cache::ModelVariant {
-                turret,
-                empty_rack: t.no_spawn_alt && unit.empty_rack,
-                building_turret: false,
-            };
+            let variant = self.unit_model_variant(t, &id, unit);
             return self
                 .voxel_sprite(
                     (id, variant),
@@ -1412,6 +1405,7 @@ impl SpriteBank {
                     remap,
                     tick,
                     level,
+                    None,
                 )
                 .map(SpriteCanvas::Projected);
         }
@@ -1428,6 +1422,55 @@ impl SpriteBank {
             .map(SpriteCanvas::Sheet)
     }
 
+    fn unit_model_variant(
+        &self,
+        techno: &yr_rules::TechnoType,
+        id: &str,
+        unit: UnitAppearance<'_>,
+    ) -> model_cache::ModelVariant {
+        model_cache::ModelVariant {
+            turret: self
+                .charge_art
+                .variant(id, unit.charge)
+                .unwrap_or_else(|| self.passenger_art.variant(id, unit.passenger)),
+            empty_rack: techno.no_spawn_alt && unit.empty_rack,
+            building_turret: false,
+        }
+    }
+
+    /// A lifted voxel aircraft needs the whole ground mask. Other art keeps
+    /// its existing canvas and shadow ordering.
+    pub fn airborne_shadow_canvas(
+        &mut self,
+        unit: UnitAppearance<'_>,
+        facing: u8,
+        remap: [u8; 3],
+        animation: InfantryAnimation,
+        tick: u64,
+        cell: Option<(u16, u16)>,
+    ) -> Option<SpriteCanvas<'_>> {
+        let id = unit.kind.to_ascii_uppercase();
+        if let Some(t) = self
+            .rules
+            .techno(&id)
+            .filter(|t| t.kind == TechnoKind::Aircraft && t.art.as_ref().is_some_and(|a| a.voxel))
+        {
+            let shadow = crate::voxels::shadow_index(t, &self.rules_ini, &self.art_ini)?;
+            let variant = self.unit_model_variant(t, &id, unit);
+            return self
+                .voxel_sprite(
+                    (id, variant),
+                    (facing, [0; 2], None),
+                    [0; 3],
+                    tick,
+                    None,
+                    Some(shadow),
+                )
+                .map(SpriteCanvas::Projected);
+        }
+        self.unit_canvas_in_cell(unit, facing, remap, animation, tick, cell)
+    }
+
     fn voxel_sprite(
         &mut self,
         model_key: model_cache::ModelKey,
@@ -1435,6 +1478,7 @@ impl SpriteBank {
         remap: [u8; 3],
         tick: u64,
         level: Option<u16>,
+        shadow: Option<usize>,
     ) -> Option<&Sprite> {
         // A model larger than the retention budget serves this request locally.
         // It must not become a cached failure or hide otherwise valid art.
@@ -1464,7 +1508,10 @@ impl SpriteBank {
             return None;
         };
         let turret = turret.filter(|&aim| aim != heading && model.has_attachments());
-        let poses = model.frames_at(tick);
+        let mut poses = model.frames_at(tick);
+        if shadow.is_some() {
+            poses.truncate(1);
+        }
         let key = (
             id.clone(),
             SpriteFrame::Voxel {
@@ -1473,19 +1520,24 @@ impl SpriteBank {
                 turret,
                 variant,
                 poses: poses.clone(),
+                shadow,
             },
             remap,
             level,
         );
         if !self.cache.contains_key(&key) {
-            let sprite = self.render_voxel(
-                model,
-                self.rules.techno(id)?,
-                (heading, tilt, turret),
-                &poses,
-                remap,
-                level,
-            );
+            let sprite = if let Some(index) = shadow {
+                model.shadow_sprite(crate::voxels::unit_rotation(heading), &poses, index)
+            } else {
+                self.render_voxel(
+                    model,
+                    self.rules.techno(id)?,
+                    (heading, tilt, turret),
+                    &poses,
+                    remap,
+                    level,
+                )
+            };
             self.cache.insert(key.clone(), sprite, &[]);
         }
         if let Some(loaded) = loaded {

@@ -33,6 +33,36 @@ impl VoxelModel {
             })
         })
     }
+
+    /// Build a ground mask independently of the lifted body.
+    pub(crate) fn shadow_sprite(
+        &self,
+        facing: u16,
+        frames: &[usize],
+        index: usize,
+    ) -> Option<crate::sprites::Sprite> {
+        let pixels = self.shadow_pixels(facing, frames, Some(index));
+        let first = pixels.clone().next()?;
+        let (mut min, mut max) = (first, first);
+        for pixel in pixels.clone() {
+            for i in 0..2 {
+                min[i] = min[i].min(pixel[i]);
+                max[i] = max[i].max(pixel[i]);
+            }
+        }
+        let w = (max[0] - min[0] + 1) as u32;
+        let h = (max[1] - min[1] + 1) as u32;
+        if w > MAX_SPRITE_SIDE as u32 || h > MAX_SPRITE_SIDE as u32 {
+            return None;
+        }
+        let mut rgba = vec![0; (w * h * 4) as usize];
+        for [x, y] in pixels {
+            let pixel = (y - min[1]) as u32 * w + (x - min[0]) as u32;
+            rgba[(pixel * 4 + 3) as usize] = crate::sprites::SHADOW_ALPHA;
+        }
+        let [ax, ay] = min.map(|v| -v);
+        Some(crate::sprites::Sprite { w, h, rgba, ax, ay })
+    }
 }
 
 /// In the preview, bodies and shadows share one raster in painter order.

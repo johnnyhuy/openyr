@@ -595,6 +595,27 @@ coverage. This keeps scenery-only overlaps unchanged. Both paths halve
 the destination RGB channels once and preserve alpha. The native frame
 keeps eight-bit channels.
 
+## Airborne aircraft shadows (#1914)
+
+An airborne aircraft with voxel art draws its selected limb as a separate
+mask at the ground anchor. Body coverage cannot cut a hole in that mask.
+Aircraft bodies retain their existing filtered projection, including the
+same lift, colour and click targets. Parked aircraft and ground units
+retain their existing rendering paths. This is presentation state and
+does not change match saves.
+
+The map-merged rules can disable casting with `NoShadow=yes`. The
+aircraft image's `ShadowIndex` selects the zero-based limb and defaults
+to zero. The renderer skips a missing limb or a malformed index. Selecting
+a limb and omitting the mask when requested follow the format notes.
+[ShadowIndex](https://modenc2.markjfox.net/ShadowIndex) and
+[NoShadow](https://modenc2.markjfox.net/NoShadow).
+
+The shape uses OpenYR's existing vehicle ground projection. Its exact
+aircraft alignment has not been compared with the original. Full shadows
+for lifted vehicles and SHP units remain open under #1914. The altitude
+scale is tracked separately in #1913.
+
 ## Vehicle body coverage
 
 In an offline XMP29U2 match two standing Yellow MTNKs at the same heading

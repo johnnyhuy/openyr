@@ -1453,6 +1453,7 @@ impl App {
                 facing: u8,
                 remap: [u8; 3],
                 tick: u64,
+                shadow_pass: bool,
             ) -> Option<yr_render::sprites::SpriteCanvas<'a>> {
                 if let Some((sequence, age)) = self.death {
                     return bank
@@ -1469,7 +1470,18 @@ impl App {
                     turret: self.turret,
                     charge: self.charge,
                 };
-                bank.unit_canvas_in_cell(unit, facing, remap, self.animation, tick, Some(cell))
+                if shadow_pass && self.altitude > 0 {
+                    bank.airborne_shadow_canvas(
+                        unit,
+                        facing,
+                        remap,
+                        self.animation,
+                        tick,
+                        Some(cell),
+                    )
+                } else {
+                    bank.unit_canvas_in_cell(unit, facing, remap, self.animation, tick, Some(cell))
+                }
             }
         }
         let shroud = terrain.draw(self, map, frame, (fw, fh));
@@ -2102,7 +2114,7 @@ impl App {
                             );
                         }
                     }
-                } else if let Some(sprite) = m.unit_sprite(bank, id, *facing, remap, tick) {
+                } else if let Some(sprite) = m.unit_sprite(bank, id, *facing, remap, tick, true) {
                     blit_sprite(
                         frame,
                         fw,
@@ -2294,7 +2306,7 @@ impl App {
                             false
                         }
                     } else {
-                        let sprite = m.unit_sprite(bank, id, *facing, remap, tick);
+                        let sprite = m.unit_sprite(bank, id, *facing, remap, tick, false);
                         if let Some(s) = sprite {
                             let pass = if m.death.is_some_and(|(sequence, _)| sequence > 2) {
                                 SpritePass::Effect(map.lighting.as_deref())

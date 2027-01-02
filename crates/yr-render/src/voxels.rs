@@ -27,19 +27,9 @@ impl VoxelStyle {
         if techno.kind != TechnoKind::Vehicle {
             return Self::Filtered;
         }
-        let shadow = if rules
-            .section(&techno.id)
-            .and_then(|s| s.get_bool("NoShadow"))
-            == Some(true)
-        {
-            None
-        } else {
-            match art.value(&techno.image, "ShadowIndex") {
-                None => Some(0),
-                Some(index) => index.trim().parse().ok(),
-            }
-        };
-        Self::Vehicle { shadow }
+        Self::Vehicle {
+            shadow: shadow_index(techno, rules, art),
+        }
     }
 
     pub(crate) fn shadow_limb(self) -> Option<usize> {
@@ -47,6 +37,20 @@ impl VoxelStyle {
             Self::Vehicle { shadow } => shadow,
             Self::Filtered | Self::Missile { .. } => None,
         }
+    }
+}
+
+pub(crate) fn shadow_index(techno: &TechnoType, rules: &IniFile, art: &IniFile) -> Option<usize> {
+    if rules
+        .section(&techno.id)
+        .and_then(|s| s.get_bool("NoShadow"))
+        == Some(true)
+    {
+        return None;
+    }
+    match art.value(&techno.image, "ShadowIndex") {
+        None => Some(0),
+        Some(index) => index.trim().parse().ok(),
     }
 }
 

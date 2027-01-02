@@ -1261,7 +1261,9 @@ Johnny on 2026-10-31.
         `AMRADR`) and fixed-wing pad aircraft (`ORCA`, `BEAG`) with four
         docking offsets, takeoff, flight, attack, return, landing, 270-tick
         reload, AA-only targeting, pad-loss and combat crashes, sight-gated
-        audio and lifted airborne rendering with separate ground shadows.
+        audio and lifted airborne rendering. Voxel aircraft in flight
+        cast a separate ground shadow (#1914). Full masks for lifted
+        vehicles and SHP infantry remain open.
         Roster 9 adds the Aegis Cruiser, Sea Scorpion and Dreadnought. The
         Aegis fires while it sails, Dreadnought missiles go to the cell of
         their target and heavy ships sink to `SinkingSound`. `DistributedFire`,
