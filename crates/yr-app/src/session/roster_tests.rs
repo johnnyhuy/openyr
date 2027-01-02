@@ -1171,6 +1171,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             hover: false,
             powered: false,
             vehicle_transports: false,
+            scores: false,
             force_shield: true,
             powers: Some(true),
             walk_out: true,

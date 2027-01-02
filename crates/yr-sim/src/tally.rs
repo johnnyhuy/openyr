@@ -251,7 +251,10 @@ impl Sim {
 
     /// Everybody who has something on its way that can still kill.
     fn shooters(&self) -> BTreeSet<u32> {
-        let falling = self.units.iter().filter_map(|u| u.flight.as_ref()?.killer());
+        let falling = self
+            .units
+            .iter()
+            .filter_map(|u| u.flight.as_ref()?.killer());
         (self.projectiles.iter().map(|p| p.shooter()))
             .chain(self.sonic.waves.iter().map(|w| w.shooter))
             .chain(self.demolitions.planters())

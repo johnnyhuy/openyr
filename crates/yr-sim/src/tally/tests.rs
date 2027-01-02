@@ -534,7 +534,15 @@ fn a_plane_counts_once_when_it_hits_the_ground() {
         let mut w = World::new();
         let pad = w.building(PAD, E, 20, 20);
         let plane = (w.sim)
-            .spawn_docked(E, PLANE, &UnitSpec { loco: Loco::Fly, ..TANK_SPEC }, pad)
+            .spawn_docked(
+                E,
+                PLANE,
+                &UnitSpec {
+                    loco: Loco::Fly,
+                    ..TANK_SPEC
+                },
+                pad,
+            )
             .unwrap();
         w.step(&[Command::Move {
             id: plane,
@@ -693,17 +701,27 @@ fn a_save_with_an_impossible_table_is_refused() {
     let edits: [Edit; 11] = [
         |s| s.worth.values_mut().for_each(|v| *v = -1),
         |s| s.worth.values_mut().for_each(|v| *v = MAX_STAT + 1),
-        |s| { s.structures.insert(u16::MAX); },
-        |s| { s.sides.insert(N, Tally::default()); },
+        |s| {
+            s.structures.insert(u16::MAX);
+        },
+        |s| {
+            s.sides.insert(N, Tally::default());
+        },
         |s| s.sides.get_mut(&P).unwrap().earned = -1,
         |s| s.sides.get_mut(&P).unwrap().spent = MOST + 1,
         |s| s.sides.get_mut(&P).unwrap().points = -1,
         // Nothing it fired is on its way.
-        |s| { s.gone.insert(9999, P); },
+        |s| {
+            s.gone.insert(9999, P);
+        },
         // It is still in the match.
-        |s| { s.gone.insert(1, P); },
+        |s| {
+            s.gone.insert(1, P);
+        },
         |s| s.gone.values_mut().for_each(|v| *v = N),
-        |s| { s.gone.insert(0, P); },
+        |s| {
+            s.gone.insert(0, P);
+        },
     ];
     for (i, edit) in edits.into_iter().enumerate() {
         let mut copy = sim.clone();
@@ -713,7 +731,10 @@ fn a_save_with_an_impossible_table_is_refused() {
     // A file that was changed by hand is checked on loading as well.
     let bytes = sim.save_bytes().unwrap();
     let text = std::str::from_utf8(&bytes[12..]).unwrap();
-    for (from, to) in [("\"spent\":0", "\"spent\":-1"), ("\"gone\":{", "\"gone\":{\"1\":0,")] {
+    for (from, to) in [
+        ("\"spent\":0", "\"spent\":-1"),
+        ("\"gone\":{", "\"gone\":{\"1\":0,"),
+    ] {
         assert!(text.contains(from), "{from}");
         let mut changed = bytes[..12].to_vec();
         changed.extend(text.replacen(from, to, 1).bytes());

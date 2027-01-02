@@ -641,13 +641,7 @@ impl Sim {
         self.die_inside_at_altitude(unit, x, y, 0);
     }
 
-    pub(crate) fn die_inside_at_altitude(
-        &mut self,
-        unit: &Unit,
-        x: Fix,
-        y: Fix,
-        altitude: i32,
-    ) {
+    pub(crate) fn die_inside_at_altitude(&mut self, unit: &Unit, x: Fix, y: Fix, altitude: i32) {
         let id = unit.id;
         if let Some(bomb) = self.demolitions.bombs.remove(&id) {
             self.demolitions.blasts.push(Blast {
