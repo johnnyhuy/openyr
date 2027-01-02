@@ -503,6 +503,9 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     sim.parasites.hash(&mut h);
     sim.walls.hash(&mut h);
     sim.fleet.hash(&mut h);
+    if sim.missiles_target_cells() {
+        h.write_u64(u64::from_be_bytes(*b"MSLCELLS"));
+    }
     h.finish()
 }
 

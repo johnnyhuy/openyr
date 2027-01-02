@@ -1071,6 +1071,9 @@ pub struct Sim {
     /// Earlier matches reserve ground orders for suicide weapons.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     ground_fire: bool,
+    /// Earlier matches use fixed impact cells only for the fleet launchers.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    missile_target_cells: bool,
     /// Saves without this table keep support buildings inert.
     #[serde(default, skip_serializing_if = "support::Support::empty")]
     support: support::Support,
@@ -1207,6 +1210,7 @@ impl Sim {
             splits: Default::default(),
             suicides: Default::default(),
             ground_fire: false,
+            missile_target_cells: false,
             support: Default::default(),
             parasites: Default::default(),
             events: Vec::new(),

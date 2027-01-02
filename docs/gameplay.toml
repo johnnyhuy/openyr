@@ -8066,6 +8066,51 @@ target = "yr-sim --lib"
 test = "a_spawned_missile_flies_to_where_its_target_stood"
 
 [[scenario]]
+scope = "V3 and Boomer cruise missiles record their target cell on release, miss a unit that drives clear, and retain exact flight and impact through a reload on every tick. Earlier matches still home"
+state = "implemented"
+issue = 1900
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "v3_and_boomer_keep_the_cell_the_target_occupied_on_release"
+
+[[scenario]]
+scope = "A spawned V3 or Boomer cruise missile still bursts on its recorded cell when its target is destroyed. Older homing shots disappear"
+state = "implemented"
+issue = 1900
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "v3_and_boomer_still_burst_when_their_original_target_disappears"
+
+[[scenario]]
+scope = "A V3 or Boomer cruise missile damages a stationary target and still hits a structure's centre cell after it is sold. OpenYR's structure cell choice has not been compared to the original"
+state = "approximate"
+issue = 1900
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "v3_and_boomer_missiles_damage_stationary_units_and_outlast_building_sales"
+
+[[scenario]]
+scope = "Restarting current and earlier saves preserves their missile impact rule and snapshot bytes"
+state = "implemented"
+issue = 1900
+evidence = "docs/formats/save.md"
+groups = ["combat", "save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_saved_missile_impact_rules"
+
+[[scenario]]
+scope = "Both cruise missiles in a Boomer salvo take their own release cells as a target moves between launches"
+state = "implemented"
+issue = 1900
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement"]
+target = "yr-sim --lib"
+test = "each_boomer_cruise_missile_uses_its_own_release_cell"
+
+[[scenario]]
 scope = "Aegis, Sea Scorpion and Dreadnought stand-ins take and refuse infantry, tanks, buildings, ships, submarines and planes in the air and parked. Original game not compared"
 state = "approximate"
 issue = 1850

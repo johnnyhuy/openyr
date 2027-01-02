@@ -3179,17 +3179,18 @@ or `LazyCurve`. `SpawnsNumber=2` and `SpawnRegenRate=80` give two missiles and
 the time until each is back. `NoSpawnAlt=yes` draws the model whose name ends
 in `WO` while the rack is empty.
 
-In the original a spawned missile goes to the cell under its target and not
-to the target
-([spawned aircraft](https://modenc.renegadeprojects.com/MissileSpawn_Control),
-[forum](https://ppmforums.com/topic-48016/)). New matches do the same for a
-ship whose first weapon launches missiles, which among the installed ships is
-the Dreadnought: a unit that drives off is missed, and a target that dies or
-is sold leaves the missile to burst there. For a structure that is the cell in
-the middle, which is a choice, because the page does not say which one counts.
-Missiles in flight go on when their ship sinks or loses sight of the target.
-One not yet launched is lost. The V3 and the cruise missiles of the Boomer
-still follow their target, unlike the original.
+[ModEnc's notes on missile spawns](https://modenc.renegadeprojects.com/V3RocketPauseFrames)
+describe how the original targets the cell under a unit. In new matches, the
+V3, Dreadnought and Boomer cruise missiles each record the target's cell when
+that missile leaves the launcher (#1900). A unit can drive out of the blast
+area. The missile still bursts at the cell if the original target is destroyed
+or sold. OpenYR chooses the cell containing the centre of a structure and
+keeps object targeting if there is no valid map cell. This structure-cell
+choice and the original's flight timing have not been compared on retail data.
+Missiles already in flight continue if their launcher is destroyed. Earlier
+matches retain their saved behaviour, including V3 and Boomer homing and the
+Dreadnought's existing fixed-cell mode. The Boomer's torpedoes still follow
+their targets.
 
 [Spawns](https://modenc.renegadeprojects.com/Spawns),
 [SpawnRegenRate](https://modenc.renegadeprojects.com/SpawnRegenRate) and

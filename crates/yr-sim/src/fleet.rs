@@ -123,15 +123,25 @@ impl Sim {
         })?
     }
 
-    /// Where a ship's missile is to come down: the cell its target stands
-    /// in, or the one in the middle of a structure.
+    /// Use fixed impact cells for spawned missiles in new matches.
+    pub fn enable_missile_target_cells(&mut self) {
+        self.missile_target_cells = self.ground_fire;
+    }
+
+    pub fn missiles_target_cells(&self) -> bool {
+        self.missile_target_cells
+    }
+
+    /// Take the cell under the target at release, using the centre cell for a structure.
     pub(crate) fn launch_point(&self, shooter: u16, target: u32) -> Option<(Fix, Fix)> {
-        if !(self.fleet.lobs(shooter) && self.ground_fire) {
+        if !self.ground_fire || !(self.missile_target_cells || self.fleet.lobs(shooter)) {
             return None;
         }
         let (x, y) = self.target_pos(target)?;
         let centre = |v: Fix| Fix::from_int(v.to_int_floor()) + Fix::from_raw(128);
-        Some((centre(x), centre(y)))
+        let point = (centre(x), centre(y));
+        // A cell beyond the map cannot be stored as a ground target.
+        (!self.missile_target_cells || self.ground_point_valid(point)).then_some(point)
     }
 }
 

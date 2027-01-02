@@ -938,6 +938,7 @@ pub struct SetupMode {
     stationary_guards: bool,
     suicide_rules: bool,
     ground_fire: bool,
+    missile_target_cells: bool,
     support_buildings: bool,
     mind_control: bool,
     vision: bool,
@@ -986,6 +987,7 @@ impl From<MatchRules> for SetupMode {
             stationary_guards: true,
             suicide_rules: true,
             ground_fire: true,
+            missile_target_cells: true,
             support_buildings: true,
             mind_control: true,
             vision: true,
@@ -1094,6 +1096,7 @@ pub(crate) fn load_with_setup(
         stationary_guards: mode.stationary_guards,
         suicide_rules: mode.suicide_rules,
         ground_fire: mode.ground_fire,
+        missile_target_cells: mode.missile_target_cells,
         support_buildings: mode.support_buildings,
         mind_control: mode.mind_control,
         vision: mode.vision,
@@ -1324,6 +1327,7 @@ pub fn setup(
             stationary_guards: true,
             suicide_rules: true,
             ground_fire: true,
+            missile_target_cells: true,
             support_buildings: true,
             mind_control: true,
             vision: true,
@@ -1453,6 +1457,7 @@ struct MatchSetup<'a> {
     stationary_guards: bool,
     suicide_rules: bool,
     ground_fire: bool,
+    missile_target_cells: bool,
     support_buildings: bool,
     mind_control: bool,
     vision: bool,
@@ -1513,6 +1518,7 @@ fn setup_profile(
         stationary_guards,
         suicide_rules,
         ground_fire,
+        missile_target_cells,
         support_buildings,
         mind_control,
         vision,
@@ -2136,6 +2142,9 @@ fn setup_profile(
         }
         if ground_fire {
             sim.enable_ground_fire();
+        }
+        if missile_target_cells {
+            sim.enable_missile_target_cells();
         }
     }
     let sight: Vec<_> = kinds
@@ -3378,6 +3387,7 @@ impl Session {
                 stationary_guards: self.sim.uses_stationary_guards(),
                 suicide_rules: self.sim.has_suicide_rules(),
                 ground_fire: self.sim.uses_ground_fire(),
+                missile_target_cells: self.sim.missiles_target_cells(),
                 support_buildings: self.sim.has_support(),
                 mind_control: self.sim.controls_minds(),
                 vision: self.sim.has_vision(),
@@ -5686,6 +5696,28 @@ pub(crate) mod save_tests {
             assert_eq!(restored.sim.uses_ground_fire(), ground_fire);
             assert_eq!(restored.restart_mode().suicide_rules, suicide);
             assert_eq!(restored.restart_mode().ground_fire, ground_fire);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn restarting_keeps_saved_missile_impact_rules() {
+        assert!(SetupMode::from(MatchRules::Current).missile_target_cells);
+        for (ground_fire, impact_cells) in [(false, false), (true, false), (true, true)] {
+            let mut session = fresh("GI", 200, None);
+            session.sim.set_field_timing(vec![5]);
+            session.sim.enable_yard_turns([]);
+            if ground_fire {
+                session.sim.enable_ground_fire();
+            }
+            if impact_cells {
+                session.sim.enable_missile_target_cells();
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.missiles_target_cells(), impact_cells);
+            assert_eq!(restored.restart_mode().missile_target_cells, impact_cells);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }

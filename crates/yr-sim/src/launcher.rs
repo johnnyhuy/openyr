@@ -273,6 +273,8 @@ impl Launchers {
 }
 
 #[cfg(test)]
+mod impact_cells;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 pub(crate) use tests::paired as paired_launcher_rules;

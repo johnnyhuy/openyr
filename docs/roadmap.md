@@ -1205,6 +1205,10 @@ Johnny on 2026-10-31.
       `CRTerrorBomb`). Older saves with rosters 0, 1 and 2 keep their lists,
       keys, bytes and behaviour. See
       [the rockets and bombers](formats/skirmish-setup.md#the-rockets-and-bombers-1814).
+- [x] Aim spawned V3 and Boomer cruise missiles at the target's cell when each
+      missile launches (#1900). Keep that point through flight and reload.
+      Older matches keep homing. Authored tests cover moving, removed and
+      sold targets. See [spawned missiles](formats/rules.md#spawned-missiles).
 - [ ] Let anti-air weapons shoot down V3 rockets and ship missiles (#1868).
 - [ ] Turn a unit that is hit on its attacker, unless its type sets
       `CanRetaliate=no` (#1866).
