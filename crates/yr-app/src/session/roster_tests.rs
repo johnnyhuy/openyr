@@ -27,6 +27,7 @@ fn catalog(
             addon_vehicles: &addon_vehicles,
             engineers: true,
             roster,
+            walls: false,
         },
         &|| false,
     )
@@ -446,6 +447,7 @@ fn prerequisite_override_opens_a_slot_with_any_listed_building() {
     let sim = Sim::new(1);
     let setup_hash = setup_fingerprint(&sim, &slots, &kinds, &[]).unwrap();
     let mut session = Session {
+        still_walls: Vec::new(),
         credit_counter: Default::default(),
         animations: Default::default(),
         sound_history: Default::default(),
@@ -1004,6 +1006,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             mind_control: false,
             vision: false,
             demolitions: false,
+            walls: false,
             force_shield: true,
             powers: Some(true),
             walk_out: true,

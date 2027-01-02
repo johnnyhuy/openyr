@@ -422,10 +422,12 @@ impl crate::Sim {
         let door = (origin.0.checked_add(4)?, origin.1.checked_add(1)?);
         let x = i32::from(door.0) + 1;
         let y = i32::from(door.1);
+        // A tank rolls over a fence in front of the door.
+        let mover = self.kind_mover(kind, Loco::Track);
         let mut free = [(0, 0); 3];
         let mut count = 0;
         for dy in -1..=1 {
-            if let Some(cell) = self.standable_exit(Loco::Track, x, y + dy) {
+            if let Some(cell) = self.standable_exit(mover, x, y + dy) {
                 free[count] = cell;
                 count += 1;
             }

@@ -92,7 +92,7 @@ impl Routes<'_> {
         if near(start) {
             return Some(start);
         }
-        path::find_path_until(grid, u.loco, start, b.cell, &avoid, near)?
+        path::find_path_until(grid, self.sim.mover(u), start, b.cell, &avoid, near)?
             .last()
             .copied()
     }

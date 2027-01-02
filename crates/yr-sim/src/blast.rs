@@ -142,22 +142,25 @@ impl Profile {
 
     /// Test the exact circle before rounding distance to whole leptons.
     pub(crate) fn damage_at(&self, centre: (Fix, Fix), pos: (Fix, Fix), armor: u8) -> i64 {
-        let Some(&damage) = self.damage.get(usize::from(armor)) else {
-            return 0;
-        };
+        let damage = self.damage.get(usize::from(armor)).copied();
+        damage.and_then(|d| self.share(d, centre, pos)).unwrap_or(0)
+    }
+
+    /// What is left of `damage` at `pos`, or nothing outside the blast.
+    pub(crate) fn share(&self, damage: i64, centre: (Fix, Fix), pos: (Fix, Fix)) -> Option<i64> {
         let delta = |a: Fix, b: Fix| (i64::from(a.raw()) - i64::from(b.raw())).abs();
         let dx = delta(centre.0, pos.0);
         let dy = delta(centre.1, pos.1);
         if damage <= 0 || dx > self.radius || dy > self.radius {
-            return 0;
+            return None;
         }
         let square = dx * dx + dy * dy;
         if square > self.radius * self.radius {
-            return 0;
+            return None;
         }
         let full = self.radius * SCALE;
         let strength = full - square.isqrt() * (SCALE - self.edge);
-        (i128::from(damage) * i128::from(strength) / i128::from(full)) as i64
+        Some((i128::from(damage) * i128::from(strength) / i128::from(full)) as i64)
     }
 }
 
@@ -274,6 +277,11 @@ impl Sim {
             {
                 let damage = profile.damage_at(centre, nearest_cell(b, centre), b.armor);
                 Self::hit_building(&mut self.events, b, damage, origin);
+            }
+        }
+        if let Some(origin) = origin {
+            if let Some(hit) = self.walls.weapon_hit(origin.weapon) {
+                self.blast_walls(profile, centre, hit, origin.damage);
             }
         }
     }

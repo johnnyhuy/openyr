@@ -1,6 +1,6 @@
 use super::*;
 use crate::path::{find_path_until, Grid, INITIALISED_CELLS, SEARCHES};
-use crate::terrain::{Ground, Overlay, RELABELS};
+use crate::terrain::{Flattens, Ground, Mover, Overlay, RELABELS};
 use crate::{BuildingSpec, Role, WeaponSpec, OWNER_ENEMY};
 
 fn split_water_grid() -> TerrainGrid {
@@ -29,7 +29,7 @@ impl Lcg {
 
 fn oracle_reachable(
     grid: &TerrainGrid,
-    loco: Loco,
+    mover: Mover,
     ignore_buildings: bool,
     from: (u16, u16),
     to: (u16, u16),
@@ -39,7 +39,7 @@ fn oracle_reachable(
     } else {
         grid.into()
     };
-    find_path_until(view, loco, from, to, &[], |p| p == to).is_some()
+    find_path_until(view, mover, from, to, &[], |p| p == to).is_some()
 }
 
 #[test]
@@ -187,7 +187,8 @@ fn connectivity_labels_match_full_search_across_3200_mutated_maps() {
                 }
                 let roll = rng.bound(100);
                 if roll < 12 {
-                    grid.set_overlay(x, y, Overlay::Wall);
+                    let fence = (x + y) % 3 == 0;
+                    grid.set_overlay(x, y, if fence { Overlay::Fence } else { Overlay::Wall });
                 } else if roll < 22 {
                     grid.set_resource(x, y, Overlay::Ore, 3);
                 }
@@ -233,7 +234,11 @@ fn connectivity_labels_match_full_search_across_3200_mutated_maps() {
                     break;
                 }
             }
-            for &loco in &locos {
+            let crushers = [Flattens::Fences, Flattens::Walls].map(|flattens| Mover {
+                loco: Loco::Track,
+                flattens,
+            });
+            for mover in locos.iter().map(|&loco| loco.into()).chain(crushers) {
                 for ignore_buildings in [false, true] {
                     for attempt in 0..4 {
                         let start = if attempt == 0 {
@@ -242,11 +247,11 @@ fn connectivity_labels_match_full_search_across_3200_mutated_maps() {
                             g.cell_at_local(r.bound(w), r.bound(h))
                         };
                         let goal = g.cell_at_local(r.bound(w), r.bound(h));
-                        let got = g.can_reach(loco, ignore_buildings, start, goal);
-                        let expected = oracle_reachable(g, loco, ignore_buildings, start, goal);
+                        let got = g.can_reach(mover, ignore_buildings, start, goal);
+                        let expected = oracle_reachable(g, mover, ignore_buildings, start, goal);
                         assert_eq!(
                             got, expected,
-                            "map {map_index} ({phase}) {loco:?} ignore_buildings={ignore_buildings} {start:?} -> {goal:?}"
+                            "map {map_index} ({phase}) {mover:?} ignore_buildings={ignore_buildings} {start:?} -> {goal:?}"
                         );
                     }
                 }
@@ -280,6 +285,50 @@ fn connectivity_labels_match_full_search_across_3200_mutated_maps() {
 
         check_pairs(&grid, &mut rng, "mutated");
     }
+}
+
+#[test]
+fn crushers_learn_at_once_what_fills_or_frees_the_only_gap() {
+    // A cliff from top to bottom with one gap in it.
+    let mut grid = TerrainGrid::new(0, 0, 20, 12);
+    for y in 0..12 {
+        if y != 6 {
+            grid.cell_mut(10, y).unwrap().ground = Ground::Cliff;
+        }
+    }
+    let plain = Mover::from(Loco::Track);
+    let tank = Mover {
+        flattens: Flattens::Fences,
+        ..plain
+    };
+    let fortress = Mover {
+        flattens: Flattens::Walls,
+        ..plain
+    };
+    let through = |grid: &TerrainGrid| {
+        [plain, tank, fortress].map(|mover| {
+            let can = |ignore| grid.can_reach(mover, ignore, (4, 6), (16, 6));
+            (can(false), can(true))
+        })
+    };
+    let (open, shut, built) = ((true, true), (false, false), (false, true));
+    // Every line also fills the cached labels that the next one must drop.
+    assert_eq!(through(&grid), [open, open, open]);
+    grid.set_overlay(10, 6, Overlay::Wall);
+    assert_eq!(through(&grid), [shut, shut, open], "a wall goes up");
+    grid.set_overlay(10, 6, Overlay::Fence);
+    assert_eq!(through(&grid), [shut, open, open], "a fence instead");
+    grid.set_overlay(10, 6, Overlay::None);
+    assert_eq!(through(&grid), [open, open, open], "nothing left");
+
+    // The same gap while fences and walls elsewhere keep their labels in use.
+    grid.set_overlay(2, 2, Overlay::Fence);
+    grid.set_overlay(3, 3, Overlay::Wall);
+    assert_eq!(through(&grid), [open, open, open]);
+    grid.set_building(10, 6, 1, 1, true);
+    assert_eq!(through(&grid), [built, built, built], "a building");
+    grid.set_building(10, 6, 1, 1, false);
+    assert_eq!(through(&grid), [open, open, open], "the building falls");
 }
 
 #[test]
@@ -607,7 +656,7 @@ fn blocked_start_corners_ramps_and_absent_cells_match_full_search() {
     assert!(!grid.can_reach(Loco::Track, false, (1, 1), (2, 2)));
     assert_eq!(
         grid.can_reach(Loco::Track, false, (1, 1), (2, 2)),
-        oracle_reachable(&grid, Loco::Track, false, (1, 1), (2, 2))
+        oracle_reachable(&grid, Loco::Track.into(), false, (1, 1), (2, 2))
     );
     // Opening one corner still leaves the other corner blocked.
     grid.set_building(2, 1, 1, 1, false);
@@ -615,7 +664,7 @@ fn blocked_start_corners_ramps_and_absent_cells_match_full_search() {
     assert!(grid.can_reach(Loco::Track, false, (1, 1), (2, 2)));
     assert_eq!(
         grid.can_reach(Loco::Track, false, (1, 1), (2, 2)),
-        oracle_reachable(&grid, Loco::Track, false, (1, 1), (2, 2))
+        oracle_reachable(&grid, Loco::Track.into(), false, (1, 1), (2, 2))
     );
 
     // 2) Height step > 1 blocks ground units until a ramp is placed, while ships/flyers ignore height.

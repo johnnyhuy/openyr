@@ -1,6 +1,6 @@
 //! A move cursor only needs to know whether a route exists. Leave costs,
 //! tie breaks and path reconstruction to the order that actually moves.
-use super::{legal_step, Buildings, Grid, Loco, DIRS};
+use super::{legal_step, Buildings, Grid, Mover, DIRS};
 use std::cell::OnceCell;
 use std::collections::VecDeque;
 
@@ -41,13 +41,13 @@ impl Seen {
 #[derive(PartialEq, Eq)]
 struct Request {
     goal: (u16, u16),
-    loco: Loco,
+    mover: Mover,
     ignore_buildings: bool,
 }
 
 #[derive(PartialEq, Eq)]
 struct DryRequest {
-    loco: Loco,
+    mover: Mover,
     ignore_buildings: bool,
 }
 
@@ -64,17 +64,18 @@ impl MovePreviews {
     pub(crate) fn can_reach(
         &self,
         view: Grid<'_>,
-        loco: Loco,
+        mover: impl Into<Mover>,
         from: (u16, u16),
         goal: (u16, u16),
     ) -> bool {
+        let mover = mover.into();
         let grid = view.terrain;
         let Some(start) = grid.local_index(from.0, from.1) else {
             return false;
         };
         let request = Request {
             goal,
-            loco,
+            mover,
             ignore_buildings: matches!(view.buildings, Buildings::Ignore),
         };
         for (answer, previous) in [(true, &self.reached), (false, &self.failed)] {
@@ -88,11 +89,11 @@ impl MovePreviews {
 
         let mut seen = Seen::new(grid.width() * grid.height());
         seen.insert(start);
-        let reached = search(view, loco, from, goal, &mut seen);
+        let reached = search(view, mover, from, goal, &mut seen);
         if !reached {
             // A route from any visited cell would have completed this search.
             self.failed.get_or_init(|| (request, seen));
-        } else if view.passable(loco, from.0, from.1) {
+        } else if view.passable(mover, from.0, from.1) {
             // Steps between passable cells are reversible, so any visited
             // cell can return to the start and follow the successful route.
             // A stranded unit can leave a blocked start but cannot return.
@@ -101,21 +102,21 @@ impl MovePreviews {
         reached
     }
 
-    /// The first cell this loco can step onto that `is_resource` accepts,
+    /// The first cell this mover can step onto that `is_resource` accepts,
     /// searching outwards from `from` a step at a time. A search that finds
     /// nothing records every cell it visited, so another start in the same
     /// enclosed area fails without searching again.
     pub(crate) fn nearest_resource(
         &self,
         view: Grid<'_>,
-        loco: Loco,
+        mover: Mover,
         from: (u16, u16),
         is_resource: impl Fn((u16, u16)) -> bool,
     ) -> Option<(u16, u16)> {
         let grid = view.terrain;
         let start = grid.local_index(from.0, from.1)?;
         let request = DryRequest {
-            loco,
+            mover,
             ignore_buildings: matches!(view.buildings, Buildings::Ignore),
         };
         if self
@@ -128,7 +129,7 @@ impl MovePreviews {
         }
         let mut seen = Seen::new(grid.width() * grid.height());
         seen.insert(start);
-        let found = explore(view, loco, from, &is_resource, &mut seen);
+        let found = explore(view, mover, from, &is_resource, &mut seen);
         if found.is_none() {
             let mut dry = self.dry.borrow_mut();
             match dry.as_mut() {
@@ -142,7 +143,7 @@ impl MovePreviews {
 
 fn explore(
     view: Grid<'_>,
-    loco: Loco,
+    mover: Mover,
     from: (u16, u16),
     is_resource: &impl Fn((u16, u16)) -> bool,
     seen: &mut Seen,
@@ -166,7 +167,7 @@ fn explore(
                 continue;
             };
             let next = (x, y);
-            if seen.contains(i) || !legal_step(view, loco, cell, next) {
+            if seen.contains(i) || !legal_step(view, mover, cell, next) {
                 continue;
             }
             seen.insert(i);
@@ -179,7 +180,13 @@ fn explore(
     None
 }
 
-fn search(view: Grid<'_>, loco: Loco, from: (u16, u16), goal: (u16, u16), seen: &mut Seen) -> bool {
+fn search(
+    view: Grid<'_>,
+    mover: Mover,
+    from: (u16, u16),
+    goal: (u16, u16),
+    seen: &mut Seen,
+) -> bool {
     #[cfg(test)]
     super::SEARCHES.set(super::SEARCHES.get() + 1);
     let grid = view.terrain;
@@ -200,7 +207,7 @@ fn search(view: Grid<'_>, loco: Loco, from: (u16, u16), goal: (u16, u16), seen: 
                 continue;
             };
             let next = (x, y);
-            if seen.contains(i) || !legal_step(view, loco, cell, next) {
+            if seen.contains(i) || !legal_step(view, mover, cell, next) {
                 continue;
             }
             seen.insert(i);
@@ -220,6 +227,7 @@ fn search(view: Grid<'_>, loco: Loco, from: (u16, u16), goal: (u16, u16), seen: 
 mod tests {
     use super::*;
     use crate::path::{find_path, TerrainGrid, INITIALISED_CELLS};
+    use crate::terrain::Loco;
 
     #[test]
     fn a_stranded_start_cannot_connect_two_passable_banks() {

@@ -85,6 +85,7 @@ impl Routes<'_> {
         };
         let start = crate::garrison::cell(unit);
         let view = self.grid(grid);
+        let mover = self.sim.mover(unit);
         let goal = (x, y);
         unit.role == crate::Role::Harvester
             && unit.hp > 0
@@ -99,15 +100,15 @@ impl Routes<'_> {
                         crate::terrain::Overlay::Ore | crate::terrain::Overlay::Gem
                     )
             })
-            && view.passable(unit.loco, x, y)
+            && view.passable(mover, x, y)
             && (start == goal
                 || match view.buildings {
-                    path::Buildings::All => grid.can_reach(unit.loco, false, start, goal),
-                    path::Buildings::Ignore => grid.can_reach(unit.loco, true, start, goal),
+                    path::Buildings::All => grid.can_reach(mover, false, start, goal),
+                    path::Buildings::Ignore => grid.can_reach(mover, true, start, goal),
                     path::Buildings::Visible(_) => {
-                        grid.can_reach(unit.loco, false, start, goal)
-                            || (grid.can_reach(unit.loco, true, start, goal)
-                                && self.moves.can_reach(view, unit.loco, start, goal))
+                        grid.can_reach(mover, false, start, goal)
+                            || (grid.can_reach(mover, true, start, goal)
+                                && self.moves.can_reach(view, mover, start, goal))
                     }
                 })
     }
@@ -122,7 +123,8 @@ impl Routes<'_> {
         }
         let start = crate::garrison::cell(unit);
         let view = self.grid(grid);
-        self.moves.nearest_resource(view, unit.loco, start, |cell| {
+        let mover = self.sim.mover(unit);
+        self.moves.nearest_resource(view, mover, start, |cell| {
             self.sight
                 .is_none_or(|s| s.cell(self.sim, cell.0.into(), cell.1.into()))
                 && grid.cell(cell.0, cell.1).is_some_and(|c| {
@@ -132,7 +134,7 @@ impl Routes<'_> {
                             crate::terrain::Overlay::Ore | crate::terrain::Overlay::Gem
                         )
                 })
-                && view.passable(unit.loco, cell.0, cell.1)
+                && view.passable(mover, cell.0, cell.1)
         })
     }
 
@@ -158,7 +160,8 @@ impl Routes<'_> {
             return false;
         };
         let view = self.grid(grid);
-        let Some(goal) = movement::move_goal(view, unit.loco, requested) else {
+        let mover = self.sim.mover(unit);
+        let Some(goal) = movement::move_goal(view, mover, requested) else {
             return false;
         };
         // Clear ground inside an enclosure still offers a move. Terrain
@@ -169,6 +172,6 @@ impl Routes<'_> {
             } else {
                 view
             };
-        start == goal || self.moves.can_reach(view, unit.loco, start, goal)
+        start == goal || self.moves.can_reach(view, mover, start, goal)
     }
 }

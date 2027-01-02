@@ -4,7 +4,7 @@ use super::infantry_positions;
 use crate::{
     garrison::{cell, centre},
     path,
-    terrain::{Loco, TerrainGrid},
+    terrain::{Loco, Mover, TerrainGrid},
     Command, Fix, PlayerSight, Role, Routes, Sim, Unit, GOAL_SEARCH_CELLS, OWNER_PLAYER,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -84,17 +84,18 @@ fn offsets(members: &[&Unit], axis: impl Fn(Position) -> Fix) -> Vec<i32> {
         .collect()
 }
 
-fn stops(grid: path::Grid<'_>, start: Cell, loco: Loco) -> Vec<Cell> {
-    let Some(start) = super::move_goal(grid, loco, start) else {
+fn stops(grid: path::Grid<'_>, start: Cell, mover: impl Into<Mover>) -> Vec<Cell> {
+    let mover = mover.into();
+    let Some(start) = super::move_goal(grid, mover, start) else {
         return Vec::new();
     };
-    reachable_stops(grid, start, loco, |_, _| true)
+    reachable_stops(grid, start, mover, |_, _| true)
 }
 
 fn reachable_stops(
     grid: path::Grid<'_>,
     start: Cell,
-    loco: Loco,
+    mover: Mover,
     allow: impl Fn(Cell, Cell) -> bool,
 ) -> Vec<Cell> {
     let mut seen = BTreeSet::from([start]);
@@ -113,7 +114,7 @@ fn reachable_stops(
             if x.abs_diff(start.0).max(y.abs_diff(start.1)) <= GOAL_SEARCH_CELLS as u16
                 && !seen.contains(&next)
                 && allow(p, next)
-                && path::legal_step(grid, loco, p, next)
+                && path::legal_step(grid, mover, p, next)
             {
                 seen.insert(next);
                 queue.push_back(next);
@@ -199,6 +200,7 @@ impl Sim {
         occupied: &[Cell],
     ) {
         let u = &self.units[i];
+        let mover = self.mover(u);
         let distance = |(x, y): Cell| x.abs_diff(goal.0).max(y.abs_diff(goal.1));
         if !self.uses_field_timing()
             || u.owner != OWNER_PLAYER
@@ -234,7 +236,7 @@ impl Sim {
 
         // Expand from the goal through parked units to the first free
         // cell on each side. A walker may also share a parked cell.
-        let group: BTreeSet<_> = reachable_stops(grid.into(), goal, u.loco, |from, _| {
+        let group: BTreeSet<_> = reachable_stops(grid.into(), goal, mover, |from, _| {
             from == goal || parked.contains(&from)
         })
         .into_iter()
@@ -245,7 +247,7 @@ impl Sim {
         let taken: BTreeSet<_> = occupied.iter().copied().collect();
         // A shared cell can only be the last step. Choose the closest
         // ring, breaking ties by steps from here and then by direction.
-        let best = reachable_stops(grid.into(), start, u.loco, |from, _| {
+        let best = reachable_stops(grid.into(), start, mover, |from, _| {
             from == start || !taken.contains(&from)
         })
         .into_iter()
@@ -269,7 +271,7 @@ impl Sim {
             crate::garrison::stop_entry(&mut self.units[i]);
             return;
         }
-        let Some(mut approach) = path::find_path_avoiding(grid, u.loco, start, stop, occupied)
+        let Some(mut approach) = path::find_path_avoiding(grid, mover, start, stop, occupied)
         else {
             return;
         };
@@ -277,7 +279,7 @@ impl Sim {
         // case the approach closes before arrival or the crowd leaves.
         if walker {
             self.units[i].target = Some(target);
-        } else if let Some(rest) = path::find_path(grid, u.loco, stop, goal) {
+        } else if let Some(rest) = path::find_path(grid, mover, stop, goal) {
             approach.extend(rest);
         } else {
             return;
@@ -357,7 +359,8 @@ impl Sim {
             }
             let mut used = routes.occupied_places(OWNER_PLAYER, ids);
             let foot = stops(grid, goal, Loco::Foot);
-            let mut tracks = None;
+            // One list for each kind of wall that a vehicle flattens.
+            let mut tracks = BTreeMap::new();
             let mut crushers = None;
             let mut omni_crushers = None;
             // Reserve whole vehicle tiles first. Other groups on this
@@ -369,7 +372,8 @@ impl Sim {
             for ((u, dx), dy) in members.into_iter().zip(xs).zip(ys) {
                 let vehicle = u.loco == Loco::Track;
                 let cells = if vehicle {
-                    tracks.get_or_insert_with(|| stops(grid, goal, Loco::Track))
+                    let mover = self.mover(u);
+                    (tracks.entry(mover.flattens)).or_insert_with(|| stops(grid, goal, mover))
                 } else {
                     &foot
                 };

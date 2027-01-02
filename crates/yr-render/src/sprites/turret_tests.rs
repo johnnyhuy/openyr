@@ -108,6 +108,7 @@ fn turret_bank(rules_extra: &str, art_extra: &str, files: Vec<(String, Vec<u8>)>
         voxels: Default::default(),
         buildings: Default::default(),
         building_order: Default::default(),
+        wall_files: Default::default(),
         map_structures: Default::default(),
         map_unit_kinds: Default::default(),
         layers: Default::default(),

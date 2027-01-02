@@ -507,8 +507,8 @@ impl Sim {
             })
             .filter(|&c| {
                 gap(b, c) == STEP_AWAY
-                    && grid.passable(u.loco, c.0, c.1)
-                    && grid.can_reach(u.loco, false, from, c)
+                    && grid.passable(self.mover(u), c.0, c.1)
+                    && grid.can_reach(self.mover(u), false, from, c)
             })
             .min_by_key(|&(x, y)| {
                 let (dx, dy) = (x.abs_diff(from.0), y.abs_diff(from.1));
@@ -762,6 +762,13 @@ impl Sim {
                 }
             }
             self.apply_profile(profile, blast.source, centre, None);
+            let walls = match blast.death {
+                Some(kind) => self.walls.deaths.get(&kind).copied(),
+                None => self.walls.bomb,
+            };
+            if let Some((hit, damage)) = walls {
+                self.blast_walls(profile, centre, hit, damage);
+            }
             self.credit_kills(seen, blast.planter);
         }
     }

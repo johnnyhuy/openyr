@@ -639,9 +639,31 @@ pub fn render_parsed_map_with_cancel(
         let Some(kind) = overlay_types.get(o as usize) else {
             continue;
         };
-        let (image, theater_art, _) = art_image(&art_ini, kind);
         let x = (i % 512) as u16;
         let y = (i / 512) as u16;
+        let wall = rules_ini
+            .section(kind)
+            .and_then(|s| s.get_bool("Wall"))
+            .unwrap_or(false);
+        if wall {
+            let found = wall_shp_candidates(&art_ini, kind, theater)
+                .into_iter()
+                .find(|f| load_shp(vfs, f, &mut shps));
+            if let Some(file) = found {
+                if !include_map_objects {
+                    continue;
+                }
+                let frame = usize::from(map.overlay_data[i]);
+                cell_job(&mut jobs, x, y, Some(file), frame, true, None);
+                let job = jobs.last_mut().unwrap();
+                job.cy -= HALF_H;
+                job.shadow = true;
+                job.kind = Some(yr_rules::TechnoKind::Building);
+                job.scenery = true;
+            }
+            continue;
+        }
+        let (image, theater_art, _) = art_image(&art_ini, kind);
         let mut file = art_file(&image, theater_art, theater);
         let resource = rules_ini
             .section(kind)
@@ -1194,6 +1216,18 @@ pub fn building_shp_candidates(image: &str, theater: Theater) -> Vec<String> {
     candidates
 }
 
+/// SHP candidates for a wall overlay: `NewTheater=yes` walls use the same
+/// theater letter -> generic `G` -> plain name fallback as buildings (for
+/// example `GAFWLL` resolves to `GGFWLL.SHP` outside snow).
+pub fn wall_shp_candidates(art_ini: &IniFile, kind: &str, theater: Theater) -> Vec<String> {
+    let (image, theater_art, new_theater) = art_image(art_ini, kind);
+    if new_theater {
+        building_shp_candidates(&image, theater)
+    } else {
+        vec![art_file(&image, theater_art, theater)]
+    }
+}
+
 /// Voxel palette colour of `index`, with the house remap range (16..=31)
 /// tinted by `remap` at the source entry's brightness.
 pub(crate) fn remap_rgba(pal: &Palette, index: u8, remap: Option<[u8; 3]>) -> [u8; 4] {
@@ -1438,6 +1472,31 @@ mod tests {
                 "({x},{y}) -> ({px},{py}) -> ({rx},{ry})"
             );
         }
+    }
+
+    #[test]
+    fn wall_shp_candidates_follow_new_theater_fallback() {
+        let art = IniFile::parse(
+            "[GAWALL]\nNewTheater=yes\n\
+             [GAFWLL]\nNewTheater=yes\n\
+             [PLAIN]\nImage=CUSTOM\n",
+        );
+        assert_eq!(
+            wall_shp_candidates(&art, "GAWALL", Theater::Temperate),
+            ["GTWALL.SHP", "GGWALL.SHP", "GAWALL.SHP"]
+        );
+        assert_eq!(
+            wall_shp_candidates(&art, "GAFWLL", Theater::Temperate),
+            ["GTFWLL.SHP", "GGFWLL.SHP", "GAFWLL.SHP"]
+        );
+        assert_eq!(
+            wall_shp_candidates(&art, "GAFWLL", Theater::Snow),
+            ["GAFWLL.SHP", "GGFWLL.SHP", "GAFWLL.SHP"]
+        );
+        assert_eq!(
+            wall_shp_candidates(&art, "PLAIN", Theater::Urban),
+            ["CUSTOM.SHP"]
+        );
     }
 }
 

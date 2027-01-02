@@ -6,7 +6,7 @@
 //! and diagonal-corner rules as `path::legal_step`. Impassable and absent
 //! cells carry label zero.
 
-use super::{Cell, Ground, Loco, Overlay, TerrainGrid};
+use super::{Cell, Flattens, Ground, Loco, Mover, Overlay, TerrainGrid};
 use std::cell::{Cell as StdCell, RefCell};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,9 +19,15 @@ enum Layer {
     ShipBuildings = 4,
     ShipGround = 5,
     Fly = 6,
+    /// Crushers, on a map with fences or sandbags.
+    FenceBuildings = 7,
+    FenceGround = 8,
+    /// Vehicles that flatten every wall.
+    WallBuildings = 9,
+    WallGround = 10,
 }
 
-const LAYER_COUNT: usize = 7;
+const LAYER_COUNT: usize = 11;
 
 const ALL_GROUNDS: [Ground; 8] = [
     Ground::Clear,
@@ -57,6 +63,8 @@ pub(super) struct TerrainCache {
     fingerprint: StdCell<Option<u64>>,
     layers: RefCell<[Option<Vec<u32>>; LAYER_COUNT]>,
     present: RefCell<Option<Vec<u64>>>,
+    /// Whether any fence and any other wall stands on the map.
+    walls: StdCell<Option<(bool, bool)>>,
 }
 
 impl Clone for TerrainCache {
@@ -78,6 +86,7 @@ impl TerrainCache {
         self.fingerprint.set(None);
         self.layers.get_mut().fill(None);
         *self.present.get_mut() = None;
+        self.walls.set(None);
     }
 
     pub(super) fn copy_present(&self, cells: &[Cell], out: &mut [u64]) {
@@ -100,6 +109,8 @@ impl TerrainCache {
         layers[Layer::FootBuildings as usize] = None;
         layers[Layer::TrackBuildings as usize] = None;
         layers[Layer::ShipBuildings as usize] = None;
+        layers[Layer::FenceBuildings as usize] = None;
+        layers[Layer::WallBuildings as usize] = None;
     }
 
     pub(super) fn invalidate_resource_only(&mut self) {
@@ -145,8 +156,34 @@ impl TerrainGrid {
         })
     }
 
-    fn layer_for(&self, loco: Loco, ignore_buildings: bool) -> Layer {
-        match loco {
+    /// Crushers share the ordinary layers until something that they can
+    /// flatten stands on the map.
+    fn flattens_here(&self, mover: Mover) -> Flattens {
+        if mover.flattens == Flattens::Nothing {
+            return Flattens::Nothing;
+        }
+        let (fence, wall) = self.cache.walls.get().unwrap_or_else(|| {
+            let any = |kind| self.cells.iter().any(|c| c.overlay == kind);
+            let found = (any(Overlay::Fence), any(Overlay::Wall));
+            self.cache.walls.set(Some(found));
+            found
+        });
+        match mover.flattens {
+            Flattens::Walls if wall => Flattens::Walls,
+            _ if fence => Flattens::Fences,
+            _ => Flattens::Nothing,
+        }
+    }
+
+    fn layer_for(&self, mover: Mover, ignore_buildings: bool) -> Layer {
+        match (self.flattens_here(mover), ignore_buildings) {
+            (Flattens::Nothing, _) => {}
+            (Flattens::Fences, false) => return Layer::FenceBuildings,
+            (Flattens::Fences, true) => return Layer::FenceGround,
+            (Flattens::Walls, false) => return Layer::WallBuildings,
+            (Flattens::Walls, true) => return Layer::WallGround,
+        }
+        match mover.loco {
             Loco::Fly => Layer::Fly,
             Loco::Ship => {
                 if ignore_buildings {
@@ -178,7 +215,8 @@ impl TerrainGrid {
         }
     }
 
-    fn build_labels(&self, loco: Loco, ignore_buildings: bool) -> Vec<u32> {
+    fn build_labels(&self, mover: Mover, ignore_buildings: bool) -> Vec<u32> {
+        let loco = mover.loco;
         #[cfg(test)]
         RELABELS.set(RELABELS.get() + 1);
         let (w, h) = (self.width, self.height);
@@ -190,7 +228,8 @@ impl TerrainGrid {
         let is_fly = loco == Loco::Fly;
         let cell_passable = |c: &Cell| -> bool {
             ground_ok[ground_index(c.ground)]
-                && (is_fly || (c.overlay != Overlay::Wall && (ignore_buildings || !c.building)))
+                && !mover.stopped_by(c.overlay)
+                && (is_fly || ignore_buildings || !c.building)
         };
         let mut parent = Vec::with_capacity((w + h).max(64));
         parent.push(0);
@@ -248,11 +287,12 @@ impl TerrainGrid {
     /// Handles blocked starting cells by checking every legal first step.
     pub(crate) fn can_reach(
         &self,
-        loco: Loco,
+        mover: impl Into<Mover>,
         ignore_buildings: bool,
         from: (u16, u16),
         to: (u16, u16),
     ) -> bool {
+        let mover = mover.into();
         let (Some(start), Some(goal)) = (
             self.local_index(from.0, from.1),
             self.local_index(to.0, to.1),
@@ -262,9 +302,9 @@ impl TerrainGrid {
         if start == goal {
             return true;
         }
-        let slot = self.layer_for(loco, ignore_buildings) as usize;
+        let slot = self.layer_for(mover, ignore_buildings) as usize;
         let mut layers = self.cache.layers.borrow_mut();
-        let labels = layers[slot].get_or_insert_with(|| self.build_labels(loco, ignore_buildings));
+        let labels = layers[slot].get_or_insert_with(|| self.build_labels(mover, ignore_buildings));
         let goal_label = labels[goal];
         if goal_label == 0 {
             return false;
@@ -289,7 +329,7 @@ impl TerrainGrid {
             if dx != 0 && dy != 0 && (labels[cy * w + nx] == 0 || labels[ny * w + cx] == 0) {
                 continue;
             }
-            if height_allows(loco, origin, &self.cells[ni]) {
+            if height_allows(mover.loco, origin, &self.cells[ni]) {
                 return true;
             }
         }

@@ -1144,8 +1144,11 @@ Johnny on 2026-10-31.
 - [x] Let the Battle Fortress cross and crush non-resistant enemy ground
       units and play its `CrushSound` for vehicles (#1792). Compare the exact
       contact distance, passenger escape and sound with the original.
-- [ ] Crush walls and fences, let the computer choose to crush and check
-      infantry scattering (#1792).
+- [x] Flatten fences and sandbags under any crusher and every wall under a
+      Battle Fortress, with the wall's own `CrushSound` (#1792). Infantry
+      and the IFV go around.
+- [ ] Let the computer choose to crush and check infantry scattering
+      (#1792).
 - [x] Count kills and promote units to veteran and elite in new matches,
       with a marker on the unit (#1785). Older saves never promote. The
       thresholds come from the installed rules and have not been compared
@@ -1238,7 +1241,16 @@ Johnny on 2026-10-31.
       circle, and powered Psychic Sensors draw enemy-house dashed lines to
       targets inside their radius. `DetectDisguise`, radial selection rings,
       `[PSIWARN]` nuclear warnings and original-game comparisons remain open.
-- [ ] Build walls (#1858) and drop crates (#1860).
+- [x] Build walls (#1858). Offer and place `GAWALL`, `NAWALL` and `GAFWLL`
+      as wall overlays with `WallBuildSpeedCoefficient`, cardinal neighbour
+      joins, free straight-line auto-fill up to `GuardRange=`, live
+      `UNIT*.PAL` and `NewTheater=yes` (`GGFWLL.SHP`) art, `Wall=` /
+      `Wood=` / `WallAbsoluteDestroyer=` damage stages, 200 damage to the
+      walls beside one that loses a stage, damaged walls that can be built
+      over, passable breaches and mid-drive rerouting, while leaving older
+      saves unchanged. Walls that stop shots (#1888), gates, computer wall
+      building and original-game comparisons remain open.
+- [ ] Drop crates (#1860).
 - [ ] Offer Easy, Medium and Brutal computer opponents (#1861).
 - [ ] Plan several orders and start them together (#1862).
 - [x] Play the configured veteran and elite cues on local promotions,
@@ -2435,7 +2447,7 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       (`docs/formats/rules.md`).
 - [ ] Let Tanya and the SEAL mine vehicles and ships (#1880), let a Service
       Depot remove a bomb (#1881), blow up bridges through their huts (#1882)
-      and let computers use charges and bombs (#1873).
+      and let computers use charges and bombs (#1889).
 - [ ] Complete broader Skirmish modes, country special abilities and remaining game rules. Original
       starting-force composition, speed and timing calibration remain part
       of #96.

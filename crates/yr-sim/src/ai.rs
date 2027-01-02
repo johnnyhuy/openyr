@@ -1334,7 +1334,7 @@ fn members_can_stand(sim: &Sim, ids: &[u32], x: u16, y: u16) -> bool {
         sim.units
             .iter()
             .find(|unit| unit.id == *id)
-            .is_some_and(|unit| grid.passable(unit.loco, x, y))
+            .is_some_and(|unit| grid.passable(sim.mover(unit), x, y))
     })
 }
 

@@ -823,6 +823,7 @@ impl AudioScene {
         let tick = session.sim.tick();
         let mut crushed = Vec::new();
         let mut impact_shooters = std::collections::BTreeSet::new();
+        let mut wall_placed = false;
         for event in events {
             match *event {
                 Event::Impact { target, x, y, .. } | Event::SplitImpact { target, x, y, .. }
@@ -1182,6 +1183,49 @@ impl AudioScene {
                     };
                     if let Some(name) = sound.filter(|name| !name.is_empty()).map(str::to_owned) {
                         self.effect(tick, &name);
+                    }
+                }
+                Event::WallPlaced { x, y, .. } => {
+                    if wall_placed || !session.sight().cell(i32::from(x), i32::from(y)) {
+                        continue;
+                    }
+                    wall_placed = true;
+                    if let Some(name) = self
+                        .bank
+                        .rules
+                        .value("AudioVisual", "BuildingSlam")
+                        .filter(|name| !name.is_empty())
+                        .map(str::to_owned)
+                    {
+                        self.effect(tick, &name);
+                    }
+                }
+                Event::WallDestroyed { x, y, kind } => {
+                    if !session.sight().cell(i32::from(x), i32::from(y)) {
+                        continue;
+                    }
+                    let sound = session
+                        .kinds
+                        .get(usize::from(kind))
+                        .and_then(|id| self.bank.rules.value(id, "DieSound"))
+                        .or_else(|| self.bank.rules.value("AudioVisual", "BuildingDieSound"));
+                    if let Some(name) = sound.filter(|name| !name.is_empty()).map(str::to_owned) {
+                        self.effect(tick, &name);
+                    }
+                }
+                Event::WallFlattened { x, y, kind, by } => {
+                    if !session.sight().cell(i32::from(x), i32::from(y)) {
+                        continue;
+                    }
+                    let sound = session
+                        .kinds
+                        .get(usize::from(kind))
+                        .and_then(|id| self.bank.rules.value(id, "CrushSound"))
+                        .filter(|name| !name.is_empty())
+                        .map(str::to_owned);
+                    if let Some(name) = sound {
+                        let centre = |n: u16| yr_sim::Fix::from_raw(i32::from(n) * 256 + 128);
+                        self.spatial_effect(tick, &name, impact_pan(by, centre(x), centre(y)));
                     }
                 }
                 Event::YardMoveOrdered { vehicle_kind } => {

@@ -811,7 +811,151 @@ issue = 1795
 groups = ["combat"]
 
 [[scenario]]
-scope = "Crushable walls and computer players choosing to crush"
+scope = "A crusher drives straight through a fence and flattens the piece under it, and the IFV and infantry stop. Original game not compared"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "a_crusher_drives_straight_through_a_fence_and_nobody_else_does"
+
+[[scenario]]
+scope = "A plane flies over fences and walls and leaves them standing"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "a_plane_flies_over_a_fence_and_leaves_it_alone"
+
+[[scenario]]
+scope = "A new tank leaves the factory over a fence in front of the door, and an IFV waits inside. Original game not compared"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "a_tank_leaves_the_factory_over_a_fence_before_the_door"
+
+[[scenario]]
+scope = "A tank crosses a fence to reach a Grinder and to wait beside a garrisoned house"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "a_tank_crosses_a_fence_to_a_grinder_or_to_wait_beside_a_house"
+
+[[scenario]]
+scope = "Reachability learns at once of a wall, a fence or a building in the only gap, for every sort of vehicle"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "crushers_learn_at_once_what_fills_or_frees_the_only_gap"
+
+[[scenario]]
+scope = "A miner on the far side of a fence brings its ore home through it"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "a_miner_brings_ore_home_through_a_fence"
+
+[[scenario]]
+scope = "A War Factory can rally onto a fence, and a save loads after a wall went up on a rally point"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "a_rally_point_may_sit_on_a_fence_and_survives_a_wall"
+
+[[scenario]]
+scope = "Concrete and Kremlin walls stop every crusher except a Battle Fortress. Original game not compared"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "only_a_fortress_drives_through_solid_walls"
+
+[[scenario]]
+scope = "Other units use the gap that a tank leaves in a fence, and a shot aimed at that fence is called off"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "others_follow_through_the_gap_and_a_shot_at_the_fence_is_called_off"
+
+[[scenario]]
+scope = "The move cursor and group orders treat a fence as open ground for a tank and closed for a soldier"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "the_order_cursor_and_group_orders_know_what_a_tank_flattens"
+
+[[scenario]]
+scope = "An ore miner finds ore behind a fence and none behind concrete"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_miner_finds_ore_behind_a_fence_but_not_behind_concrete"
+
+[[scenario]]
+scope = "A hull that crosses three fences in one tick flattens all three"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_fast_hull_flattens_everything_it_crosses_in_one_tick"
+
+[[scenario]]
+scope = "Crossing a fence resumes identically from a save on every tick"
+state = "implemented"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "crossing_a_fence_survives_a_save_on_every_tick"
+
+[[scenario]]
+scope = "A save that mixes up fences and walls, or has a crusher that flattens nothing, is refused"
+state = "implemented"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_save_cannot_mix_up_fences_and_walls"
+
+[[scenario]]
+scope = "With the installed rules tanks, miners and construction vehicles flatten the four fence types, a Battle Fortress flattens all eight walls and the IFV and a GI flatten none. Original game not compared"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat"]
+target = "yr-app --lib"
+test = "installed_crushers_flatten_fences_and_only_the_fortress_takes_walls"
+
+[[scenario]]
+scope = "A flattened fence plays its own CrushSound where it stood, only in sight, and no explosion"
+state = "approximate"
+issue = 1792
+evidence = "docs/formats/rules.md"
+groups = ["audio"]
+target = "yr-app --lib"
+test = "a_flattened_fence_plays_its_own_sound_where_it_stood"
+
+[[scenario]]
+scope = "Computer players choosing to crush"
 state = "missing"
 issue = 1792
 groups = ["movement", "combat"]
@@ -7292,3 +7436,206 @@ issue = 1852
 groups = ["combat", "save-load"]
 target = "yr-app --bin openyr"
 test = "retail_allied_attack_dog_kills_a_soldier_with_one_leap"
+
+[[scenario]]
+scope = "Single placed walls become overlays, join neighbours of the same type only and block movement. Original game not compared"
+state = "approximate"
+issue = 1858
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "single_wall_places_as_overlay_joins_same_type_and_blocks_movement"
+
+[[scenario]]
+scope = "Straight-line wall placement fills clear cardinal gaps up to GuardRange for zero extra credits and stops at obstructions. Original game not compared"
+state = "approximate"
+issue = 1858
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "line_placement_fills_up_to_guard_range_for_free_and_stops_at_obstructions"
+
+[[scenario]]
+scope = "Warhead Wall, Wood and WallAbsoluteDestroyer flags decide which walls a shot hurts. Original game not compared"
+state = "approximate"
+issue = 1858
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "the_warhead_decides_which_walls_a_shot_hurts"
+
+[[scenario]]
+scope = "Moving ground units reroute mid-drive when a wall goes up across their path or breaks open a shorter route. Original game not compared"
+state = "approximate"
+issue = 1858
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "routes_change_mid_drive_when_a_wall_goes_up_or_comes_down"
+
+[[scenario]]
+scope = "Splash damage and travelling force-fire shells damage walls and resume identically across a mid-flight reload"
+state = "implemented"
+issue = 1858
+groups = ["combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_blast_reaches_the_walls_around_it"
+
+[[scenario]]
+scope = "Older saves omit wall tables and hostile wall saves are rejected on load"
+state = "implemented"
+issue = 1858
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "older_saves_omit_walls_and_hostile_wall_saves_are_rejected"
+
+[[scenario]]
+scope = "Each damage level of a wall takes its whole Strength in printed weapon damage and the last one leaves clear passable ground. Original game not compared"
+state = "approximate"
+issue = 1858
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "each_damage_level_takes_the_whole_strength"
+
+[[scenario]]
+scope = "A wall that loses a damage level deals 200 damage to the four walls beside it and they pass nothing on. Original game not compared"
+state = "approximate"
+issue = 1858
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_wall_that_loses_a_level_hurts_its_neighbours"
+
+[[scenario]]
+scope = "Explosions of dying units and Crazy Ivan's bombs hurt the walls beside them when their warhead can. Original game not compared"
+state = "approximate"
+issue = 1858
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "explosions_and_bombs_hurt_the_walls_beside_them"
+
+[[scenario]]
+scope = "A damaged Allied or Soviet wall can be built over for the price of a new one and Yuri walls cannot. Original game not compared"
+state = "approximate"
+issue = 1858
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_damaged_wall_can_be_built_over_but_not_yuris"
+
+[[scenario]]
+scope = "A placed wall takes strength and damage levels from the overlay it turns into"
+state = "implemented"
+issue = 1858
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_wall_takes_the_numbers_of_its_overlay"
+
+[[scenario]]
+scope = "Walls placed by the map start at the damage level their overlay data draws and join what stands beside them"
+state = "implemented"
+issue = 1858
+groups = ["combat", "rendering"]
+target = "yr-sim --lib"
+test = "a_map_wall_starts_at_its_drawn_damage_level"
+
+[[scenario]]
+scope = "A match from before destructible walls still draws the walls of its installed map and loads as it was. In a new one every wall blocks the way"
+state = "implemented"
+issue = 1858
+groups = ["rendering", "save-load"]
+target = "yr-app --lib"
+test = "an_older_match_still_draws_the_walls_of_its_map"
+
+[[scenario]]
+scope = "A suicide bomber sent onto a wall hurts it and the wall beside it once each. Original game not compared"
+state = "implemented"
+issue = 1858
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_suicide_bomber_sent_onto_a_wall_hurts_it_once"
+
+[[scenario]]
+scope = "An elite tank hurts a wall by the printed damage of its elite weapon. Original game not compared"
+state = "implemented"
+issue = 1858
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "an_elite_tank_hurts_a_wall_with_its_elite_gun"
+
+[[scenario]]
+scope = "A garrison's blast hurts the walls beside its target once. Original game not compared"
+state = "implemented"
+issue = 1858
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_garrison_hurts_the_wall_beside_its_target_once"
+
+[[scenario]]
+scope = "A shell whose target dies on the way does not hurt the walls beside it. Original game not compared"
+state = "implemented"
+issue = 1858
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_shell_whose_target_is_gone_leaves_the_walls_alone"
+
+[[scenario]]
+scope = "Starting units keep off every fence of an installed map, whatever its name"
+state = "implemented"
+issue = 1858
+groups = ["movement", "save-load"]
+target = "yr-app --lib"
+test = "starting_units_keep_off_a_fence_whatever_its_name"
+
+[[scenario]]
+scope = "Wall overlays resolve NewTheater art with theater-letter, generic G and plain fallbacks"
+state = "implemented"
+issue = 1858
+groups = ["rendering"]
+target = "yr-render --lib"
+test = "wall_shp_candidates_follow_new_theater_fallback"
+
+[[scenario]]
+scope = "Restarting a saved match preserves whether buildable walls were enabled and applies WallBuildSpeedCoefficient"
+state = "implemented"
+issue = 1858
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_the_saved_walls"
+
+[[scenario]]
+scope = "Installed Allied, Soviet and Yuri walls build, place lines, render live stages, resist non-wall fire and break on wall-damaging fire. Original game not compared"
+state = "approximate"
+issue = 1858
+evidence = "docs/formats/rules.md"
+groups = ["combat", "rendering", "audio", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_allied_wall_builds_places_line_renders_and_breaks"
+
+[[scenario]]
+scope = "Installed Soviet wall builds, places lines, renders and breaks with placement and destruction audio. Original game not compared"
+state = "approximate"
+issue = 1858
+evidence = "docs/formats/rules.md"
+groups = ["combat", "rendering", "audio", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_soviet_wall_builds_places_line_and_breaks"
+
+[[scenario]]
+scope = "Installed Yuri Citadel Wall uses generic GGFWLL fallback art, places lines, renders and breaks. Original game not compared"
+state = "approximate"
+issue = 1858
+evidence = "docs/formats/rules.md"
+groups = ["combat", "rendering", "audio", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_yuri_citadel_wall_uses_generic_art_and_places"
+
+[[scenario]]
+scope = "Authored wall interaction refuses sell, repair and selection while allowing force-fire AttackGround"
+state = "implemented"
+issue = 1858
+groups = ["combat"]
+target = "yr-app --bin openyr"
+test = "authored_wall_interaction_refuses_sell_repair_and_allows_force_fire"

@@ -426,7 +426,10 @@ fn a_diagonal_approach_cannot_clip_a_building_corner() {
     let grid = sim.terrain.as_mut().unwrap();
     grid.set_building(4, 5, 1, 1, true);
     let unit = &mut sim.units[0];
-    assert_eq!(unit.approach_obstruction(grid, (3, 5), (5, 7)), None);
+    assert_eq!(
+        unit.approach_obstruction(grid, unit.loco.into(), (3, 5), (5, 7)),
+        None
+    );
     assert!(unit.path.is_empty());
 }
 

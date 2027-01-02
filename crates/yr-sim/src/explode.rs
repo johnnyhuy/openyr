@@ -136,6 +136,9 @@ impl Sim {
                 continue;
             };
             self.apply_profile(profile, q.id, (q.x, q.y), None);
+            if let Some(&(hit, damage)) = self.walls.deaths.get(&q.kind) {
+                self.blast_walls(profile, (q.x, q.y), hit, damage);
+            }
         }
         self.reap_dead();
     }

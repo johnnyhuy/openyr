@@ -897,6 +897,7 @@ fn eb1_sidebar_slots_produce_units() {
             ("GADEPT", 800),
             ("GATECH", 2000),
             ("GAWEAP", 2000),
+            ("GAWALL", 100),
             ("NASAM", 1000),
             ("GACSPH", 2500),
             ("GAWEAT", 5000),
@@ -1284,7 +1285,7 @@ fn eb1_sidebar_tabs_preserve_orders_and_ready_placement() {
     assert_eq!(session.buildables[tank].id, "MTNK");
     assert_eq!(session.buildables[infantry].id, "E1");
     assert_eq!(session.buildables[plant].id, "GAPOWR");
-    assert_eq!(session.buildables[defence].id, "NASAM");
+    assert_eq!(session.buildables[defence].id, "GAWALL");
     for category in Category::ALL {
         let ids: Vec<_> = sidebar::slots(&session, category)
             .map(|s| session.buildables[s].id.as_str())

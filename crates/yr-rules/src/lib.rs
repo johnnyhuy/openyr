@@ -75,6 +75,10 @@ pub struct ArtInfo {
     pub anim_delayed_fire: bool,
     /// `DelayedFireDelay=`: ticks a delayed-fire building waits before shooting.
     pub delayed_fire_delay: Option<i64>,
+    /// `ToOverlay=`: overlay ID placed on the map when a wall building finishes.
+    pub to_overlay: Option<String>,
+    /// `DamageLevels=`: number of visual damage stages in a wall SHP sheet.
+    pub damage_levels: Option<i64>,
 }
 
 /// Structure turret art from `Turret=yes` and `TurretAnim=`.
@@ -293,7 +297,8 @@ pub struct TechnoType {
     /// `SuppressionThreshold=`: a blow greater than this on the host holds
     /// a parasite of this type for a while.
     pub suppression_threshold: Option<i64>,
-    /// `GuardRange=`: cells this type looks for targets when idle.
+    /// `GuardRange=`: cells this type looks for targets when idle. On a wall,
+    /// how far away a second piece fills the line between them.
     pub guard_range: Option<Decimal>,
     /// `DefaultToGuardArea=yes`: guards the ground around it when idle.
     pub default_to_guard_area: Option<bool>,
@@ -489,6 +494,10 @@ pub struct WarheadType {
     /// `PsychicDamage=`.
     pub psychic_damage: bool,
     pub wall: Option<bool>,
+    /// `Wood=`: warhead can hurt terrain objects and wooden walls.
+    pub wood: Option<bool>,
+    /// `WallAbsoluteDestroyer=`: warhead breaks any wall in one hit.
+    pub wall_absolute_destroyer: Option<bool>,
     /// Warheads carrying any of these never let a hit split (#1804).
     pub ivan_bomb: Option<bool>,
     pub bomb_disarm: Option<bool>,
@@ -1428,6 +1437,8 @@ fn load_techno(
         remapable: a.get_bool("Remapable"),
         anim_delayed_fire: a.get_bool("IsAnimDelayedFire").unwrap_or(false),
         delayed_fire_delay: a.get_i64("DelayedFireDelay"),
+        to_overlay: reference(Some(a), "ToOverlay"),
+        damage_levels: int(Some(a), "DamageLevels"),
     });
     if sec.is_some() && art_info.is_none() {
         issues.push(issue(
@@ -1731,6 +1742,8 @@ fn load_warhead(rules: &IniFile, id: &str, issues: &mut Vec<Issue>) -> WarheadTy
         temporal: sec.and_then(|s| s.get_bool("Temporal")),
         psychic_damage: sec.and_then(|s| s.get_bool("PsychicDamage")) == Some(true),
         wall: sec.and_then(|s| s.get_bool("Wall")),
+        wood: sec.and_then(|s| s.get_bool("Wood")),
+        wall_absolute_destroyer: sec.and_then(|s| s.get_bool("WallAbsoluteDestroyer")),
         ivan_bomb: sec.and_then(|s| s.get_bool("IvanBomb")),
         bomb_disarm: sec.and_then(|s| s.get_bool("BombDisarm")),
         electric_assault: sec.and_then(|s| s.get_bool("ElectricAssault")),
@@ -3114,5 +3127,58 @@ BuildLimit=99999999999999999999999999
         assert_eq!(mtnk.underwater, None);
         assert_eq!(mtnk.naval_targeting, None);
         assert_eq!(mtnk.land_targeting, None);
+    }
+
+    #[test]
+    fn reads_wall_building_art_and_warhead_keys() {
+        let rules = Rules::load(
+            &IniFile::parse(
+                "[General]\nWallBuildSpeedCoefficient=3.0\n\
+                 [BuildingTypes]\n0=WALLA\n\
+                 [Warheads]\n0=AP\n1=FIRE\n2=NUKE\n3=SA\n\
+                 [WALLA]\nWall=yes\nGuardRange=5\nAdjacent=8\nBaseNormal=no\nStrength=300\nArmor=concrete\nCost=100\nRepairable=false\n\
+                 [AP]\nWall=yes\nWood=yes\n\
+                 [FIRE]\nWood=yes\n\
+                 [NUKE]\nWood=yes\nWallAbsoluteDestroyer=yes\n\
+                 [SA]\nBullets=yes\n",
+            ),
+            &IniFile::parse(
+                "[WALLA]\nFoundation=1x1\nToOverlay=WALLA\nDamageLevels=3\nNewTheater=yes\n",
+            ),
+        );
+        assert_eq!(
+            rules.globals.wall_build_speed_coefficient,
+            Decimal::parse("3.0")
+        );
+        let wall = rules.techno("WALLA").unwrap();
+        assert_eq!(wall.wall, Some(true));
+        assert_eq!(wall.guard_range.map(|v| v.trunc()), Some(5));
+        assert_eq!(wall.adjacent, Some(8));
+        assert_eq!(wall.base_normal, Some(false));
+        assert_eq!(wall.repairable, Some(false));
+        let art = wall.art.as_ref().unwrap();
+        assert_eq!(art.to_overlay.as_deref(), Some("WALLA"));
+        assert_eq!(art.damage_levels, Some(3));
+        assert!(art.new_theater);
+        let ap = rules.warheads.get("AP").unwrap();
+        assert_eq!(
+            (ap.wall, ap.wood, ap.wall_absolute_destroyer),
+            (Some(true), Some(true), None)
+        );
+        let fire = rules.warheads.get("FIRE").unwrap();
+        assert_eq!(
+            (fire.wall, fire.wood, fire.wall_absolute_destroyer),
+            (None, Some(true), None)
+        );
+        let nuke = rules.warheads.get("NUKE").unwrap();
+        assert_eq!(
+            (nuke.wall, nuke.wood, nuke.wall_absolute_destroyer),
+            (None, Some(true), Some(true))
+        );
+        let sa = rules.warheads.get("SA").unwrap();
+        assert_eq!(
+            (sa.wall, sa.wood, sa.wall_absolute_destroyer),
+            (None, None, None)
+        );
     }
 }

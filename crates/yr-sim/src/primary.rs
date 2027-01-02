@@ -1,5 +1,6 @@
 //! Production belongs to the owner. Changing the host keeps queue progress.
 
+use crate::terrain::{Flattens, Loco, Mover};
 use crate::{Building, Factory, Role, Sim, OWNER_PLAYER};
 
 fn factory_for(role: Role) -> Option<Factory> {
@@ -65,8 +66,21 @@ impl Sim {
 
     /// A hidden foundation must not change the cursor or reject the command.
     /// The actual unit plans around obstacles once its exit is clear.
-    pub fn can_rally_to(&self, b: &Building, (x, y): (u16, u16)) -> bool {
-        use crate::terrain::Loco;
+    pub fn can_rally_to(&self, b: &Building, cell: (u16, u16)) -> bool {
+        // Most of what a War Factory builds drives over a fence.
+        let flattens = match b.role {
+            Role::WarFactory if self.has_crushers() => Flattens::Fences,
+            _ => Flattens::Nothing,
+        };
+        self.rallies_at(b, cell, flattens)
+    }
+
+    /// A wall can go up on a rally point that is already set.
+    pub(crate) fn keeps_rally_at(&self, b: &Building, cell: (u16, u16)) -> bool {
+        self.rallies_at(b, cell, Flattens::Walls)
+    }
+
+    fn rallies_at(&self, b: &Building, (x, y): (u16, u16), flattens: Flattens) -> bool {
         if !b.accepts_rally()
             || (x >= b.cell.0
                 && x - b.cell.0 < b.size.0
@@ -82,7 +96,7 @@ impl Sim {
         };
         self.terrain
             .as_ref()
-            .is_some_and(|g| g.passable_ignoring_buildings(loco, x, y))
+            .is_some_and(|g| g.passable_ignoring_buildings(Mover { loco, flattens }, x, y))
     }
 
     pub(super) fn set_rally(&mut self, id: u32, cell: Option<(u16, u16)>) {

@@ -76,6 +76,8 @@ pub struct Session {
     map_unit_houses: std::collections::BTreeMap<u32, (u16, String)>,
     /// Original civilian foundations survive a snapshot restore as map metadata.
     civilian_sites: Vec<CivilianSite>,
+    /// The map's walls of a match in which they cannot be hurt.
+    still_walls: Vec<((u16, u16), String, usize)>,
     pub match_config: MatchConfig,
     pub owner_colors: [[u8; 3]; 4],
     color_palette: [[u8; 3]; 8],
@@ -936,6 +938,7 @@ pub struct SetupMode {
     mind_control: bool,
     vision: bool,
     demolitions: bool,
+    walls: bool,
     force_shield: bool,
     powers: Option<bool>,
     walk_out: bool,
@@ -979,6 +982,7 @@ impl From<MatchRules> for SetupMode {
             mind_control: true,
             vision: true,
             demolitions: true,
+            walls: true,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -998,9 +1002,12 @@ impl SetupMode {
         self.powers.unwrap_or(self.force_shield)
     }
 
-    pub(crate) fn saved(hash: u64) -> Self {
+    /// The setup of a saved match. Its walls decide the list of kinds and
+    /// where the starting units stand, so the save has to name them.
+    pub(crate) fn saved(hash: u64, walls: bool) -> Self {
         Self {
             saved_setup: Some(hash),
+            walls,
             ..MatchRules::Current.into()
         }
     }
@@ -1078,6 +1085,7 @@ pub(crate) fn load_with_setup(
         mind_control: mode.mind_control,
         vision: mode.vision,
         demolitions: mode.demolitions,
+        walls: mode.walls,
         force_shield: mode.force_shield,
         powers: mode.powers,
         walk_out: mode.walk_out,
@@ -1283,6 +1291,7 @@ pub fn setup(
             mind_control: true,
             vision: true,
             demolitions: true,
+            walls: true,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -1407,6 +1416,7 @@ struct MatchSetup<'a> {
     mind_control: bool,
     vision: bool,
     demolitions: bool,
+    walls: bool,
     force_shield: bool,
     powers: Option<bool>,
     walk_out: bool,
@@ -1462,6 +1472,7 @@ fn setup_profile(
         mind_control,
         vision,
         demolitions,
+        walls,
         force_shield,
         powers,
         walk_out,
@@ -1487,6 +1498,23 @@ fn setup_profile(
     }
     let mut grid =
         yr_render::build_terrain_with_cancel(fs, map, overlay_types, theater, cancelled)?;
+    let walls_enabled = walls && shared_forces && match_rules == MatchRules::Current;
+    let mut map_walls: Vec<((u16, u16), String, usize)> = (map.overlay.iter().enumerate())
+        .filter(|&(_, &o)| o != yr_formats::map::NO_OVERLAY)
+        .filter_map(|(i, &o)| {
+            let name = overlay_types.get(usize::from(o))?;
+            (rules.techno(name)?.wall == Some(true)).then_some(())?;
+            let cell = ((i % 512) as u16, (i / 512) as u16);
+            Some((cell, name.clone(), usize::from(map.overlay_data[i])))
+        })
+        .collect();
+    if walls_enabled {
+        // The terrain knows some walls by their name only. Without the rest a
+        // starting unit could stand in a fence.
+        for &((x, y), _, _) in &map_walls {
+            grid.set_overlay(x, y, yr_sim::terrain::Overlay::Wall);
+        }
+    }
     if shared_forces && match_rules == MatchRules::Current && !legacy_terrain {
         grid.configure_land_with_exits(&rules.globals.land, walk_out, roll_out);
     }
@@ -1522,6 +1550,7 @@ fn setup_profile(
         addon_vehicles,
         engineers: engineer_slots && field,
         roster: config.roster,
+        walls: walls_enabled,
     };
     let (buildables, mut kinds) = catalog_buildables(
         fs,
@@ -1811,6 +1840,25 @@ fn setup_profile(
         .collect();
     install_computers(&mut sim, &controllers)?;
     let had_enemy = !controllers.is_empty();
+    if walls_enabled {
+        // Intern wall overlay targets and any pre-placed map walls before
+        // fingerprinting so kinds stays aligned across saves while older
+        // matches (walls == false) keep their exact kind list and setup key.
+        let existing_kinds: Vec<String> = kinds.clone();
+        for name in &existing_kinds {
+            if let Some(overlay) = rules
+                .techno(name)
+                .filter(|t| t.wall == Some(true))
+                .and_then(|t| t.art.as_ref())
+                .and_then(|a| a.to_overlay.as_deref())
+            {
+                intern(&mut kinds, overlay);
+            }
+        }
+        for (_, name, _) in &map_walls {
+            intern(&mut kinds, name);
+        }
+    }
     let setup_hash = setup_fingerprint(
         &sim,
         &buildables,
@@ -1972,6 +2020,16 @@ fn setup_profile(
         if demolitions {
             sim.configure_demolitions(&kinds, rules);
         }
+        // Older matches had no buildable or destructible wall overlay table.
+        if walls {
+            sim.configure_walls(&kinds, rules);
+            for ((x, y), name, data) in map_walls.drain(..) {
+                let kind = kinds.iter().position(|k| k.eq_ignore_ascii_case(&name));
+                if let Some(kind) = kind.and_then(|i| u16::try_from(i).ok()) {
+                    sim.place_map_wall(x, y, kind, data as u8);
+                }
+            }
+        }
         // Once every gun is in the table. Guns of older matches jump.
         if defence_turns {
             sim.configure_defence_turns(&kinds, rules);
@@ -2086,6 +2144,7 @@ fn setup_profile(
         None
     };
     Ok(Session {
+        still_walls: map_walls,
         credit_counter: crate::sidebar::credits::Counter::initial(&sim, config.mobile_start),
         animations: Default::default(),
         sound_history: Default::default(),
@@ -2606,11 +2665,28 @@ pub fn build_ticks(cost: i64, build_speed_units: i64) -> u32 {
     ticks.clamp(1, i128::from(u32::MAX)) as u32
 }
 
+/// Build time for `Wall=yes` structures: scales `build_ticks` by positive
+/// `[General] WallBuildSpeedCoefficient=` (a multiplier to build time).
+pub fn wall_build_ticks(
+    cost: i64,
+    build_speed_units: i64,
+    coefficient: Option<yr_rules::Decimal>,
+) -> u32 {
+    let Some(coeff) = coefficient.filter(|d| d.units() > 0) else {
+        return build_ticks(cost, build_speed_units);
+    };
+    let product =
+        i128::from(cost.max(0)) * i128::from(build_speed_units) * i128::from(coeff.units());
+    let ticks = product.saturating_mul(900) / (1000 * 1_000_000 * 1_000_000);
+    ticks.clamp(1, i128::from(u32::MAX)) as u32
+}
+
 #[derive(Clone, Copy)]
 struct CatalogExtras<'a> {
     addon_vehicles: &'a HashSet<String>,
     engineers: bool,
     roster: u8,
+    walls: bool,
 }
 
 /// Sidebar slots and the session kind table they start. Add-on vehicles
@@ -2633,6 +2709,7 @@ fn catalog_buildables(
         addon_vehicles,
         engineers,
         roster,
+        walls,
     }: CatalogExtras<'_>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(Vec<Buildable>, Vec<String>), &'static str> {
@@ -2662,11 +2739,29 @@ fn catalog_buildables(
                 .iter()
                 .map(|&id| (id, Factory::Infantry, true)),
         );
+    let wall_gated = |t: &yr_rules::TechnoType| {
+        let Some(yard) = yard else {
+            return false;
+        };
+        if t.prerequisite.iter().any(|p| p.eq_ignore_ascii_case(yard)) {
+            return true;
+        }
+        !t.prerequisite.is_empty()
+            && t.prerequisite.iter().any(|p| {
+                rules
+                    .buildings
+                    .get(p)
+                    .is_some_and(|b| b.prerequisite.iter().any(|q| q.eq_ignore_ascii_case(yard)))
+            })
+    };
     let structures = rules.buildings.iter().map(|t| {
-        let gated = yard.is_some_and(|y| t.prerequisite.iter().any(|p| p.eq_ignore_ascii_case(y)));
+        let gated = if t.wall == Some(true) {
+            walls && wall_gated(t)
+        } else {
+            yard.is_some_and(|y| t.prerequisite.iter().any(|p| p.eq_ignore_ascii_case(y)))
+        };
         let eligible = gated
             && t.tech_level.is_some_and(|l| (1..=tech_level).contains(&l))
-            && t.wall != Some(true)
             && t.water_bound != Some(true)
             && t.naval != Some(true)
             && t.construction_yard != Some(true);
@@ -2874,7 +2969,11 @@ fn catalog_buildables(
             category,
             factory,
             cost,
-            ticks: build_ticks(cost, speed),
+            ticks: if t.wall == Some(true) {
+                wall_build_ticks(cost, speed, rules.globals.wall_build_speed_coefficient)
+            } else {
+                build_ticks(cost, speed)
+            },
             cameo,
             prerequisite: t.prerequisite.clone(),
             // An older list keeps the rule it was made with, and its setup key.
@@ -3195,7 +3294,7 @@ impl Session {
                     .sim
                     .terrain()
                     .is_some_and(TerrainGrid::rolls_from_factory),
-                ..SetupMode::saved(self.setup_hash)
+                ..SetupMode::saved(self.setup_hash, self.sim.has_walls())
             };
         } else if self.sim.uses_field_timing() {
             MatchRules::InstantDeployment
@@ -3368,10 +3467,42 @@ impl Session {
     pub fn can_place(&self, slot: usize, origin: (u16, u16)) -> bool {
         match self.buildables.get(slot).map(|b| b.product) {
             Some(Product::Building(spec)) => {
-                self.has_placement_yard() && self.sim.can_place(PLAYER, &spec, origin.0, origin.1)
+                self.has_placement_yard()
+                    && u16::try_from(slot).is_ok_and(|kind| {
+                        (self.sim).can_place_kind(PLAYER, kind, &spec, origin.0, origin.1)
+                    })
             }
             _ => false,
         }
+    }
+
+    /// The cell, type and frame of every wall to draw. Matches from before
+    /// walls could be hurt draw the map's own as they are.
+    pub fn drawn_walls(&self) -> Vec<((u16, u16), &str, usize)> {
+        let live = self.sim.walls().into_iter();
+        (self
+            .still_walls
+            .iter()
+            .map(|(cell, id, frame)| (*cell, id.as_str(), *frame)))
+        .chain(live.filter_map(|w| {
+            let id = self.kinds.get(usize::from(w.kind))?;
+            Some((w.cell, id.as_str(), w.frame))
+        }))
+        .collect()
+    }
+
+    /// Whether slot `slot` produces a wall overlay.
+    pub fn is_wall_slot(&self, slot: usize) -> bool {
+        u16::try_from(slot).is_ok_and(|kind| self.sim.is_wall_kind(kind))
+    }
+
+    /// Cells occupied if wall `slot` is placed at `origin`, including any
+    /// unobstructed straight-line fill up to `GuardRange`.
+    pub fn wall_line_cells(&self, slot: usize, origin: (u16, u16)) -> Vec<(u16, u16)> {
+        let Ok(kind) = u16::try_from(slot) else {
+            return Vec::new();
+        };
+        self.sim.wall_line_cells(kind, origin)
     }
 
     /// Place the finished structure of slot `slot` at `origin`; `None`
@@ -3583,6 +3714,7 @@ mod starting_force_tests {
                     addon_vehicles: &addons,
                     engineers: true,
                     roster: 0,
+                    walls: false,
                 },
                 cancelled,
             )
@@ -3657,6 +3789,7 @@ mod starting_force_tests {
                 addon_vehicles: &addon_ids,
                 engineers: true,
                 roster: 0,
+                walls: false,
             },
             &|| false,
         )
@@ -3673,6 +3806,7 @@ mod starting_force_tests {
                 addon_vehicles: &HashSet::new(),
                 engineers: true,
                 roster: 0,
+                walls: false,
             },
             &|| false,
         )
@@ -3918,6 +4052,7 @@ pub(crate) mod save_tests {
         let kinds = vec!["E1".into()];
         let setup_hash = setup_fingerprint(&sim, &buildables, &kinds, &[]).unwrap();
         Session {
+            still_walls: Vec::new(),
             credit_counter: Default::default(),
             animations: Default::default(),
             sound_history: Default::default(),
@@ -4689,6 +4824,188 @@ pub(crate) mod save_tests {
             assert_eq!(restored.sim.has_support(), current);
             assert_eq!(restored.restart_mode().support_buildings, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn restarting_keeps_the_saved_walls() {
+        assert!(SetupMode::from(MatchRules::Current).walls);
+        assert_eq!(
+            wall_build_ticks(100, 700_000, yr_rules::Decimal::parse("3.0")),
+            189
+        );
+        assert_eq!(wall_build_ticks(100, 700_000, None), 63);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[BuildingTypes]\n0=GAWALL\n[GAWALL]\nWall=yes\nStrength=300\nArmor=concrete\nGuardRange=5\n",
+            ),
+            &yr_formats::IniFile::parse(
+                "[GAWALL]\nFoundation=1x1\nToOverlay=GAWALL\nDamageLevels=3\nNewTheater=yes\n",
+            ),
+        );
+        let mut session = fresh("GI", 200, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session.sim.configure_walls(&["GAWALL".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.has_walls(), current);
+            assert_eq!(restored.restart_mode().walls, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn starting_units_keep_off_a_fence_whatever_its_name() {
+        let directory = crate::retail_directory();
+        if !directory.is_dir() {
+            eprintln!("skip: retail install not present");
+            return;
+        }
+        let mut fs = AssetFs::open(&directory).unwrap();
+        let raw = fs.read("EB1.MMX").unwrap().to_vec();
+        let mut map = MapFile::parse(&String::from_utf8_lossy(&raw)).unwrap();
+        let mut ini = fs.read_ini("RULESMD.INI").unwrap();
+        ini.merge_from(&map.ini);
+        let overlays = yr_render::type_list(&ini, "OverlayTypes");
+        let rules = Rules::load(&ini, &fs.read_ini("ARTMD.INI").unwrap());
+        // No part of this name tells the terrain that it is a wall.
+        let fence = overlays.iter().position(|id| id == "CAFNCB").unwrap();
+        let mut start = |map: &MapFile| {
+            let session = setup(&mut fs, map, &rules, &overlays, 5).unwrap();
+            (session.sim.units().iter())
+                .map(|u| (u.x.to_int_floor(), u.y.to_int_floor()))
+                .collect::<Vec<_>>()
+        };
+        let before = start(&map);
+        // The map places the first two itself.
+        let fenced = &before[2..5];
+        for &(x, y) in fenced {
+            let index = y as usize * 512 + x as usize;
+            map.overlay[index] = fence.try_into().unwrap();
+            map.overlay_data[index] = 0;
+        }
+        let after = start(&map);
+        assert_eq!(after.len(), before.len());
+        assert!(fenced.iter().all(|cell| !after.contains(cell)));
+    }
+
+    #[test]
+    fn an_older_match_still_draws_the_walls_of_its_map() {
+        let directory = crate::retail_directory();
+        if !directory.is_dir() {
+            eprintln!("skip: retail install not present");
+            return;
+        }
+        let root = directory.to_str().unwrap();
+        let load = |walls| {
+            let mode = SetupMode {
+                walls,
+                ..MatchRules::Current.into()
+            };
+            let (options, config) = (StartOptions::default(), MatchConfig::default());
+            load_with_map_and_rules(root, "XMP29U2.MAP", 7, options, config, mode, &|| false)
+                .unwrap()
+                .session
+        };
+        let (older, current) = (load(false), load(true));
+        assert!(!older.sim.has_walls());
+        assert!(older.sim.walls().is_empty());
+        let drawn = |session: &Session| {
+            (session.drawn_walls().into_iter())
+                .map(|(cell, id, _)| (cell, id.to_owned()))
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        assert!(!drawn(&older).is_empty());
+        assert_eq!(drawn(&older), drawn(&current));
+        assert_eq!(current.drawn_walls().len(), current.sim.walls().len());
+        let grid = current.sim.terrain().unwrap();
+        for ((x, y), id) in drawn(&current) {
+            assert!(!grid.passable(yr_sim::terrain::Loco::Foot, x, y), "{id}");
+        }
+        // The older match loads from its save as it was.
+        let saved = crate::snapshot::encode(&older).unwrap();
+        let path = std::env::temp_dir().join(format!("openyr-walls-{}", std::process::id()));
+        crate::snapshot::save(&older, &path).unwrap();
+        let loaded = crate::snapshot::load(root, "XMP29U2.MAP", &path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert!(!loaded.restart_mode().walls);
+        assert_eq!(drawn(&loaded), drawn(&older));
+        assert_eq!(crate::snapshot::encode(&loaded).unwrap(), saved);
+    }
+
+    #[test]
+    fn installed_crushers_flatten_fences_and_only_the_fortress_takes_walls() {
+        use yr_sim::terrain::Loco;
+        let directory = crate::retail_directory();
+        if !directory.is_dir() {
+            eprintln!("skip: retail install not present");
+            return;
+        }
+        let fs = AssetFs::open(&directory).unwrap();
+        let ini = fs.read_ini("RULESMD.INI").unwrap();
+        let rules = Rules::load(&ini, &fs.read_ini("ARTMD.INI").unwrap());
+        let fences = ["GASAND", "CAFNCB", "CAFNCW", "CAFNCP"];
+        let walls = ["GAWALL", "NAWALL", "GAFWLL", "CAKRMW"];
+        let tanks = ["MTNK", "HTNK", "LTNK", "CMIN", "HARV", "AMCV"];
+        let kinds: Vec<String> = (fences.iter().chain(&walls).chain(&tanks))
+            .chain(&["BFRT", "FV", "E1"])
+            .map(|id| id.to_string())
+            .collect();
+        let kind_of = |id: &str| kinds.iter().position(|k| k == id).unwrap() as u16;
+        let centre = |c: u16| Fix::from_int(c.into()) + Fix::from_raw(128);
+        // A closed line across the map, so nobody can drive around it.
+        let gets_through = |wall: &str, unit: &str| {
+            let mut sim = yr_sim::Sim::new(3);
+            sim.set_terrain(yr_sim::TerrainGrid::new(0, 0, 8, 3));
+            sim.set_field_timing(vec![10; kinds.len()]);
+            sim.configure_walls(&kinds, &rules);
+            (0..3).for_each(|y| sim.place_map_wall(3, y, kind_of(wall), 0));
+            assert_eq!(sim.walls().len(), 3, "{wall}");
+            sim.step(&[Command::Spawn {
+                kind: kind_of(unit),
+                x: centre(1),
+                y: centre(1),
+                loco: if unit == "E1" {
+                    Loco::Foot
+                } else {
+                    Loco::Track
+                },
+                speed: Fix::from_raw(64),
+                hp: 100,
+                armor: 0,
+                weapon: None,
+            }]);
+            sim.step(&[Command::Move {
+                id: 1,
+                x: centre(6),
+                y: centre(1),
+            }]);
+            (0..300).for_each(|_| sim.step(&[]));
+            let through = sim.units()[0].x == centre(6);
+            assert_eq!(sim.wall_at((3, 1)).is_none(), through, "{unit} over {wall}");
+            through
+        };
+        for wall in fences.iter().chain(&walls) {
+            let fence = fences.contains(wall);
+            for unit in tanks {
+                assert_eq!(gets_through(wall, unit), fence, "{unit} over {wall}");
+            }
+            assert!(gets_through(wall, "BFRT"), "{wall}");
+            assert!(
+                !gets_through(wall, "FV") && !gets_through(wall, "E1"),
+                "{wall}"
+            );
+            let sound = ini.value(wall, "CrushSound").unwrap_or_default();
+            assert_eq!(
+                sound.starts_with("WallCrush"),
+                fence || *wall == "CAKRMW",
+                "{wall}"
+            );
         }
     }
 

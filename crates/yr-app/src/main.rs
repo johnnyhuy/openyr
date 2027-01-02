@@ -1417,6 +1417,7 @@ impl App {
             charge: Option<yr_render::sprites::ChargeReload>,
             animation: yr_render::sprites::InfantryAnimation,
             building: Option<yr_render::sprites::BuildingAnimation>,
+            wall_frame: Option<usize>,
             death: Option<(u8, u64)>,
             map_remap: Option<[u8; 3]>,
         }
@@ -1503,12 +1504,18 @@ impl App {
             }
             let kind_id = |k: u16| session.kinds.get(usize::from(k)).cloned();
             if let Some((slot, (ox, oy), ok)) = self.placement_target() {
-                let (w, h) = session.buildables[slot].footprint().unwrap_or((1, 1));
                 ghost_ok = ok;
-                for dy in 0..h {
-                    for dx in 0..w {
-                        let (cx, cy) = (f32::from(ox + dx) + 0.5, f32::from(oy + dy) + 0.5);
-                        ghost.push(to_win(cx, cy));
+                if ok && session.is_wall_slot(slot) {
+                    for (wx, wy) in session.wall_line_cells(slot, (ox, oy)) {
+                        ghost.push(to_win(f32::from(wx) + 0.5, f32::from(wy) + 0.5));
+                    }
+                } else {
+                    let (w, h) = session.buildables[slot].footprint().unwrap_or((1, 1));
+                    for dy in 0..h {
+                        for dx in 0..w {
+                            let (cx, cy) = (f32::from(ox + dx) + 0.5, f32::from(oy + dy) + 0.5);
+                            ghost.push(to_win(cx, cy));
+                        }
                     }
                 }
             }
@@ -1590,10 +1597,46 @@ impl App {
                     charge: None,
                     animation: Default::default(),
                     building: Some(animation),
+                    wall_frame: None,
                     death: None,
                     map_remap: structure
                         .filter(|_| display_owner == yr_sim::OWNER_NEUTRAL)
                         .map(|s| s.color),
+                });
+            }
+            for (cell, id, frame) in session.drawn_walls() {
+                if !sight.cell(i32::from(cell.0), i32::from(cell.1)) {
+                    continue;
+                }
+                let (cx, cy) = (f32::from(cell.0) + 0.5, f32::from(cell.1) + 0.5);
+                let (wx, wy) = to_win(cx, cy);
+                let (ax, ay) = sprite_anchor(cx, cy);
+                markers.push(Marker {
+                    object_id: 0,
+                    selected_unit: None,
+                    footprint: yr_render::depth::Footprint {
+                        x: f32::from(cell.0),
+                        y: f32::from(cell.1),
+                        w: 1.0,
+                        h: 1.0,
+                    },
+                    ax,
+                    ay,
+                    wx,
+                    wy,
+                    half_w: (30.0 / map.scale.max(1) as f32 * zoom).max(8.0),
+                    fallback: Some([140, 140, 140, 255]),
+                    art: Some((id.to_owned(), 0, yr_sim::OWNER_NEUTRAL)),
+                    passenger: None,
+                    empty_rack: false,
+                    tilt: [0; 2],
+                    turret: None,
+                    charge: None,
+                    animation: Default::default(),
+                    building: None,
+                    wall_frame: Some(frame),
+                    death: None,
+                    map_remap: None,
                 });
             }
             for u in sim.units() {
@@ -1664,6 +1707,7 @@ impl App {
                             reload,
                         }),
                     building: None,
+                    wall_frame: None,
                     death: None,
                     map_remap: (u.owner == yr_sim::OWNER_NEUTRAL && map_unit)
                         .then(|| {
@@ -1703,6 +1747,7 @@ impl App {
                     charge: None,
                     animation: Default::default(),
                     building: None,
+                    wall_frame: None,
                     map_remap: None,
                     death: Some((death.sequence, tick.saturating_sub(death.born))),
                 });
@@ -1881,7 +1926,21 @@ impl App {
             }
             if let (Some((id, facing, owner)), Some(bank)) = (&m.art, bank.as_mut()) {
                 let remap = marker_remap(bank, m, *owner);
-                if let Some(animation) = m.building {
+                if let Some(frame_idx) = m.wall_frame {
+                    let cell = (m.footprint.x as u16, m.footprint.y as u16);
+                    if let Some(sprite) = bank.wall_sprite(id, frame_idx, cell) {
+                        blit_sprite(
+                            frame,
+                            fw,
+                            fh,
+                            sprite,
+                            m.ax,
+                            m.ay,
+                            k,
+                            SpritePass::Shadow(&mut shadowed),
+                        );
+                    }
+                } else if let Some(animation) = m.building {
                     if let Some(building) = bank.get_building(id, remap, animation) {
                         for layer in building.bib.into_iter().chain(
                             building
@@ -2052,7 +2111,24 @@ impl App {
             let drawn = match (&m.art, bank.as_mut()) {
                 (Some((id, facing, owner)), Some(bank)) => {
                     let remap = marker_remap(bank, m, *owner);
-                    if let Some(animation) = m.building {
+                    if let Some(frame_idx) = m.wall_frame {
+                        let cell = (m.footprint.x as u16, m.footprint.y as u16);
+                        if let Some(sprite) = bank.wall_sprite(id, frame_idx, cell) {
+                            blit_sprite(
+                                frame,
+                                fw,
+                                fh,
+                                sprite,
+                                m.ax,
+                                m.ay,
+                                k,
+                                SpritePass::Object(ids, 0, None),
+                            );
+                            true
+                        } else {
+                            false
+                        }
+                    } else if let Some(animation) = m.building {
                         let open = ramps.values().any(|&host| host == index);
                         if let Some(building) =
                             bank.get_building_with_ramp(id, remap, animation, open)

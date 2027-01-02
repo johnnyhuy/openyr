@@ -351,13 +351,14 @@ impl crate::Routes<'_> {
 
     pub(crate) fn approach_path(&self, u: &Unit, b: &Building) -> Option<Vec<(u16, u16)>> {
         let grid = self.grid(self.sim.terrain()?);
+        let mover = self.sim.mover(u);
         let stand =
-            |c: (u16, u16)| beside_footprint(b.cell, b.size, c) && grid.passable(u.loco, c.0, c.1);
+            |c: (u16, u16)| beside_footprint(b.cell, b.size, c) && grid.passable(mover, c.0, c.1);
         if stand(cell(u)) {
             return Some(Vec::new());
         }
         if !crate::footprint_perimeter(b.cell, b.size)
-            .any(|p| stand(p) && grid.may_reach(u.loco, cell(u), p))
+            .any(|p| stand(p) && grid.may_reach(mover, cell(u), p))
         {
             return None;
         }
@@ -373,7 +374,7 @@ impl crate::Routes<'_> {
             })
             .map(cell)
             .collect();
-        let route = path::find_path_until(grid, u.loco, cell(u), b.cell, &avoid, stand)?;
+        let route = path::find_path_until(grid, mover, cell(u), b.cell, &avoid, stand)?;
         if matches!(grid.buildings, path::Buildings::All) && self.sim.walk_to_entrance(u, b) {
             if let Some(open) = entrance_route(grid.terrain, cell(u), b, &route, &avoid) {
                 return Some(open);
