@@ -570,6 +570,7 @@ fn prerequisite_override_opens_a_slot_with_any_listed_building() {
         animations: Default::default(),
         sound_history: Default::default(),
         blast_kinds: vec![false; kinds.len()],
+        sink_kinds: vec![false; kinds.len()],
         effect_history: Default::default(),
         particles: Default::default(),
         particle_sources: Default::default(),

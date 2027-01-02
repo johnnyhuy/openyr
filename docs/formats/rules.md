@@ -3260,8 +3260,18 @@ ShipSinkingWeight`. The comment in the installed rules says "of this or
 greater weight", and the Destroyer, which weighs exactly that, has a
 `SinkingSound` and an empty `DieSound`. OpenYR follows the installed rules, so
 the Destroyer sinks like the Aegis and the Dreadnought. The Sea
-Scorpion (`Weight=2`) dies to its `DieSound`. The slow sinking picture is not
-drawn for any ship, so a sunk ship still explodes (#1899).
+Scorpion (`Weight=2`) dies to its `DieSound`.
+
+Such a ship does not explode. It keeps its picture, goes down 5 leptons a tick
+and is gone at 400, as ModEnc says on `ShipSinkingWeight`, and leaves the
+[wake](https://modenc.renegadeprojects.com/Wake) of a moving ship all the while
+(#1899). What is under the surface is cut off at the water line, and the ship
+loses its shadow at once. ModEnc adds that a ship the Giant Squid destroys
+always sinks. OpenYR has no Squid yet.
+
+Sinking is drawing only. The simulation drops the ship when it dies, so nothing
+can aim at it and its cell is free. A save keeps the picture with the other
+recent effects.
 
 There is no guard order yet. The Dreadnought's `CanPassiveAquire=no` means it
 fires only when told what to fire at, also on an attack move. Fire timing,
@@ -3333,8 +3343,7 @@ boat under mind control belongs to the house that holds it. The simulation has
 no alliances, so no house shares what it finds.
 
 [CloakStop](https://modenc.renegadeprojects.com/CloakStop) does nothing in
-Yuri's Revenge. `Underwater=yes` also stops the sinking death, which is not
-drawn here, and the wake.
+Yuri's Revenge. `Underwater=yes` also stops the sinking death and the wake.
 [CloakSound](https://modenc.renegadeprojects.com/CloakSound) plays when a boat
 begins to go down or to come up where the player is looking.
 

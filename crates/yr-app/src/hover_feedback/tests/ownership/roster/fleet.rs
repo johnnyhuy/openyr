@@ -224,6 +224,49 @@ fn retail_aegis_takes_only_what_flies_and_fires_on_the_way() {
     s.sim.drain_events();
     let plane = overhead(&mut s, aegis, (6, 8));
     sounds(root, &mut s, aegis, plane, &rules, "SinkingSound");
+
+    // It goes under slowly, with its picture and a wake.
+    let bank = &mut SpriteBank::open(root, WATER_MAP).unwrap();
+    let mut scene = yr_app::effects::EffectScene::default();
+    let (mut pixels, mut wakes) = (Vec::new(), 0);
+    while let Some(&(wreck, sunk)) = yr_app::sinking::wrecks(&s).first() {
+        let shown = UnitAppearance {
+            kind: &s.kinds[usize::from(wreck.kind)],
+            tilt: [0, 0],
+            turret: wreck.turret,
+            passenger: None,
+            charge: None,
+            empty_rack: false,
+        };
+        let pose = (wreck.facing, sunk);
+        let sprite = bank.sinking_canvas(shown, pose, [30, 80, 220], Default::default(), 0, None);
+        pixels.push(sprite.map_or(0, |s| {
+            let yr_render::sprites::SpriteCanvas::Projected(s) = s else {
+                panic!("a ship is a model");
+            };
+            s.rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|p| p[3] != 0)
+                .count()
+        }));
+        s.step(&[]);
+        let events = s.sim.drain_events();
+        scene.update(&s, &events, bank);
+        wakes += scene
+            .active
+            .iter()
+            .filter(|e| e.born == s.sim.tick())
+            .count();
+        assert!(scene
+            .active
+            .iter()
+            .all(|e| Some(e.name.as_str()) == rules.value("General", "Wake")));
+    }
+    assert_eq!(pixels.len(), 80);
+    assert!(pixels[0] > 500 && pixels[40] < pixels[1], "{pixels:?}");
+    assert!(wakes > 10, "{wakes} wakes");
 }
 
 #[test]

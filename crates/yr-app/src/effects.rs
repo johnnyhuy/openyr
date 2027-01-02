@@ -852,8 +852,11 @@ impl EffectScene {
                 self.building_blasts(site, tick, tick, seen, bank);
                 continue;
             }
+            let sinks = || session.sight().sinks(entity.kind_id, entity.x, entity.y);
             let name = match fired {
                 Some((gun, _)) => muzzle_flash(session, bank, entity.kind_id, entity.facing, gun),
+                // A ship that goes under does so without an explosion.
+                None if sinks() => None,
                 None => bank.destruction_effect(&entity.kind),
             };
             if let Some(name) = name {
@@ -890,20 +893,17 @@ impl EffectScene {
         if self.last_force_shield_tick.replace(tick) != Some(tick) {
             if let (Some(wake), Some(grid)) = (session.wake_anim(), session.sim.terrain()) {
                 let sight = session.sight();
-                for u in (session.sim.units().iter())
+                // A ship that goes down leaves them for as long as it lasts.
+                let sinking = crate::sinking::wrecks(session)
+                    .into_iter()
+                    .filter(|(wreck, _)| (tick - wreck.born).is_multiple_of(4))
+                    .map(|(wreck, _)| (wreck.x, wreck.y));
+                let sailing = (session.sim.units().iter())
                     .filter(|u| sailing.contains(&u.id) && sight.unit(u))
                     .filter(|u| (tick + u64::from(u.id)).is_multiple_of(4))
-                {
-                    let (Ok(cx), Ok(cy)) = (
-                        u16::try_from(u.x.to_int_floor()),
-                        u16::try_from(u.y.to_int_floor()),
-                    ) else {
-                        continue;
-                    };
-                    if grid
-                        .cell(cx, cy)
-                        .is_some_and(|c| c.ground == yr_sim::terrain::Ground::Water)
-                    {
+                    .map(|u| (u.x, u.y));
+                for (x, y) in sailing.chain(sinking) {
+                    if crate::visibility::on_water(Some(grid), x, y) {
                         self.push(
                             bank,
                             Effect {
@@ -912,8 +912,8 @@ impl EffectScene {
                                 offset: (0.0, 0.0),
                                 window: None,
                                 name: wake.to_owned(),
-                                x: u.x,
-                                y: u.y,
+                                x,
+                                y,
                                 born: tick,
                                 foundation: None,
                             },

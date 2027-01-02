@@ -19,6 +19,7 @@ pub mod selection;
 mod service;
 pub mod session;
 pub mod sidebar;
+pub mod sinking;
 pub mod snapshot;
 pub mod trails;
 pub mod visibility;

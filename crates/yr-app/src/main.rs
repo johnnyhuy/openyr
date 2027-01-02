@@ -1443,6 +1443,8 @@ impl App {
             building: Option<yr_render::sprites::BuildingAnimation>,
             wall_frame: Option<usize>,
             death: Option<(u8, u64)>,
+            /// How far a lost ship has gone down, in leptons.
+            sunk: Option<u16>,
             map_remap: Option<[u8; 3]>,
         }
         impl<'m> Marker<'m> {
@@ -1462,7 +1464,8 @@ impl App {
                 // Use the same interpolated position as the ground anchor.
                 let cell = (self.footprint.x as u16, self.footprint.y as u16);
                 let unit = self.appearance(id);
-                bank.unit_canvas_in_cell(unit, facing, remap, self.animation, tick, Some(cell))
+                let pose = (facing, self.sunk.unwrap_or(0));
+                bank.sinking_canvas(unit, pose, remap, self.animation, tick, Some(cell))
             }
 
             /// The body of a unit in the air does not hide its shadow.
@@ -1668,6 +1671,7 @@ impl App {
                     building: Some(animation),
                     wall_frame: None,
                     death: None,
+                    sunk: None,
                     map_remap: structure
                         .filter(|_| display_owner == yr_sim::OWNER_NEUTRAL)
                         .map(|s| s.color),
@@ -1709,6 +1713,7 @@ impl App {
                     building: None,
                     wall_frame: Some(frame),
                     death: None,
+                    sunk: None,
                     map_remap: None,
                 });
             }
@@ -1814,6 +1819,7 @@ impl App {
                     building: None,
                     wall_frame: None,
                     death: None,
+                    sunk: None,
                     map_remap: (u.owner == yr_sim::OWNER_NEUTRAL && map_unit)
                         .then(|| {
                             self.sprites
@@ -1859,6 +1865,46 @@ impl App {
                     wall_frame: None,
                     map_remap: None,
                     death: Some((death.sequence, tick.saturating_sub(death.born))),
+                    sunk: None,
+                });
+            }
+            for (wreck, sunk) in yr_app::sinking::wrecks(session) {
+                let Some(kind) = kind_id(wreck.kind) else {
+                    continue;
+                };
+                let (fx, fy) = (wreck.x.raw() as f32 / 256.0, wreck.y.raw() as f32 / 256.0);
+                let (ax, ay) = sprite_anchor(fx, fy);
+                markers.push(Marker {
+                    object_id: 0,
+                    footprint: yr_render::depth::Footprint {
+                        x: fx,
+                        y: fy,
+                        w: 0.0,
+                        h: 0.0,
+                    },
+                    ax,
+                    ay,
+                    body_ax: ax,
+                    body_ay: ay,
+                    wx: ax,
+                    wy: ay,
+                    altitude: 0,
+                    docked_pad: None,
+                    selected_unit: None,
+                    half_w: 0.0,
+                    fallback: None,
+                    art: Some((kind, wreck.facing, wreck.owner)),
+                    passenger: None,
+                    empty_rack: false,
+                    tilt: [0; 2],
+                    turret: wreck.turret,
+                    charge: None,
+                    animation: Default::default(),
+                    building: None,
+                    wall_frame: None,
+                    map_remap: None,
+                    death: None,
+                    sunk: Some(sunk),
                 });
             }
         }
