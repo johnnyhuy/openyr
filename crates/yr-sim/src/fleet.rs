@@ -24,6 +24,9 @@ pub(crate) struct Fleet {
     /// Ships whose missiles fly to where the target stood when they left.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     at_cell: BTreeSet<u16>,
+    /// Every other launcher whose missiles do the same (#1900).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    rockets: BTreeSet<u16>,
     /// The missiles of a volley leave `MISSILE_GAP` apart.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     spaced: bool,
@@ -31,7 +34,11 @@ pub(crate) struct Fleet {
 
 impl Fleet {
     pub(crate) fn empty(&self) -> bool {
-        self.under_way.is_empty() && self.at_cell.is_empty() && !self.spaced
+        !self.has_ships() && self.rockets.is_empty()
+    }
+
+    fn has_ships(&self) -> bool {
+        !self.under_way.is_empty() || !self.at_cell.is_empty() || self.spaced
     }
 
     pub(crate) fn fires_under_way(&self, kind: u16) -> bool {
@@ -60,6 +67,13 @@ impl Fleet {
             }
         }
         h.write_u64(self.spaced.into());
+        if !self.rockets.is_empty() {
+            h.write_u64(u64::from_be_bytes(*b"ROCKETAT"));
+            h.write_u64(self.rockets.len() as u64);
+            for &kind in &self.rockets {
+                h.write_u64(kind.into());
+            }
+        }
     }
 }
 
@@ -87,18 +101,33 @@ impl Sim {
                 .map(|&(kind, ..)| kind)
                 .collect(),
             spaced,
+            rockets: BTreeSet::new(),
         };
     }
 
+    /// Send the missiles of every other launcher to a cell as well, such as
+    /// those of a V3 or a Boomer. Call it after `configure_fleet`.
+    pub fn configure_rocket_aim(&mut self, kinds: &[String], rules: &Rules) {
+        self.fleet.rockets = (types(kinds, rules).into_iter())
+            .map(|(kind, _)| kind)
+            .filter(|&kind| self.launchers.has_kind(kind) && !self.fleet.lobs(kind))
+            .collect();
+    }
+
+    pub fn aims_rockets_at_cells(&self) -> bool {
+        !self.fleet.rockets.is_empty()
+    }
+
     pub fn uses_fleet_rules(&self) -> bool {
-        !self.fleet.empty()
+        self.fleet.has_ships()
     }
 
     pub(crate) fn validate_fleet(&self) -> Result<(), SaveError> {
         let f = &self.fleet;
         require(
-            (f.at_cell.iter()).all(|&kind| self.launchers.has_kind(kind))
-                && f.under_way.is_disjoint(&f.at_cell),
+            (f.at_cell.iter().chain(&f.rockets)).all(|&kind| self.launchers.has_kind(kind))
+                && f.under_way.is_disjoint(&f.at_cell)
+                && f.rockets.is_disjoint(&f.at_cell),
             "invalid fleet rules",
         )
     }
@@ -123,15 +152,18 @@ impl Sim {
         })?
     }
 
-    /// Where a ship's missile is to come down: the cell its target stands
+    /// Where a launcher's missile is to come down: the cell its target stands
     /// in, or the one in the middle of a structure.
     pub(crate) fn launch_point(&self, shooter: u16, target: u32) -> Option<(Fix, Fix)> {
-        if !(self.fleet.lobs(shooter) && self.ground_fire) {
+        let at_cell = self.fleet.lobs(shooter) || self.fleet.rockets.contains(&shooter);
+        if !(at_cell && self.ground_fire) {
             return None;
         }
         let (x, y) = self.target_pos(target)?;
         let centre = |v: Fix| Fix::from_int(v.to_int_floor()) + Fix::from_raw(128);
-        Some((centre(x), centre(y)))
+        let point = (centre(x), centre(y));
+        // No save can hold a ground target that lies off the map.
+        self.ground_point_valid(point).then_some(point)
     }
 }
 

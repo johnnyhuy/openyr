@@ -291,10 +291,8 @@ fn retail_v3_launcher_full_shot_lifecycle_voices_and_empty_rack() {
                 moved = true;
             }
         }
-        if events
-            .iter()
-            .any(|e| matches!(e, Event::Impact { target: t, .. } if *t == target))
-        {
+        // It is on its way to the cell, so no unit is named (#1900).
+        if (events.iter()).any(|e| matches!(e, Event::Impact { target: 0, .. })) {
             hit_effect = effects.active.last().map(|e| e.name.clone());
             break;
         }

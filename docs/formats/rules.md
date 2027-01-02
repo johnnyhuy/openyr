@@ -3206,14 +3206,14 @@ in `WO` while the rack is empty.
 In the original a spawned missile goes to the cell under its target and not
 to the target
 ([spawned aircraft](https://modenc.renegadeprojects.com/MissileSpawn_Control),
-[forum](https://ppmforums.com/topic-48016/)). New matches do the same for a
-ship whose first weapon launches missiles, which among the installed ships is
-the Dreadnought: a unit that drives off is missed, and a target that dies or
-is sold leaves the missile to burst there. For a structure that is the cell in
-the middle, which is a choice, because the page does not say which one counts.
-Missiles in flight go on when their ship sinks or loses sight of the target.
-One not yet launched is lost. The V3 and the cruise missiles of the Boomer
-still follow their target, unlike the original.
+[forum](https://ppmforums.com/topic-48016/)). New matches do the same for
+every launcher, which are the Dreadnought, the V3 and the Boomer with its
+cruise missiles (#1900): a unit that drives off is missed, and a target that
+dies or is sold leaves the missile to burst there. For a structure that is the
+cell in the middle, which is a choice, because the page does not say which one
+counts. Missiles in flight go on when their launcher is lost or loses sight of
+the target. One not yet launched is lost. In a match saved before #1900 the
+missiles of a V3 and a Boomer still follow their target.
 
 [Spawns](https://modenc.renegadeprojects.com/Spawns),
 [SpawnRegenRate](https://modenc.renegadeprojects.com/SpawnRegenRate) and

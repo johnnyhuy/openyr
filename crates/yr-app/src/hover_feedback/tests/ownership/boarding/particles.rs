@@ -206,7 +206,18 @@ pub(super) fn rocket_files() -> Vec<(String, Vec<u8>)> {
     files
 }
 
+/// A match in which missiles follow their target, as before #1900. Most tests
+/// here are about the turns of such a flight.
 fn rocket_with_art(line: bool, art: &str, rules: &str) -> App {
+    let mut app = new_rocket_match(line, art, rules);
+    let nothing = yr_rules::Rules::load(&IniFile::default(), &IniFile::default());
+    let sim = &mut app.session.as_mut().unwrap().sim;
+    sim.configure_rocket_aim(&[], &nothing);
+    assert!(!sim.aims_rockets_at_cells());
+    app
+}
+
+fn new_rocket_match(line: bool, art: &str, rules: &str) -> App {
     let (mut app, _, _) = scene(SIZE);
     prepare_scene(&mut app);
     let files = rocket_files();
@@ -1312,6 +1323,65 @@ fn spawned_payload_waits_flies_and_rocks_the_target_once() {
     assert!(results[hit..].iter().all(|r| r.0 == 320 && r.1 == 0));
     assert_ne!(results[hit + 2].3, [0; 2]);
     assert_eq!(results.last().unwrap().3, [0; 2]);
+}
+
+/// In a new match the missile is drawn all the way to the cell in which its
+/// target stood, and bursts there after the target has driven off.
+#[test]
+fn a_missile_is_drawn_to_the_cell_its_target_has_left() {
+    let scene = || new_rocket_match(true, "", SPAWNED);
+    let mut app = scene();
+    let target = fire(&mut app, SPAWNED);
+    app.tick_session();
+    let sim = &app.session.as_ref().unwrap().sim;
+    let half = |cell| Fix::from_int(cell) + Fix::from_raw(128);
+    let place = (half(18), half(16));
+    assert_eq!(sim.projectiles()[0].ground_target(), Some(place));
+    app.pending.push(Command::Move {
+        id: target,
+        x: half(24),
+        y: half(20),
+    });
+    let mut restored = scene();
+    let mut drawn = 0;
+    for i in 0..40 {
+        if i == 9 {
+            let save = snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+            let mut other = restored.session.take().unwrap();
+            snapshot::restore(&mut other, &save).unwrap();
+            restored.install_session(other);
+        }
+        let s = app.session.as_mut().unwrap();
+        let shot = s.sim.projectiles().first().copied();
+        s.present_motion(1.);
+        let last = s.flight_layer().0.first().map(|f| f.position);
+        s.present_motion(0.);
+        app.tick_session();
+        if i >= 9 {
+            restored.tick_session();
+            assert!(appearance::paint(&app) == appearance::paint(&restored));
+        }
+        let s = app.session.as_ref().unwrap();
+        let mark = s.sim.units().iter().find(|u| u.id == target).unwrap();
+        assert_eq!(mark.hp, 400);
+        drawn += usize::from(last.is_some());
+        if !s.sim.projectiles().is_empty() {
+            continue;
+        }
+        // Its last step ends there, and the explosion is there.
+        assert!(shot.is_some());
+        assert_eq!(last, Some(place));
+        let burst = app.effects.active.iter().find(|e| e.name == "PUFF");
+        let burst = burst.unwrap();
+        assert_eq!(
+            (burst.x, burst.y, burst.impact_target),
+            (place.0, place.1, None)
+        );
+        assert!((mark.x - place.0).to_int_floor() > 2);
+        assert!(drawn > 10, "{drawn}");
+        return;
+    }
+    panic!("the missile never came down");
 }
 
 #[test]
