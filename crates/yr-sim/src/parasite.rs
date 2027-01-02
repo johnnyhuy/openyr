@@ -17,6 +17,11 @@ use yr_rules::{Decimal, Rules, TechnoKind, TechnoType};
 /// twice its guard range, which is held to sixteen cells first.
 const AREA_CAP: i64 = 16 * 256;
 const AREA_SCALE: (i64, i64) = (11, 10);
+
+pub(crate) fn guard_area(range: i64) -> i64 {
+    range.saturating_mul(2).min(AREA_CAP) * AREA_SCALE.0 / AREA_SCALE.1
+}
+
 /// Furthest ring searched for room to set a unit down.
 const LANDING_RINGS: i32 = 2;
 /// How far to either side a bite appears to come from.
@@ -93,7 +98,7 @@ impl Hunter {
             .map_or(spec.range.max(second), cells_to_leptons);
         let mut scan = i64::from(guard.raw());
         if t.default_to_guard_area == Some(true) {
-            scan = (2 * scan).min(AREA_CAP) * AREA_SCALE.0 / AREA_SCALE.1;
+            scan = guard_area(scan);
         }
         Some(Self {
             scan,

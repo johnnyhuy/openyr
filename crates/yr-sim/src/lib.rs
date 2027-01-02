@@ -57,6 +57,7 @@ mod mind;
 pub use mind::MindLink;
 mod native;
 mod naval;
+mod orders;
 mod overpower;
 mod parasite;
 mod passing;
@@ -94,6 +95,7 @@ pub use fix::Fix;
 pub use force_shield::ShieldShot;
 pub use garrison::{GarrisonFireRules, GarrisonType};
 pub use movement::INFANTRY_OFFSETS;
+pub use orders::GuardPost;
 pub use powers::{Power, PowerShot, PowerTimer};
 pub use production::{BuildOrder, BuildingSpec, Factory, Product, SlaveSpec, UnitSpec};
 pub use rng::Rng;
@@ -336,6 +338,18 @@ pub enum Command {
     Remove {
         id: u32,
     },
+    /// Guard a place, or a unit or building of the same side. Without a post
+    /// the unit guards the place where it is.
+    Guard {
+        id: u32,
+        post: Option<GuardPost>,
+    },
+    /// Step to a free cell nearby.
+    Scatter {
+        id: u32,
+    },
+    /// Every soldier of the player cheers.
+    Cheer,
     /// Fire a charged Force Shield at a map cell. The simulation refuses
     /// the order unless that owner is ready, a lab still stands and the
     /// cell is on the map. A refused order keeps the charge.
@@ -368,6 +382,8 @@ impl Command {
             | Command::Harvest { id }
             | Command::HarvestAt { id, .. }
             | Command::SetStance { id, .. }
+            | Command::Guard { id, .. }
+            | Command::Scatter { id }
             | Command::Stop { id } => Some(id),
             _ => None,
         }
@@ -514,6 +530,8 @@ fn is_zero_i32(v: &i32) -> bool {
 /// to. Deterministic, drained by the caller after each step.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
+    /// The player's soldiers cheer.
+    Cheered,
     /// A submarine has begun to go down.
     Submerging {
         id: u32,
@@ -1275,6 +1293,9 @@ pub struct Sim {
     /// Kinds whose turret fires while they drive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     passing_fire: Option<passing::PassingFire>,
+    /// Saves without this table have no orders to guard, scatter or cheer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    orders: Option<Box<orders::Orders>>,
     /// Kinds that can fire on guard but do not drive towards their targets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stationary_guards: Option<std::collections::BTreeSet<u16>>,
@@ -1417,6 +1438,7 @@ impl Sim {
             attack_move_ranges: None,
             stationary_guards: None,
             passing_fire: None,
+            orders: None,
             garrisons: Default::default(),
             engineers: Default::default(),
             demolitions: Default::default(),
@@ -1487,9 +1509,26 @@ impl Sim {
         }
     }
 
+    /// Drop the unit's route and target where it is.
+    fn halt(&mut self, id: u32) {
+        if let Some(u) = self.interrupt_route(id) {
+            u.drive_leg = None;
+            u.hover_motion = None;
+            u.cancel_salvo();
+            u.set_attack_target(None);
+            u.attack_ground = None;
+            u.guard = None;
+            u.target = None;
+            u.path.clear();
+            self.stop_air(id);
+            self.walls.ordered_hunters.remove(&id);
+        }
+    }
+
     fn interrupt_route(&mut self, id: u32) -> Option<&mut Unit> {
         self.transports.cancel_unload(id);
         self.cancel_entry(id);
+        self.forget_guard(id);
         let unit = self.units.iter_mut().find(|u| u.id == id)?;
         unit.pending_yard = None;
         unit.cancel_harvest();
@@ -1509,6 +1548,7 @@ impl Sim {
     /// Apply the scenario's sight policy even on ticks without new orders.
     pub fn step_with_player_sight(&mut self, commands: &[Command], sight: PlayerSight) {
         let legacy = self.rng.is_legacy();
+        let first_event = self.events.len();
         self.force_shield_begin();
         self.powers_begin();
         for u in &mut self.units {
@@ -1898,19 +1938,20 @@ impl Sim {
                     if self.ground_unit(id).is_some_and(|u| u.hp <= 0) {
                         continue;
                     }
-                    if let Some(u) = self.interrupt_route(id) {
-                        u.drive_leg = None;
-                        u.hover_motion = None;
-                        u.cancel_salvo();
-                        u.set_attack_target(None);
-                        u.attack_ground = None;
-                        u.guard = None;
-                        u.target = None;
-                        u.path.clear();
-                        self.stop_air(id);
-                        self.walls.ordered_hunters.remove(&id);
-                    }
+                    self.halt(id);
                 }
+                Command::Guard { id, post } => {
+                    let post = post.map(|post| match post {
+                        GuardPost::Place(x, y) => {
+                            let (x, y) = group_moves.get(&(id, (x, y))).copied().unwrap_or((x, y));
+                            GuardPost::Place(x, y)
+                        }
+                        object => object,
+                    });
+                    self.order_guard(id, post);
+                }
+                Command::Scatter { id } => self.scatter(id),
+                Command::Cheer => self.cheer(),
                 Command::Move { id, x, y } => {
                     if self.ground_unit(id).is_some_and(|u| u.hp <= 0) {
                         continue;
@@ -1992,6 +2033,7 @@ impl Sim {
             self.harvest_phase(&mut grid);
             self.terrain = Some(grid);
         }
+        self.guard_phase(sight);
         // Idle armed units defend themselves: an idle combat unit (no
         // order of any kind) engages the nearest hostile in weapon range.
         // Only kinds that may approach follow enemies outside weapon range.
@@ -2012,6 +2054,7 @@ impl Sim {
                 || u.target.is_some()
                 || !self.can_passive_acquire(u)
                 || self.air_prevents_passive(u)
+                || self.guards(u.id)
             {
                 continue;
             }
@@ -2227,6 +2270,8 @@ impl Sim {
         self.settle_bunkers();
         self.settle_docks();
         self.settle_transports();
+        self.scatter_from_hits(first_event);
+        self.settle_guards();
         self.refresh_exploration();
         self.forget_dropped_targets();
         self.tick += 1;
@@ -2348,6 +2393,12 @@ impl Sim {
     /// unit `i`'s weapon range; ties go to the first in id order.
     /// Neutral and unarmed units never acquire.
     fn nearest_hostile_in_range(&self, i: usize) -> Option<u32> {
+        self.nearest_hostile(i, None)
+    }
+
+    /// The same for a guard, which also sees what is out of range and inside
+    /// the area that it watches.
+    fn nearest_hostile(&self, i: usize, watch: Option<&orders::Watch>) -> Option<u32> {
         let me = &self.units[i];
         if me.owner == OWNER_NEUTRAL || self.mind_is_full(me) {
             return None;
@@ -2361,51 +2412,64 @@ impl Sim {
         let hunting = self.hunting_reach(me.kind);
         let stationary = self.guard_holds_position(me);
         let limited_attack_move = self.uses_attack_move_ranges() && me.guard.is_some();
-        let mut consider = |id: u32, kind: u16, x: Fix, y: Fix, air: bool| {
-            let class = match naval.filter(|_| !air) {
-                Some(_) => self.target_class(kind, (x, y)),
-                None => naval::TargetClass::only(air),
+        let routes = watch.map(|w| self.player_routes(w.sight));
+        let mut consider =
+            |id: u32, kind: u16, x: Fix, y: Fix, air: bool, known: &dyn Fn() -> bool| {
+                let class = match naval.filter(|_| !air) {
+                    Some(_) => self.target_class(kind, (x, y)),
+                    None => naval::TargetClass::only(air),
+                };
+                if naval.is_some_and(|n| n.waits_for_order(class)) {
+                    return;
+                }
+                let (dx, dy) = (x - me.x, y - me.y);
+                let Some(found) = reach((x, y), class) else {
+                    return;
+                };
+                let near = if stationary {
+                    found.in_range
+                } else if limited_attack_move {
+                    self.in_attack_move_range(me, &found, (dx, dy))
+                } else {
+                    hunting.map_or(found.in_range, |scan| {
+                        i64::from(native::lepton_distance(dx.raw(), dy.raw())) <= scan
+                    })
+                };
+                let watched =
+                    watch.is_some_and(|w| !stationary && !found.too_close && w.covers((x, y)));
+                if !near && !watched {
+                    return;
+                }
+                let d = if legacy {
+                    dist2(dx, dy)
+                } else {
+                    i64::from(native::lepton_distance(dx.raw(), dy.raw()))
+                };
+                if best.is_none_or(|(bd, _)| d < bd)
+                    && !self.wall_blocks_aim(me, (x, y), air, *found.weapon)
+                    && self.weapon_accepts(me, id, false)
+                    && (near || known())
+                {
+                    best = Some((d, id));
+                }
             };
-            if naval.is_some_and(|n| n.waits_for_order(class)) {
-                return;
-            }
-            let (dx, dy) = (x - me.x, y - me.y);
-            let Some(found) = reach((x, y), class) else {
-                return;
-            };
-            let near = if stationary {
-                found.in_range
-            } else if limited_attack_move {
-                self.in_attack_move_range(me, &found, (dx, dy))
-            } else {
-                hunting.map_or(found.in_range, |scan| {
-                    i64::from(native::lepton_distance(dx.raw(), dy.raw())) <= scan
-                })
-            };
-            if !near {
-                return;
-            }
-            let d = if legacy {
-                dist2(dx, dy)
-            } else {
-                i64::from(native::lepton_distance(dx.raw(), dy.raw()))
-            };
-            if best.is_none_or(|(bd, _)| d < bd)
-                && !self.wall_blocks_aim(me, (x, y), air, *found.weapon)
-                && self.weapon_accepts(me, id, false)
-            {
-                best = Some((d, id));
-            }
-        };
         for o in &self.units {
             if o.hp > 0 && hostile(o.owner) {
-                consider(o.id, o.kind, o.x, o.y, o.is_airborne());
+                let known = || {
+                    (routes.as_ref()).is_some_and(|r| r.knows(o) && r.can_move_to(me.id, o.x, o.y))
+                };
+                consider(o.id, o.kind, o.x, o.y, o.is_airborne(), &known);
             }
         }
         for b in &self.buildings {
             if hostile(self.visible_controller(b, me.owner)) {
                 let (bx, by) = b.centre();
-                consider(b.id, b.kind, bx, by, false);
+                let known = || {
+                    (watch.zip(routes.as_ref())).is_some_and(|(w, r)| {
+                        w.sight.building(self, b) && r.can_move_to(me.id, bx, by)
+                    })
+                };
+                consider(b.id, b.kind, bx, by, false, &known);
             }
         }
         best.map(|(_, id)| id)
@@ -2459,6 +2523,8 @@ impl Sim {
                 Harvest::Waiting(left) => {
                     self.units[i].harvest = if left > 1 {
                         Harvest::Waiting(left - 1)
+                    } else if self.steps_aside(i) {
+                        Harvest::Waiting(1)
                     } else {
                         Harvest::ToOre(u16::MAX, u16::MAX)
                     };

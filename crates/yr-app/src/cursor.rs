@@ -81,12 +81,13 @@ pub enum Kind {
     IvanBomb,
     /// An Engineer removing a bomb.
     Disarm,
+    Guard,
     /// True when both requested camera axes are blocked.
     Scroll(Direction, bool),
 }
 
 impl Kind {
-    pub const ALL: [Self; 39] = [
+    pub const ALL: [Self; 40] = [
         Self::Pointer,
         Self::Select,
         Self::Move,
@@ -110,6 +111,7 @@ impl Kind {
         Self::Demolish,
         Self::IvanBomb,
         Self::Disarm,
+        Self::Guard,
         Self::Scroll(Direction::North, false),
         Self::Scroll(Direction::NorthEast, false),
         Self::Scroll(Direction::East, false),
@@ -154,6 +156,8 @@ impl Kind {
             Self::Demolish => (309, 10),
             Self::IvanBomb => (204, 5),
             Self::Disarm => (369, 15),
+            // The shield of the installed sheet. See docs/formats/cursors.md.
+            Self::Guard => (394, 10),
             Self::Scroll(direction, blocked) => {
                 (2 + direction as usize + usize::from(blocked) * 8, 1)
             }
@@ -173,7 +177,8 @@ impl Kind {
             | Self::NoForceShield
             | Self::Demolish
             | Self::IvanBomb
-            | Self::Disarm => u64::from(speed.ticks_per_second().div_ceil(15)),
+            | Self::Disarm
+            | Self::Guard => u64::from(speed.ticks_per_second().div_ceil(15)),
             _ => 2,
         }
     }

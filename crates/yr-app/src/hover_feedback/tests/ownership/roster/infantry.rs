@@ -1260,6 +1260,7 @@ fn retail_infantry_sequences_match_source_canvases() {
                             moving: true,
                             elapsed: phase * 6,
                             since_shot: None,
+                            since_cheer: None,
                         },
                     )
                     .unwrap();
@@ -1277,6 +1278,7 @@ fn retail_infantry_sequences_match_source_canvases() {
                             moving: false,
                             elapsed: 0,
                             since_shot: Some(phase * 3),
+                            since_cheer: None,
                         },
                     )
                     .unwrap();
@@ -1295,6 +1297,7 @@ fn retail_infantry_sequences_match_source_canvases() {
                         moving: false,
                         elapsed: 180 + phase,
                         since_shot: None,
+                        since_cheer: None,
                     },
                 )
                 .unwrap();
@@ -1312,6 +1315,7 @@ fn retail_infantry_sequences_match_source_canvases() {
                         moving: false,
                         elapsed: 90 + phase * 3,
                         since_shot: None,
+                        since_cheer: None,
                     },
                 )
                 .unwrap();

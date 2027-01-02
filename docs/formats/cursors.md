@@ -52,6 +52,7 @@ building observations below cover part of #98.
 | Plant a charge | 309 | 10 | Charge with a blinking light (`MOUSE.SHA`) |
 | Stick a bomb | 204 | 5 | Lit dynamite (`MOUSE.SHA`) |
 | Remove a bomb | 369 | 15 | Wrench over dynamite (`MOUSE.SHA`) |
+| Guard | 394 | 10 | Green shield (`MOUSE.SHA`) |
 
 The sheet does not encode action names, hotspots or frame durations.
 OpenYR places the arrow's authored origin at the hit point and centers

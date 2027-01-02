@@ -5,7 +5,7 @@ use crate::{
     garrison::{cell, centre},
     path,
     terrain::{Loco, Mover, TerrainGrid},
-    Command, Fix, PlayerSight, Role, Routes, Sim, Unit, GOAL_SEARCH_CELLS, OWNER_PLAYER,
+    Command, Fix, GuardPost, PlayerSight, Role, Routes, Sim, Unit, GOAL_SEARCH_CELLS, OWNER_PLAYER,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -330,7 +330,12 @@ impl Sim {
         };
         let mut orders = BTreeMap::<Cell, BTreeSet<u32>>::new();
         for cmd in commands {
-            let Command::Move { id, x, y } = *cmd else {
+            let (Command::Move { id, x, y }
+            | Command::Guard {
+                id,
+                post: Some(GuardPost::Place(x, y)),
+            }) = *cmd
+            else {
                 continue;
             };
             let Some(p) = tile((x, y)).filter(|&p| centre(p) == (x, y)) else {

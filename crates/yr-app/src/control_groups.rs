@@ -7,7 +7,7 @@ const NOTICE_TIME: Duration = Duration::from_secs(3);
 
 #[derive(Default)]
 pub(super) struct ControlGroups {
-    members: [BTreeSet<u32>; 9],
+    members: [BTreeSet<u32>; 10],
     // Most recent Shift+number additions board first. Other orders keep ID order.
     additions: std::collections::BTreeMap<u32, usize>,
     recalled: Option<(usize, Instant)>,
@@ -40,7 +40,7 @@ impl ControlGroups {
         self.members
             .iter()
             .position(|group| group.contains(&id))
-            .map(|i| i as u8 + 1)
+            .map(|i| digit(i) as u8)
     }
 
     /// Drop any unit that now belongs to another side from every number group.
@@ -99,11 +99,11 @@ impl ControlGroups {
             self.members[index] = selected.clone();
             self.recalled = None;
             if selected.is_empty() {
-                format!("Team {} cleared", index + 1)
+                format!("Team {} cleared", digit(index))
             } else {
                 format!(
                     "Assigned team {} ({} {})",
-                    index + 1,
+                    digit(index),
                     selected.len(),
                     if selected.len() == 1 { "unit" } else { "units" }
                 )
@@ -114,9 +114,9 @@ impl ControlGroups {
                 selected.clear();
             }
             if members.is_empty() {
-                format!("Team {} is empty", index + 1)
+                format!("Team {} is empty", digit(index))
             } else {
-                format!("Team {} has no units on the field", index + 1)
+                format!("Team {} has no units on the field", digit(index))
             }
         } else {
             center = !shift
@@ -132,7 +132,7 @@ impl ControlGroups {
             format!(
                 "{} team {} ({} {} selected)",
                 if shift { "Added" } else { "Selected" },
-                index + 1,
+                digit(index),
                 selected.len(),
                 if selected.len() == 1 { "unit" } else { "units" }
             )
@@ -169,6 +169,11 @@ impl ControlGroups {
     }
 }
 
+/// A team goes by its key. The tenth one is on 0.
+fn digit(index: usize) -> usize {
+    (index + 1) % 10
+}
+
 fn slot(code: KeyCode) -> Option<usize> {
     match code {
         KeyCode::Digit1 => Some(0),
@@ -180,6 +185,7 @@ fn slot(code: KeyCode) -> Option<usize> {
         KeyCode::Digit7 => Some(6),
         KeyCode::Digit8 => Some(7),
         KeyCode::Digit9 => Some(8),
+        KeyCode::Digit0 => Some(9),
         _ => None,
     }
 }

@@ -1,7 +1,8 @@
 //! Brief native match and tactical acknowledgements, outside the simulation.
 
 use super::*;
-use yr_app::cursor::Kind;
+use yr_app::{cursor::Kind, menu::options::AttackKey};
+use yr_sim::GuardPost;
 
 const LIFETIME: Duration = Duration::from_secs(2);
 
@@ -132,7 +133,18 @@ impl Feedback {
                 destination: Some((x, y)),
                 ..
             } => Some(Target::Ground(f32::from(x) + 0.5, f32::from(y) + 0.5)),
-            Command::Attack { target, .. }
+            Command::Guard {
+                post: Some(GuardPost::Place(x, y)),
+                ..
+            } => Some(Target::Ground(
+                x.raw() as f32 / 256.0,
+                y.raw() as f32 / 256.0,
+            )),
+            Command::Guard {
+                post: Some(GuardPost::Object(target)),
+                ..
+            }
+            | Command::Attack { target, .. }
             | Command::RepairVehicle { target, .. }
             | Command::Board {
                 carrier: target, ..
@@ -160,6 +172,7 @@ impl Feedback {
                 Kind::Demolish => ("Plant charge", ENEMY_COL),
                 Kind::IvanBomb => ("Plant bomb", ENEMY_COL),
                 Kind::Disarm => ("Remove bomb", PLAYER_COL),
+                Kind::Guard => ("Guard", PLAYER_COL),
                 Kind::Harvest => ("Harvest", PLAYER_COL),
                 Kind::Deploy => ("Deploy", PLAYER_COL),
                 Kind::EngineerRepair
@@ -372,6 +385,11 @@ impl App {
                 KeyCode::KeyS => true,
                 KeyCode::KeyH => self.control && !self.shift,
                 KeyCode::KeyD => !self.control && !self.shift,
+                // A player who has put Attack Move on G keeps it there.
+                KeyCode::KeyG => {
+                    !self.control && !self.shift && self.menu.settings.attack_key != AttackKey::G
+                }
+                KeyCode::KeyX | KeyCode::KeyC => !self.control && !self.shift,
                 _ => false,
             }
     }
@@ -384,6 +402,12 @@ impl App {
         repeat: bool,
         now: Instant,
     ) -> bool {
+        if matches!(code, KeyCode::KeyG | KeyCode::KeyX | KeyCode::KeyC)
+            && self.is_unit_order_key(code)
+        {
+            self.posture_key(code, state, repeat, now);
+            return true;
+        }
         if !matches!(code, KeyCode::KeyS | KeyCode::KeyH | KeyCode::KeyD) {
             return false;
         }
@@ -546,6 +570,65 @@ impl App {
         self.pending.extend(commands);
         self.view.dirty = true;
         true
+    }
+
+    /// G puts the selection on guard where it stands, X scatters it, and C is
+    /// for every soldier of the player.
+    fn posture_key(&mut self, code: KeyCode, state: ElementState, repeat: bool, now: Instant) {
+        let inactive = state != ElementState::Pressed || repeat || !self.pointer.focused;
+        let Some(session) = self.session.as_ref().filter(|_| !inactive) else {
+            return;
+        };
+        if session.outcome != Outcome::Ongoing {
+            return;
+        }
+        let sim = &session.sim;
+        let selected = (sim.units().iter())
+            .filter(|u| u.owner == yr_sim::OWNER_PLAYER && self.selected.contains(&u.id));
+        let (commands, text, sound): (Vec<_>, _, _) = match code {
+            KeyCode::KeyG => (
+                (selected.filter(|u| sim.can_guard(u)))
+                    .map(|u| Command::Guard {
+                        id: u.id,
+                        post: None,
+                    })
+                    .collect(),
+                ("Guard", "No selected unit can guard"),
+                Some("GuardSound"),
+            ),
+            KeyCode::KeyX => (
+                (selected.filter(|u| sim.can_scatter(u)))
+                    .map(|u| Command::Scatter { id: u.id })
+                    .collect(),
+                ("Scatter", "No selected unit can scatter"),
+                Some("ScatterSound"),
+            ),
+            // The cheer itself is heard when it happens.
+            _ => (
+                sim.can_cheer()
+                    .then_some(Command::Cheer)
+                    .into_iter()
+                    .collect(),
+                ("", "Nobody can cheer now"),
+                None,
+            ),
+        };
+        let text = match commands.as_slice() {
+            [] => text.1.into(),
+            [Command::Cheer] => "Cheer".into(),
+            orders => order_text(text.0, orders.len()),
+        };
+        if let Some(key) = sound.filter(|_| !commands.is_empty() && !self.menu.muted) {
+            if let Some(audio) = &mut self.audio {
+                audio.keyboard_order(session.sim.tick(), key);
+            }
+        }
+        self.groups.interrupt();
+        self.cancel_pointer_action();
+        self.end_click_modes();
+        self.order_feedback.loaded(text, now);
+        self.pending.extend(commands);
+        self.view.dirty = true;
     }
 
     pub(super) fn draw_order_marker(&self, frame: &mut [u8], size: (u32, u32), now: Instant) {

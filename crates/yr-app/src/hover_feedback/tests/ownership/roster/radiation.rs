@@ -151,6 +151,7 @@ fn retail_desolator_is_trained_by_iraq_fires_beam_deploys_radiates_heals_and_boa
                         moving: false,
                         elapsed: 0,
                         since_shot: None,
+                        since_cheer: None,
                     },
                 )
                 .unwrap();
@@ -166,6 +167,7 @@ fn retail_desolator_is_trained_by_iraq_fires_beam_deploys_radiates_heals_and_boa
                     moving: false,
                     elapsed: 0,
                     since_shot: None,
+                    since_cheer: None,
                 },
             )
             .unwrap();
@@ -181,6 +183,7 @@ fn retail_desolator_is_trained_by_iraq_fires_beam_deploys_radiates_heals_and_boa
                         moving: false,
                         elapsed: 0,
                         since_shot: Some(phase),
+                        since_cheer: None,
                     },
                 )
                 .unwrap();
@@ -198,6 +201,7 @@ fn retail_desolator_is_trained_by_iraq_fires_beam_deploys_radiates_heals_and_boa
                         moving: false,
                         elapsed: 0,
                         since_shot: None,
+                        since_cheer: None,
                     },
                 )
                 .unwrap();

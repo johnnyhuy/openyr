@@ -271,6 +271,10 @@ impl Sim {
         self.engineers.orders.insert(id, order);
     }
 
+    pub(crate) fn engineer_sent_to(&self, building: u32) -> bool {
+        (self.engineers.orders.values()).any(|o| o.building == building)
+    }
+
     pub(crate) fn cancel_engineers_at(&mut self, building: u32) {
         self.engineers.income.remove(&building);
         let units = &mut self.units;

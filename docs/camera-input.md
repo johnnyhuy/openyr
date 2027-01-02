@@ -775,3 +775,14 @@ It verifies the drawn terrain-lifted anchor, click and box selection, and exact
 save bytes across 36 scale, zoom and viewport combinations. A missing explicit
 directory fails the check. The standard home install remains optional when the
 variable is unset.
+
+## Camera places (#1921)
+
+Ctrl+F1 to Ctrl+F4 store the center of the view and F1 to F4 show it again at
+the current zoom. The manual lists the four places. Whether the original game
+keeps them in a save is not known from public sources. OpenYR keeps them for
+the match on the screen only, so loading, a restart and the front menu clear
+them, and nothing of them goes into the match or its saves.
+
+The manual gives F5 to F12 to taunts and M to the previous unit. OpenYR keeps
+F5 and F9 for the quick save and M as it was.

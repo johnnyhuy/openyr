@@ -849,18 +849,21 @@ fn unit_cache_pressure_preserves_frames_shadows_remaps_and_missing_art_bounds() 
             moving: true,
             elapsed: 7,
             since_shot: None,
+            since_cheer: None,
         },
         InfantryAnimation {
             stance: None,
             moving: false,
             elapsed: 9,
             since_shot: Some(5),
+            since_cheer: None,
         },
         InfantryAnimation {
             stance: None,
             moving: false,
             elapsed: IDLE_WAIT_TICKS + 5,
             since_shot: None,
+            since_cheer: None,
         },
     ];
     let initial = unit_signature(bank.get("UNIT", 0, [80, 160, 240]).unwrap());
@@ -912,12 +915,14 @@ fn retail_unit_byte_pressure_rebuilds_infantry_and_voxel_poses_exactly() {
             moving: true,
             elapsed: 7,
             since_shot: None,
+            since_cheer: None,
         },
         InfantryAnimation {
             stance: None,
             moving: false,
             elapsed: 9,
             since_shot: Some(5),
+            since_cheer: None,
         },
     ];
     let mut cases = Vec::new();

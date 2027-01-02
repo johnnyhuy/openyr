@@ -1157,6 +1157,7 @@ fn build(inputs: &mut Inputs, config: &MatchConfig, older: Older) -> Session {
             attack_move_ranges: false,
             stationary_guards: false,
             passing_fire: false,
+            unit_orders: false,
             open_topped: false,
             tank_bunkers: false,
             suicide_rules: false,

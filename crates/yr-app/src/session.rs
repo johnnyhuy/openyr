@@ -991,6 +991,7 @@ pub struct SetupMode {
     attack_move_ranges: bool,
     stationary_guards: bool,
     passing_fire: bool,
+    unit_orders: bool,
     open_topped: bool,
     tank_bunkers: bool,
     suicide_rules: bool,
@@ -1050,6 +1051,7 @@ impl From<MatchRules> for SetupMode {
             attack_move_ranges: true,
             stationary_guards: true,
             passing_fire: true,
+            unit_orders: true,
             open_topped: true,
             tank_bunkers: true,
             suicide_rules: true,
@@ -1174,6 +1176,7 @@ pub(crate) fn load_with_setup(
         attack_move_ranges: mode.attack_move_ranges,
         stationary_guards: mode.stationary_guards,
         passing_fire: mode.passing_fire,
+        unit_orders: mode.unit_orders,
         open_topped: mode.open_topped,
         tank_bunkers: mode.tank_bunkers,
         suicide_rules: mode.suicide_rules,
@@ -1415,6 +1418,7 @@ pub fn setup(
             attack_move_ranges: true,
             stationary_guards: true,
             passing_fire: true,
+            unit_orders: true,
             open_topped: true,
             tank_bunkers: true,
             suicide_rules: true,
@@ -1555,6 +1559,7 @@ struct MatchSetup<'a> {
     attack_move_ranges: bool,
     stationary_guards: bool,
     passing_fire: bool,
+    unit_orders: bool,
     open_topped: bool,
     tank_bunkers: bool,
     suicide_rules: bool,
@@ -1626,6 +1631,7 @@ fn setup_profile(
         attack_move_ranges,
         stationary_guards,
         passing_fire,
+        unit_orders,
         open_topped,
         tank_bunkers,
         suicide_rules,
@@ -2247,6 +2253,9 @@ fn setup_profile(
         }
         if passing_fire {
             sim.configure_passing_fire(&kinds, rules);
+        }
+        if unit_orders {
+            sim.configure_unit_orders(&kinds, rules);
         }
         if open_topped {
             sim.configure_open_topped(&kinds, rules);
@@ -3630,6 +3639,7 @@ impl Session {
                 attack_move_ranges: self.sim.uses_attack_move_ranges(),
                 stationary_guards: self.sim.uses_stationary_guards(),
                 passing_fire: self.sim.uses_passing_fire(),
+                unit_orders: self.sim.uses_unit_orders(),
                 open_topped: self.sim.uses_open_topped(),
                 tank_bunkers: self.sim.uses_tank_bunkers(),
                 suicide_rules: self.sim.has_suicide_rules(),
@@ -4008,7 +4018,7 @@ impl Session {
         self.sample_units();
         self.animations
             .release_guns(&self.sim.events()[first_event..]);
-        self.radar.update(&self.sim, &self.kinds);
+        self.radar.update(&self.sim, &self.kinds, first_event);
         if self.outcome != Outcome::Ongoing {
             return;
         }
@@ -6204,6 +6214,25 @@ Damage=1
             let mut restored = fresh("GI", 200, None);
             crate::snapshot::restore(&mut restored, &saved).unwrap();
             assert_eq!(restored.restart_mode().passing_fire, enabled);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn restarting_keeps_whether_units_guard_scatter_and_cheer() {
+        assert!(SetupMode::from(MatchRules::Current).unit_orders);
+        let rules = Rules::load(&Default::default(), &Default::default());
+        for enabled in [false, true] {
+            let mut session = fresh("GI", 200, None);
+            session.sim.set_field_timing(vec![5]);
+            session.sim.enable_yard_turns([]);
+            if enabled {
+                session.sim.configure_unit_orders(&["GI".into()], &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("GI", 200, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.restart_mode().unit_orders, enabled);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }

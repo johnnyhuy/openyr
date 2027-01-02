@@ -6,6 +6,11 @@ two presses to center the tactical map. OpenYR routes these keys through its
 live match handler. Recall uses the existing selection audio, markers and
 world-order resolver.
 
+A tenth team is on 0. The manual names nine. ModEnc gives
+[`TeamSelect_x`](https://modenc2.markjfox.net/TeamSelect) in the keyboard file
+of the original ten, with `48 + (x mod 10)` as the default keys, which puts
+the tenth on 0.
+
 Ctrl+number assigns the selected player units to that team. Each unit has
 one number. Moving a unit to another team leaves the rest of its old team
 together. Assigning with no units selected clears that number.
@@ -33,7 +38,7 @@ match replacement, restart, load or return to the front menu; a failed or
 cancelled load preserves them with the retained match. Team selections are
 UI state and do not change simulation hashes, RNG or match saves.
 
-Synthetic tests run without retail data and cover all nine slots, replacement,
+Synthetic tests run without retail data and cover all ten slots, replacement,
 additive recall, ownership/death pruning, empty teams and double-press timing.
 The retail application test drives the shared handler and compositor on EB1,
 checks command eligibility and full save-byte invariance, guards OS repeat,

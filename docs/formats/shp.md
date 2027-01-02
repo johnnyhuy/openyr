@@ -116,6 +116,10 @@ The rules `E1` image resolves to `GI`, whose art section names
 | Idle1 | `56,15,0,S` | `56,15,0,S` |
 | Idle2 | `71,15,0,E` | `71,15,0,E` |
 
+Soldiers that have nothing else to do play `Cheer` once after
+[the order](rules.md#guard-scatter-and-cheer-1921). It is `364,8,0,E` for the
+GI. Its frame delay of 3 ticks is a choice, taken from Idle2.
+
 The body frame is `start + facing * facing_stride + phase`, with facing
 counter-clockwise from screen up as above. A zero stride selects the
 same frames for every facing; the idle art already depicts the fixed

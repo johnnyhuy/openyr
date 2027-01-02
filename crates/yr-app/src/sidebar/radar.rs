@@ -8,6 +8,8 @@ use yr_formats::{IniFile, MapFile, TileSetError, TileSetIndex};
 use yr_rules::Rules;
 use yr_sim::{CellKnowledge, Sim, OWNER_PLAYER};
 
+mod marks;
+
 const LAST_FRAME: u8 = 32;
 const FRAME_TICKS: u64 = 2;
 const INTERIOR: (i32, i32, i32, i32) = (14, 50, 140, 104);
@@ -188,6 +190,7 @@ pub struct Radar {
     hidden: BTreeSet<String>,
     clock: Clock,
     colors: [[u8; 3]; 4],
+    marks: marks::Marks,
 }
 
 impl Radar {
@@ -222,6 +225,7 @@ impl Radar {
                 .collect(),
             colors,
             clock: Clock::default(),
+            marks: marks::Marks::new(&rules.globals.radar_events),
         })
     }
 
@@ -241,11 +245,19 @@ impl Radar {
             })
     }
 
-    pub(crate) fn update(&mut self, sim: &Sim, kinds: &[String]) {
+    /// Also read the events from `first_event` on, those of the last tick.
+    pub(crate) fn update(&mut self, sim: &Sim, kinds: &[String], first_event: usize) {
+        self.marks.update(sim, &sim.events()[first_event..]);
         self.clock.observe(sim.tick(), self.available(sim, kinds));
     }
 
+    /// The next place for the camera among the latest events.
+    pub fn next_mark(&mut self) -> Option<(f32, f32)> {
+        self.marks.next()
+    }
+
     pub(crate) fn reset(&mut self, sim: &Sim, kinds: &[String]) {
+        self.marks.clear();
         self.clock.reset(sim.tick(), self.available(sim, kinds));
     }
 
@@ -393,7 +405,8 @@ impl Radar {
             .filter(|b| !sight.hidden_building(b) && self.shows_kind(session, b.kind))
         {
             let owner = crate::animation::garrison_owner(&session.sim, b).unwrap_or(b.owner);
-            let color = self.object_color(owner);
+            let color = self.marks.flash(b.id);
+            let color = color.unwrap_or_else(|| self.object_color(owner));
             for y in 0..b.size.1 {
                 for x in 0..b.size.0 {
                     let x = i32::from(b.cell.0) + i32::from(x);
@@ -410,8 +423,20 @@ impl Radar {
             plot(
                 canvas,
                 (u.x.raw() as f32 / 256.0, u.y.raw() as f32 / 256.0),
-                self.object_color(u.owner),
+                (self.marks.flash(u.id)).unwrap_or_else(|| self.object_color(u.owner)),
             );
+        }
+        let interior = Rect {
+            x: x0 + INTERIOR.0,
+            y: INTERIOR.1,
+            w: INTERIOR.2,
+            h: INTERIOR.3,
+        };
+        for (corners, color) in self.marks.shapes(|cell| self.point(rect, cell)) {
+            for side in 0..4 {
+                let (from, to) = (corners[side], corners[(side + 1) % 4]);
+                marks::line(canvas, interior, from, to, color);
+            }
         }
     }
 

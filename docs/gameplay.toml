@@ -10099,3 +10099,219 @@ evidence = "docs/formats/front-menu.md"
 groups = ["audio"]
 target = "yr-app --bin openyr"
 test = "the_score_theme_takes_over_and_starts_again"
+
+[[scenario]]
+scope = "A unit on guard looks further than its weapon reaches, drives out at an enemy and comes back. Original game not compared"
+state = "approximate"
+issue = 1921
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_guard_drives_out_at_an_enemy_and_comes_back"
+
+[[scenario]]
+scope = "The guard area, the delay between looks and a target out of the area. Original game not compared"
+state = "approximate"
+issue = 1921
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_guard_leaves_what_is_outside_its_area"
+
+[[scenario]]
+scope = "A guard gives up on an enemy that gets away. Original game not compared"
+state = "approximate"
+issue = 1921
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement"]
+target = "yr-sim --lib"
+test = "a_guard_gives_up_on_an_enemy_that_gets_away"
+
+[[scenario]]
+scope = "An escort follows a moving unit and fights on the way. Original game not compared"
+state = "approximate"
+issue = 1921
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement", "save-load"]
+target = "yr-sim --lib"
+test = "an_escort_follows_and_fights_on_the_way"
+
+[[scenario]]
+scope = "A guard whose charge is lost or changes sides stays where it is. Original game not compared"
+state = "approximate"
+issue = 1921
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "a_guard_stays_where_it_is_when_it_has_lost_its_charge"
+
+[[scenario]]
+scope = "A building is guarded from its nearest side. Original game not compared"
+state = "approximate"
+issue = 1921
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_building_is_guarded_from_the_nearest_side"
+
+[[scenario]]
+scope = "Every other order ends a guard, and a refused one does not. Original game not compared"
+state = "approximate"
+issue = 1921
+evidence = "docs/formats/rules.md"
+groups = ["combat", "movement"]
+target = "yr-sim --lib"
+test = "every_other_order_ends_the_guard"
+
+[[scenario]]
+scope = "A launcher with CanPassiveAquire=no and a GuardRange chooses targets on guard only. Original game not compared"
+state = "approximate"
+issue = 1921
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_launcher_with_a_guard_range_chooses_targets_on_guard"
+
+[[scenario]]
+scope = "An Engineer on guard repairs a building in the red and captures an enemy one near its post. Original game not compared"
+state = "approximate"
+issue = 1921
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "an_engineer_on_guard_repairs_and_captures"
+
+[[scenario]]
+scope = "A Repair IFV repairs damaged vehicles around its post. Original game not compared"
+state = "approximate"
+issue = 1921
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "gunner_repairs_around_its_post_while_on_guard"
+
+[[scenario]]
+scope = "Scattered units step to free cells of their own beside them. Original game not compared"
+state = "approximate"
+issue = 1921
+evidence = "docs/formats/rules.md"
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "scatter_steps_to_a_free_cell_beside_the_unit"
+
+[[scenario]]
+scope = "PlayerScatter=yes moves an idle unit of the player that is hit. Original game not compared"
+state = "approximate"
+issue = 1921
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "player_scatter_moves_an_idle_unit_that_is_hit"
+
+[[scenario]]
+scope = "Soldiers cheer no more often than MaximumCheerRate. Original game not compared"
+state = "approximate"
+issue = 1921
+evidence = "docs/formats/rules.md"
+groups = ["animation", "save-load"]
+target = "yr-sim --lib"
+test = "soldiers_cheer_no_more_often_than_the_rules_allow"
+
+[[scenario]]
+scope = "A match without the keyboard orders refuses them and keeps its bytes. Original game not compared"
+state = "approximate"
+issue = 1921
+evidence = "docs/formats/save.md"
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_match_without_the_table_refuses_the_orders"
+
+[[scenario]]
+scope = "The G, X and C keys, their notices and the legacy answer. Original game not compared"
+state = "approximate"
+issue = 1921
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "g_and_x_order_the_selection_and_c_every_soldier"
+
+[[scenario]]
+scope = "Ctrl+Alt and a click guard a unit, a building or a place. Original game not compared"
+state = "approximate"
+issue = 1921
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "control_alt_and_a_click_guard_what_is_under_the_pointer"
+
+[[scenario]]
+scope = "A cheering soldier plays its sequence once when it has nothing else to do. Original game not compared"
+state = "approximate"
+issue = 1921
+evidence = "docs/formats/shp.md"
+groups = ["animation", "rendering"]
+target = "yr-render --lib"
+test = "a_soldier_cheers_once_when_it_has_nothing_else_to_do"
+
+[[scenario]]
+scope = "Attacks and news of the player leave marks of their kind on the radar. Original game not compared"
+state = "approximate"
+issue = 1922
+evidence = "docs/formats/radar.md"
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "attacks_and_news_of_the_player_leave_marks_of_their_kind"
+
+[[scenario]]
+scope = "A radar mark near one of its kind is left out while that one lasts. Original game not compared"
+state = "approximate"
+issue = 1922
+evidence = "docs/formats/radar.md"
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "a_mark_near_one_of_its_kind_is_left_out_while_that_one_lasts"
+
+[[scenario]]
+scope = "Attacks on the base leave shrinking rectangles, also the one that destroys. Nearby and opposing hits leave none. Space goes to the latest and then to older ones, also without a radar, and changes no command, selection or save. Original game not compared"
+state = "approximate"
+issue = 1922
+evidence = "docs/formats/radar.md"
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "base_attack_flashes_radar_and_space_revisits_distinct_local_hits"
+
+[[scenario]]
+scope = "Guard answers with the voice for moving, and a cheer plays CheerSound. Original game not compared"
+state = "approximate"
+issue = 1921
+evidence = "docs/formats/rules.md"
+groups = ["audio"]
+target = "yr-app --bin openyr"
+test = "guard_scatter_and_cheer_play_the_sounds_of_the_rules"
+
+[[scenario]]
+scope = "A guard looks for targets only every GuardAreaTargetingDelay ticks, also in range. Original game not compared"
+state = "approximate"
+issue = 1921
+evidence = "docs/formats/rules.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "a_guard_looks_at_the_pace_of_the_rules"
+
+[[scenario]]
+scope = "A scattered miner steps off its ore and goes back to work. Original game not compared"
+state = "approximate"
+issue = 1921
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "a_scattered_miner_steps_aside_and_goes_back_to_work"
+
+[[scenario]]
+scope = "A save with guard areas of kinds that the match does not have is refused"
+state = "implemented"
+issue = 1921
+evidence = "docs/formats/save.md"
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "guard_areas_of_kinds_outside_the_saved_roster_are_refused"

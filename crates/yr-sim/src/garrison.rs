@@ -428,6 +428,7 @@ impl Sim {
     }
 
     pub(crate) fn start_approach(&mut self, index: usize, path: Vec<(u16, u16)>) {
+        self.forget_guard(self.units[index].id);
         let u = &mut self.units[index];
         let dest = path.last().copied().unwrap_or_else(|| cell(u));
         u.target = Some(centre(dest));

@@ -10,6 +10,7 @@ mod infantry;
 mod inside;
 mod minds;
 mod naval;
+mod orders;
 mod parasites;
 mod passing;
 mod radiation;

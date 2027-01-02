@@ -316,3 +316,39 @@ fn boarding_with_a_ground_only_weapon_cancels_an_aircraft_order() {
     assert_eq!(s.units[0].attack, None);
     assert_eq!(s.units[0].shots, 1);
 }
+
+/// On guard an Engineer's vehicle looks for damaged friends by itself.
+#[test]
+fn gunner_repairs_around_its_post_while_on_guard() {
+    let rules = Rules::load(
+        &IniFile::parse("[VehicleTypes]\n0=Van\n[Van]\nGuardRange=4\n"),
+        &IniFile::default(),
+    );
+    let mut s = setup("");
+    s.configure_unit_orders(&["Van".into(), "Courier".into(), "Fitter".into()], &rules);
+    let fitter = spawn(&mut s, 2, (9, 10));
+    let target = spawn(&mut s, 0, (16, 10));
+    s.step(&[board(fitter)]);
+    for _ in 0..12 {
+        s.step(&[]);
+    }
+    assert!(s.is_repair_carrier(1));
+    let hurt = |s: &mut Sim| {
+        let u = s.units.iter_mut().find(|u| u.id == target).unwrap();
+        u.hp = u.max_hp - 20;
+    };
+    hurt(&mut s);
+    for _ in 0..50 {
+        s.step(&[]);
+    }
+    assert_eq!(s.units[0].attack, None);
+    let home = (s.units[0].x, s.units[0].y);
+    s.step(&[Command::Guard { id: 1, post: None }]);
+    for _ in 0..200 {
+        s.step(&[]);
+        s = resume(&s);
+    }
+    let whole = s.ground_unit(target).unwrap();
+    assert_eq!(whole.hp, whole.max_hp);
+    assert_eq!((s.units[0].x, s.units[0].y), home);
+}

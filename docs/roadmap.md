@@ -1213,6 +1213,13 @@ Johnny on 2026-10-31.
 - [x] Let tanks with a turret fire at what they drive past, as
       `OpportunityFire=yes` says (#1897). War Miners defend themselves at work.
       When the original picks another target has not been compared.
+- [x] Guard with `G` or Ctrl+Alt, scatter with `X`, cheer with `C`, keep
+      camera places on `F1` to `F4` and a tenth team on `0` (#1921). See
+      [the orders](formats/rules.md#guard-scatter-and-cheer-1921). The
+      original game has not been compared.
+- [x] Mark attacks and news on the radar and go through them with Space
+      (#1922). See [the marks](formats/radar.md#attack-and-news-marks-1922).
+      Drop zones and sensed units have no mark yet.
 - [x] Fire ordinary weapons at bare ground with `Ctrl` (#1867).
       Keep the fixed point through approach, flight and reload. The same
       range limits and area hits apply. The original game's order duration

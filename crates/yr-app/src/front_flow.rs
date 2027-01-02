@@ -71,6 +71,7 @@ impl App {
         self.effects = Default::default();
         self.selected.clear();
         self.groups = Default::default();
+        self.bookmarks = Default::default();
         self.type_press = None;
         self.pending.clear();
         self.menu.map_name = self.map_name.clone();
