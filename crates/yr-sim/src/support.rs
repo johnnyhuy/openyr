@@ -518,7 +518,7 @@ impl Sim {
             }
             if self.support.grinders.contains(&host.kind) {
                 let unit = self.take_inside(i);
-                let riders = self.take_passengers(id);
+                let riders = self.take_everybody_aboard(id);
                 let value = std::iter::once(&unit)
                     .chain(&riders)
                     .filter_map(|u| self.support.soylent.get(&u.kind))

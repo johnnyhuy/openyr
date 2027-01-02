@@ -15,6 +15,7 @@ mod passing;
 mod radiation;
 mod robot;
 mod support;
+mod transports;
 mod vision;
 mod walls;
 use yr_app::{

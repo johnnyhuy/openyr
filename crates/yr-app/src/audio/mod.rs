@@ -424,13 +424,9 @@ impl AudioScene {
             return;
         }
 
-        // Passengers and occupants keep their IDs when they go inside.
-        // Include them so entering or leaving cannot hide a promotion.
-        let units = sim
-            .units()
-            .iter()
-            .flat_map(|u| std::iter::once(u).chain(sim.passengers(u.id)))
-            .chain(sim.buildings().iter().flat_map(|b| sim.occupants(b.id)));
+        // Passengers and occupants keep their IDs when they go inside,
+        // including passengers inside a nested carrier.
+        let units = sim.units().iter().chain(sim.contained_units());
         let ranks: BTreeMap<_, _> = units
             .filter(|u| u.owner == OWNER_PLAYER)
             .map(|u| (u.id, sim.rank(u)))

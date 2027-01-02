@@ -195,6 +195,14 @@ pub struct TechnoType {
     pub passengers: Option<i64>,
     pub passenger_size: Option<i64>,
     pub size_limit: Option<i64>,
+    /// `DeployTime=`: transition time in game minutes.
+    pub deploy_time: Option<Decimal>,
+    /// `TooBigToFitUnderBridge=`: prevents routing under bridges.
+    pub too_big_to_fit_under_bridge: Option<bool>,
+    /// `EnterTransportSound=`: sound cue when a passenger boards.
+    pub enter_transport_sound: Option<String>,
+    /// `LeaveTransportSound=`: sound cue when a passenger exits.
+    pub leave_transport_sound: Option<String>,
     /// `OpenTopped=`: passengers can shoot out while riding inside.
     pub open_topped: Option<bool>,
     /// `OpenTransportWeapon=`: weapon slot (`0` primary, `1` secondary, `-1` normal) when riding inside an open-topped transport.
@@ -1716,6 +1724,10 @@ fn load_techno(
         passengers: int(sec, "Passengers"),
         passenger_size: int(sec, "Size"),
         size_limit: int(sec, "SizeLimit"),
+        deploy_time: dec(sec, "DeployTime"),
+        too_big_to_fit_under_bridge: sec.and_then(|x| x.get_bool("TooBigToFitUnderBridge")),
+        enter_transport_sound: reference(sec, "EnterTransportSound"),
+        leave_transport_sound: reference(sec, "LeaveTransportSound"),
         open_topped: sec.and_then(|x| x.get_bool("OpenTopped")),
         open_transport_weapon: int(sec, "OpenTransportWeapon"),
         bunker: sec.and_then(|x| x.get_bool("Bunker")),
@@ -3802,5 +3814,39 @@ BuildLimit=99999999999999999999999999
 
         let ufo = rules.techno("UFO").unwrap();
         assert!(!ufo.is_hover_vehicle());
+    }
+
+    #[test]
+    fn hover_transport_keys_parse_as_written() {
+        let rules = Rules::load(
+            &IniFile::parse(
+                "[VehicleTypes]\n0=CRAFT\n\
+                 [CRAFT]\nPassengers=12\nSizeLimit=6\nSize=16\n\
+                 OpenTopped=no\nPipScale=Passengers\nDeployTime=.022\n\
+                 TooBigToFitUnderBridge=true\nMovementZone=Amphibious\n\
+                 SpeedType=Hover\nNaval=yes\n\
+                 EnterTransportSound=EnterTransport\n\
+                 LeaveTransportSound=ExitTransport\n",
+            ),
+            &IniFile::parse(""),
+        );
+        let craft = rules.techno("CRAFT").unwrap();
+        assert!(craft.is_hover_vehicle());
+        assert_eq!(craft.passengers, Some(12));
+        assert_eq!(craft.size_limit, Some(6));
+        assert_eq!(craft.passenger_size, Some(16));
+        assert_eq!(craft.open_topped, Some(false));
+        assert_eq!(craft.pip_scale.as_deref(), Some("Passengers"));
+        assert_eq!(craft.deploy_time, Decimal::parse(".022"));
+        assert_eq!(craft.too_big_to_fit_under_bridge, Some(true));
+        assert_eq!(craft.movement_zone.as_deref(), Some("Amphibious"));
+        assert_eq!(
+            craft.enter_transport_sound.as_deref(),
+            Some("EnterTransport")
+        );
+        assert_eq!(
+            craft.leave_transport_sound.as_deref(),
+            Some("ExitTransport")
+        );
     }
 }

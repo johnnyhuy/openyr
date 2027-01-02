@@ -923,6 +923,7 @@ fn eb1_sidebar_slots_produce_units() {
             ("BFRT", 2000),
             ("DLPH", 500),
             ("ROBO", 600),
+            ("LCRF", 900),
         ]
     );
     for b in &session.buildables {

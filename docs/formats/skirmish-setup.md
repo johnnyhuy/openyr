@@ -868,14 +868,35 @@ earlier slot keeps its number.
 | Robot Tank `ROBO` | the five Allied countries | `GAWEAP`, `GAROBO` | 2 | 600 |
 
 The values come from the installed `rulesmd.ini`. The Robot Control Centre
-`GAROBO` was already in the Allied building catalog. Amphibious hover
-transports (`LCRF`, `SAPC`, `YHVR`) share the hover movement code and wait
-for their own roster step. What hovering and the Robot Tank do is described
-in [hover movement and the Robot Tank](rules.md#hover-movement-and-the-robot-tank-1857).
+`GAROBO` was already in the Allied building catalog. What hovering and the
+Robot Tank do is described in
+[hover movement and the Robot Tank](rules.md#hover-movement-and-the-robot-tank-1857).
 
 ```sh
 cargo test -p yr-app --lib roster
 cargo test -p yr-app --bin openyr ownership::roster::robot
+```
+
+## Amphibious hover transports (#1850)
+
+Roster 14 appends the three amphibious hover transports after the Robot Tank
+of roster 13, so every earlier slot keeps its number.
+
+| Type | Countries | Needs | TechLevel | Cost |
+| --- | --- | --- | ---: | ---: |
+| Amphibious Transport `LCRF` | the five Allied countries | `GAYARD` | 4 | 900 |
+| Armored Transport `SAPC` | the four Soviet countries | `NAYARD` | 2 | 900 |
+| Amphibious Transport `YHVR` | Yuri | `YAYARD` | 2 | 900 |
+
+The values come from the installed `rulesmd.ini` and `artmd.ini`. A map that
+withdraws a shipyard withdraws its hover transport as well. Earlier rosters
+keep their slot indices, setup fingerprints, save bytes and behaviour. What
+vehicle boarding, unloading and stateful passengers do is described in
+[amphibious hover transports](rules.md#amphibious-hover-transports-1850).
+
+```sh
+cargo test -p yr-app --lib roster
+cargo test -p yr-app --bin openyr ownership::roster::transports
 ```
 
 ## Demonstration sessions

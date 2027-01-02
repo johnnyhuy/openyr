@@ -418,9 +418,16 @@ fn transport_action(
         .units()
         .iter()
         .filter(|u| {
-            selected.contains(&u.id)
+            u.id != id
+                && selected.contains(&u.id)
                 && u.owner == OWNER_PLAYER
-                && u.loco == yr_sim::terrain::Loco::Foot
+                && (u.loco == yr_sim::terrain::Loco::Foot
+                    || (sim.uses_vehicle_transports()
+                        && matches!(
+                            u.loco,
+                            yr_sim::terrain::Loco::Track | yr_sim::terrain::Loco::Hover
+                        )
+                        && sim.kind_fits_transport(u.kind, host)))
         })
         .peekable();
     walkers.peek()?;
@@ -1820,5 +1827,91 @@ mod tests {
         let offline_move = orders(&sim, &[robo].into(), (12, 7), false, false);
         assert_eq!(offline_move.cursor, Kind::Blocked);
         assert!(offline_move.commands.is_empty());
+    }
+
+    #[test]
+    fn vehicle_boarding_cursors_follow_the_size_limit() {
+        let rules = yr_rules::Rules::load(
+            &yr_formats::IniFile::parse(
+                "[InfantryTypes]\n0=GI\n\
+                 [VehicleTypes]\n0=LCRF\n1=HTK\n2=MTNK\n\
+                 [GI]\nSize=1\n\
+                 [LCRF]\nNaval=yes\nSpeedType=Hover\n\
+                 Locomotor={4A582742-9839-11d1-B709-00A024DDAFD1}\n\
+                 MovementZone=Amphibious\nPassengers=12\nSizeLimit=6\nSize=16\n\
+                 [HTK]\nPassengers=5\nSizeLimit=2\nSize=3\n\
+                 [MTNK]\nSize=3\n",
+            ),
+            &Default::default(),
+        );
+        let kinds: Vec<String> = ["GI", "LCRF", "HTK", "MTNK"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let mut grid = yr_sim::TerrainGrid::new(0, 0, 16, 16);
+        grid.cell_mut(10, 5).unwrap().ground = yr_sim::terrain::Ground::Water;
+        let mut sim = Sim::new(5);
+        sim.set_terrain(grid);
+        sim.set_field_timing(vec![5; kinds.len()]);
+        sim.configure_transports(&kinds, &rules);
+        sim.configure_vehicle_transports(&kinds, &rules);
+        let at = |x, y| {
+            (
+                Fix::from_int(x) + Fix::from_raw(128),
+                Fix::from_int(y) + Fix::from_raw(128),
+            )
+        };
+        let spawn = |sim: &mut Sim, kind: u16, x: i32, y: i32, loco| {
+            let id = sim.next_id_peek();
+            let (px, py) = at(x, y);
+            sim.step(&[
+                Command::Spawn {
+                    kind,
+                    x: px,
+                    y: py,
+                    loco,
+                    speed: Fix::from_raw(256),
+                    hp: 300,
+                    armor: 0,
+                    weapon: None,
+                },
+                Command::AssignOwner {
+                    id,
+                    owner: OWNER_PLAYER,
+                },
+            ]);
+            id
+        };
+        let lcrf = spawn(&mut sim, 1, 5, 5, yr_sim::terrain::Loco::Hover);
+        let htk = spawn(&mut sim, 2, 5, 8, yr_sim::terrain::Loco::Track);
+        let mtnk = spawn(&mut sim, 3, 4, 5, yr_sim::terrain::Loco::Track);
+        let water_lcrf = spawn(&mut sim, 1, 10, 5, yr_sim::terrain::Loco::Hover);
+
+        // Tank can enter LCRF (Size 3 <= SizeLimit 6).
+        let board_lcrf = orders(&sim, &[mtnk].into(), (5, 5), false, false);
+        assert_eq!(board_lcrf.cursor, Kind::Enter);
+        assert_eq!(
+            board_lcrf.commands,
+            vec![Command::Board {
+                id: mtnk,
+                carrier: lcrf
+            }]
+        );
+
+        // Tank hovering over HTK (SizeLimit 2) gets plain Select, not NoEnter.
+        let click_htk = orders(&sim, &[mtnk].into(), (5, 8), false, false);
+        assert_eq!(click_htk.cursor, Kind::Select);
+        assert_eq!(click_htk.select, Some(htk));
+
+        // A transport on water comes ashore for the tank.
+        let board_water = orders(&sim, &[mtnk].into(), (10, 5), false, false);
+        assert_eq!(board_water.cursor, Kind::Enter);
+        assert_eq!(
+            board_water.commands,
+            vec![Command::Board {
+                id: mtnk,
+                carrier: water_lcrf
+            }]
+        );
     }
 }

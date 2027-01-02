@@ -6,7 +6,7 @@ fn workshop() -> Session {
         "",
         "[InfantryTypes]\n1=RUNNER\n[RUNNER]\nEngineer=yes\nSize=1\nIFVMode=3\n\
         Owner=Americans\nStrength=100\nCost=100\nSpeed=4\nTechLevel=1\n\
-        [MTNK]\nPassengers=1\nSizeLimit=1\nGunner=yes\nWeaponCount=4\nWeapon4=Tool\n\
+        [MTNK]\nSize=3\nPassengers=1\nSizeLimit=1\nGunner=yes\nWeaponCount=4\nWeapon4=Tool\n\
         [Tool]\nDamage=-20\nRange=1.5\nROF=5\nWarhead=Fix\n\
         [Fix]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%",
     );

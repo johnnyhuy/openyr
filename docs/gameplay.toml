@@ -9739,3 +9739,174 @@ evidence = "docs/formats/vxl.md"
 groups = ["rendering", "animation"]
 target = "yr-app --bin openyr"
 test = "retail_vehicles_follow_locomotor_rules_on_eb1_slope"
+
+[[scenario]]
+scope = "Amphibious hover transports carry up to 12 seats of mixed soldiers and vehicles by Size and SizeLimit, refusing ships and oversized transports"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "hover_transport_carries_twelve_by_size_and_size_limit_mixed_soldiers_and_vehicles"
+
+[[scenario]]
+scope = "Amphibious hover transports board from beach and land, unload onto beach and land, never unload on water, kill all nested passengers when sinking on water and let land wrecks escape to free cells"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "hover_transport_unloads_on_beach_and_land_never_on_water_and_sinking_kills_all"
+
+[[scenario]]
+scope = "Infested vehicles cannot board a transport, while Terror Drones (Size=2) and Ivan-bombed vehicles can board and detonate once unloaded"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "infested_vehicle_cannot_board_while_drone_and_bombed_vehicle_can"
+
+[[scenario]]
+scope = "A miner keeps its ore across the water in an amphibious transport"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "miner_with_ore_keeps_cargo_across_island_transport"
+
+[[scenario]]
+scope = "Battle Fortress carrying soldiers boards a hover transport silently without OpenTopped fire and keeps its soldiers on unload"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "fortress_with_soldiers_inside_rides_silently_and_keeps_passengers"
+
+[[scenario]]
+scope = "Mind-controlled vehicles and active mind controllers cannot board a transport, while an idle Master Mind can"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "mind_controlled_vehicle_and_active_controller_refused_while_idle_mastermind_boards"
+
+[[scenario]]
+scope = "Deployed soldiers, an MCV about to deploy and offline Robot Tanks cannot board a transport, while an active Robot Tank and mobile MCV can"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "deployed_units_and_offline_robot_tank_cannot_board_while_working_robot_and_mcv_can"
+
+[[scenario]]
+scope = "Vehicles waiting for a repair dock or Tank Bunker drop those orders on boarding, and docked or bunkered vehicles cannot board"
+state = "approximate"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "vehicles_waiting_for_dock_or_bunker_switch_cleanly"
+
+[[scenario]]
+scope = "Shipyards produce hover transports onto water with water rally points, while older matches omit the vehicle_transports save table and refuse vehicles"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/save.md"
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "shipyard_builds_hover_transport_with_water_rally_and_older_matches_omit_table"
+
+[[scenario]]
+scope = "Invalid vehicle transport saves (cycles, over-capacity, water unload, infested or offline passengers) are rejected on load"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/save.md"
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "invalid_vehicle_transport_saves_are_rejected"
+
+[[scenario]]
+scope = "Restarting a match preserves whether vehicle transports were enabled"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/save.md"
+groups = ["save-load"]
+target = "yr-app --lib"
+test = "restarting_keeps_vehicle_transports"
+
+[[scenario]]
+scope = "A vehicle without Size takes one seat in a transport"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_vehicle_without_a_size_takes_one_seat"
+
+[[scenario]]
+scope = "A Grinder pays for a transport, the Battle Fortress and soldier inside it and the soldier inside the Fortress"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_grinder_pays_for_everybody_inside_a_transport"
+
+[[scenario]]
+scope = "A transport on water comes ashore for a soldier, a tank and a Robot Tank ordered aboard, leaves them behind when it is sent elsewhere first, and stays where it is when no shore is within reach of the passenger"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_transport_on_water_comes_ashore_for_whoever_boards_it"
+
+[[scenario]]
+scope = "The enter cursor for vehicles follows SizeLimit, also over a transport on water, which comes ashore for them"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["movement"]
+target = "yr-app --lib"
+test = "vehicle_boarding_cursors_follow_the_size_limit"
+
+[[scenario]]
+scope = "Installed Allied LCRF builds from GAYARD at roster 14 with LANDICON cameo, voxel body/shadow, WAKE1, 12 pips, vehicle/soldier boarding, GAYARD and GADEPT taking it in, no crushing and retail sounds"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["movement", "rendering", "audio", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_allied_landing_craft_carries_vehicles_and_soldiers_across_water"
+
+[[scenario]]
+scope = "Installed Soviet SAPC builds from NAYARD at roster 14 with SAPCICON cameo, TRS voxel body/shadow, WAKE1, 12 pips, vehicle/soldier boarding, infantry crushing, NAYARD and NADEPT taking it in and retail sounds"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat", "rendering", "audio", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_soviet_armored_transport_carries_vehicles_and_soldiers_across_water"
+
+[[scenario]]
+scope = "Installed Yuri YHVR builds from YAYARD at roster 14 with YHVRICON cameo, voxel body/shadow, WAKE1, 12 pips, vehicle/soldier boarding, infantry crushing, YAYARD and GADEPT taking it in and retail sounds"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["movement", "combat", "rendering", "audio", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_yuri_hover_transport_carries_vehicles_and_soldiers_across_water"
+
+[[scenario]]
+scope = "Installed water map AI runs cleanly and saves/reloads with roster 14 hover transports present"
+state = "implemented"
+issue = 1850
+evidence = "docs/formats/rules.md"
+groups = ["movement", "save-load"]
+target = "yr-app --bin openyr"
+test = "retail_water_map_ai_runs_cleanly_with_hover_transports_in_roster"

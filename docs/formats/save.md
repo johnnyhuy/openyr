@@ -1637,3 +1637,33 @@ centre powers a kind that needs none, or a stopped vehicle is missing, dead,
 over water or still has an order.
 
 Restart keeps whether the loaded save had these tables.
+
+## Amphibious hover transports (#1850)
+
+Roster 14 (`ROSTER_HOVER_TRANSPORTS = ["LCRF", "SAPC", "YHVR"]`) appends the
+three amphibious transports after roster 13 so every earlier slot keeps its
+number.
+
+New matches store an optional `vehicle_transports` table (`VehicleTransports`)
+on `Sim` after the setup fingerprint, omitted from JSON and from the state
+hash when unused, cleared in `setup_fingerprint_bytes`, and preserved on
+restart via `SetupMode::vehicle_transports` in `restart_mode()`. Keeping it
+separate from `TransportRules` preserves exact bytes, setup keys and hashes
+for every older save.
+
+- `vehicle_transports` (hashed under tag `VEHTRN01`) carries `carriers`
+  (`kind -> (capacity, size_limit)` for transports outside the legacy ground
+  carrier list, such as amphibious hover transports) and `vehicle_sizes`
+  (`kind -> size` for eligible tracked and hover vehicles).
+- When `transports.rules` is absent while `vehicle_transports` is active and
+  `transports` holds live orders or passengers, `Transports::hash` tags the
+  runtime state under `VEHTRNST`.
+- `transports.inside` may hold nested carriers (for example a Battle Fortress
+  with infantry inside riding in an amphibious transport). Loading validates
+  every nested passenger recursively, rejects cycles, forbids infested,
+  deactivated, bunkered, docked, deployed or mind-linked vehicles inside a
+  carrier, checks `Size` and `SizeLimit` totals, and checks that a carrier
+  unloading or turning to exit is not on water.
+- A tracked or hover vehicle disembarking from a transport keeps its
+  `landing` cell during the exit step; `validate_units` permits `landing`
+  for tracked and hover vehicles when `vehicle_transports` is active.

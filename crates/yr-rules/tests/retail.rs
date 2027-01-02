@@ -1319,3 +1319,78 @@ fn retail_hover_and_robot_tank_rules_match_installed_data() {
     assert_eq!(ctrl.toggle_power, Some(true));
     assert_eq!(ctrl.power, Some(-100));
 }
+
+#[test]
+fn retail_hover_transport_rules_match_installed_data() {
+    let Some(r) = retail() else { return };
+    let cases = [
+        (
+            "LCRF",
+            "GAYARD",
+            "LCRF",
+            "LANDICON",
+            16,
+            false,
+            4,
+            Armor::Light,
+        ),
+        (
+            "SAPC",
+            "NAYARD",
+            "TRS",
+            "SAPCICON",
+            15,
+            true,
+            2,
+            Armor::Heavy,
+        ),
+        (
+            "YHVR",
+            "YAYARD",
+            "YHVR",
+            "YHVRICON",
+            15,
+            true,
+            2,
+            Armor::Heavy,
+        ),
+    ];
+    for (id, prereq, image, cameo, size, crusher, tech, armor) in cases {
+        let t = r.techno(id).unwrap();
+        assert!(t.is_hover_vehicle(), "{id}");
+        assert_eq!(t.naval, Some(true), "{id}");
+        assert_eq!(t.image, image, "{id}");
+        assert_eq!(
+            t.art.as_ref().and_then(|a| a.cameo.as_deref()),
+            Some(cameo),
+            "{id}"
+        );
+        assert_eq!(t.prerequisite, vec![prereq], "{id}");
+        assert_eq!(t.cost, Some(900), "{id}");
+        assert_eq!(t.strength, Some(300), "{id}");
+        assert_eq!(t.armor, Some(armor), "{id}");
+        assert_eq!(t.tech_level, Some(tech), "{id}");
+        assert_eq!(t.speed, Some(6), "{id}");
+        assert_eq!(t.rot, Some(5), "{id}");
+        assert_eq!(t.sight, Some(6), "{id}");
+        assert_eq!(t.passengers, Some(12), "{id}");
+        assert_eq!(t.size_limit, Some(6), "{id}");
+        assert_eq!(t.passenger_size, Some(size), "{id}");
+        assert_eq!(t.open_topped, None, "{id}");
+        assert_eq!(t.pip_scale.as_deref(), Some("Passengers"), "{id}");
+        assert_eq!(t.deploy_time, Decimal::parse(".022"), "{id}");
+        assert_eq!(t.too_big_to_fit_under_bridge, Some(true), "{id}");
+        assert_eq!(t.movement_zone.as_deref(), Some("Amphibious"), "{id}");
+        assert_eq!(t.crusher, Some(crusher), "{id}");
+        assert_eq!(
+            t.enter_transport_sound.as_deref(),
+            Some("EnterTransport"),
+            "{id}"
+        );
+        assert_eq!(
+            t.leave_transport_sound.as_deref(),
+            Some("ExitTransport"),
+            "{id}"
+        );
+    }
+}

@@ -238,7 +238,17 @@ fn retail_mobile_status_tracks_hover_selection_and_health_on_the_field() {
 fn passenger_strips_anchor_to_the_wide_bar_and_leave_free_slots_clear() {
     let mut frame = vec![11; (SIZE.0 * SIZE.1 * 4) as usize];
     let tint = [1, 2, 3, 4].map(|v| [v; 4]);
-    for (places, filled) in [(1, 0), (1, 1), (5, 0), (5, 3), (5, 5), (10, 10)] {
+    for (places, filled) in [
+        (1, 0),
+        (1, 1),
+        (5, 0),
+        (5, 3),
+        (5, 5),
+        (10, 10),
+        (12, 0),
+        (12, 6),
+        (12, 12),
+    ] {
         frame.fill(11);
         passenger_strip(&mut frame, SIZE, (40.0, 80.0), places, filled, tint);
         for y in 0..SIZE.1 as usize {

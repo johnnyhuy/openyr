@@ -16,8 +16,9 @@ mod roster_tests;
 
 use crate::match_config::{
     Country, MatchConfig, Side, COLOR_NAMES, ROSTER_AIRCRAFT, ROSTER_BOMBERS, ROSTER_DIVERS,
-    ROSTER_FLEET, ROSTER_FORTRESS, ROSTER_INFANTRY, ROSTER_MINDS, ROSTER_NAVAL, ROSTER_PARASITES,
-    ROSTER_RADIATION, ROSTER_ROBOT, ROSTER_ROCKETS_AND_BOMBERS, ROSTER_VEHICLES, SECOND_COMPUTER,
+    ROSTER_FLEET, ROSTER_FORTRESS, ROSTER_HOVER_TRANSPORTS, ROSTER_INFANTRY, ROSTER_MINDS,
+    ROSTER_NAVAL, ROSTER_PARASITES, ROSTER_RADIATION, ROSTER_ROBOT, ROSTER_ROCKETS_AND_BOMBERS,
+    ROSTER_VEHICLES, SECOND_COMPUTER,
 };
 use std::collections::{HashMap, HashSet};
 use yr_assets::{AssetFs, Theater};
@@ -1003,6 +1004,7 @@ pub struct SetupMode {
     radiation: bool,
     hover: bool,
     powered: bool,
+    vehicle_transports: bool,
     force_shield: bool,
     powers: Option<bool>,
     walk_out: bool,
@@ -1060,6 +1062,7 @@ impl From<MatchRules> for SetupMode {
             radiation: true,
             hover: true,
             powered: true,
+            vehicle_transports: true,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -1182,6 +1185,7 @@ pub(crate) fn load_with_setup(
         radiation: mode.radiation,
         hover: mode.hover,
         powered: mode.powered,
+        vehicle_transports: mode.vehicle_transports,
         force_shield: mode.force_shield,
         powers: mode.powers,
         walk_out: mode.walk_out,
@@ -1421,6 +1425,7 @@ pub fn setup(
             radiation: true,
             hover: true,
             powered: true,
+            vehicle_transports: true,
             force_shield: true,
             powers: Some(true),
             walk_out: true,
@@ -1559,6 +1564,7 @@ struct MatchSetup<'a> {
     radiation: bool,
     hover: bool,
     powered: bool,
+    vehicle_transports: bool,
     force_shield: bool,
     powers: Option<bool>,
     walk_out: bool,
@@ -1628,6 +1634,7 @@ fn setup_profile(
         radiation,
         hover,
         powered,
+        vehicle_transports,
         force_shield,
         powers,
         walk_out,
@@ -2279,6 +2286,10 @@ fn setup_profile(
         }
         if powered {
             sim.configure_powered(&kinds, rules);
+        }
+        // Older matches keep infantry-only ground transports.
+        if vehicle_transports {
+            sim.configure_vehicle_transports(&kinds, rules);
         }
     }
     let sight: Vec<_> = kinds
@@ -3164,6 +3175,14 @@ fn catalog_buildables(
             let eligible = !in_pack(t) && open_vehicle(t);
             (t.id.as_str(), Factory::Vehicle, eligible)
         });
+    let added_hover_transports = ROSTER_HOVER_TRANSPORTS
+        .iter()
+        .filter(|_| roster >= 14)
+        .filter_map(|id| rules.techno(id))
+        .map(|t| {
+            let eligible = t.naval == Some(true) && !in_pack(t) && open_vehicle(t) && yard_open(t);
+            (t.id.as_str(), Factory::Naval, eligible)
+        });
     let specialists = rules
         .infantry
         .iter()
@@ -3194,6 +3213,7 @@ fn catalog_buildables(
         .chain(added_fortress)
         .chain(added_divers)
         .chain(added_robot)
+        .chain(added_hover_transports)
         .enumerate()
     {
         check_batch(index)?;
@@ -3613,6 +3633,7 @@ impl Session {
                 radiation: self.sim.uses_radiation(),
                 hover: self.sim.uses_hover_rules(),
                 powered: self.sim.uses_powered_units(),
+                vehicle_transports: self.sim.uses_vehicle_transports(),
                 force_shield: self.sim.force_shield_enabled(),
                 powers: self.sim.power_profile(),
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
@@ -5589,6 +5610,37 @@ pub(crate) mod save_tests {
             assert_eq!(restored.sim.uses_powered_units(), current);
             assert_eq!(restored.restart_mode().hover, current);
             assert_eq!(restored.restart_mode().powered, current);
+            assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn restarting_keeps_vehicle_transports() {
+        let mode = SetupMode::from(MatchRules::Current);
+        assert!(mode.vehicle_transports);
+        let rules = Rules::load(
+            &yr_formats::IniFile::parse(
+                "[VehicleTypes]\n0=LCRF\n1=MTNK\n\
+                 [LCRF]\nNaval=yes\nSpeedType=Hover\n\
+                 Locomotor={4A582742-9839-11d1-B709-00A024DDAFD1}\n\
+                 MovementZone=Amphibious\nPassengers=12\nSizeLimit=6\nSize=16\n\
+                 [MTNK]\nSize=3\n",
+            ),
+            &Default::default(),
+        );
+        let kinds = vec!["LCRF".into(), "MTNK".into()];
+        let mut session = fresh("LCRF", 900, None);
+        session.sim.set_field_timing(vec![5]);
+        session.sim.enable_yard_turns([]);
+        for current in [false, true] {
+            if current {
+                session.sim.configure_vehicle_transports(&kinds, &rules);
+            }
+            let saved = crate::snapshot::encode(&session).unwrap();
+            let mut restored = fresh("LCRF", 900, None);
+            crate::snapshot::restore(&mut restored, &saved).unwrap();
+            assert_eq!(restored.sim.uses_vehicle_transports(), current);
+            assert_eq!(restored.restart_mode().vehicle_transports, current);
             assert_eq!(crate::snapshot::encode(&restored).unwrap(), saved);
         }
     }

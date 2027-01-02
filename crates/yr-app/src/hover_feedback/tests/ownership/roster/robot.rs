@@ -4,7 +4,7 @@ use super::*;
 use yr_app::{
     audio::AudioScene,
     effects::EffectScene,
-    match_config::{Country, MatchConfig, CURRENT_ROSTER},
+    match_config::{Country, MatchConfig},
 };
 use yr_render::sprites::{SpriteBank, UnitAppearance, SHADOW_ALPHA};
 use yr_sim::terrain::{Ground, Loco};
@@ -18,7 +18,7 @@ fn retail_robot_tank_hovers_crosses_water_obeys_control_centre_and_renders() {
 
     // Roster 13 offers ROBO to Allies only; older roster 12 omits it.
     let old_cfg = MatchConfig {
-        roster: CURRENT_ROSTER - 1,
+        roster: 12,
         ..Default::default()
     };
     let old = session::load_with_config(root, WATER_MAP, 42, Default::default(), old_cfg).unwrap();
