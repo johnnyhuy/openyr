@@ -2349,10 +2349,13 @@ impl Sim {
         let hunting = self.hunting_reach(me.kind);
         let stationary = self.guard_holds_position(me);
         let limited_attack_move = self.uses_attack_move_ranges() && me.guard.is_some();
-        let mut consider = |id: u32, kind: u16, x: Fix, y: Fix, air: bool| {
-            let class = match naval.filter(|_| !air) {
-                Some(_) => self.target_class(kind, (x, y)),
-                None => naval::TargetClass::only(air),
+        let mut consider = |id: u32, kind: u16, x: Fix, y: Fix, air: bool, armor: u8| {
+            let class = naval::TargetClass {
+                armour: Some(armor),
+                ..match naval.filter(|_| !air) {
+                    Some(_) => self.target_class(kind, (x, y)),
+                    None => naval::TargetClass::only(air),
+                }
             };
             if naval.is_some_and(|n| n.waits_for_order(class)) {
                 return;
@@ -2387,13 +2390,13 @@ impl Sim {
         };
         for o in &self.units {
             if o.hp > 0 && hostile(o.owner) {
-                consider(o.id, o.kind, o.x, o.y, o.is_airborne());
+                consider(o.id, o.kind, o.x, o.y, o.is_airborne(), o.armor);
             }
         }
         for b in &self.buildings {
             if hostile(self.visible_controller(b, me.owner)) {
                 let (bx, by) = b.centre();
-                consider(b.id, b.kind, bx, by, false);
+                consider(b.id, b.kind, bx, by, false, b.armor);
             }
         }
         best.map(|(_, id)| id)

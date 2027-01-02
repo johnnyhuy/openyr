@@ -206,3 +206,206 @@ fn old_saves_keep_unrestricted_primaries_and_new_profiles_are_validated() {
         assert!(invalid.save_bytes().is_err());
     }
 }
+
+const ARMOUR_RULES: &str = "
+[InfantryTypes]
+1=Brute
+[Brute]
+Primary=Punch
+Secondary=Smash
+[Punch]
+Damage=20
+ROF=12
+Range=1
+Projectile=Contact
+Warhead=PunchDamage
+[Smash]
+Damage=50
+ROF=18
+Range=3
+Projectile=Contact
+Warhead=SmashDamage
+[Contact]
+Inviso=yes
+[PunchDamage]
+Bullets=yes
+Verses=100%,100%,100%,0%,0%,0%,100%,100%,100%,0%,0%
+[SmashDamage]
+Bullets=yes
+Verses=0%,0%,0%,100%,20%,100%,0%,0%,0%,0%,0%
+";
+
+fn armour_match(ini: &str, armour: u8, x: i32, building: bool, current: bool) -> Sim {
+    let rules = Rules::load(&IniFile::parse(ini), &IniFile::default());
+    let kinds = ["Brute".into()];
+    let mut s = Sim::new(42);
+    s.configure_target_rules(&kinds, &rules);
+    s.configure_minimum_ranges(&kinds, &rules);
+    s.configure_bursts(&kinds, &rules);
+    if current {
+        s.configure_armour_weapons(&kinds, &rules);
+    }
+    let spawn = |x, armor, loco, weapon| Command::Spawn {
+        kind: 0,
+        x: Fix::from_int(x),
+        y: Fix::ONE,
+        loco,
+        speed: Fix::ZERO,
+        hp: 200,
+        armor,
+        weapon,
+    };
+    let target = if building {
+        Command::PlaceBuilding {
+            kind: 0,
+            x: x as u16,
+            y: 0,
+            w: 1,
+            h: 1,
+            hp: 200,
+            armor: armour,
+            power: 0,
+            owner: crate::OWNER_NEUTRAL,
+            role: crate::Role::Combat,
+        }
+    } else {
+        spawn(x, armour, Loco::Track, None)
+    };
+    s.step(&[
+        spawn(1, 0, Loco::Foot, WeaponSpec::trigger(&rules, "Punch")),
+        Command::AssignOwner {
+            id: 1,
+            owner: OWNER_PLAYER,
+        },
+        target,
+    ]);
+    s
+}
+
+#[test]
+fn armour_selects_a_ground_secondary_at_its_own_range() {
+    let mut tank = armour_match(ARMOUR_RULES, 4, 4, false, true);
+    tank.step(&[attack(2)]);
+    let hp = tank.units[1].hp;
+    let slot = tank.events().iter().find_map(|event| match event {
+        Event::Fired { secondary, .. } => Some(*secondary),
+        _ => None,
+    });
+    eprintln!("tank at tick {}: hp={hp}, secondary={slot:?}", tank.tick());
+    assert_eq!((hp, slot), (190, Some(true)));
+    assert_eq!(tank.units[0].cooldown, 18);
+
+    for (armour, building) in [(0, false), (6, true)] {
+        let mut s = armour_match(ARMOUR_RULES, armour, 1, building, true);
+        s.step(&[attack(2)]);
+        assert!(s.events().iter().any(|e| matches!(
+            e,
+            Event::Fired {
+                secondary: false,
+                ..
+            }
+        )));
+        let hp = if building {
+            s.buildings[0].hp
+        } else {
+            s.units[1].hp
+        };
+        assert_eq!(hp, 180);
+        assert_eq!(s.units[0].cooldown, 12);
+    }
+
+    let mut immune = armour_match(ARMOUR_RULES, 9, 2, false, true);
+    assert!(!immune.can_attack_target(&immune.units[0], 2));
+    immune.step(&[attack(2)]);
+    assert_eq!(immune.units[0].attack, None);
+    assert_eq!(immune.units[0].shots, 0);
+}
+
+#[test]
+fn armour_orders_refuse_immune_targets_and_keep_legacy_saves() {
+    let no_secondary = ARMOUR_RULES.replace(
+        "Secondary=Smash
+",
+        "",
+    );
+    let mut current = armour_match(&no_secondary, 4, 2, false, true);
+    let previous = armour_match(&no_secondary, 4, 2, false, false);
+    assert_eq!(
+        current.setup_fingerprint_bytes().unwrap(),
+        previous.setup_fingerprint_bytes().unwrap()
+    );
+    assert_ne!(current.state_hash(), previous.state_hash());
+    let old_bytes = previous.save_bytes().unwrap();
+    let mut previous = Sim::from_save_bytes(&old_bytes).unwrap();
+    assert_eq!(previous.save_bytes().unwrap(), old_bytes);
+
+    assert!(!current.can_attack_target(&current.units[0], 2));
+    current.step(&[attack(2)]);
+    assert_eq!(current.units[0].attack, None);
+    assert_eq!(current.units[0].shots, 0);
+
+    assert!(previous.can_attack_target(&previous.units[0], 2));
+    previous.step(&[attack(2)]);
+    assert_eq!(previous.units[0].attack, Some(2));
+    assert_eq!((previous.units[0].shots, previous.units[1].hp), (1, 200));
+
+    let mut guard = armour_match(ARMOUR_RULES, 4, 4, false, true);
+    guard.step(&[Command::AssignOwner {
+        id: 2,
+        owner: OWNER_ENEMY,
+    }]);
+    assert_eq!((guard.units[0].attack, guard.units[1].hp), (Some(2), 190));
+}
+
+#[test]
+fn ground_secondary_burst_survives_reload() {
+    let rules = ARMOUR_RULES.replace(
+        "Range=3
+Projectile=Contact",
+        "Range=3
+Projectile=Shell
+Speed=64
+Burst=2",
+    ) + "
+[Shell]
+Image=Round
+";
+    let mut s = armour_match(&rules, 4, 4, false, true);
+    s.step(&[attack(2)]);
+    assert!(s.units[0].burst.is_some());
+    let bytes = s.save_bytes().unwrap();
+    let mut restored = Sim::from_save_bytes(&bytes).unwrap();
+    assert_eq!(restored.save_bytes().unwrap(), bytes);
+    for _ in 0..15 {
+        s.step(&[]);
+        restored.step(&[]);
+        assert_eq!(restored.state_hash(), s.state_hash());
+    }
+    assert_eq!((s.units[0].shots, s.units[1].hp), (2, 180));
+}
+
+#[test]
+fn an_elite_uses_its_own_armour_secondary() {
+    let ini = ARMOUR_RULES.replace(
+        "[Brute]",
+        "[Brute]\nCost=100\nTrainable=yes\nEliteSecondary=SmashE",
+    ) + "\n[General]\nVeteranRatio=1\nVeteranCap=2\n[SmashE]\nDamage=75\nROF=15\nRange=3\nProjectile=Contact\nWarhead=SmashDamage\n";
+    let rules = Rules::load(&IniFile::parse(&ini), &IniFile::default());
+    let kinds = ["Brute".into()];
+    let mut s = armour_match(&ini, 4, 4, false, false);
+    s.configure_veterancy(&kinds, &rules);
+    s.configure_elite_weapons(&kinds, &rules);
+    s.configure_armour_weapons(&kinds, &rules);
+    s.units[0].experience = 300;
+    assert_eq!(s.rank(&s.units[0]), crate::veterancy::Rank::Elite);
+    s.step(&[attack(2)]);
+    assert_eq!((s.units[0].cooldown, s.units[1].hp), (15, 185));
+    assert!(s.events().iter().any(|event| matches!(
+        event,
+        Event::Fired {
+            secondary: true,
+            elite: true,
+            ..
+        }
+    )));
+}

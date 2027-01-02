@@ -184,6 +184,29 @@ impl Arsenal {
 }
 
 impl Sim {
+    /// Install after the ordinary and elite weapon tables. Old saves omit
+    /// these profiles and keep their original targeting.
+    pub fn configure_armour_weapons(&mut self, kinds: &[String], rules: &Rules) {
+        if self.uses_legacy_kernels() {
+            return;
+        }
+        for (kind, t) in types(kinds, rules) {
+            self.target_rules.configure_armour(kind, t, rules);
+            if self.elites.has_kind(kind) {
+                let elite = elite_type(rules, t);
+                self.elites.tables.target_rules.configure_armour(
+                    kind,
+                    elite.as_ref().unwrap_or(t),
+                    rules,
+                );
+            }
+        }
+    }
+
+    pub fn uses_armour_weapons(&self) -> bool {
+        self.target_rules.has_armour() || self.elites.tables.target_rules.has_armour()
+    }
+
     /// New matches only, after the ranks, garrisons and transports.
     pub fn configure_elite_weapons(&mut self, kinds: &[String], rules: &Rules) {
         let named: Vec<_> = types(kinds, rules)

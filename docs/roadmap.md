@@ -1397,6 +1397,10 @@ Johnny on 2026-10-31.
 - [x] Honour projectile air and ground permissions during orders, defence,
       pursuit and bursts. Use the dedicated air weapon for its own range,
       firing points, reports and cooldown (#1443).
+- [x] Use a ground secondary when a Brute or another ordinary mobile unit
+      cannot attack the target's armour with its primary (#1933). Keep each
+      slot's reach and refuse immune targets without a suitable weapon.
+      Existing saves retain their rules. Retail comparison remains open.
 - [x] Fire travelling primary weapons from owned buildings (#1449).
       Check automatic fire, orders, target restrictions, supply, bursts,
       muzzle positions, sounds and reload.

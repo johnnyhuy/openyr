@@ -24,6 +24,8 @@ const MAX_LAND_TARGETING: u8 = 2;
 /// Target domain and classification for naval/land targeting checks.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct TargetClass {
+    /// Absent for a ground point without an object.
+    pub armour: Option<u8>,
     pub air: bool,
     /// Target stands on water or on a beach.
     pub water: bool,
@@ -339,14 +341,21 @@ impl Sim {
     }
 
     pub(crate) fn target_class_unit(&self, u: &Unit) -> TargetClass {
-        if u.is_airborne() {
-            return TargetClass::only(true);
+        TargetClass {
+            armour: Some(u.armor),
+            ..if u.is_airborne() {
+                TargetClass::only(true)
+            } else {
+                self.target_class(u.kind, (u.x, u.y))
+            }
         }
-        self.target_class(u.kind, (u.x, u.y))
     }
 
     pub(crate) fn target_class_building(&self, b: &Building) -> TargetClass {
-        self.target_class(b.kind, b.centre())
+        TargetClass {
+            armour: Some(b.armor),
+            ..self.target_class(b.kind, b.centre())
+        }
     }
 
     /// Nothing asks about water in a match without the rules for it.
@@ -356,6 +365,7 @@ impl Sim {
         }
         let p = self.naval.profile(kind);
         TargetClass {
+            armour: None,
             air: false,
             water: self.point_on_water(at),
             naval: p.naval,

@@ -424,6 +424,29 @@ Drones, Crazy Ivans and Engineers refuse bare ground, because a leap or a
 bomb needs somebody to land on. Earlier matches keep their previous ground-order rules. The original game's order duration
 and retail missile presentation remain unmeasured.
 
+## Armour and ground weapon selection (#1933)
+
+[ModEnc's Secondary entry](https://modenc.renegadeprojects.com/Secondary)
+describes the second weapon as the one for targets the first cannot attack.
+Its [Verses entry](https://modenc.renegadeprojects.com/Verses) says that a
+zero multiplier makes that weapon unable to target the armour. The
+[Brute guide](https://gamefaqs.gamespot.com/pc/476890-command-and-conquer-red-alert-2-yuris-revenge/faqs/14539)
+describes Punch against infantry and buildings and Smash against vehicles.
+
+For ordinary ground weapons on infantry and vehicles, OpenYR checks the
+target's armour before ordering, acquiring, approaching or firing. A
+primary with a zero verse gives way to a usable secondary with a positive
+verse. If neither can attack, the unit refuses the target. The selected
+slot supplies range, reload, burst, damage and presentation, including
+elite versions where configured. A low positive verse keeps the primary
+even if the resulting damage rounds to zero.
+
+Air targets, force-fire points, deployment, naval selection, passengers,
+numbered weapons and special actions keep their existing selection rules.
+The authored Brute check uses the 0% versus 20% armour case from the issue.
+Installed rules, original timing and the remaining special-action weapons
+have yet to be checked.
+
 ## Unit ranks (#1785)
 
 `[General]` sets `VeteranRatio=3.0` and `VeteranCap=2`. Its comments say a
