@@ -2144,7 +2144,7 @@ fn setup_profile(
             sim.enable_ground_fire();
         }
         if missile_target_cells {
-            sim.enable_missile_target_cells();
+            sim.configure_missile_target_cells(&kinds);
         }
     }
     let sight: Vec<_> = kinds
@@ -5711,7 +5711,7 @@ pub(crate) mod save_tests {
                 session.sim.enable_ground_fire();
             }
             if impact_cells {
-                session.sim.enable_missile_target_cells();
+                session.sim.configure_missile_target_cells(&[]);
             }
             let saved = crate::snapshot::encode(&session).unwrap();
             let mut restored = fresh("GI", 200, None);

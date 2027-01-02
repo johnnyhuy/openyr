@@ -123,25 +123,47 @@ impl Sim {
         })?
     }
 
-    /// Use fixed impact cells for spawned missiles in new matches.
-    pub fn enable_missile_target_cells(&mut self) {
-        self.missile_target_cells = self.ground_fire;
+    /// Add fixed impact cells for the V3 and Boomer in new matches. Other
+    /// launchers still use their fleet rule.
+    pub fn configure_missile_target_cells(&mut self, kinds: &[String]) {
+        self.missile_target_cells = self.ground_fire.then(|| {
+            kinds
+                .iter()
+                .zip(0..=u16::MAX)
+                .filter(|(name, kind)| {
+                    (name.eq_ignore_ascii_case("V3") || name.eq_ignore_ascii_case("BSUB"))
+                        && self.has_missile_launcher(*kind)
+                })
+                .map(|(_, kind)| kind)
+                .collect()
+        });
     }
 
     pub fn missiles_target_cells(&self) -> bool {
-        self.missile_target_cells
+        self.missile_target_cells.is_some()
+    }
+
+    pub(crate) fn has_missile_launcher(&self, kind: u16) -> bool {
+        self.launchers.has_kind(kind)
+            || self
+                .tables(kind, true)
+                .is_some_and(|t| t.launchers.has_kind(kind))
     }
 
     /// Take the cell under the target at release, using the centre cell for a structure.
     pub(crate) fn launch_point(&self, shooter: u16, target: u32) -> Option<(Fix, Fix)> {
-        if !self.ground_fire || !(self.missile_target_cells || self.fleet.lobs(shooter)) {
+        let added = self
+            .missile_target_cells
+            .as_ref()
+            .is_some_and(|kinds| kinds.contains(&shooter));
+        if !self.ground_fire || !(added || self.fleet.lobs(shooter)) {
             return None;
         }
         let (x, y) = self.target_pos(target)?;
         let centre = |v: Fix| Fix::from_int(v.to_int_floor()) + Fix::from_raw(128);
         let point = (centre(x), centre(y));
         // A cell beyond the map cannot be stored as a ground target.
-        (!self.missile_target_cells || self.ground_point_valid(point)).then_some(point)
+        (!added || self.ground_point_valid(point)).then_some(point)
     }
 }
 

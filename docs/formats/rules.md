@@ -3189,8 +3189,8 @@ keeps object targeting if there is no valid map cell. This structure-cell
 choice and the original's flight timing have not been compared on retail data.
 Missiles already in flight continue if their launcher is destroyed. Earlier
 matches retain their saved behaviour, including V3 and Boomer homing and the
-Dreadnought's existing fixed-cell mode. The Boomer's torpedoes still follow
-their targets.
+Dreadnought's existing fixed-cell mode. The Boomer's torpedoes and custom
+land launchers still follow their targets.
 
 [Spawns](https://modenc.renegadeprojects.com/Spawns),
 [SpawnRegenRate](https://modenc.renegadeprojects.com/SpawnRegenRate) and

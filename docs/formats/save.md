@@ -356,12 +356,13 @@ saved map. A round aimed at a unit or building keeps its previous layout.
 The option is outside the setup fingerprint and older saves omit it.
 Restarting a saved match uses its saved ground-fire rules.
 
-New matches for #1900 also save `missile_target_cells`. Spawned missiles use
-the existing `ground` coordinates once released. The flag enters the state
-hash under `MSLCELLS` only when enabled and stays outside the setup
-fingerprint. Validation requires `ground_fire` with the flag. Older
-snapshots omit the flag, keep V3 and Boomer homing, and retain any
-Dreadnought impact cells already recorded. Restarting uses the saved flag.
+New matches for #1900 also save `missile_target_cells` with the kinds of
+V3 and Boomer that use fixed impact cells. A released missile uses the
+existing `ground` coordinates. The list enters the state hash under
+`MSLCELLS` and stays outside the setup fingerprint. Validation requires
+`ground_fire` and a launcher for each listed kind. Older snapshots omit
+the list, keep V3 and Boomer homing, and retain any Dreadnought impact
+cells already recorded. Restarting uses the saved rule.
 
 New matches for #964 save a `mind` table. It holds the controllers by kind
 with their capacity and the armours they touch, the immune kinds, the steps

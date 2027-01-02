@@ -128,7 +128,7 @@ impl Sim {
         setup.build_limits = Default::default();
         setup.suicides = Default::default();
         setup.ground_fire = false;
-        setup.missile_target_cells = false;
+        setup.missile_target_cells = None;
         setup.reachable_ore = false;
         setup.attack_move_ranges = None;
         setup.stationary_guards = None;
@@ -745,10 +745,12 @@ impl Sim {
             !self.ground_fire || !self.uses_legacy_kernels(),
             "ordinary ground fire in an earlier kernel",
         )?;
-        require(
-            !self.missile_target_cells || self.ground_fire,
-            "missile impact cells require ground fire",
-        )?;
+        if let Some(kinds) = &self.missile_target_cells {
+            require(
+                self.ground_fire && kinds.iter().all(|&kind| self.has_missile_launcher(kind)),
+                "invalid missile impact cell rules",
+            )?;
+        }
         for p in &self.projectiles {
             if let Some(pos) = p.ground {
                 require(

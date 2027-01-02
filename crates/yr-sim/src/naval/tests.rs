@@ -615,7 +615,7 @@ fn bsub_fires_torpedo_at_ship_and_cruise_missile_at_land_saving_every_tick() {
     // Scene A: BSUB fires BoomerTorpedo (Burst=2) at surface ship on water.
     let mut sea = setup_sim(&rules, true);
     sea.enable_ground_fire();
-    sea.enable_missile_target_cells();
+    sea.configure_missile_target_cells(&kinds());
     let w = WeaponSpec::trigger(&rules, "BoomerTorpedo");
     sea.step(&[
         Command::Spawn {

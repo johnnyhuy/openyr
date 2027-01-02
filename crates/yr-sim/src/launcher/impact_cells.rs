@@ -184,7 +184,7 @@ fn v3_and_boomer_keep_the_cell_the_target_occupied_on_release() {
             let setup = sim.setup_fingerprint_bytes().unwrap();
             let hash = sim.state_hash();
             if uses_cells {
-                sim.enable_missile_target_cells();
+                sim.configure_missile_target_cells(&KINDS.map(String::from));
                 assert_ne!(sim.state_hash(), hash);
                 assert_eq!(sim.setup_fingerprint_bytes().unwrap(), setup);
             }
@@ -224,7 +224,7 @@ fn v3_and_boomer_still_burst_when_their_original_target_disappears() {
         for uses_cells in [false, true] {
             let (mut sim, shooter, target) = scene(kind);
             if uses_cells {
-                sim.enable_missile_target_cells();
+                sim.configure_missile_target_cells(&KINDS.map(String::from));
             }
             fire(&mut sim, shooter, target, kind);
             let hits = advance_restoring_each_tick(
@@ -248,14 +248,14 @@ fn v3_and_boomer_still_burst_when_their_original_target_disappears() {
 fn v3_and_boomer_missiles_damage_stationary_units_and_outlast_building_sales() {
     for kind in [0, 1] {
         let (mut sim, shooter, target) = scene(kind);
-        sim.enable_missile_target_cells();
+        sim.configure_missile_target_cells(&KINDS.map(String::from));
         fire(&mut sim, shooter, target, kind);
         let hits = advance_restoring_each_tick(&mut sim, &[Command::Stop { id: shooter }]);
         assert_eq!(hits, [centre((13, 5))]);
         assert!(sim.ground_unit(target).unwrap().hp < 500);
 
         let (mut sim, shooter, target) = scene(kind);
-        sim.enable_missile_target_cells();
+        sim.configure_missile_target_cells(&KINDS.map(String::from));
         let building = sim.next_id_peek();
         sim.step(&[
             Command::Destroy { id: target },
@@ -304,7 +304,7 @@ fn v3_and_boomer_missiles_damage_stationary_units_and_outlast_building_sales() {
 #[test]
 fn each_boomer_cruise_missile_uses_its_own_release_cell() {
     let (mut sim, shooter, target) = scene(1);
-    sim.enable_missile_target_cells();
+    sim.configure_missile_target_cells(&KINDS.map(String::from));
     fire(&mut sim, shooter, target, 1);
     let first_cell = centre((13, 5));
     assert_eq!(sim.projectiles()[0].ground_target(), Some(first_cell));
