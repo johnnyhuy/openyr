@@ -7293,6 +7293,15 @@ target = "yr-app --lib"
 test = "gap_generator_hides_satellite_and_scouted_cells_on_radar_until_unpowered_or_scouted"
 
 [[scenario]]
+scope = "Selected Gap Generators sweep and Psychic Sensors show concentric rings at their configured range. Weapon range is the fallback. Deselecting restores the frame, and the overlay leaves pick pixels, sidebar space and saves unchanged. Original appearance not compared"
+state = "approximate"
+issue = 1875
+evidence = "docs/formats/rules.md"
+groups = ["rendering", "save-load"]
+target = "yr-app --bin openyr"
+test = "selected_building_ranges_project_the_rules_and_leave_picking_unchanged"
+
+[[scenario]]
 scope = "A powered Psychic Sensor detects attack, ground-attack and move orders of everybody else that aim inside its radius once across overlapping sensors and stops on low power or blackout. Original game not compared"
 state = "approximate"
 issue = 1848

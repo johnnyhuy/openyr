@@ -36,6 +36,7 @@ mod order_feedback;
 mod preferences_storage;
 #[cfg(test)]
 mod production_tests;
+mod range_indicator;
 #[cfg(test)]
 mod scrolling_tests;
 mod selection_box;
@@ -2360,6 +2361,9 @@ impl App {
                 session.draw_rank(frame, (fw, fh), rank, infantry, centre, k);
             }
             for (b, pos, rally) in building_status {
+                if let Some(range) = session.building_range_indicator(b) {
+                    range_indicator::draw(frame, (fw, fh), pos, k, range, tick);
+                }
                 if let Some(end) = rally {
                     order_feedback::draw_rally_line(frame, (fw, fh), pos, end, tick);
                 }

@@ -3008,8 +3008,7 @@ ModEnc says that a computer player is not affected, so a gap changes nothing
 of what a computer sees.
 
 Deployable `SuperGapRadiusInCells` with `ExtraPower` (both 10 cells on
-installed `GAGAP`) and selection range rings (`HasRadialIndicator`) are not
-implemented. The [C&C wiki](https://cnc.fandom.com/wiki/Gap_generator_(Red_Alert_2))
+installed `GAGAP`) remains open. The [C&C wiki](https://cnc.fandom.com/wiki/Gap_generator_(Red_Alert_2))
 says that the released game gives the deployed generator no wider shroud, so
 only its power use is missing. Gap refresh happens every tick rather than on a staggered
 `GapRegenInterval` timer, which is a choice pending an original comparison.
@@ -3029,10 +3028,27 @@ blackouts disable detection.
 
 The app draws the dashed lines on the tactical viewport after shroud so
 warnings remain readable across unexplored ground without granting sight of
-either endpoint. `DetectDisguise` waits for disguises, `HasRadialIndicator`
-and `ConcentricRadialIndicator` are not drawn yet, and the `[PSIWARN]`
-impact warning waits for `MultiMissile` firing. None of these three
-structures has been compared against the original game yet.
+either endpoint. `DetectDisguise` waits for disguises. The `[PSIWARN]`
+impact warning waits for `MultiMissile` firing.
+
+### Building selection range indicators (#1875)
+
+[Issue #1875](https://github.com/johnnyhuy/openyr/issues/1875) records the
+installed radial indicator flags and cites
+[ModEnc on HasRadialIndicator](https://modenc.renegadeprojects.com/HasRadialIndicator).
+A selected building controlled by the player shows an indicator when
+`HasRadialIndicator=yes` and the rules supply a positive radius. OpenYR
+looks up the Gap Generator radius, the Psychic Sensor radius and the
+primary weapon range in that order. The overlay supports up to 127 cells,
+including fractional weapon ranges.
+
+`ConcentricRadialIndicator=yes` displays two rings. The other style
+displays an outer ring with a sweeping hand. The renderer projects the
+circle at the building's ground height, clips it to the world pane and
+shows the nominal range during a power outage. It reads the rule from
+the loaded map and has no effect on simulation, saves, or picking.
+The colours, sweep cadence and power-outage display are OpenYR choices.
+Comparison with the original remains open.
 
 ## Shipyards, first ships and naval targeting (#1850)
 

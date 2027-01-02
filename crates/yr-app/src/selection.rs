@@ -7,6 +7,43 @@ use yr_sim::Rank;
 mod building;
 pub(crate) use building::BuildingUi;
 
+/// Display metadata reconstructed from the map's rules at setup.
+#[derive(Clone, Copy)]
+pub struct RangeIndicator {
+    pub radius_cells: f32,
+    pub concentric: bool,
+}
+
+impl RangeIndicator {
+    fn load(t: &yr_rules::TechnoType, rules: &yr_rules::Rules) -> Option<Self> {
+        use yr_rules::Decimal;
+        if t.kind != TechnoKind::Building || t.has_radial_indicator != Some(true) {
+            return None;
+        }
+        let gap = t
+            .gap_radius_in_cells
+            .filter(|_| t.gap_generator == Some(true));
+        let vision_radius = |radius: i64| (1..=127).contains(&radius);
+        let limit = Decimal::from_int(127);
+        let radius = gap
+            .filter(|&r| vision_radius(r))
+            .or(t.psychic_detection_radius.filter(|&r| vision_radius(r)))
+            .map(Decimal::from_int)
+            .or_else(|| {
+                let id = t.primary.as_ref()?;
+                rules
+                    .weapons
+                    .get(id)?
+                    .range
+                    .filter(|&r| r > Decimal::ZERO && r <= limit)
+            })?;
+        Some(Self {
+            radius_cells: radius.units() as f32 / Decimal::ONE.units() as f32,
+            concentric: t.concentric_radial_indicator == Some(true),
+        })
+    }
+}
+
 type Colour = [u8; 4];
 type Pip = [Colour; 4];
 type Icon = Vec<(i32, i32, Colour)>;

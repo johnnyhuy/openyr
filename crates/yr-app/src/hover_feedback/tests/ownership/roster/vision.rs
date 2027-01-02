@@ -496,3 +496,97 @@ fn retail_psychic_sensor_detects_enemy_order_within_radius_and_stops_on_low_powe
     assert!(s.sim.low_power());
     assert_eq!(s.sim.psychic_orders(OWNER_PLAYER).count(), 0);
 }
+
+#[test]
+fn selected_building_ranges_project_the_rules_and_leave_picking_unchanged() {
+    const SIZE: (u32, u32) = (640, 432);
+    const INK: [u8; 4] = [80, 255, 144, 255];
+    let now = Instant::now();
+    let rules = "[GAPOWR]\nGapGenerator=yes\nGapRadiusInCells=4\nHasRadialIndicator=yes\n\
+        [GAWEAP]\nPsychicDetectionRadius=4\nHasRadialIndicator=yes\nConcentricRadialIndicator=yes\n\
+        [GAPILE]\nHasRadialIndicator=yes\nPrimary=RangeGun\n[RangeGun]\nRange=2.5\n\
+        [GAREFN]\nHasRadialIndicator=yes\nPsychicDetectionRadius=128\n";
+    for (kind, name, radius) in [
+        ("GAPOWR", "gap", 4.0),
+        ("GAWEAP", "sensor", 4.0),
+        ("GAPILE", "weapon", 2.5),
+        ("GAREFN", "invalid", 0.0),
+    ] {
+        let (mut app, _, _) = super::super::scene(SIZE);
+        super::super::boarding::prepare_scene(&mut app);
+        let mut session = super::super::session_with_rules("", rules);
+        let kind = session.kinds.iter().position(|id| id == kind).unwrap() as u16;
+        let id = session.sim.next_id_peek();
+        session.step(&[Command::PlaceBuilding {
+            kind,
+            x: 16,
+            y: 16,
+            w: 1,
+            h: 1,
+            hp: 100,
+            armor: 0,
+            power: 0,
+            owner: OWNER_PLAYER,
+            role: Role::Combat,
+        }]);
+        assert!(session.sim.buildings().iter().any(|b| b.id == id));
+        let map = app.map.as_ref().unwrap();
+        let (x, y) = map.cell_to_px(16.5, 16.5);
+        app.install_session(session);
+        app.selected.clear();
+        app.view.zoom = 1.0;
+        app.view.cam_x = x - 240.0;
+        app.view.cam_y = y - 216.0;
+        app.pointer.inside = false;
+        let draw = |app: &App| {
+            let mut rgba = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+            app.compose_at(&mut rgba, SIZE.0, SIZE.1, now);
+            rgba
+        };
+        let unselected = draw(&app);
+        let picks = app.object_hits.borrow().ids().to_vec();
+        let bytes = snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+        app.selected.insert(id);
+        let selected = draw(&app);
+        if let Some(dir) = std::env::var_os("OPENYR_RADIAL_INDICATOR_PROOF") {
+            let png = yr_render::png::encode_rgba(SIZE.0, SIZE.1, &selected);
+            std::fs::write(
+                std::path::PathBuf::from(dir).join(format!("{name}.png")),
+                png,
+            )
+            .unwrap();
+        }
+        let pixel = |image: &[u8], x: usize, y: usize| {
+            let i = (y * SIZE.0 as usize + x) * 4;
+            image[i..i + 4] == INK
+        };
+        let edge = (240.0 + radius * 30.0 * std::f32::consts::SQRT_2).round() as usize;
+        assert_eq!(
+            pixel(&selected, edge, 216),
+            radius > 0.0,
+            "{name} tick {} at x={edge}",
+            app.session.as_ref().unwrap().sim.tick()
+        );
+        assert!(!pixel(&unselected, edge, 216));
+        if name == "sensor" {
+            assert!(pixel(&selected, 240, 258), "inner circle");
+            assert!(!pixel(&selected, 290, 216), "no sweep hand");
+        }
+        if name == "gap" {
+            assert!(!pixel(&selected, 240, 258), "no inner circle");
+            assert!(pixel(&selected, 290, 216), "sweep hand");
+        }
+        for y in 0..SIZE.1 as usize {
+            for x in (SIZE.0 - SIDEBAR_W) as usize..SIZE.0 as usize {
+                assert!(!pixel(&selected, x, y), "indicator crossed the sidebar");
+            }
+        }
+        assert_eq!(app.object_hits.borrow().ids(), picks);
+        assert_eq!(
+            snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+            bytes
+        );
+        app.selected.clear();
+        assert_eq!(draw(&app), unselected);
+    }
+}
